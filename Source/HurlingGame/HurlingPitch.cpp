@@ -1,5 +1,6 @@
 #include "HurlingPitch.h"
 
+#include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -10,6 +11,7 @@
 #include "HurlingGame.h"
 #include "HurlingPractice.h"
 #include "HurlingVisuals.h"
+#include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -67,16 +69,27 @@ AHurlingPitch::AHurlingPitch()
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Shape(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	Cube = Shape.Object;
 	BaseMaterial = HurlingVisuals::FindTintMaterial();
+	TurfMaterial = HurlingVisuals::Find<UMaterialInterface>(TEXT("Materials"), TEXT("M_Turf"));
+	CrowdMaterial = HurlingVisuals::Find<UMaterialInterface>(TEXT("Materials"), TEXT("M_Kit"));
+	SpectatorMesh = HurlingVisuals::Find<UStaticMesh>(TEXT("Meshes"), TEXT("SM_Spectator"));
+
+	CrowdAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("CrowdAmbience"));
+	CrowdAudio->SetupAttachment(RootComponent);
+	CrowdAudio->bAutoActivate = false;
+	CrowdAudio->bAllowSpatialization = false;
+	CrowdAudio->SetSound(HurlingVisuals::Find<USoundBase>(TEXT("Audio"), TEXT("SW_CrowdBed")));
+	CrowdAudio->SetVolumeMultiplier(.23f);
 }
 
-UInstancedStaticMeshComponent& AHurlingPitch::MakeBatch(FName Name, FColor Colour, bool bBlocksPlay)
+UInstancedStaticMeshComponent& AHurlingPitch::MakeBatch(FName Name, FColor Colour, bool bBlocksPlay,
+	UStaticMesh* Shape, UMaterialInterface* Material)
 {
 	UInstancedStaticMeshComponent* Batch = NewObject<UInstancedStaticMeshComponent>(this, Name);
 	AddInstanceComponent(Batch);
 	Batch->SetupAttachment(RootComponent);
 	Batch->SetMobility(EComponentMobility::Static);
-	Batch->SetStaticMesh(Cube);
-	Batch->SetMaterial(0, HurlingVisuals::Tint(BaseMaterial, Batch, Colour));
+	Batch->SetStaticMesh(Shape ? Shape : Cube.Get());
+	Batch->SetMaterial(0, HurlingVisuals::Tint(Material ? Material : BaseMaterial.Get(), Batch, Colour));
 	Batch->SetCollisionProfileName(bBlocksPlay ? TEXT("BlockAll") : TEXT("NoCollision"));
 	Batch->SetCanEverAffectNavigation(false);
 	Batch->RegisterComponent();
@@ -97,8 +110,10 @@ void AHurlingPitch::BeginPlay()
 	auto& Apron = MakeBatch(TEXT("Apron"), FColor(103, 113, 108));
 	Box(Apron, FVector(0, 0, -15), FVector(2 * (StandFrontX + ApronDepth), 2 * (StandFrontY + ApronDepth), 26));
 
-	auto& GrassA = MakeBatch(TEXT("MownGrass"), FColor(75, 135, 62));
-	auto& GrassB = MakeBatch(TEXT("AlternateGrass"), FColor(65, 123, 56));
+	auto& GrassA = MakeBatch(TEXT("MownGrass"), TurfMaterial ? FColor(252, 248, 243) : FColor(75, 135, 62),
+		false, nullptr, TurfMaterial);
+	auto& GrassB = MakeBatch(TEXT("AlternateGrass"), TurfMaterial ? FColor(226, 231, 218) : FColor(65, 123, 56),
+		false, nullptr, TurfMaterial);
 	constexpr int32 Strips = 14;
 	constexpr double StripWidth = 2 * GoalLine / Strips;
 	for (int32 Strip = 0; Strip < Strips; ++Strip)
@@ -135,11 +150,48 @@ void AHurlingPitch::BeginPlay()
 	}
 
 	auto& Posts = MakeBatch(TEXT("GoalPosts"), FColor(245, 241, 231), true);
+	Posts.ComponentTags.Add(PostTag);
 	auto& Wall = MakeBatch(TEXT("RetainingWalls"), FColor(33, 54, 60), true);
 	auto& Fascia = MakeBatch(TEXT("GoldTrim"), FColor(247, 179, 68));
 	auto& Concrete = MakeBatch(TEXT("Terraces"), FColor(124, 142, 143));
 	auto& Seats = MakeBatch(TEXT("TealSeating"), FColor(31, 120, 115));
 	auto& Roof = MakeBatch(TEXT("StandCanopies"), FColor(44, 71, 79));
+	const FColor Coats[] = {FColor(44, 97, 122), FColor(194, 169, 127), FColor(104, 51, 52),
+		FColor(55, 66, 75), FColor(103, 133, 87), FColor(222, 155, 44)};
+	const FColor Faces[] = {FColor(191, 131, 105), FColor(212, 165, 133), FColor(137, 83, 60),
+		FColor(166, 112, 82), FColor(214, 159, 111), FColor(105, 68, 51)};
+	UInstancedStaticMeshComponent* Crowd[UE_ARRAY_COUNT(Coats)] = {};
+	if (SpectatorMesh && CrowdMaterial)
+	{
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Coats); ++Index)
+		{
+			auto& Spectators = MakeBatch(*FString::Printf(TEXT("Crowd_%d"), Index), Coats[Index],
+				false, SpectatorMesh, CrowdMaterial);
+			Spectators.SetMaterialByName(TEXT("SpectatorSkin"), HurlingVisuals::Tint(CrowdMaterial, &Spectators, Faces[Index]));
+			Spectators.SetMaterialByName(TEXT("Hair"), HurlingVisuals::Tint(CrowdMaterial, &Spectators, FColor(41, 31, 26)));
+			Spectators.SetMaterialByName(TEXT("Trousers"), HurlingVisuals::Tint(CrowdMaterial, &Spectators, FColor(38, 47, 54)));
+			Crowd[Index] = &Spectators;
+		}
+	}
+	FRandomStream Seating(2607);
+	const auto FillRow = [&Crowd, &Seating](FVector Centre, FVector Along, double Yaw)
+	{
+		if (!Crowd[0])
+		{
+			return;
+		}
+		for (int32 Seat = 0; Seat < 13; ++Seat)
+		{
+			if (Seating.FRand() > .54f)
+			{
+				continue;
+			}
+			const FVector At = Centre + Along * ((Seat - 6) * 157.0 + Seating.FRandRange(-17.0, 17.0));
+			const double Scale = Seating.FRandRange(.82, 1.06);
+			const FRotator Facing(0, Yaw + Seating.FRandRange(-11.0, 11.0), 0);
+			Crowd[Seating.RandRange(0, UE_ARRAY_COUNT(Crowd) - 1)]->AddInstance(FTransform(Facing, At, FVector(Scale)));
+		}
+	};
 	constexpr double Thickness = 2 * PostHalfThickness;
 	constexpr double PostHeight = 710;
 	for (double Side : {-1.0, 1.0})
@@ -172,6 +224,7 @@ void AHurlingPitch::BeginPlay()
 				const double Y = Side * (StandFrontY + Depth);
 				Box(Concrete, FVector(X, Y, Height * 0.5), FVector(2260, 166, Height));
 				Box(Seats, FVector(X, Y, Height + 12), FVector(2180, 71, 24));
+				FillRow(FVector(X, Y, Height - 14), FVector::ForwardVector, -90 * Side);
 			}
 			for (int32 Bay = 0; Bay < 4; ++Bay)
 			{
@@ -179,6 +232,7 @@ void AHurlingPitch::BeginPlay()
 				const double Y = (Bay - 1.5) * 2350;
 				Box(Concrete, FVector(X, Y, Height * 0.5), FVector(166, 2210, Height));
 				Box(Seats, FVector(X, Y, Height + 12), FVector(71, 2130, 24));
+				FillRow(FVector(X, Y, Height - 14), FVector::RightVector, Side > 0 ? 180 : 0);
 			}
 		}
 
@@ -205,4 +259,5 @@ void AHurlingPitch::BeginPlay()
 	Sign->SetTextRenderColor(FColor(255, 226, 172));
 	Sign->SetWorldSize(105);
 	Sign->RegisterComponent();
+	CrowdAudio->Play();
 }

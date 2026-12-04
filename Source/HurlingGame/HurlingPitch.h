@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "HurlingPitch.generated.h"
 
+class UAudioComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
 class UStaticMesh;
@@ -18,11 +19,24 @@ public:
 
 private:
 	virtual void BeginPlay() override;
-	UInstancedStaticMeshComponent& MakeBatch(FName Name, FColor Colour, bool bBlocksPlay = false);
+	UInstancedStaticMeshComponent& MakeBatch(FName Name, FColor Colour, bool bBlocksPlay = false,
+		UStaticMesh* Shape = nullptr, UMaterialInterface* Material = nullptr);
 
 	UPROPERTY()
 	TObjectPtr<UStaticMesh> Cube;
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> BaseMaterial;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> TurfMaterial;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> CrowdMaterial;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMesh> SpectatorMesh;
+
+	UPROPERTY()
+	TObjectPtr<UAudioComponent> CrowdAudio;
 };

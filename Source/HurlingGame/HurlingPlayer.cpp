@@ -8,10 +8,13 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/PackageName.h"
 #include "HurlingGame.h"
 #include "HurlingPracticeMode.h"
 #include "HurlingSliotar.h"
 #include "HurlingVisuals.h"
+#include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -95,27 +98,33 @@ AHurlingPlayer::AHurlingPlayer()
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-	BaseMaterial = HurlingVisuals::FindTintMaterial();
-	Torso = MakeMesh(TEXT("Jersey"), Sphere.Object);
-	Shorts = MakeMesh(TEXT("Shorts"), Sphere.Object);
+	const auto Shape = [](const TCHAR* Name) { return HurlingVisuals::Find<UStaticMesh>(TEXT("Meshes"), Name); };
+	BaseMaterial = HurlingVisuals::Find<UMaterialInterface>(TEXT("Materials"), TEXT("M_Kit"));
+	FootstepSound = HurlingVisuals::Find<USoundBase>(TEXT("Audio"), TEXT("SW_GrassStep"));
+	Torso = MakeMesh(TEXT("Jersey"), Shape(TEXT("SM_Jersey")));
+	Shorts = MakeMesh(TEXT("Shorts"), Shape(TEXT("SM_Shorts")));
 	Neck = MakeMesh(TEXT("Neck"), Cylinder.Object);
-	Head = MakeMesh(TEXT("Head"), Sphere.Object);
-	Helmet = MakeMesh(TEXT("Helmet"), Sphere.Object);
-	FaceGuard = MakeMesh(TEXT("FaceGuard"), Cylinder.Object);
+	Head = MakeMesh(TEXT("Head"), Shape(TEXT("SM_Head")));
+	Helmet = MakeMesh(TEXT("Helmet"), Shape(TEXT("SM_Helmet")));
+	FaceGuard = MakeMesh(TEXT("FaceGuard"), Shape(TEXT("SM_Grille")));
 	Shaft = MakeMesh(TEXT("AshShaft"), Cylinder.Object);
-	Blade = MakeMesh(TEXT("HurleyBlade"), Sphere.Object);
+	Blade = MakeMesh(TEXT("HurleyBlade"), Shape(TEXT("SM_Blade")));
 	Grip = MakeMesh(TEXT("GripTape"), Cylinder.Object);
 
+	UStaticMesh* SleeveShape = Shape(TEXT("SM_Sleeve"));
+	UStaticMesh* LimbShape = Shape(TEXT("SM_Limb"));
+	UStaticMesh* SockShape = Shape(TEXT("SM_Sock"));
+	UStaticMesh* BootShape = Shape(TEXT("SM_Boot"));
 	for (int32 Index = 0; Index < 2; ++Index)
 	{
 		const FString Side = Index == 0 ? TEXT("Left") : TEXT("Right");
 		Limbs[Index] = {
-			MakeMesh(*(Side + TEXT("Sleeve")), Sphere.Object),
-			MakeMesh(*(Side + TEXT("Forearm")), Sphere.Object),
+			MakeMesh(*(Side + TEXT("Sleeve")), SleeveShape),
+			MakeMesh(*(Side + TEXT("Forearm")), LimbShape),
 			MakeMesh(*(Side + TEXT("Hand")), Sphere.Object),
-			MakeMesh(*(Side + TEXT("Thigh")), Sphere.Object),
-			MakeMesh(*(Side + TEXT("Sock")), Cylinder.Object),
-			MakeMesh(*(Side + TEXT("Boot")), Sphere.Object)
+			MakeMesh(*(Side + TEXT("Thigh")), LimbShape),
+			MakeMesh(*(Side + TEXT("Sock")), SockShape),
+			MakeMesh(*(Side + TEXT("Boot")), BootShape)
 		};
 	}
 }
@@ -134,33 +143,74 @@ void AHurlingPlayer::TintPlayer()
 {
 	if (!BaseMaterial)
 	{
-		UE_LOG(LogHurlingGame, Error, TEXT("The player rig's engine shape material could not be loaded."));
+		UE_LOG(LogHurlingGame, Error, TEXT("The Ashfield player kit material could not be loaded."));
 		return;
 	}
-	auto* Jersey = HurlingVisuals::Tint(BaseMaterial, this, FColor(29, 163, 138));
-	auto* Navy = HurlingVisuals::Tint(BaseMaterial, this, FColor(27, 44, 58));
-	auto* Skin = HurlingVisuals::Tint(BaseMaterial, this, FColor(185, 125, 82));
-	auto* Gold = HurlingVisuals::Tint(BaseMaterial, this, FColor(248, 176, 56));
-	auto* Ash = HurlingVisuals::Tint(BaseMaterial, this, FColor(205, 161, 98));
-	auto* Linen = HurlingVisuals::Tint(BaseMaterial, this, FColor(229, 239, 230));
+	auto* Jersey = HurlingVisuals::Tint(BaseMaterial, this, FColor(33, 99, 123));
+	auto* Navy = HurlingVisuals::Tint(BaseMaterial, this, FColor(25, 34, 49));
+	auto* Skin = HurlingVisuals::Tint(BaseMaterial, this, FColor(189, 130, 107));
+	auto* Gold = HurlingVisuals::Tint(BaseMaterial, this, FColor(242, 170, 39));
+	auto* Ash = HurlingVisuals::Tint(BaseMaterial, this, FColor(192, 149, 93));
+	auto* Linen = HurlingVisuals::Tint(BaseMaterial, this, FColor(227, 233, 223));
+	auto* Iris = HurlingVisuals::Tint(BaseMaterial, this, FColor(76, 58, 48));
+	auto* Hair = HurlingVisuals::Tint(BaseMaterial, this, FColor(50, 37, 32));
+	auto* Steel = HurlingVisuals::Tint(BaseMaterial, this, FColor(82, 91, 94));
+	Steel->SetScalarParameterValue(TEXT("Metallic"), .54f);
+	Steel->SetScalarParameterValue(TEXT("Roughness"), .44f);
 
-	Torso->SetMaterial(0, Jersey);
-	Shorts->SetMaterial(0, Navy);
+	UMaterialInterface* Face = Skin;
+	if (FPackageName::DoesPackageExist(TEXT("/Game/Ashfield/LocalLikeness/M_LocalFace")))
+	{
+		if (UMaterialInterface* Local = LoadObject<UMaterialInterface>(nullptr,
+			TEXT("/Game/Ashfield/LocalLikeness/M_LocalFace.M_LocalFace")))
+		{
+			Face = Local;
+			if (FPackageName::DoesPackageExist(TEXT("/Game/Ashfield/LocalLikeness/SM_LocalHead")))
+			{
+				if (UStaticMesh* LocalHead = LoadObject<UStaticMesh>(nullptr,
+					TEXT("/Game/Ashfield/LocalLikeness/SM_LocalHead.SM_LocalHead")))
+				{
+					Head->SetStaticMesh(LocalHead);
+				}
+				else
+				{
+					UE_LOG(LogHurlingGame, Warning, TEXT("The optional local sculpt could not be loaded."));
+				}
+			}
+		}
+		else
+		{
+			UE_LOG(LogHurlingGame, Warning, TEXT("The optional local likeness material could not be loaded."));
+		}
+	}
+
+	Torso->SetMaterialByName(TEXT("Jersey"), Jersey);
+	Torso->SetMaterialByName(TEXT("JerseyTrim"), Gold);
+	Shorts->SetMaterialByName(TEXT("Shorts"), Navy);
 	Neck->SetMaterial(0, Skin);
-	Head->SetMaterial(0, Skin);
-	Helmet->SetMaterial(0, Gold);
-	FaceGuard->SetMaterial(0, Navy);
+	Head->SetMaterialByName(TEXT("Skin"), Skin);
+	Head->SetMaterialByName(TEXT("Face"), Face);
+	Head->SetMaterialByName(TEXT("Eye"), Linen);
+	Head->SetMaterialByName(TEXT("Iris"), Iris);
+	Head->SetMaterialByName(TEXT("Pupil"), Navy);
+	Head->SetMaterialByName(TEXT("Hair"), Hair);
+	Helmet->SetMaterialByName(TEXT("Helmet"), Gold);
+	Helmet->SetMaterialByName(TEXT("HelmetTrim"), Navy);
+	FaceGuard->SetMaterialByName(TEXT("Steel"), Steel);
 	Shaft->SetMaterial(0, Ash);
 	Blade->SetMaterial(0, Ash);
 	Grip->SetMaterial(0, Navy);
 	for (const FLimbMeshes& Side : Limbs)
 	{
-		Side.UpperArm->SetMaterial(0, Jersey);
+		Side.UpperArm->SetMaterialByName(TEXT("Jersey"), Jersey);
+		Side.UpperArm->SetMaterialByName(TEXT("JerseyTrim"), Gold);
 		Side.Forearm->SetMaterial(0, Skin);
 		Side.Hand->SetMaterial(0, Skin);
 		Side.Thigh->SetMaterial(0, Skin);
-		Side.Shin->SetMaterial(0, Linen);
-		Side.Boot->SetMaterial(0, Navy);
+		Side.Shin->SetMaterialByName(TEXT("Sock"), Linen);
+		Side.Shin->SetMaterialByName(TEXT("Jersey"), Jersey);
+		Side.Boot->SetMaterialByName(TEXT("Boot"), Navy);
+		Side.Boot->SetMaterialByName(TEXT("BootSole"), Linen);
 	}
 }
 
@@ -444,7 +494,14 @@ void AHurlingPlayer::UpdatePose(float DeltaSeconds)
 	const double HalfStride = FMath::Lerp(18.0, 48.0, RunBlend) + 10 * SprintBlend;
 	const double StanceFraction = FMath::Lerp(0.61, 0.40, RunBlend) - 0.07 * SprintBlend;
 	// Match the backward travel of the stance foot to the ground speed.
+	const double PreviousPhase = GaitPhase;
 	GaitPhase = FMath::Fmod(GaitPhase + DeltaSeconds * Speed * StanceFraction / (2 * HalfStride), 1.0);
+	if (FootstepSound && Speed > 75.f && GetCharacterMovement()->IsMovingOnGround()
+		&& (GaitPhase < PreviousPhase || (PreviousPhase < 0.5 && GaitPhase >= 0.5)))
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, FootstepSound, GetActorLocation(),
+			FMath::Lerp(.25f, .52f, RunBlend), GaitPhase < PreviousPhase ? .96f : 1.04f);
+	}
 	const double StepAngle = GaitPhase * UE_TWO_PI;
 
 	const double Bob = GaitBlend * FMath::Abs(FMath::Sin(StepAngle)) * FMath::Lerp(1.7, 4.5, RunBlend);
@@ -457,10 +514,11 @@ void AHurlingPlayer::UpdatePose(float DeltaSeconds)
 	Shorts->SetRelativeScale3D(FVector(0.29, 0.37, 0.24));
 	Segment(Neck, Chest + FVector(0, 0, 3), Chest + FVector(2, 0, 16), 10);
 	Head->SetRelativeLocation(Chest + FVector(2, 0, 21));
-	Head->SetRelativeScale3D(FVector(0.205, 0.20, 0.272));
+	Head->SetRelativeScale3D(FVector(0.205, 0.188, 0.253));
 	Helmet->SetRelativeLocation(Chest + FVector(1, 0, 29));
-	Helmet->SetRelativeScale3D(FVector(0.255, 0.245, 0.21));
-	Segment(FaceGuard, Chest + FVector(13, -9, 17), Chest + FVector(13, 9, 17), 3);
+	Helmet->SetRelativeScale3D(FVector(0.225, 0.21, 0.142));
+	FaceGuard->SetRelativeLocation(Chest + FVector(0, 0, 21));
+	FaceGuard->SetRelativeScale3D(FVector(0.213, 0.211, 0.195));
 
 	FVector LeftHand = FVector(43, -9, 101 + Bob) + FVector(-19, -16, -9) * SoloArc();
 	if (Sliotar && !Sliotar->IsInPossession())

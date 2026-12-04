@@ -23,6 +23,7 @@ namespace HurlingPractice
 	inline constexpr double GateRadius = 150.0;
 	inline const FVector PassGates[] = {{StartX + 650, -1050, 0}, {StartX + 650, 1050, 0}};
 	inline const FName GroundTag(TEXT("PracticeGround"));
+	inline const FName PostTag(TEXT("AshfieldPosts"));
 
 	enum class EResult : uint8
 	{

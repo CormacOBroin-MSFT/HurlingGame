@@ -6,6 +6,7 @@
 
 class AHurlingSliotar;
 class UMaterialInterface;
+class USoundBase;
 class USpringArmComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
@@ -72,6 +73,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> BaseMaterial;
+
+	UPROPERTY()
+	TObjectPtr<USoundBase> FootstepSound;
 
 	// All visual mesh pointers reference default subobjects owned by the character.
 	UStaticMeshComponent* Torso;

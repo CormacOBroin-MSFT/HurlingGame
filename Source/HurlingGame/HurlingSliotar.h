@@ -6,6 +6,7 @@
 #include "HurlingSliotar.generated.h"
 
 class UMaterialInterface;
+class USoundBase;
 class UStaticMeshComponent;
 
 enum class ESliotarState : uint8
@@ -48,10 +49,23 @@ private:
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> BaseMaterial;
 
+	UPROPERTY()
+	TObjectPtr<USoundBase> HurleySound;
+
+	UPROPERTY()
+	TObjectPtr<USoundBase> BounceSound;
+
+	UPROPERTY()
+	TObjectPtr<USoundBase> PostSound;
+
+	UPROPERTY()
+	TObjectPtr<USoundBase> ScoreSound;
+
 	ESliotarState State = ESliotarState::Carried;
 	HurlingPractice::FShot LastShot;
 	HurlingPractice::FPass LastPass;
 	FVector ShotOrigin = FVector::ZeroVector;
 	FVector PreviousBallLocation = FVector::ZeroVector;
 	double BestRange = 0.0;
+	double LastImpactAudio = -1.0;
 };

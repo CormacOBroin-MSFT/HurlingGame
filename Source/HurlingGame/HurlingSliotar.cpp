@@ -5,7 +5,9 @@
 #include "Engine/World.h"
 #include "HurlingGame.h"
 #include "HurlingVisuals.h"
+#include "Kismet/GameplayStatics.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
+#include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 
 AHurlingSliotar::AHurlingSliotar()
@@ -18,6 +20,10 @@ AHurlingSliotar::AHurlingSliotar()
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	Mesh->SetStaticMesh(Sphere.Object);
 	BaseMaterial = HurlingVisuals::FindTintMaterial();
+	HurleySound = HurlingVisuals::Find<USoundBase>(TEXT("Audio"), TEXT("SW_Hurley"));
+	BounceSound = HurlingVisuals::Find<USoundBase>(TEXT("Audio"), TEXT("SW_Bounce"));
+	PostSound = HurlingVisuals::Find<USoundBase>(TEXT("Audio"), TEXT("SW_Post"));
+	ScoreSound = HurlingVisuals::Find<USoundBase>(TEXT("Audio"), TEXT("SW_ScoreCrowd"));
 	Mesh->SetRelativeScale3D(FVector(2 * HurlingPractice::BallRadius / 100.0));
 	Mesh->SetCollisionProfileName(TEXT("PhysicsActor"));
 	Mesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
@@ -66,6 +72,10 @@ void AHurlingSliotar::CarryAt(const FVector& Position)
 void AHurlingSliotar::MoveWithPlayer(const FVector& Position, bool bSolo)
 {
 	check(IsInPossession());
+	if (bSolo && State == ESliotarState::Carried && HurleySound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, HurleySound, Position, .32f, 1.26f);
+	}
 	State = bSolo ? ESliotarState::Solo : ESliotarState::Carried;
 	SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
 }
@@ -85,6 +95,10 @@ void AHurlingSliotar::Pass(const FVector& Velocity)
 	++LastPass.Attempts;
 	LastPass.bLanded = false;
 	LastPass.LandedGate = INDEX_NONE;
+	if (HurleySound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, HurleySound, GetActorLocation(), .64f, 1.03f);
+	}
 	Launch(ESliotarState::Pass, Velocity);
 }
 
@@ -96,6 +110,10 @@ void AHurlingSliotar::Strike(const FVector& Velocity, float Power)
 	LastShot.Number = Number;
 	LastShot.SpeedMetresPerSecond = Velocity.Size() / 100.0;
 	LastShot.Power = Power;
+	if (HurleySound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, HurleySound, ShotOrigin, FMath::Lerp(.83f, 1.f, Power), .98f);
+	}
 	Launch(ESliotarState::Shot, Velocity);
 }
 
@@ -104,6 +122,10 @@ void AHurlingSliotar::TrackCrossing(const FVector& Current)
 	if (LastShot.Result == HurlingPractice::EResult::Unresolved)
 	{
 		LastShot.Result = HurlingPractice::CrossedPosts(PreviousBallLocation, Current);
+		if (ScoreSound && (LastShot.Result == HurlingPractice::EResult::Goal || LastShot.Result == HurlingPractice::EResult::Point))
+		{
+			UGameplayStatics::PlaySound2D(this, ScoreSound, LastShot.Result == HurlingPractice::EResult::Goal ? .56f : .45f);
+		}
 	}
 	PreviousBallLocation = Current;
 }
@@ -127,10 +149,25 @@ void AHurlingSliotar::Tick(float DeltaSeconds)
 }
 
 void AHurlingSliotar::OnBallHit(UPrimitiveComponent*, AActor*, UPrimitiveComponent* OtherComponent,
-	FVector, const FHitResult& Hit)
+	FVector NormalImpulse, const FHitResult& Hit)
 {
 	using namespace HurlingPractice;
-	if (!OtherComponent || !OtherComponent->ComponentHasTag(GroundTag))
+	if (!OtherComponent)
+	{
+		return;
+	}
+	const bool bGround = OtherComponent->ComponentHasTag(GroundTag);
+	const bool bPosts = OtherComponent->ComponentHasTag(PostTag);
+	USoundBase* Impact = bPosts ? PostSound.Get() : bGround ? BounceSound.Get() : nullptr;
+	const double Strength = NormalImpulse.Size();
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Impact && Strength > 10.0 && Now - LastImpactAudio > .10)
+	{
+		LastImpactAudio = Now;
+		const float Volume = static_cast<float>(FMath::Clamp(Strength / 105.0, .22, bPosts ? .85 : .63));
+		UGameplayStatics::PlaySoundAtLocation(this, Impact, Hit.ImpactPoint, Volume);
+	}
+	if (!bGround)
 	{
 		return;
 	}

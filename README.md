@@ -16,7 +16,7 @@ Open `HurlingGame.uproject` in Unreal Editor after building. To regenerate VS Co
 
 ## Playtest: Ashfield Pass & Finish
 
-Press **Play** in Unreal Editor. The editor map is empty by design: C++ assembles the field, stands, posts, player and sliotar as play starts. The geometry and procedural poses use Unreal's built-in shapes; there are no project binary assets to download.
+Press **Play** in Unreal Editor. The editor map is empty by design: C++ assembles the field, stands, posts, player and sliotar as play starts. The meshes, turf, and sounds under `Content\Ashfield` are tracked with the project. Blender is not required to play.
 
 The camera is side-on and the right-hand goal is your shooting target. Move and aim in screen directions, using either the left stick or WASD. The last direction you moved is still your aim when you stop.
 
@@ -37,3 +37,11 @@ A light push on the left stick walks; pushing it farther builds to a run. Squeez
 3. Walk slowly with a shallow stick tilt, then sprint, solo, and cut across the pitch. Check whether slow adjustments are precise and sprint cuts have weight without feeling delayed. You keep possession through the solo and can pass or shoot without waiting for a timing window.
 
 This is the single-player practice slice, not a match. Teams, AI, official rules and multiplayer are outside this milestone.
+
+## Presentation assets
+
+- The kit, helmet, hurley blade, spectators, and foley are authored by `Tools\BakeAshfield.py` in Blender. `Tools\ImportAshfield.py` imports the bake and builds its Unreal materials.
+- The head geometry is adapted from [MakeHuman's bundled CC0 base mesh](https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data/3dobjs/base.obj). The turf uses [ambientCG Grass 001](https://ambientcg.com/view?id=Grass%20001) (CC0).
+- A local portrait may be sculpted and baked with `--reference` and imported by setting `ASHFIELD_PRIVATE_FACE` to its generated `T_Portrait.png`. The bake also saves an editable Blender studio in its `Private` folder. Keep the reference JSON and bake under `Saved`. The imported `Content\Ashfield\LocalLikeness` directory is ignored by Git; the shared build uses a generic face when it is absent.
+
+To reimport, set `ASHFIELD_BAKE` to the export directory and `ASHFIELD_TURF` to the extracted Grass 001 1K JPG directory. Use a separate editor project for the import so the running game is not holding the destination assets open. Run `UnrealEditor-Cmd.exe` with that project path, `-run=pythonscript`, `-script=<absolute path to Tools\ImportAshfield.py>`, `-EnablePlugins=PythonScriptPlugin -Unattended -NullRHI -AllowCommandletAudio`, and `"-ini:Engine:[/Script/Engine.AudioSettings]:DefaultAudioCompressionType=PCM"`.
