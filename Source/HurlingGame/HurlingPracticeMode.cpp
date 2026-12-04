@@ -1,7 +1,6 @@
 #include "HurlingPracticeMode.h"
 
 #include "Engine/World.h"
-#include "GameFramework/Controller.h"
 #include "GameFramework/PlayerStart.h"
 #include "HurlingGame.h"
 #include "HurlingHUD.h"
@@ -35,8 +34,4 @@ void AHurlingPracticeMode::InitGame(const FString& MapName, const FString& Optio
 void AHurlingPracticeMode::RestartPlayer(AController* NewPlayer)
 {
 	RestartPlayerAtTransform(NewPlayer, HurlingPractice::StartTransform());
-	if (NewPlayer && NewPlayer->GetPawn())
-	{
-		NewPlayer->SetControlRotation(FRotator(HurlingPractice::ViewPitch, 0, 0));
-	}
 }

@@ -14,20 +14,24 @@ With Unreal Editor closed, run from the repository root in PowerShell:
 
 Open `HurlingGame.uproject` in Unreal Editor after building. To regenerate VS Code project files, use **Tools > Refresh Visual Studio Code Project** in the editor.
 
-## Playtest: Ashfield
+## Playtest: Ashfield Pass & Finish
 
 Press **Play** in Unreal Editor. The editor map is empty by design: C++ assembles the field, stands, posts, player and sliotar as play starts. The geometry and procedural poses use Unreal's built-in shapes; there are no project binary assets to download.
 
-| Input | Action |
-|---|---|
-| **WASD**, **Shift** | Run, or hold Shift to sprint |
-| **Mouse** | Turn and aim; look up or down for a higher or lower strike |
-| **Space** | Pop the sliotar with the hurley. Keep pace with it to recover the solo |
-| **Left click** | Strike directly, or click while the solo meter is green for more pace |
-| **E**, **R** | Scoop a loose sliotar nearby, or reset player and ball to the mark |
+The camera is side-on and the right-hand goal is your shooting target. Move and aim in screen directions, using either the left stick or WASD. The last direction you moved is still your aim when you stop.
 
-1. Shoot from the mark, then reset and try a timed solo strike. Look for the pop, swing and follow-through. The shot panel reports launch speed and first-bounce distance; a first-flight shot between the posts counts as a goal below the bar or a point above.
-2. Try a solo while running, then try changing direction to drop it. Follow the gold marker and scoop the loose ball, or press **R** to repeat. Reset preserves shot count and best distance until you leave play.
-3. Give feedback on camera comfort, whether the timing window feels fair, how clearly the hurley contacts the ball, and whether the two strike speeds and bounces feel distinct.
+| Action | Keyboard | Xbox-style controller |
+|---|---|---|
+| Move and aim | WASD | Left stick |
+| Sprint | Shift | RT |
+| Solo on the run | Space | RB |
+| Pass | J | A |
+| Shoot | K (tap, or hold and release) | B (tap, or hold and release) |
+| Scoop from slightly farther away | E | X |
+| Reset to the mark | R | View |
+
+1. Aim up or down toward a blue gate and pass. The highlighted gate is the one the pass will be assisted toward. A first bounce inside the ring counts; a pass into space is unassisted. Run onto the loose sliotar to collect it, or reset.
+2. From the mark, tap shoot for a low strike. Reset and hold then release to send a faster, higher ball. Between the posts, below the bar is a goal and above is a point. The shot panel records the first-bounce distance; resets preserve your session's results.
+3. Sprint, solo, and turn while the ball is in the air. You keep possession, and you can pass or shoot without waiting for a timing window. Give feedback on steering and camera tracking, whether passes go where you expect, and whether the shot power is easy to judge.
 
 This is the single-player practice slice, not a match. Teams, AI, official rules and multiplayer are outside this milestone.

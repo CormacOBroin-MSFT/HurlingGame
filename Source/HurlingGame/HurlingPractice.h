@@ -11,13 +11,17 @@ namespace HurlingPractice
 	inline constexpr double CrossbarHeight = 250.0;
 	inline constexpr double BallRadius = 9.0;
 	inline constexpr double CapsuleHalfHeight = 91.0;
-	inline constexpr double ViewPitch = -9.0;
+	inline constexpr double BroadcastPitch = -43.0;
+	inline constexpr double BroadcastYaw = -90.0;
+	inline const FVector ScreenUp(0, -1, 0);
+	inline const FVector ScreenRight(1, 0, 0);
+	inline constexpr double StartX = GoalLine - 2400.0;
 	inline constexpr double StandFrontX = GoalLine + 850.0;
 	inline constexpr double StandFrontY = Touchline + 850.0;
-	inline constexpr float SoloWindowOpen = 0.21f;
-	inline constexpr float SoloWindowClose = 0.45f;
-	inline constexpr float SoloCatchTime = 0.66f;
-	inline constexpr float SoloEndTime = 0.79f;
+	inline constexpr float SoloDuration = 0.54f;
+	inline constexpr float ChargeDuration = 0.65f;
+	inline constexpr double GateRadius = 150.0;
+	inline const FVector PassGates[] = {{StartX + 650, -1050, 0}, {StartX + 650, 1050, 0}};
 	inline const FName GroundTag(TEXT("PracticeGround"));
 
 	enum class EResult : uint8
@@ -31,18 +35,53 @@ namespace HurlingPractice
 		int32 Number = 0;
 		double SpeedMetresPerSecond = 0.0;
 		double RangeMetres = 0.0;
-		bool bTimed = false;
+		float Power = 0.f;
+		bool bLanded = false;
+	};
+
+	struct FPass
+	{
+		int32 Attempts = 0;
+		int32 OnTarget = 0;
+		int32 LandedGate = INDEX_NONE;
 		bool bLanded = false;
 	};
 
 	inline FTransform StartTransform()
 	{
-		return FTransform(FVector(GoalLine - 2400.0, 0.0, CapsuleHalfHeight + 2.0));
+		return FTransform(FVector(StartX, 0.0, CapsuleHalfHeight + 2.0));
 	}
 
-	inline bool IsTimedSolo(float Age)
+	inline int32 FindPassGate(const FVector& Origin, const FVector& Direction)
 	{
-		return Age >= SoloWindowOpen && Age <= SoloWindowClose;
+		int32 BestGate = INDEX_NONE;
+		double BestAlignment = 0.74; // About 42 degrees of directional assistance.
+		for (int32 Gate = 0; Gate < UE_ARRAY_COUNT(PassGates); ++Gate)
+		{
+			const FVector Delta = PassGates[Gate] - Origin;
+			const double Distance = Delta.Size2D();
+			if (Distance > GateRadius && Distance <= 2500.0)
+			{
+				const double Alignment = FVector::DotProduct(Direction, Delta.GetSafeNormal2D());
+				if (Alignment > BestAlignment)
+				{
+					BestAlignment = Alignment;
+					BestGate = Gate;
+				}
+			}
+		}
+		return BestGate;
+	}
+
+	inline FVector AimAtPosts(const FVector& Origin, const FVector& Direction)
+	{
+		const FVector ToCentre = (FVector(GoalLine, 0, 0) - Origin).GetSafeNormal2D();
+		if (Origin.X >= GoalLine || FVector::DotProduct(ToCentre, Direction) < 0.86)
+		{
+			return Direction;
+		}
+		const double Side = FMath::Clamp(FVector::CrossProduct(ToCentre, Direction).Z * 2.0, -1.0, 1.0);
+		return (FVector(GoalLine, Side * PostOffset * 0.65, 0) - Origin).GetSafeNormal2D();
 	}
 
 	inline EResult CrossedPosts(const FVector& Previous, const FVector& Current)

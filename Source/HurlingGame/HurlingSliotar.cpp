@@ -50,7 +50,7 @@ void AHurlingSliotar::BeginPlay()
 
 void AHurlingSliotar::CarryAt(const FVector& Position)
 {
-	if (State != ESliotarState::Carried)
+	if (!IsInPossession())
 	{
 		if (State == ESliotarState::Shot && LastShot.Result == HurlingPractice::EResult::Unresolved)
 		{
@@ -60,6 +60,13 @@ void AHurlingSliotar::CarryAt(const FVector& Position)
 		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		State = ESliotarState::Carried;
 	}
+	MoveWithPlayer(Position, false);
+}
+
+void AHurlingSliotar::MoveWithPlayer(const FVector& Position, bool bSolo)
+{
+	check(IsInPossession());
+	State = bSolo ? ESliotarState::Solo : ESliotarState::Carried;
 	SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
 }
 
@@ -73,33 +80,22 @@ void AHurlingSliotar::Launch(ESliotarState NextState, const FVector& Velocity)
 	Mesh->WakeAllRigidBodies();
 }
 
-void AHurlingSliotar::Pop(const FVector& Velocity)
+void AHurlingSliotar::Pass(const FVector& Velocity)
 {
-	SoloStartedAt = GetWorld()->GetTimeSeconds();
-	Launch(ESliotarState::Solo, Velocity);
+	++LastPass.Attempts;
+	LastPass.bLanded = false;
+	LastPass.LandedGate = INDEX_NONE;
+	Launch(ESliotarState::Pass, Velocity);
 }
 
-float AHurlingSliotar::GetSoloAge() const
-{
-	return State == ESliotarState::Solo ? static_cast<float>(GetWorld()->GetTimeSeconds() - SoloStartedAt) : 0.f;
-}
-
-void AHurlingSliotar::EndSolo()
-{
-	if (State == ESliotarState::Solo)
-	{
-		State = ESliotarState::Loose;
-	}
-}
-
-void AHurlingSliotar::Strike(const FVector& Velocity, bool bTimed)
+void AHurlingSliotar::Strike(const FVector& Velocity, float Power)
 {
 	ShotOrigin = PreviousBallLocation = GetActorLocation();
 	const int32 Number = LastShot.Number + 1;
 	LastShot = {};
 	LastShot.Number = Number;
 	LastShot.SpeedMetresPerSecond = Velocity.Size() / 100.0;
-	LastShot.bTimed = bTimed;
+	LastShot.Power = Power;
 	Launch(ESliotarState::Shot, Velocity);
 }
 
@@ -119,14 +115,14 @@ void AHurlingSliotar::Tick(float DeltaSeconds)
 	{
 		const FVector Current = GetActorLocation();
 		TrackCrossing(Current);
-		if (Current.Z < -150.0)
+		if (Current.Z < -150.0 && LastShot.Result == HurlingPractice::EResult::Unresolved)
 		{
-			if (LastShot.Result == HurlingPractice::EResult::Unresolved)
-			{
-				LastShot.Result = HurlingPractice::EResult::OutOfBounds;
-			}
-			State = ESliotarState::Loose;
+			LastShot.Result = HurlingPractice::EResult::OutOfBounds;
 		}
+	}
+	if ((State == ESliotarState::Shot || State == ESliotarState::Pass) && GetActorLocation().Z < -150.0)
+	{
+		State = ESliotarState::Loose;
 	}
 }
 
@@ -150,8 +146,18 @@ void AHurlingSliotar::OnBallHit(UPrimitiveComponent*, AActor*, UPrimitiveCompone
 		}
 		State = ESliotarState::Loose;
 	}
-	else
+	else if (State == ESliotarState::Pass)
 	{
-		EndSolo();
+		LastPass.bLanded = true;
+		for (int32 Gate = 0; Gate < UE_ARRAY_COUNT(PassGates); ++Gate)
+		{
+			if (FVector::DistSquared2D(Hit.ImpactPoint, PassGates[Gate]) <= FMath::Square(GateRadius))
+			{
+				LastPass.LandedGate = Gate;
+				++LastPass.OnTarget;
+				break;
+			}
+		}
+		State = ESliotarState::Loose;
 	}
 }

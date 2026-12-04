@@ -120,6 +120,20 @@ void AHurlingPitch::BeginPlay()
 	Box(Mark, FVector(MarkX, -72, 0.9), FVector(110, 9, 1));
 	Box(Mark, FVector(MarkX, 72, 0.9), FVector(110, 9, 1));
 
+	auto& Gates = MakeBatch(TEXT("PassGates"), FColor(85, 204, 235));
+	Gates.SetCastShadow(false);
+	constexpr int32 RingSegments = 16;
+	for (const FVector& Gate : PassGates)
+	{
+		for (int32 Segment = 0; Segment < RingSegments; ++Segment)
+		{
+			const double Angle = UE_TWO_PI * Segment / RingSegments;
+			const FVector Position = Gate + FVector(FMath::Cos(Angle) * GateRadius, FMath::Sin(Angle) * GateRadius, 1.5);
+			const FQuat Tangent(FVector::UpVector, Angle + UE_HALF_PI);
+			Gates.AddInstance(FTransform(Tangent, Position, FVector(0.52, 0.13, 0.02)));
+		}
+	}
+
 	auto& Posts = MakeBatch(TEXT("GoalPosts"), FColor(245, 241, 231), true);
 	auto& Wall = MakeBatch(TEXT("RetainingWalls"), FColor(33, 54, 60), true);
 	auto& Fascia = MakeBatch(TEXT("GoldTrim"), FColor(247, 179, 68));

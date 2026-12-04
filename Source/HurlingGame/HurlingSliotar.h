@@ -10,7 +10,7 @@ class UStaticMeshComponent;
 
 enum class ESliotarState : uint8
 {
-	Carried, Solo, Shot, Loose
+	Carried, Solo, Pass, Shot, Loose
 };
 
 UCLASS()
@@ -22,14 +22,15 @@ public:
 	AHurlingSliotar();
 
 	void CarryAt(const FVector& Position);
-	void Pop(const FVector& Velocity);
-	void Strike(const FVector& Velocity, bool bTimed);
-	void EndSolo();
+	void MoveWithPlayer(const FVector& Position, bool bSolo);
+	void Pass(const FVector& Velocity);
+	void Strike(const FVector& Velocity, float Power);
 
 	ESliotarState GetState() const { return State; }
+	bool IsInPossession() const { return State == ESliotarState::Carried || State == ESliotarState::Solo; }
 	const HurlingPractice::FShot& GetLastShot() const { return LastShot; }
+	const HurlingPractice::FPass& GetLastPass() const { return LastPass; }
 	double GetBestRange() const { return BestRange; }
-	float GetSoloAge() const;
 
 private:
 	virtual void BeginPlay() override;
@@ -49,8 +50,8 @@ private:
 
 	ESliotarState State = ESliotarState::Carried;
 	HurlingPractice::FShot LastShot;
+	HurlingPractice::FPass LastPass;
 	FVector ShotOrigin = FVector::ZeroVector;
 	FVector PreviousBallLocation = FVector::ZeroVector;
-	double SoloStartedAt = 0.0;
 	double BestRange = 0.0;
 };

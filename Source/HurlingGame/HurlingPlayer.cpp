@@ -7,7 +7,6 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
-#include "GameFramework/Controller.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "HurlingGame.h"
 #include "HurlingPracticeMode.h"
@@ -23,8 +22,8 @@ namespace
 	constexpr float ContactTime = 0.17f;
 	constexpr float FollowThroughTime = 0.33f;
 	constexpr float StrikeDuration = 0.58f;
-	constexpr double StrikeReach = 177.0;
 	constexpr double BladeReach = 76.0;
+	const FVector BaseCameraOffset(620, -100, -65);
 
 	FVector Planar(const FVector& Vector)
 	{
@@ -50,26 +49,29 @@ AHurlingPlayer::AHurlingPlayer()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	GetCapsuleComponent()->InitCapsuleSize(28.f, static_cast<float>(HurlingPractice::CapsuleHalfHeight));
-	bUseControllerRotationYaw = true;
-	GetCharacterMovement()->bOrientRotationToMovement = false;
-	GetCharacterMovement()->MaxWalkSpeed = RunSpeed;
-	GetCharacterMovement()->MaxAcceleration = 2400.f;
-	GetCharacterMovement()->BrakingDecelerationWalking = 2000.f;
+	bUseControllerRotationYaw = false;
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	Movement->bOrientRotationToMovement = true;
+	Movement->RotationRate = FRotator(0, 900, 0);
+	Movement->MaxWalkSpeed = RunSpeed;
+	Movement->MaxAcceleration = 3400.f;
+	Movement->BrakingDecelerationWalking = 2900.f;
+	Movement->GroundFriction = 9.f;
 
-	USpringArmComponent* Arm = CreateDefaultSubobject<USpringArmComponent>(TEXT("PracticeCameraArm"));
-	Arm->SetupAttachment(GetCapsuleComponent());
-	Arm->TargetArmLength = 480.f;
-	Arm->TargetOffset = FVector(0, 0, 49);
-	Arm->SocketOffset = FVector(0, 81, 24);
-	Arm->bUsePawnControlRotation = true;
-	Arm->bEnableCameraLag = true;
-	Arm->CameraLagSpeed = 12.f;
-	Arm->CameraLagMaxDistance = 70.f;
-	Arm->ProbeSize = 12.f;
+	BroadcastArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("BroadcastCameraArm"));
+	BroadcastArm->SetupAttachment(GetCapsuleComponent());
+	BroadcastArm->SetAbsolute(false, true, false);
+	BroadcastArm->SetRelativeRotation(FRotator(HurlingPractice::BroadcastPitch, HurlingPractice::BroadcastYaw, 0));
+	BroadcastArm->TargetArmLength = 3430.f;
+	BroadcastArm->TargetOffset = BaseCameraOffset;
+	BroadcastArm->bDoCollisionTest = false;
+	BroadcastArm->bEnableCameraLag = true;
+	BroadcastArm->CameraLagSpeed = 5.5f;
+	BroadcastArm->CameraLagMaxDistance = 380.f;
 
 	UCameraComponent* Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("PracticeCamera"));
-	Camera->SetupAttachment(Arm, USpringArmComponent::SocketName);
-	Camera->SetFieldOfView(76.f);
+	Camera->SetupAttachment(BroadcastArm, USpringArmComponent::SocketName);
+	Camera->SetFieldOfView(64.f);
 
 	VisualRoot = CreateDefaultSubobject<USceneComponent>(TEXT("ProceduralRig"));
 	VisualRoot->SetupAttachment(GetCapsuleComponent());
@@ -80,6 +82,7 @@ AHurlingPlayer::AHurlingPlayer()
 	BaseMaterial = HurlingVisuals::FindTintMaterial();
 	Torso = MakeMesh(TEXT("Jersey"), Sphere.Object);
 	Shorts = MakeMesh(TEXT("Shorts"), Sphere.Object);
+	Neck = MakeMesh(TEXT("Neck"), Cylinder.Object);
 	Head = MakeMesh(TEXT("Head"), Sphere.Object);
 	Helmet = MakeMesh(TEXT("Helmet"), Sphere.Object);
 	FaceGuard = MakeMesh(TEXT("FaceGuard"), Cylinder.Object);
@@ -127,6 +130,7 @@ void AHurlingPlayer::TintPlayer()
 
 	Torso->SetMaterial(0, Jersey);
 	Shorts->SetMaterial(0, Navy);
+	Neck->SetMaterial(0, Skin);
 	Head->SetMaterial(0, Skin);
 	Helmet->SetMaterial(0, Gold);
 	FaceGuard->SetMaterial(0, Navy);
@@ -165,22 +169,30 @@ void AHurlingPlayer::BeginPlay()
 void AHurlingPlayer::SetupPlayerInputComponent(UInputComponent* Input)
 {
 	Super::SetupPlayerInputComponent(Input);
-	Input->BindAxis(TEXT("RunForward"), this, &AHurlingPlayer::RunForward);
-	Input->BindAxis(TEXT("RunRight"), this, &AHurlingPlayer::RunRight);
-	Input->BindAxis(TEXT("AimYaw"), this, &AHurlingPlayer::AimYaw);
-	Input->BindAxis(TEXT("AimPitch"), this, &AHurlingPlayer::AimPitch);
+	Input->BindAxis(TEXT("MoveUp"), this, &AHurlingPlayer::MoveUp);
+	Input->BindAxis(TEXT("MoveRight"), this, &AHurlingPlayer::MoveRight);
 	Input->BindAction(TEXT("Sprint"), IE_Pressed, this, &AHurlingPlayer::StartSprint);
 	Input->BindAction(TEXT("Sprint"), IE_Released, this, &AHurlingPlayer::EndSprint);
 	Input->BindAction(TEXT("Solo"), IE_Pressed, this, &AHurlingPlayer::Solo);
-	Input->BindAction(TEXT("Strike"), IE_Pressed, this, &AHurlingPlayer::Strike);
+	Input->BindAction(TEXT("Pass"), IE_Pressed, this, &AHurlingPlayer::Pass);
+	Input->BindAction(TEXT("Shoot"), IE_Pressed, this, &AHurlingPlayer::BeginShot);
+	Input->BindAction(TEXT("Shoot"), IE_Released, this, &AHurlingPlayer::EndShot);
 	Input->BindAction(TEXT("Scoop"), IE_Pressed, this, &AHurlingPlayer::Scoop);
 	Input->BindAction(TEXT("ResetPractice"), IE_Pressed, this, &AHurlingPlayer::ResetPractice);
 }
 
-void AHurlingPlayer::RunForward(float Value) { AddMovementInput(GetActorForwardVector(), Value); }
-void AHurlingPlayer::RunRight(float Value) { AddMovementInput(GetActorRightVector(), Value); }
-void AHurlingPlayer::AimYaw(float Value) { AddControllerYawInput(Value * 0.85f); }
-void AHurlingPlayer::AimPitch(float Value) { AddControllerPitchInput(Value * 0.75f); }
+void AHurlingPlayer::MoveUp(float Value)
+{
+	MoveAxes.Y = Value;
+	AddMovementInput(HurlingPractice::ScreenUp, Value);
+}
+
+void AHurlingPlayer::MoveRight(float Value)
+{
+	MoveAxes.X = Value;
+	AddMovementInput(HurlingPractice::ScreenRight, Value);
+}
+
 void AHurlingPlayer::StartSprint() { GetCharacterMovement()->MaxWalkSpeed = SprintSpeed; }
 void AHurlingPlayer::EndSprint() { GetCharacterMovement()->MaxWalkSpeed = RunSpeed; }
 
@@ -192,83 +204,124 @@ void AHurlingPlayer::ShowCue(const TCHAR* Text)
 
 FVector AHurlingPlayer::CarryPosition() const
 {
-	return VisualRoot->GetComponentTransform().TransformPosition(CarryLocal);
+	const FVector Local = CarryLocal + FVector(53, 0, 86) * SoloArc();
+	return VisualRoot->GetComponentTransform().TransformPosition(Local);
 }
 
-bool AHurlingPlayer::WithinReach(double Radius) const
+double AHurlingPlayer::SoloArc() const
 {
-	return FVector::DistSquared(Sliotar->GetActorLocation(), GetActorLocation()) <= FMath::Square(Radius);
+	return SoloAnimationAge < HurlingPractice::SoloDuration
+		? FMath::Sin(UE_PI * SoloAnimationAge / HurlingPractice::SoloDuration) : 0.0;
+}
+
+bool AHurlingPlayer::CanSwing() const
+{
+	return Sliotar && Sliotar->IsInPossession() && StrikeAge >= StrikeDuration && QueuedSwing == ESwing::None;
+}
+
+int32 AHurlingPlayer::GetPassTarget() const
+{
+	return CanSwing() && !IsChargingShot()
+		? HurlingPractice::FindPassGate(Sliotar->GetActorLocation(), DriveDirection) : INDEX_NONE;
+}
+
+float AHurlingPlayer::GetShotPower() const
+{
+	return IsChargingShot()
+		? FMath::Clamp(static_cast<float>(GetWorld()->GetTimeSeconds() - *ShotStartedAt) / HurlingPractice::ChargeDuration, 0.f, 1.f)
+		: 0.f;
 }
 
 void AHurlingPlayer::Solo()
 {
-	if (!Sliotar || StrikeAge < StrikeDuration)
+	if (CanSwing() && !IsChargingShot() && Sliotar->GetState() == ESliotarState::Carried)
 	{
-		return;
-	}
-	if (Sliotar->GetState() == ESliotarState::Carried)
-	{
-		Sliotar->CarryAt(CarryPosition());
-		Sliotar->Pop(Planar(GetVelocity()) + GetActorForwardVector() * 85.0 + FVector(0, 0, 326));
 		SoloAnimationAge = 0.f;
+		Sliotar->MoveWithPlayer(CarryPosition(), true);
 		PracticeCue.Reset();
 	}
-	else if (Sliotar->GetState() == ESliotarState::Loose)
+}
+
+void AHurlingPlayer::Pass()
+{
+	if (CanSwing() && !IsChargingShot())
 	{
-		ShowCue(TEXT("Scoop the sliotar with E first."));
+		QueuedSwing = ESwing::Pass;
 	}
 }
 
-void AHurlingPlayer::Strike()
+void AHurlingPlayer::BeginShot()
 {
-	if (!Sliotar || StrikeAge < StrikeDuration)
+	if (CanSwing() && !IsChargingShot())
 	{
-		return;
+		ShotStartedAt = GetWorld()->GetTimeSeconds();
 	}
-	const ESliotarState State = Sliotar->GetState();
-	if (State != ESliotarState::Carried && !(State == ESliotarState::Solo && WithinReach(StrikeReach)))
-	{
-		ShowCue(TEXT("No sliotar in reach. Scoop it with E or reset with R."));
-		return;
-	}
-
-	bTimedStrike = State == ESliotarState::Solo && HurlingPractice::IsTimedSolo(Sliotar->GetSoloAge());
-	StrikeAge = 0.f;
-	bReleasePending = true;
-	PracticeCue.Reset();
 }
 
-void AHurlingPlayer::ReleaseStrike()
+void AHurlingPlayer::EndShot()
 {
-	const ESliotarState State = Sliotar->GetState();
-	if (State != ESliotarState::Carried && !(State == ESliotarState::Solo && WithinReach(StrikeReach)))
+	if (IsChargingShot())
 	{
-		ShowCue(TEXT("The swing missed. Stay with the sliotar after the solo."));
-		return;
+		ShotPower = GetShotPower();
+		ShotStartedAt.Reset();
+		if (CanSwing())
+		{
+			QueuedSwing = ESwing::Shot;
+		}
 	}
+}
 
-	const FRotator Aim = GetControlRotation();
-	const double Pitch = FMath::UnwindDegrees(Aim.Pitch);
-	const double Loft = FMath::Clamp(14.0 + (Pitch - HurlingPractice::ViewPitch) * 0.48, 5.0, 28.0);
-	const FVector Velocity = FRotator(Loft, Aim.Yaw, 0).Vector() * (bTimedStrike ? 3120.0 : 2260.0)
-		+ Planar(GetVelocity()) * 0.2;
-	Sliotar->Strike(Velocity, bTimedStrike);
-	ShowCue(bTimedStrike ? TEXT("Clean timing! Watch the flight.") : TEXT("Standard strike. Time a solo for more pace."));
+void AHurlingPlayer::PlayBall()
+{
+	using namespace HurlingPractice;
+	const FVector Origin = Sliotar->GetActorLocation();
+	if (Swing == ESwing::Pass)
+	{
+		const int32 Gate = FindPassGate(Origin, SwingDirection);
+		FVector Velocity = SwingDirection * 1390.0 + FVector(0, 0, 140);
+		if (Gate != INDEX_NONE)
+		{
+			const FVector Delta = PassGates[Gate] - Origin;
+			const double FlightTime = FMath::Clamp(Delta.Size2D() / 1700.0, 0.35, 1.45);
+			Velocity = Delta / FlightTime;
+			Velocity.Z += BallRadius / FlightTime - 0.5 * GetWorld()->GetGravityZ() * FlightTime;
+		}
+		Sliotar->Pass(Velocity);
+	}
+	else
+	{
+		const FVector Direction = AimAtPosts(Origin, SwingDirection);
+		const double Loft = FMath::DegreesToRadians(FMath::Lerp(14.0, 20.0, ShotPower));
+		const FVector Launch = Direction * FMath::Cos(Loft) + FVector::UpVector * FMath::Sin(Loft);
+		Sliotar->Strike(Launch * FMath::Lerp(2260.0, 3180.0, ShotPower), ShotPower);
+	}
+	SoloAnimationAge = 1.f;
+}
+
+bool AHurlingPlayer::TryCollect(double Reach, double Height)
+{
+	if (!Sliotar || Sliotar->GetState() != ESliotarState::Loose)
+	{
+		return false;
+	}
+	const FVector Ball = Sliotar->GetActorLocation();
+	if (FVector::DistSquared2D(Ball, GetActorLocation()) > FMath::Square(Reach)
+		|| Ball.Z < HurlingPractice::BallRadius * 0.5
+		|| Ball.Z > GetActorLocation().Z + Height)
+	{
+		return false;
+	}
+	Sliotar->CarryAt(CarryPosition());
+	ShowCue(TEXT("Sliotar recovered."));
+	return true;
 }
 
 void AHurlingPlayer::Scoop()
 {
-	if (!Sliotar || Sliotar->GetState() != ESliotarState::Loose)
+	if (Sliotar && Sliotar->GetState() == ESliotarState::Loose && !TryCollect(175.0, 55.0))
 	{
-		return;
+		ShowCue(TEXT("Get closer to scoop the sliotar."));
 	}
-	if (!WithinReach(220.0))
-	{
-		ShowCue(TEXT("Get within about two metres to scoop."));
-		return;
-	}
-	Sliotar->CarryAt(CarryPosition());
-	ShowCue(TEXT("Sliotar recovered."));
 }
 
 void AHurlingPlayer::ResetPractice()
@@ -285,16 +338,15 @@ void AHurlingPlayer::ResetPractice()
 		ShowCue(TEXT("Reset failed. Restart the practice session."));
 		return;
 	}
-	if (Controller)
-	{
-		Controller->SetControlRotation(FRotator(HurlingPractice::ViewPitch, 0, 0));
-	}
+	DriveDirection = HurlingPractice::ScreenRight;
+	ShotStartedAt.Reset();
+	QueuedSwing = Swing = ESwing::None;
 	bReleasePending = false;
 	StrikeAge = SoloAnimationAge = 1.f;
 	GaitBlend = SprintBlend = 0.f;
 	UpdatePose(0.f);
 	Sliotar->CarryAt(CarryPosition());
-	ShowCue(TEXT("Back on the mark. Try another shot."));
+	ShowCue(TEXT("Back on the mark."));
 }
 
 void AHurlingPlayer::Tick(float DeltaSeconds)
@@ -304,36 +356,52 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 	{
 		PracticeCue.Reset();
 	}
-	StrikeAge = FMath::Min(1.f, StrikeAge + DeltaSeconds);
+	const FVector Input = HurlingPractice::ScreenUp * MoveAxes.Y + HurlingPractice::ScreenRight * MoveAxes.X;
+	if (Input.SizeSquared() > FMath::Square(0.06))
+	{
+		DriveDirection = Input.GetSafeNormal2D();
+	}
+	if (QueuedSwing != ESwing::None)
+	{
+		Swing = QueuedSwing;
+		QueuedSwing = ESwing::None;
+		SwingDirection = DriveDirection;
+		StrikeAge = 0.f;
+		bReleasePending = true;
+		PracticeCue.Reset();
+	}
+	StrikeAge = FMath::Min(1.f, StrikeAge + DeltaSeconds * (Swing == ESwing::Pass ? 1.65f : 1.15f));
 	SoloAnimationAge = FMath::Min(1.f, SoloAnimationAge + DeltaSeconds);
 	UpdatePose(DeltaSeconds);
+	UpdateCamera();
 	if (!Sliotar)
 	{
 		return;
 	}
-	if (bReleasePending && StrikeAge >= ContactTime)
+	if (Sliotar->IsInPossession())
 	{
-		bReleasePending = false;
-		ReleaseStrike();
+		Sliotar->MoveWithPlayer(CarryPosition(), SoloAnimationAge < HurlingPractice::SoloDuration);
+		if (bReleasePending && StrikeAge >= ContactTime)
+		{
+			bReleasePending = false;
+			PlayBall();
+		}
 	}
+	else
+	{
+		TryCollect(90.0, 0.0);
+	}
+}
 
-	if (Sliotar->GetState() == ESliotarState::Carried)
+void AHurlingPlayer::UpdateCamera()
+{
+	FVector Lead = BaseCameraOffset;
+	if (Sliotar && !Sliotar->IsInPossession())
 	{
-		Sliotar->CarryAt(CarryPosition());
+		const FVector Offset = Planar(Sliotar->GetActorLocation() - GetActorLocation());
+		Lead += (Offset * 0.26).GetClampedToMaxSize(750.0);
 	}
-	else if (Sliotar->GetState() == ESliotarState::Solo && !bReleasePending)
-	{
-		const float Age = Sliotar->GetSoloAge();
-		if (Age >= HurlingPractice::SoloCatchTime && WithinReach(146.0))
-		{
-			Sliotar->CarryAt(CarryPosition());
-		}
-		else if (Age >= HurlingPractice::SoloEndTime)
-		{
-			Sliotar->EndSolo();
-			ShowCue(TEXT("Solo dropped. Run over and scoop with E."));
-		}
-	}
+	BroadcastArm->TargetOffset = Lead;
 }
 
 void AHurlingPlayer::UpdatePose(float DeltaSeconds)
@@ -357,17 +425,19 @@ void AHurlingPlayer::UpdatePose(float DeltaSeconds)
 	Torso->SetRelativeScale3D(FVector(0.30, 0.44, 0.52));
 	Shorts->SetRelativeLocation(Hips);
 	Shorts->SetRelativeScale3D(FVector(0.29, 0.37, 0.24));
+	Segment(Neck, Chest + FVector(0, 0, 3), Chest + FVector(2, 0, 16), 10);
 	Head->SetRelativeLocation(Chest + FVector(2, 0, 21));
 	Head->SetRelativeScale3D(FVector(0.205, 0.20, 0.272));
 	Helmet->SetRelativeLocation(Chest + FVector(1, 0, 29));
 	Helmet->SetRelativeScale3D(FVector(0.255, 0.245, 0.21));
 	Segment(FaceGuard, Chest + FVector(13, -9, 17), Chest + FVector(13, 9, 17), 3);
 
-	FVector LeftHand = FVector(43, 22, 101 + Bob);
-	if (Sliotar && Sliotar->GetState() != ESliotarState::Carried)
+	FVector LeftHand = FVector(43, -9, 101 + Bob) + FVector(-19, -16, -9) * SoloArc();
+	if (Sliotar && !Sliotar->IsInPossession())
 	{
 		LeftHand = FVector(22, -30, 97 + Bob) + GaitDirection * (17 * GaitBlend * FMath::Sin(GaitPhase));
 	}
+	CarryLocal = LeftHand + FVector(9, -3, 7);
 	FVector RightHand = FVector(18 + 7 * GaitBlend * FMath::Sin(GaitPhase), 29, 100 + Bob);
 	FVector HurleyDirection = FVector(0.81, 0.22, -0.5);
 	if (StrikeAge < StrikeDuration)
@@ -378,7 +448,7 @@ void AHurlingPlayer::UpdatePose(float DeltaSeconds)
 		const FVector FollowDirection(0.02, -0.82, 0.57);
 		if (bReleasePending && Sliotar)
 		{
-			const FVector Ball = VisualRoot->GetComponentTransform().InverseTransformPosition(Sliotar->GetActorLocation());
+			const FVector Ball = VisualRoot->GetComponentTransform().InverseTransformPosition(CarryPosition());
 			ContactDirection = FVector(0.925, -0.38, 0.0).GetSafeNormal();
 			ContactWrist = Ball - ContactDirection * BladeReach;
 		}
@@ -407,13 +477,13 @@ void AHurlingPlayer::UpdatePose(float DeltaSeconds)
 			HurleyDirection = FMath::Lerp(FollowDirection, HurleyDirection, Alpha);
 		}
 	}
-	else if (SoloAnimationAge < 0.58f)
+	else if (SoloAnimationAge < HurlingPractice::SoloDuration)
 	{
-		const double Tap = SoloAnimationAge < 0.12f ? Ease(SoloAnimationAge, 0.12) : 1.0 - Ease(SoloAnimationAge - 0.12, 0.46);
+		const double Tap = SoloAnimationAge < 0.12f ? Ease(SoloAnimationAge, 0.12)
+			: 1.0 - Ease(SoloAnimationAge - 0.12, HurlingPractice::SoloDuration - 0.12);
 		RightHand = FMath::Lerp(RightHand, FVector(-12, 45, 95), Tap);
 		HurleyDirection = FMath::Lerp(HurleyDirection, FVector(0.89, -0.23, 0.42), Tap);
 	}
-	CarryLocal = LeftHand + FVector(9, 3, 7);
 
 	for (int32 Index = 0; Index < 2; ++Index)
 	{

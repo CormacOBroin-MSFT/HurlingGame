@@ -34,7 +34,8 @@ void AHurlingHUD::DrawHUD()
 {
 	Super::DrawHUD();
 	const AHurlingPlayer* Player = Cast<AHurlingPlayer>(GetOwningPawn());
-	if (!Canvas || !Player)
+	APlayerController* Controller = GetOwningPlayerController();
+	if (!Canvas || !Player || !Controller)
 	{
 		return;
 	}
@@ -52,23 +53,22 @@ void AHurlingHUD::DrawHUD()
 		DrawRect(Ink, X, Y, W * S, H * S);
 		DrawRect(Accent, X, Y, 3.f * S, H * S);
 	};
+	const auto Project = [Controller, Width, Height](const FVector& World, FVector2D& Screen)
+	{
+		return Controller->ProjectWorldLocationToScreen(World, Screen, true)
+			&& Screen.X > 12 && Screen.X < Width - 12 && Screen.Y > 12 && Screen.Y < Height - 12;
+	};
 
-	Panel(Margin, Margin, 336, 102, Mint);
-	Text(TEXT("ASHFIELD  /  TRAINING GROUND"), Gold, Margin + 16 * S, Margin + 11 * S);
-	Text(TEXT("HURLING PRACTICE"), White, Margin + 16 * S, Margin + 33 * S, true);
-	Text(TEXT("Below the bar: goal. Above: point."), Quiet, Margin + 16 * S, Margin + 73 * S);
+	Panel(Margin, Margin, 331, 102, Mint);
+	Text(TEXT("ASHFIELD  /  BROADCAST DRILL"), Gold, Margin + 16 * S, Margin + 11 * S);
+	Text(TEXT("PASS & FINISH"), White, Margin + 16 * S, Margin + 33 * S, true);
 
-	constexpr float ControlsWidth = 563.f;
-	constexpr float StatusWidth = 402.f;
+	constexpr float ControlsWidth = 596.f;
+	constexpr float StatusWidth = 374.f;
 	const float ControlsY = Height - Margin - 67 * S;
 	Panel(Margin, ControlsY, ControlsWidth, 67, Mint);
-	Text(TEXT("WASD  Run    /    SHIFT  Sprint    /    MOUSE  Aim"), White, Margin + 16 * S, ControlsY + 10 * S);
-	Text(TEXT("SPACE  Solo    /    LEFT CLICK  Strike    /    E  Scoop    /    R  Reset"), Quiet, Margin + 16 * S, ControlsY + 38 * S);
-
-	const float AimX = Width * 0.5f;
-	const float AimY = Height * 0.5f;
-	DrawLine(AimX - 10 * S, AimY, AimX - 3 * S, AimY, White, 1.5f);
-	DrawLine(AimX + 3 * S, AimY, AimX + 10 * S, AimY, White, 1.5f);
+	Text(TEXT("WASD / Stick  Move     SHIFT / RT  Sprint     SPACE / RB  Solo"), White, Margin + 16 * S, ControlsY + 10 * S);
+	Text(TEXT("J / A  Pass     K / B  Shoot     E / X  Scoop     R / View  Reset"), Quiet, Margin + 16 * S, ControlsY + 38 * S);
 
 	const AHurlingSliotar* Ball = Player->GetSliotar();
 	if (!Ball)
@@ -77,19 +77,33 @@ void AHurlingHUD::DrawHUD()
 		return;
 	}
 
+	const ESliotarState State = Ball->GetState();
+	const auto& Pass = Ball->GetLastPass();
+	FString PassStatus = TEXT("Land a pass in either blue gate.");
+	if (Pass.Attempts > 0)
+	{
+		PassStatus = FString::Printf(TEXT("Passes on target: %d / %d"), Pass.OnTarget, Pass.Attempts);
+		if (Pass.bLanded)
+		{
+			PassStatus += Pass.LandedGate == INDEX_NONE ? TEXT("   /   missed")
+				: FString::Printf(TEXT("   /   gate %c"), TEXT('A') + Pass.LandedGate);
+		}
+	}
+	Text(PassStatus, Quiet, Margin + 16 * S, Margin + 73 * S);
+
 	const auto& Shot = Ball->GetLastShot();
-	const float ShotX = Width - Margin - 245 * S;
-	Panel(ShotX, Margin, 245, 121, Gold);
+	const float ShotX = Width - Margin - 253 * S;
+	Panel(ShotX, Margin, 253, 121, Gold);
 	const float LabelX = ShotX + 15 * S;
 	if (Shot.Number == 0)
 	{
 		Text(TEXT("SHOT LAB"), Gold, LabelX, Margin + 11 * S);
-		Text(TEXT("Take a shot"), White, LabelX, Margin + 34 * S, true);
-		Text(TEXT("Flight and first bounce appear here."), Quiet, LabelX, Margin + 87 * S);
+		Text(TEXT("Aim right"), White, LabelX, Margin + 34 * S, true);
+		Text(TEXT("Below: goal. Above: point."), Quiet, LabelX, Margin + 87 * S);
 	}
 	else
 	{
-		Text(FString::Printf(TEXT("SHOT %02d   /   %s"), Shot.Number, Shot.bTimed ? TEXT("TIMED SOLO") : TEXT("STANDARD")),
+		Text(FString::Printf(TEXT("SHOT %02d   /   %d%% POWER"), Shot.Number, FMath::RoundToInt(Shot.Power * 100)),
 			Gold, LabelX, Margin + 9 * S);
 		Text(ShotResult(Shot.Result), White, LabelX, Margin + 31 * S, true);
 		Text(FString::Printf(TEXT("%.1f m/s launch speed"), Shot.SpeedMetresPerSecond), Quiet, LabelX, Margin + 72 * S);
@@ -99,44 +113,58 @@ void AHurlingHUD::DrawHUD()
 		Text(Range, Quiet, LabelX, Margin + 94 * S);
 	}
 
-	const ESliotarState State = Ball->GetState();
 	const float StatusX = Width - Margin - StatusWidth * S;
 	const float StatusY = StatusX > 2 * Margin + ControlsWidth * S ? ControlsY : ControlsY - 79 * S;
-	Panel(StatusX, StatusY, StatusWidth, 67, State == ESliotarState::Solo ? Gold : Mint);
+	const bool bCharging = Player->IsChargingShot();
+	Panel(StatusX, StatusY, StatusWidth, 67, bCharging ? Gold : Mint);
 	const FString& Cue = Player->GetPracticeCue();
-	if (State == ESliotarState::Solo)
+	if (bCharging)
 	{
-		using namespace HurlingPractice;
-		const float Age = Ball->GetSoloAge();
 		const float BarX = StatusX + 14 * S;
 		const float BarY = StatusY + 42 * S;
 		const float BarWidth = (StatusWidth - 28.f) * S;
-		const bool bTimed = IsTimedSolo(Age);
-		Text(bTimed ? TEXT("GOOD TIMING  /  STRIKE NOW") : TEXT("SOLO  /  STRIKE IN THE GREEN"), bTimed ? Mint : White,
-			BarX, StatusY + 10 * S);
+		Text(TEXT("SHOT POWER  /  RELEASE TO STRIKE"), Gold, BarX, StatusY + 10 * S);
 		DrawRect(FLinearColor(0.12f, 0.20f, 0.23f), BarX, BarY, BarWidth, 10 * S);
-		DrawRect(Mint, BarX + BarWidth * SoloWindowOpen / SoloEndTime, BarY,
-			BarWidth * (SoloWindowClose - SoloWindowOpen) / SoloEndTime, 10 * S);
-		DrawRect(White, BarX + BarWidth * FMath::Clamp(Age / SoloEndTime, 0.f, 1.f) - 2 * S, BarY - 3 * S, 4 * S, 16 * S);
+		DrawRect(Gold, BarX, BarY, BarWidth * Player->GetShotPower(), 10 * S);
 	}
 	else
 	{
-		const TCHAR* Status = State == ESliotarState::Carried ? TEXT("SLIOTAR CARRIED")
-			: State == ESliotarState::Shot ? TEXT("FOLLOW THE SHOT") : TEXT("LOOSE SLIOTAR");
-		const TCHAR* Hint = State == ESliotarState::Carried ? TEXT("Click for a shot, or Space to solo first.")
-			: State == ESliotarState::Shot ? TEXT("First bounce sets your range.") : TEXT("Run to the ball and press E, or reset with R.");
+		const TCHAR* Status = TEXT("IN POSSESSION");
+		const TCHAR* Hint = TEXT("Aim with movement. Hold shoot for more power.");
+		switch (State)
+		{
+		case ESliotarState::Solo: Status = TEXT("SOLO"); Hint = TEXT("Keep moving, pass, or shoot."); break;
+		case ESliotarState::Pass: Status = TEXT("PASS IN FLIGHT"); Hint = TEXT("Land the first bounce inside the gate."); break;
+		case ESliotarState::Shot: Status = TEXT("SLIOTAR IN FLIGHT"); Hint = TEXT("First bounce sets your range."); break;
+		case ESliotarState::Loose: Status = TEXT("LOOSE SLIOTAR"); Hint = TEXT("Run onto the ball, or reset with R / View."); break;
+		default: break;
+		}
 		Text(Status, Mint, StatusX + 14 * S, StatusY + 10 * S);
 		Text(Cue.IsEmpty() ? FString(Hint) : Cue, White, StatusX + 14 * S, StatusY + 37 * S);
 	}
 
-	if (State != ESliotarState::Carried)
+	FVector2D Screen;
+	if (Project(Player->GetActorLocation() + FVector(0, 0, 114), Screen))
 	{
-		FVector2D Screen;
-		if (GetOwningPlayerController()->ProjectWorldLocationToScreen(Ball->GetActorLocation() + FVector(0, 0, 18), Screen, true)
-			&& Screen.X > 10 && Screen.X < Width - 10 && Screen.Y > 10 && Screen.Y < Height - 10)
+		DrawLine(Screen.X - 7 * S, Screen.Y - 5 * S, Screen.X + 7 * S, Screen.Y - 5 * S, Mint, 2 * S);
+		DrawLine(Screen.X - 7 * S, Screen.Y - 5 * S, Screen.X, Screen.Y + 2 * S, Mint, 2 * S);
+		DrawLine(Screen.X, Screen.Y + 2 * S, Screen.X + 7 * S, Screen.Y - 5 * S, Mint, 2 * S);
+	}
+	if (State != ESliotarState::Carried && Project(Ball->GetActorLocation() + FVector(0, 0, 24), Screen))
+	{
+		DrawLine(Screen.X - 5 * S, Screen.Y - 4 * S, Screen.X, Screen.Y, Gold, 2 * S);
+		DrawLine(Screen.X, Screen.Y, Screen.X + 5 * S, Screen.Y - 4 * S, Gold, 2 * S);
+	}
+
+	const int32 PassTarget = Player->GetPassTarget();
+	for (int32 Gate = 0; Gate < UE_ARRAY_COUNT(HurlingPractice::PassGates); ++Gate)
+	{
+		if (Project(HurlingPractice::PassGates[Gate], Screen))
 		{
-			DrawLine(Screen.X - 5 * S, Screen.Y - 4 * S, Screen.X, Screen.Y, Gold, 2.f);
-			DrawLine(Screen.X, Screen.Y, Screen.X + 5 * S, Screen.Y - 4 * S, Gold, 2.f);
+			const bool bSelected = Gate == PassTarget;
+			DrawRect(bSelected ? Gold : Ink, Screen.X - 11 * S, Screen.Y - 11 * S, 22 * S, 22 * S);
+			Text(FString::Printf(TEXT("%c"), TEXT('A') + Gate), bSelected ? Ink.CopyWithNewOpacity(1.f) : White,
+				Screen.X - 5 * S, Screen.Y - 9 * S);
 		}
 	}
 }
