@@ -7,11 +7,13 @@
 #include "HurlingPitch.h"
 #include "HurlingPlayer.h"
 #include "HurlingPractice.h"
+#include "HurlingPracticeController.h"
 #include "HurlingSliotar.h"
 
 AHurlingPracticeMode::AHurlingPracticeMode()
 {
 	DefaultPawnClass = AHurlingPlayer::StaticClass();
+	PlayerControllerClass = AHurlingPracticeController::StaticClass();
 	HUDClass = AHurlingHUD::StaticClass();
 }
 

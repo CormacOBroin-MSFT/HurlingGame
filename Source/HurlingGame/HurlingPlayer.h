@@ -17,6 +17,7 @@ class AHurlingPlayer final : public ACharacter
 
 public:
 	AHurlingPlayer();
+	void ApplyDriveInput(const FVector2D& RawStick, float RawSprint);
 	const AHurlingSliotar* GetSliotar() const { return Sliotar; }
 	const FString& GetPracticeCue() const { return PracticeCue; }
 	int32 GetPassTarget() const;
@@ -40,8 +41,6 @@ private:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
 
-	void MoveUp(float Value);
-	void MoveRight(float Value);
 	void StartSprint();
 	void EndSprint();
 	void Solo();
@@ -87,7 +86,6 @@ private:
 	FLimbMeshes Limbs[2];
 
 	FVector CarryLocal = FVector::ZeroVector;
-	FVector2D MoveAxes = FVector2D::ZeroVector;
 	FVector DriveDirection = FVector::ForwardVector;
 	FVector SwingDirection = FVector::ForwardVector;
 	FVector GaitDirection = FVector::ForwardVector;
@@ -101,6 +99,7 @@ private:
 	ESwing QueuedSwing = ESwing::None;
 	ESwing Swing = ESwing::None;
 	bool bReleasePending = false;
+	bool bKeyboardSprint = false;
 	TOptional<double> ShotStartedAt;
 	float ShotPower = 0.f;
 	FString PracticeCue;

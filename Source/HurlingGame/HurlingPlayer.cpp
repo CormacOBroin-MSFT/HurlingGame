@@ -16,14 +16,26 @@
 
 namespace
 {
-	constexpr float RunSpeed = 610.f;
-	constexpr float SprintSpeed = 840.f;
+	constexpr float RunSpeed = 560.f;
+	constexpr float SprintSpeed = 770.f;
+	constexpr double StickDeadZone = 0.18;
 	constexpr float WindupTime = 0.09f;
 	constexpr float ContactTime = 0.17f;
 	constexpr float FollowThroughTime = 0.33f;
 	constexpr float StrikeDuration = 0.58f;
 	constexpr double BladeReach = 76.0;
 	const FVector BaseCameraOffset(620, -100, -65);
+
+	FVector2D ShapeStick(const FVector2D& RawStick)
+	{
+		const double Length = RawStick.Size();
+		if (Length <= StickDeadZone)
+		{
+			return FVector2D::ZeroVector;
+		}
+		const double Travel = (FMath::Min(Length, 1.0) - StickDeadZone) / (1.0 - StickDeadZone);
+		return RawStick * (Travel * FMath::Sqrt(Travel) / Length);
+	}
 
 	FVector Planar(const FVector& Vector)
 	{
@@ -52,11 +64,15 @@ AHurlingPlayer::AHurlingPlayer()
 	bUseControllerRotationYaw = false;
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
 	Movement->bOrientRotationToMovement = true;
-	Movement->RotationRate = FRotator(0, 900, 0);
+	Movement->RotationRate = FRotator(0, 660, 0);
 	Movement->MaxWalkSpeed = RunSpeed;
-	Movement->MaxAcceleration = 3400.f;
-	Movement->BrakingDecelerationWalking = 2900.f;
-	Movement->GroundFriction = 9.f;
+	Movement->MaxAcceleration = 1950.f;
+	Movement->MinAnalogWalkSpeed = 95.f;
+	Movement->BrakingDecelerationWalking = 1700.f;
+	Movement->GroundFriction = 6.f;
+	Movement->bUseSeparateBrakingFriction = true;
+	Movement->BrakingFriction = 3.f;
+	Movement->BrakingFrictionFactor = 1.f;
 
 	BroadcastArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("BroadcastCameraArm"));
 	BroadcastArm->SetupAttachment(GetCapsuleComponent());
@@ -169,8 +185,8 @@ void AHurlingPlayer::BeginPlay()
 void AHurlingPlayer::SetupPlayerInputComponent(UInputComponent* Input)
 {
 	Super::SetupPlayerInputComponent(Input);
-	Input->BindAxis(TEXT("MoveUp"), this, &AHurlingPlayer::MoveUp);
-	Input->BindAxis(TEXT("MoveRight"), this, &AHurlingPlayer::MoveRight);
+	Input->BindAxis(TEXT("MoveUp"));
+	Input->BindAxis(TEXT("MoveRight"));
 	Input->BindAction(TEXT("Sprint"), IE_Pressed, this, &AHurlingPlayer::StartSprint);
 	Input->BindAction(TEXT("Sprint"), IE_Released, this, &AHurlingPlayer::EndSprint);
 	Input->BindAction(TEXT("Solo"), IE_Pressed, this, &AHurlingPlayer::Solo);
@@ -181,20 +197,34 @@ void AHurlingPlayer::SetupPlayerInputComponent(UInputComponent* Input)
 	Input->BindAction(TEXT("ResetPractice"), IE_Pressed, this, &AHurlingPlayer::ResetPractice);
 }
 
-void AHurlingPlayer::MoveUp(float Value)
+void AHurlingPlayer::ApplyDriveInput(const FVector2D& RawStick, float RawSprint)
 {
-	MoveAxes.Y = Value;
-	AddMovementInput(HurlingPractice::ScreenUp, Value);
+	if (IsMoveInputIgnored())
+	{
+		return;
+	}
+
+	const FVector2D Keyboard(GetInputAxisValue(TEXT("MoveRight")), GetInputAxisValue(TEXT("MoveUp")));
+	const FVector2D Input = Keyboard.IsNearlyZero() ? ShapeStick(RawStick) : Keyboard.GetSafeNormal();
+	const float Sprint = bKeyboardSprint ? 1.f : FMath::Clamp((RawSprint - 0.09f) / 0.87f, 0.f, 1.f);
+	const float Speed = static_cast<float>(GetVelocity().Size2D());
+	const float Momentum = FMath::Clamp((Speed - 120.f) / (SprintSpeed - 120.f), 0.f, 1.f);
+
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	Movement->MaxWalkSpeed = FMath::Lerp(RunSpeed, SprintSpeed, Sprint);
+	Movement->GroundFriction = FMath::Lerp(6.f, 3.1f, Momentum);
+	Movement->RotationRate.Yaw = FMath::Lerp(660.0, 310.0, Momentum);
+
+	const double Strength = Input.Size();
+	if (Strength >= 0.01)
+	{
+		DriveDirection = (HurlingPractice::ScreenRight * Input.X + HurlingPractice::ScreenUp * Input.Y) / Strength;
+		AddMovementInput(DriveDirection, static_cast<float>(Strength));
+	}
 }
 
-void AHurlingPlayer::MoveRight(float Value)
-{
-	MoveAxes.X = Value;
-	AddMovementInput(HurlingPractice::ScreenRight, Value);
-}
-
-void AHurlingPlayer::StartSprint() { GetCharacterMovement()->MaxWalkSpeed = SprintSpeed; }
-void AHurlingPlayer::EndSprint() { GetCharacterMovement()->MaxWalkSpeed = RunSpeed; }
+void AHurlingPlayer::StartSprint() { bKeyboardSprint = true; }
+void AHurlingPlayer::EndSprint() { bKeyboardSprint = false; }
 
 void AHurlingPlayer::ShowCue(const TCHAR* Text)
 {
@@ -356,11 +386,6 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 	{
 		PracticeCue.Reset();
 	}
-	const FVector Input = HurlingPractice::ScreenUp * MoveAxes.Y + HurlingPractice::ScreenRight * MoveAxes.X;
-	if (Input.SizeSquared() > FMath::Square(0.06))
-	{
-		DriveDirection = Input.GetSafeNormal2D();
-	}
 	if (QueuedSwing != ESwing::None)
 	{
 		Swing = QueuedSwing;
@@ -408,18 +433,23 @@ void AHurlingPlayer::UpdatePose(float DeltaSeconds)
 {
 	const FVector LocalVelocity = GetActorQuat().UnrotateVector(Planar(GetVelocity()));
 	const float Speed = static_cast<float>(LocalVelocity.Size());
-	GaitBlend = FMath::FInterpTo(GaitBlend, FMath::Min(Speed / RunSpeed, 1.f), DeltaSeconds, 10.f);
+	const float RunBlend = FMath::Min(Speed / RunSpeed, 1.f);
+	GaitBlend = FMath::FInterpTo(GaitBlend, FMath::Min(Speed / 135.f, 1.f), DeltaSeconds, 10.f);
 	SprintBlend = FMath::FInterpTo(SprintBlend,
 		FMath::Clamp((Speed - RunSpeed) / (SprintSpeed - RunSpeed), 0.f, 1.f), DeltaSeconds, 8.f);
 	if (Speed > 12.f)
 	{
 		GaitDirection = FMath::VInterpTo(GaitDirection, LocalVelocity.GetSafeNormal(), DeltaSeconds, 12.f);
 	}
-	GaitPhase = FMath::Fmod(GaitPhase + DeltaSeconds * Speed * UE_TWO_PI / FMath::Lerp(320.0, 402.0, SprintBlend), UE_TWO_PI);
+	const double HalfStride = FMath::Lerp(18.0, 48.0, RunBlend) + 10 * SprintBlend;
+	const double StanceFraction = FMath::Lerp(0.61, 0.40, RunBlend) - 0.07 * SprintBlend;
+	// Match the backward travel of the stance foot to the ground speed.
+	GaitPhase = FMath::Fmod(GaitPhase + DeltaSeconds * Speed * StanceFraction / (2 * HalfStride), 1.0);
+	const double StepAngle = GaitPhase * UE_TWO_PI;
 
-	const double Bob = GaitBlend * FMath::Abs(FMath::Sin(GaitPhase)) * 4.5;
+	const double Bob = GaitBlend * FMath::Abs(FMath::Sin(StepAngle)) * FMath::Lerp(1.7, 4.5, RunBlend);
 	const FVector Hips(0, 0, 96 + Bob);
-	const FVector Chest = Hips + FVector(0, 0, 40) + GaitDirection * (4 + 11 * SprintBlend) * GaitBlend;
+	const FVector Chest = Hips + FVector(0, 0, 40) + GaitDirection * (4 * RunBlend + 11 * SprintBlend);
 	Torso->SetRelativeLocation((Hips + Chest) * 0.5);
 	Torso->SetRelativeRotation(FQuat::FindBetweenNormals(FVector::UpVector, (Chest - Hips).GetSafeNormal()));
 	Torso->SetRelativeScale3D(FVector(0.30, 0.44, 0.52));
@@ -435,10 +465,10 @@ void AHurlingPlayer::UpdatePose(float DeltaSeconds)
 	FVector LeftHand = FVector(43, -9, 101 + Bob) + FVector(-19, -16, -9) * SoloArc();
 	if (Sliotar && !Sliotar->IsInPossession())
 	{
-		LeftHand = FVector(22, -30, 97 + Bob) + GaitDirection * (17 * GaitBlend * FMath::Sin(GaitPhase));
+		LeftHand = FVector(22, -30, 97 + Bob) + GaitDirection * (17 * RunBlend * FMath::Sin(StepAngle));
 	}
 	CarryLocal = LeftHand + FVector(9, -3, 7);
-	FVector RightHand = FVector(18 + 7 * GaitBlend * FMath::Sin(GaitPhase), 29, 100 + Bob);
+	FVector RightHand = FVector(18 + 7 * RunBlend * FMath::Sin(StepAngle), 29, 100 + Bob);
 	FVector HurleyDirection = FVector(0.81, 0.22, -0.5);
 	if (StrikeAge < StrikeDuration)
 	{
@@ -489,9 +519,12 @@ void AHurlingPlayer::UpdatePose(float DeltaSeconds)
 	{
 		const FLimbMeshes& Limb = Limbs[Index];
 		const double Side = Index == 0 ? -1.0 : 1.0;
-		const double Phase = GaitPhase + Index * UE_PI;
-		const double Lift = FMath::Max(0.0, FMath::Sin(Phase)) * FMath::Lerp(12.0, 24.0, SprintBlend) * GaitBlend;
-		const double Step = FMath::Cos(Phase) * FMath::Lerp(30.0, 47.0, SprintBlend) * GaitBlend;
+		const double Phase = FMath::Fmod(GaitPhase + Index * 0.5, 1.0);
+		const bool bStance = Phase < StanceFraction;
+		const double SwingPhase = bStance ? 0.0 : (Phase - StanceFraction) / (1.0 - StanceFraction);
+		const double Lift = FMath::Sin(UE_PI * SwingPhase) * (FMath::Lerp(8.0, 18.0, RunBlend) + 6 * SprintBlend) * GaitBlend;
+		const double Step = (bStance ? FMath::Lerp(HalfStride, -HalfStride, Phase / StanceFraction)
+			: FMath::Lerp(-HalfStride, HalfStride, Ease(SwingPhase, 1.0))) * GaitBlend;
 		const FVector Foot = FVector(3, 14 * Side, 10 + Lift) + GaitDirection * Step;
 		const FVector Hip = Hips + FVector(0, 11 * Side, -3);
 		const FVector Knee = (Hip + Foot) * 0.5 + FVector(10 + 0.4 * Lift, 2 * Side, 0);

@@ -20,10 +20,12 @@ Press **Play** in Unreal Editor. The editor map is empty by design: C++ assemble
 
 The camera is side-on and the right-hand goal is your shooting target. Move and aim in screen directions, using either the left stick or WASD. The last direction you moved is still your aim when you stop.
 
+A light push on the left stick walks; pushing it farther builds to a run. Squeeze RT to add sprint speed progressively. Ease off before a tight turn: at full sprint it takes a moment to change direction. Keyboard movement uses the same acceleration and braking, with Shift for full sprint.
+
 | Action | Keyboard | Xbox-style controller |
 |---|---|---|
 | Move and aim | WASD | Left stick |
-| Sprint | Shift | RT |
+| Sprint | Shift | RT (pressure-sensitive) |
 | Solo on the run | Space | RB |
 | Pass | J | A |
 | Shoot | K (tap, or hold and release) | B (tap, or hold and release) |
@@ -32,6 +34,6 @@ The camera is side-on and the right-hand goal is your shooting target. Move and 
 
 1. Aim up or down toward a blue gate and pass. The highlighted gate is the one the pass will be assisted toward. A first bounce inside the ring counts; a pass into space is unassisted. Run onto the loose sliotar to collect it, or reset.
 2. From the mark, tap shoot for a low strike. Reset and hold then release to send a faster, higher ball. Between the posts, below the bar is a goal and above is a point. The shot panel records the first-bounce distance; resets preserve your session's results.
-3. Sprint, solo, and turn while the ball is in the air. You keep possession, and you can pass or shoot without waiting for a timing window. Give feedback on steering and camera tracking, whether passes go where you expect, and whether the shot power is easy to judge.
+3. Walk slowly with a shallow stick tilt, then sprint, solo, and cut across the pitch. Check whether slow adjustments are precise and sprint cuts have weight without feeling delayed. You keep possession through the solo and can pass or shoot without waiting for a timing window.
 
 This is the single-player practice slice, not a match. Teams, AI, official rules and multiplayer are outside this milestone.

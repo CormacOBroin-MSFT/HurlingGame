@@ -46,6 +46,30 @@ bool FHurlingAssistTest::RunTest(const FString&)
 
 namespace
 {
+	APlayerController* FindPracticeController()
+	{
+		for (const FWorldContext& Context : GEngine->GetWorldContexts())
+		{
+			UWorld* World = Context.World();
+			if (World && World->IsGameWorld() && World->HasBegunPlay())
+			{
+				APlayerController* PC = World->GetFirstPlayerController();
+				if (PC && Cast<AHurlingPlayer>(PC->GetPawn()))
+				{
+					return PC;
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	void SendInput(APlayerController& Controller, const FKey& Key, EInputEvent Event, float AnalogValue = 0.f)
+	{
+		const float Amount = Event == IE_Axis ? AnalogValue : Event == IE_Released ? 0.f : 1.f;
+		Controller.InputKey(FInputKeyEventArgs(nullptr, FInputDeviceId::CreateFromInternalId(0), Key, Event,
+			Amount, false, FPlatformTime::Cycles64()));
+	}
+
 	class FPlayPractice : public IAutomationLatentCommand
 	{
 	public:
@@ -247,9 +271,7 @@ namespace
 
 		void Send(const FKey& Key, EInputEvent Event, float AnalogValue = 0.f) const
 		{
-			const float Amount = Event == IE_Axis ? AnalogValue : Event == IE_Released ? 0.f : 1.f;
-			Controller->InputKey(FInputKeyEventArgs(nullptr, FInputDeviceId::CreateFromInternalId(0), Key, Event,
-				Amount, false, FPlatformTime::Cycles64()));
+			SendInput(*Controller, Key, Event, AnalogValue);
 		}
 
 		void Tap(const FKey& Key) const
@@ -266,6 +288,126 @@ namespace
 		double PhaseAt = 0;
 		double CarryZ = 0;
 	};
+
+	class FCheckAnalogMotion : public IAutomationLatentCommand
+	{
+	public:
+		FCheckAnalogMotion(FAutomationTestBase& InTest, APlayerController& InController)
+			: Test(InTest), Controller(&InController)
+		{
+		}
+
+		bool Update() override
+		{
+			APlayerController* PC = Controller.Get();
+			const AHurlingPlayer* Player = PC ? Cast<AHurlingPlayer>(PC->GetPawn()) : nullptr;
+			if (!Test.TestNotNull(TEXT("Controller has a practice player"), Player))
+			{
+				return true;
+			}
+
+			static constexpr FInputSample Samples[] = {
+				{0.11f, 0.11f, 0.f, 0.3}, // Drift
+				{0.33f, 0.33f, 0.f, 0.65}, // Walk
+				{1.f, 0.f, 0.f, 0.65}, // Run
+				{1.f, 0.f, 0.5f, 0.5}, // Partial trigger
+				{1.f, 0.f, 1.f, 0.5}, // Full sprint
+				{0.f, 1.f, 1.f, 0.08}, // First instant of a cut
+				{0.f, 1.f, 1.f, 0.38}, // Settle into the cut
+				{0.f, 0.f, 0.f, 0.5} // Brake
+			};
+
+			const double Now = Player->GetWorld()->GetTimeSeconds();
+			if (!PhaseAt.IsSet())
+			{
+				PhaseAt = Now;
+			}
+			if (Now - *PhaseAt >= Samples[Phase].Duration)
+			{
+				CheckPhase(*Player);
+				PhaseAt = Now;
+				++Phase;
+				if (Phase == UE_ARRAY_COUNT(Samples))
+				{
+					SendInput(*PC, EKeys::R, IE_Pressed);
+					SendInput(*PC, EKeys::R, IE_Released);
+					return true;
+				}
+			}
+
+			const FInputSample& Sample = Samples[Phase];
+			SendInput(*PC, EKeys::Gamepad_LeftX, IE_Axis, Sample.StickX);
+			SendInput(*PC, EKeys::Gamepad_LeftY, IE_Axis, Sample.StickY);
+			SendInput(*PC, EKeys::Gamepad_RightTriggerAxis, IE_Axis, Sample.Trigger);
+			return false;
+		}
+
+	private:
+		struct FInputSample
+		{
+			float StickX;
+			float StickY;
+			float Trigger;
+			double Duration;
+		};
+
+		void CheckPhase(const AHurlingPlayer& Player)
+		{
+			const FVector Velocity = Player.GetVelocity();
+			const double Speed = Velocity.Size2D();
+			switch (Phase)
+			{
+			case 0:
+				Test.TestTrue(TEXT("Small diagonal drift does not move the player"), Speed < 2);
+				break;
+			case 1:
+				WalkSpeed = Speed;
+				Test.TestTrue(TEXT("A shallow diagonal input walks without snapping to a cardinal axis"),
+					Speed > 75 && Speed < 200 && Velocity.X > 40 && FMath::Abs(Velocity.X + Velocity.Y) < 20);
+				break;
+			case 2:
+				RunSpeed = Speed;
+				Test.TestTrue(TEXT("Full stick travel is substantially quicker than walking"), RunSpeed > WalkSpeed + 320);
+				break;
+			case 3:
+				PartialSpeed = Speed;
+				Test.TestTrue(TEXT("Half trigger adds an intermediate pace"), PartialSpeed > RunSpeed + 45);
+				break;
+			case 4:
+				TopSpeed = Speed;
+				Test.TestTrue(TEXT("Full trigger adds more speed than half trigger"), TopSpeed > PartialSpeed + 45);
+				break;
+			case 5:
+				Test.TestTrue(TEXT("A sprint cut keeps momentum while losing speed"),
+					Velocity.X > 350 && Velocity.Y < -100 && Speed < TopSpeed - 25);
+				Test.TestTrue(TEXT("A sprint cut does not snap body facing"),
+					FMath::Abs(FMath::UnwindDegrees(Player.GetActorRotation().Yaw)) < 48);
+				break;
+			case 6:
+				Test.TestTrue(TEXT("The player completes the cut and moves in the new direction"), Velocity.Y < -620);
+				BrakeStart = Player.GetActorLocation();
+				break;
+			case 7:
+			{
+				const double BrakeDistance = FVector::Dist2D(BrakeStart, Player.GetActorLocation());
+				Test.TestTrue(TEXT("Releasing the controls brakes without snapping or skating"), Speed < 10 && BrakeDistance > 40 && BrakeDistance < 170);
+				Test.AddInfo(FString::Printf(TEXT("Walk/run/half-trigger/sprint: %.1f / %.1f / %.1f / %.1f cm/s; stopped in %.1f cm."),
+					WalkSpeed, RunSpeed, PartialSpeed, TopSpeed, BrakeDistance));
+				break;
+			}
+			}
+		}
+
+		FAutomationTestBase& Test;
+		TWeakObjectPtr<APlayerController> Controller;
+		int32 Phase = 0;
+		TOptional<double> PhaseAt;
+		FVector BrakeStart = FVector::ZeroVector;
+		double WalkSpeed = 0;
+		double RunSpeed = 0;
+		double PartialSpeed = 0;
+		double TopSpeed = 0;
+	};
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlingLoopTest, "Hurling.Practice.BroadcastControlLoop",
@@ -273,17 +415,24 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlingLoopTest, "Hurling.Practice.BroadcastCo
 
 bool FHurlingLoopTest::RunTest(const FString&)
 {
-	for (const FWorldContext& Context : GEngine->GetWorldContexts())
+	if (APlayerController* Controller = FindPracticeController())
 	{
-		UWorld* World = Context.World();
-		if (World && World->IsGameWorld() && World->HasBegunPlay())
-		{
-			if (APlayerController* Controller = World->GetFirstPlayerController())
-			{
-				ADD_LATENT_AUTOMATION_COMMAND(FPlayPractice(*this, *Controller));
-				return true;
-			}
-		}
+		ADD_LATENT_AUTOMATION_COMMAND(FPlayPractice(*this, *Controller));
+		return true;
+	}
+	AddError(TEXT("Run this practice test in the game's standalone client."));
+	return false;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlingAnalogTest, "Hurling.Practice.ControllerPaceAndCut",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FHurlingAnalogTest::RunTest(const FString&)
+{
+	if (APlayerController* Controller = FindPracticeController())
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FCheckAnalogMotion(*this, *Controller));
+		return true;
 	}
 	AddError(TEXT("Run this practice test in the game's standalone client."));
 	return false;
