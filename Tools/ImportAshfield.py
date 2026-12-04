@@ -39,9 +39,11 @@ def import_asset(source, name, folder, kind=None):
     return asset
 
 
-def make_material(name, folder="Materials"):
+def make_material(name, folder="Materials", create_only=False):
     path = f"{ROOT}/{folder}"
     existing = EDIT.load_asset(f"{path}/{name}") if EDIT.does_asset_exist(f"{path}/{name}") else None
+    if existing and create_only:
+        raise RuntimeError(f"Bake {name} in a staging project without the generated material package")
     asset = existing or ASSETS.create_asset(name, path, unreal.Material, unreal.MaterialFactoryNew())
     if not asset:
         raise RuntimeError(f"Unable to create {path}/{name}")
@@ -89,18 +91,21 @@ def make_kit():
     ])
 
 
-def make_turf(grass):
+def make_turf(grass=None):
     textures = {}
     for name, file_name in (("T_TurfColor", "Color"), ("T_TurfNormal", "NormalDX"), ("T_TurfRoughness", "Roughness")):
-        tex = import_asset(grass / f"Grass001_1K-JPG_{file_name}.jpg", name, "Turf")
-        if file_name != "Color":
+        tex = (import_asset(grass / f"Grass001_1K-JPG_{file_name}.jpg", name, "Turf")
+               if grass else EDIT.load_asset(f"{ROOT}/Turf/{name}"))
+        if not tex:
+            raise RuntimeError(f"Missing turf texture {name}")
+        if grass and file_name != "Color":
             tex.srgb = False
             tex.compression_settings = (unreal.TextureCompressionSettings.TC_NORMALMAP if file_name == "NormalDX"
                                         else unreal.TextureCompressionSettings.TC_MASKS)
             EDIT.save_loaded_asset(tex, only_if_is_dirty=False)
         textures[name] = tex
 
-    material = make_material("M_Turf")
+    material = make_material("M_MatchTurf", create_only=True)
     material.set_editor_property("used_with_instanced_static_meshes", True)
     position = expr(material, unreal.MaterialExpressionWorldPosition, -950, 30)
     xy = expr(material, unreal.MaterialExpressionComponentMask, -760, 30, r=True, g=True, b=False, a=False)
@@ -123,7 +128,19 @@ def make_turf(grass):
     connect(samples[0], albedo)
     connect(tint, albedo, "B")
     connect(samples[2], rough)
-    finish(material, [(albedo, unreal.MaterialProperty.MP_BASE_COLOR),
+    macro_uv = expr(material, unreal.MaterialExpressionMultiply, -590, -370, const_b=1.0 / 1320.0)
+    macro_sample = expr(material, unreal.MaterialExpressionTextureSample, -380, -410,
+                        texture=textures["T_TurfColor"], sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    macro_tone = expr(material, unreal.MaterialExpressionMultiply, -120, -400, const_b=.58)
+    macro_base = expr(material, unreal.MaterialExpressionAdd, 70, -400, const_b=.90)
+    varied = expr(material, unreal.MaterialExpressionMultiply, 280, 0)
+    connect(xy, macro_uv)
+    connect(macro_uv, macro_sample)
+    connect(macro_sample, macro_tone)
+    connect(macro_tone, macro_base)
+    connect(albedo, varied)
+    connect(macro_base, varied, "B")
+    finish(material, [(varied, unreal.MaterialProperty.MP_BASE_COLOR),
                       (samples[1], unreal.MaterialProperty.MP_NORMAL),
                       (rough, unreal.MaterialProperty.MP_ROUGHNESS)])
 
@@ -145,7 +162,27 @@ def make_local_face(source):
                       (detail, unreal.MaterialProperty.MP_NORMAL)])
 
 
+def enable_crowd_nanite():
+    source = f"{ROOT}/Meshes/SM_Spectator"
+    destination = f"{ROOT}/Meshes/SM_MatchSpectator"
+    crowd = (EDIT.load_asset(destination) if EDIT.does_asset_exist(destination)
+             else EDIT.duplicate_asset(source, destination))
+    if not isinstance(crowd, unreal.StaticMesh):
+        raise RuntimeError("Missing spectator static mesh")
+    settings = crowd.get_editor_property("nanite_settings")
+    settings.set_editor_property("enabled", True)
+    crowd.set_editor_property("nanite_settings", settings)
+    if not EDIT.save_loaded_asset(crowd, only_if_is_dirty=False):
+        raise RuntimeError("Could not save spectator Nanite data")
+
+
 def main():
+    if os.environ.get("ASHFIELD_REFRESH_GRAPHICS") == "1":
+        if not EDIT.does_asset_exist(f"{ROOT}/Materials/M_MatchTurf"):
+            make_turf()
+        enable_crowd_nanite()
+        unreal.log("Ashfield graphics refresh finished.")
+        return
     baked = Path(os.environ["ASHFIELD_BAKE"])
     grass = Path(os.environ["ASHFIELD_TURF"])
     unreal.SystemLibrary.execute_console_command(None, "Interchange.FeatureFlags.Import.FBX 0")
@@ -165,6 +202,7 @@ def main():
         EDIT.save_loaded_asset(wave_asset, only_if_is_dirty=False)
     make_kit()
     make_turf(grass)
+    enable_crowd_nanite()
     private = os.environ.get("ASHFIELD_PRIVATE_FACE")
     if private:
         make_local_face(Path(private))

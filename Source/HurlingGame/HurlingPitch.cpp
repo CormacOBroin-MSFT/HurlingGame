@@ -7,6 +7,7 @@
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/TextRenderComponent.h"
+#include "Components/VolumetricCloudComponent.h"
 #include "Engine/StaticMesh.h"
 #include "HurlingGame.h"
 #include "HurlingPractice.h"
@@ -67,28 +68,26 @@ AHurlingPitch::AHurlingPitch()
 	UDirectionalLightComponent* Sun = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("AfternoonSun"));
 	Sun->SetupAttachment(RootComponent);
 	Sun->SetMobility(EComponentMobility::Movable);
-	Sun->SetRelativeRotation(FRotator(-48, 24, 0));
-	Sun->SetIntensity(2.8f);
-	Sun->SetLightColor(FColor(255, 242, 219));
+	Sun->SetRelativeRotation(FRotator(-55, -65, 0));
+	Sun->SetIntensity(2.35f);
+	Sun->SetLightColor(FColor(255, 249, 238));
+	Sun->SetLightSourceAngle(3.0f);
 	Sun->SetAtmosphereSunLight(true);
 	Sun->SetForwardShadingPriority(1);
 	Sun->DynamicShadowDistanceMovableLight = 17000.f;
 
-	UDirectionalLightComponent* Fill = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("ShadedSideFill"));
-	Fill->SetupAttachment(RootComponent);
-	Fill->SetMobility(EComponentMobility::Movable);
-	Fill->SetRelativeRotation(FRotator(-38, -146, 0));
-	Fill->SetIntensity(0.65f);
-	Fill->SetCastShadows(false);
-	Fill->SetAtmosphereSunLight(false);
-
 	USkyAtmosphereComponent* Atmosphere = CreateDefaultSubobject<USkyAtmosphereComponent>(TEXT("Atmosphere"));
 	Atmosphere->SetupAttachment(RootComponent);
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> CloudMaterial(
+		TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst"));
+	UVolumetricCloudComponent* Clouds = CreateDefaultSubobject<UVolumetricCloudComponent>(TEXT("MatchDayClouds"));
+	Clouds->SetupAttachment(RootComponent);
+	Clouds->SetMaterial(CloudMaterial.Object);
 
 	USkyLightComponent* Ambient = CreateDefaultSubobject<USkyLightComponent>(TEXT("SkyFill"));
 	Ambient->SetupAttachment(RootComponent);
 	Ambient->SetMobility(EComponentMobility::Movable);
-	Ambient->SetIntensity(0.9f);
+	Ambient->SetIntensity(1.05f);
 	Ambient->SetRealTimeCaptureEnabled(true);
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Shape(TEXT("/Engine/BasicShapes/Cube.Cube"));
@@ -96,9 +95,9 @@ AHurlingPitch::AHurlingPitch()
 	Cube = Shape.Object;
 	Cylinder = RoundShape.Object;
 	BaseMaterial = HurlingVisuals::FindTintMaterial();
-	TurfMaterial = HurlingVisuals::Find<UMaterialInterface>(TEXT("Materials"), TEXT("M_Turf"));
+	TurfMaterial = HurlingVisuals::Find<UMaterialInterface>(TEXT("Materials"), TEXT("M_MatchTurf"));
 	CrowdMaterial = HurlingVisuals::Find<UMaterialInterface>(TEXT("Materials"), TEXT("M_Kit"));
-	SpectatorMesh = HurlingVisuals::Find<UStaticMesh>(TEXT("Meshes"), TEXT("SM_Spectator"));
+	SpectatorMesh = HurlingVisuals::Find<UStaticMesh>(TEXT("Meshes"), TEXT("SM_MatchSpectator"));
 
 	CrowdAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("CrowdAmbience"));
 	CrowdAudio->SetupAttachment(RootComponent);
@@ -230,9 +229,9 @@ void AHurlingPitch::BeginPlay()
 	auto& Apron = MakeBatch(TEXT("Apron"), FColor(103, 113, 108));
 	Box(Apron, FVector(0, 0, -15), FVector(2 * (StandFrontX + ApronDepth), 2 * (StandFrontY + ApronDepth), 26));
 
-	auto& GrassA = MakeBatch(TEXT("MownGrass"), TurfMaterial ? FColor(252, 248, 243) : FColor(75, 135, 62),
+	auto& GrassA = MakeBatch(TEXT("MownGrass"), TurfMaterial ? FColor(249, 252, 239) : FColor(75, 135, 62),
 		false, nullptr, TurfMaterial);
-	auto& GrassB = MakeBatch(TEXT("AlternateGrass"), TurfMaterial ? FColor(226, 231, 218) : FColor(65, 123, 56),
+	auto& GrassB = MakeBatch(TEXT("AlternateGrass"), TurfMaterial ? FColor(232, 241, 220) : FColor(65, 123, 56),
 		false, nullptr, TurfMaterial);
 	constexpr int32 Strips = 14;
 	constexpr double StripWidth = 2 * GoalLine / Strips;
@@ -281,10 +280,12 @@ void AHurlingPitch::BeginPlay()
 	GoalMesh.SetCastShadow(false);
 	BackstopMesh.SetCastShadow(false);
 	auto& Wall = MakeBatch(TEXT("RetainingWalls"), FColor(33, 54, 60), true);
-	auto& Fascia = MakeBatch(TEXT("GoldTrim"), FColor(247, 179, 68));
-	auto& Concrete = MakeBatch(TEXT("Terraces"), FColor(124, 142, 143));
-	auto& Seats = MakeBatch(TEXT("TealSeating"), FColor(31, 120, 115));
+	auto& Fascia = MakeBatch(TEXT("StandTrim"), FColor(177, 175, 154));
+	auto& Concrete = MakeBatch(TEXT("Terraces"), FColor(148, 147, 140));
+	auto& Seats = MakeBatch(TEXT("StandSeating"), FColor(64, 81, 78));
 	auto& Roof = MakeBatch(TEXT("StandCanopies"), FColor(44, 71, 79));
+	auto& ClaretBoards = MakeBatch(TEXT("ClaretBoards"), FColor(100, 39, 54));
+	auto& BlueBoards = MakeBatch(TEXT("BlueBoards"), FColor(44, 63, 91));
 	const FColor Coats[] = {FColor(44, 97, 122), FColor(194, 169, 127), FColor(104, 51, 52),
 		FColor(55, 66, 75), FColor(103, 133, 87), FColor(222, 155, 44)};
 	const FColor Faces[] = {FColor(191, 131, 105), FColor(212, 165, 133), FColor(137, 83, 60),
@@ -309,13 +310,13 @@ void AHurlingPitch::BeginPlay()
 		{
 			return;
 		}
-		for (int32 Seat = 0; Seat < 13; ++Seat)
+		for (int32 Seat = 0; Seat < 24; ++Seat)
 		{
 			if (Seating.FRand() > Occupancy)
 			{
 				continue;
 			}
-			const FVector At = Centre + Along * ((Seat - 6) * 157.0 + Seating.FRandRange(-17.0, 17.0));
+			const FVector At = Centre + Along * ((Seat - 11.5) * 87.0 + Seating.FRandRange(-10.0, 10.0));
 			const double Scale = Seating.FRandRange(.82, 1.06);
 			const FRotator Facing(0, Yaw + Seating.FRandRange(-11.0, 11.0), 0);
 			Crowd[Seating.RandRange(0, UE_ARRAY_COUNT(Crowd) - 1)]->AddInstance(FTransform(Facing, At, FVector(Scale)));
@@ -380,6 +381,27 @@ void AHurlingPitch::BeginPlay()
 		{
 			Box(Roof, FVector(X, RoofY + Side * (RoofDepth * .5 - 195), (RoofHeight - 10) * .5),
 				FVector(48, 48, RoofHeight - 10));
+		}
+		if (bBroadcastBackdrop)
+		{
+			const TCHAR* BoardCopy[] = {TEXT("ASHFIELD"), TEXT("CLUB HURLING"), TEXT("MATCH DAY")};
+			for (int32 Board = 0; Board < 12; ++Board)
+			{
+				const double X = (Board - 5.5) * 1240.0;
+				const double Y = -StandFrontY + 28;
+				Box(Board % 2 == 0 ? ClaretBoards : BlueBoards, FVector(X, Y, 49), FVector(1210, 18, 98));
+				auto* Title = NewObject<UTextRenderComponent>(this);
+				AddInstanceComponent(Title);
+				Title->SetupAttachment(RootComponent);
+				Title->SetRelativeLocation(FVector(X, Y + 10, 52));
+				Title->SetRelativeRotation(FRotator(0, 90, 0));
+				Title->SetHorizontalAlignment(EHTA_Center);
+				Title->SetVerticalAlignment(EVRTA_TextCenter);
+				Title->SetText(FText::FromString(BoardCopy[Board % UE_ARRAY_COUNT(BoardCopy)]));
+				Title->SetTextRenderColor(FColor(244, 241, 228));
+				Title->SetWorldSize(57);
+				Title->RegisterComponent();
+			}
 		}
 	}
 
