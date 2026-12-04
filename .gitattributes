@@ -1,2 +1,7 @@
 Content/Ashfield/Pitch/**/*.uasset filter=lfs diff=lfs merge=lfs -text
 Content/Ashfield/Stadium/**/*.uasset filter=lfs diff=lfs merge=lfs -text
+Content/Ashfield/Crowd/**/*.uasset filter=lfs diff=lfs merge=lfs -text
+Content/Ashfield/Hurler/Surfaces/*.uasset filter=lfs diff=lfs merge=lfs -text
+Content/Ashfield/Hurler/SK_AshfieldHurler.uasset filter=lfs diff=lfs merge=lfs -text
+Art/AshfieldHurlerKit.blend filter=lfs diff=lfs merge=lfs -text
+Art/AshfieldStadium.blend filter=lfs diff=lfs merge=lfs -text

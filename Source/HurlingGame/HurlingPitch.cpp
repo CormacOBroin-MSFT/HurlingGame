@@ -4,6 +4,7 @@
 #include "Components/BoxComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
@@ -20,6 +21,7 @@
 #include "HurlingVisuals.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Sound/SoundBase.h"
+#include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -320,6 +322,140 @@ AHurlingPitch::FStadiumKit AHurlingPitch::SpawnStadium()
 	return Kit;
 }
 
+bool AHurlingPitch::FillAuthoredCrowd(const FStadiumKit& Stadium)
+{
+	const TSharedPtr<FJsonObject> Palette = HurlingVenue::ReadData(TEXT("crowd_palette.json"));
+	const TSharedPtr<FJsonObject> SeatRows = HurlingVenue::ReadData(TEXT("crowd_rows.json"));
+	const TArray<TSharedPtr<FJsonValue>>* Meshes = nullptr;
+	const TArray<TSharedPtr<FJsonValue>>* Rows = nullptr;
+	if (!Palette || !SeatRows || !Palette->TryGetArrayField(TEXT("meshes"), Meshes)
+		|| !SeatRows->TryGetArrayField(TEXT("rows"), Rows))
+	{
+		return false;
+	}
+
+	struct FVariant
+	{
+		UHierarchicalInstancedStaticMeshComponent* Batch;
+		float CumulativeWeight;
+	};
+	TArray<FVariant> Options[2];
+	for (const TSharedPtr<FJsonValue>& Item : *Meshes)
+	{
+		const TSharedPtr<FJsonObject>* Entry = nullptr;
+		double Weight = 0;
+		FString Name;
+		bool bSeated = false;
+		if (!Item->TryGetObject(Entry) || !(*Entry)->TryGetStringField(TEXT("name"), Name)
+			|| !(*Entry)->TryGetNumberField(TEXT("weight"), Weight) || Weight <= 0
+			|| !(*Entry)->TryGetBoolField(TEXT("seated"), bSeated))
+		{
+			UE_LOG(LogHurlingGame, Warning, TEXT("Skipping an invalid spectator entry."));
+			continue;
+		}
+		UStaticMesh* Shape = HurlingVenue::TryLoad<UStaticMesh>(TEXT("Crowd/Meshes"), Name);
+		if (!Shape || !Shape->GetMaterial(0))
+		{
+			UE_LOG(LogHurlingGame, Warning, TEXT("Spectator %s has no mesh or material."), *Name);
+			continue;
+		}
+		auto* Batch = NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
+		AddInstanceComponent(Batch);
+		Batch->SetupAttachment(RootComponent);
+		Batch->SetMobility(EComponentMobility::Static);
+		Batch->SetStaticMesh(Shape);
+		Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Batch->SetCanEverAffectNavigation(false);
+		Batch->SetWorldPositionOffsetDisableDistance(15500);
+		Batch->SetCullDistances(18000, 24000);
+		auto* Material = UMaterialInstanceDynamic::Create(Shape->GetMaterial(0), Batch);
+		Batch->SetMaterial(0, Material);
+		SpectatorMaterials.Add(Material);
+		TArray<FVariant>& Variants = Options[bSeated ? 0 : 1];
+		Variants.Add({Batch, static_cast<float>(Weight) + (Variants.IsEmpty() ? 0.f : Variants.Last().CumulativeWeight)});
+	}
+
+	FRandomStream Random(2607);
+	int32 Filled = 0;
+	for (const TSharedPtr<FJsonValue>& Item : *Rows)
+	{
+		const TSharedPtr<FJsonObject>* Row = nullptr;
+		FVector Start, Along;
+		FString Stand, Kind;
+		double Spacing, Yaw;
+		int32 Count;
+		if (!Item->TryGetObject(Row) || !HurlingVenue::ReadVector(**Row, TEXT("start"), Start)
+			|| !HurlingVenue::ReadVector(**Row, TEXT("direction"), Along)
+			|| !(*Row)->TryGetStringField(TEXT("stand"), Stand) || !(*Row)->TryGetStringField(TEXT("kind"), Kind)
+			|| !(*Row)->TryGetNumberField(TEXT("count"), Count) || Count < 1 || Count > 300
+			|| !(*Row)->TryGetNumberField(TEXT("spacing"), Spacing) || !(*Row)->TryGetNumberField(TEXT("facing_yaw_degrees"), Yaw))
+		{
+			UE_LOG(LogHurlingGame, Warning, TEXT("Skipping an invalid spectator row."));
+			continue;
+		}
+		const bool bFar = Stand == TEXT("MainStand");
+		const bool bNear = Stand == TEXT("NearTerrace");
+		const bool bEnd = Stand == TEXT("EndTerracePlusX");
+		const bool bSeated = Kind == TEXT("seat");
+		const TArray<FVariant>& Variants = Options[bSeated ? 0 : 1];
+		const bool bAuthoredStand = (bFar && Stadium.bFarStand) || (bNear && Stadium.bNearStand) || (bEnd && Stadium.bEndStands);
+		if (!bAuthoredStand || Variants.IsEmpty())
+		{
+			continue;
+		}
+		const float Occupancy = bSeated ? .91f : bNear ? .40f : .52f;
+		for (int32 Mirror = 0; Mirror < (bEnd ? 2 : 1); ++Mirror)
+		{
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				if (Random.FRand() > Occupancy)
+				{
+					continue;
+				}
+				const float Choice = Random.FRand() * Variants.Last().CumulativeWeight;
+				const FVariant* Variant = Variants.FindByPredicate([Choice](const FVariant& Entry)
+				{
+					return Choice <= Entry.CumulativeWeight;
+				});
+				FVector At = Start + Along * (Index * Spacing + Random.FRandRange(-4.f, 4.f));
+				if (Mirror > 0)
+				{
+					At = FVector(-At.X, -At.Y, At.Z);
+				}
+				const FRotator Facing(0, Yaw - 90.0 + 180.0 * Mirror + Random.FRandRange(-11.f, 11.f), 0);
+				(Variant ? Variant : &Variants.Last())->Batch->AddInstance(FTransform(Facing, At));
+				++Filled;
+			}
+		}
+	}
+	for (const TArray<FVariant>& Variants : Options)
+	{
+		for (const FVariant& Variant : Variants)
+		{
+			Variant.Batch->RegisterComponent();
+		}
+	}
+	UE_LOG(LogHurlingGame, Display, TEXT("Ashfield crowd: %d spectators in %d mesh batches."), Filled, SpectatorMaterials.Num());
+	return Filled > 0;
+}
+
+void AHurlingPitch::ReactToScore()
+{
+	for (UMaterialInstanceDynamic* Material : SpectatorMaterials)
+	{
+		Material->SetScalarParameterValue(TEXT("Excitement"), 1.f);
+	}
+	GetWorldTimerManager().SetTimer(CrowdReactionTimer, this, &AHurlingPitch::CalmCrowd, 2.4f, false);
+}
+
+void AHurlingPitch::CalmCrowd()
+{
+	for (UMaterialInstanceDynamic* Material : SpectatorMaterials)
+	{
+		Material->SetScalarParameterValue(TEXT("Excitement"), 0.f);
+	}
+}
+
 void AHurlingPitch::BuildEndMarkings(UInstancedStaticMeshComponent& Lines, double End)
 {
 	using namespace HurlingPractice;
@@ -434,6 +570,7 @@ void AHurlingPitch::BeginPlay()
 	const bool bAuthoredTurf = SpawnTurf();
 	const FGoalKit GoalKit = SpawnGoals();
 	const FStadiumKit Stadium = SpawnStadium();
+	const bool bAuthoredCrowd = FillAuthoredCrowd(Stadium);
 	ApplyLook();
 
 	auto& Apron = MakeBatch(TEXT("Apron"), FColor(103, 113, 108));
@@ -633,7 +770,7 @@ void AHurlingPitch::BeginPlay()
 	}
 
 	// Spectators on the real seats of every authored stand, taken from the stadium's own row list.
-	const TSharedPtr<FJsonObject> SeatRows = Crowd[0] ? HurlingVenue::ReadData(TEXT("crowd_rows.json")) : nullptr;
+	const TSharedPtr<FJsonObject> SeatRows = Crowd[0] && !bAuthoredCrowd ? HurlingVenue::ReadData(TEXT("crowd_rows.json")) : nullptr;
 	const TArray<TSharedPtr<FJsonValue>>* RowList = nullptr;
 	if (SeatRows && SeatRows->TryGetArrayField(TEXT("rows"), RowList))
 	{

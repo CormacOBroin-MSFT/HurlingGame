@@ -23,6 +23,7 @@ class AHurlingPitch final : public AActor
 public:
 	AHurlingPitch();
 	void ShowPassGates(bool bShow);
+	void ReactToScore();
 
 private:
 	virtual void BeginPlay() override;
@@ -51,6 +52,8 @@ private:
 	bool SpawnTurf();
 	FGoalKit SpawnGoals();
 	FStadiumKit SpawnStadium();
+	bool FillAuthoredCrowd(const FStadiumKit& Stadium);
+	void CalmCrowd();
 	void BuildNets(UInstancedStaticMeshComponent& Fixtures, UInstancedStaticMeshComponent& GoalMesh,
 		UInstancedStaticMeshComponent& BackstopMesh, UInstancedStaticMeshComponent& BackstopFrame,
 		const FGoalKit& GoalKit, double End);
@@ -94,6 +97,10 @@ private:
 	UPROPERTY()
 	TObjectPtr<UInstancedStaticMeshComponent> PassGateMarkers;
 
+	UPROPERTY()
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> SpectatorMaterials;
+
+	FTimerHandle CrowdReactionTimer;
 	int32 AuthoredParts = 0;
 	bool bShowPassGates = true;
 };

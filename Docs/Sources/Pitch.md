@@ -24,8 +24,8 @@ mismatch. Further sources are appended here as later phases (leather, furniture,
 
 * Pitch control maps `T_PitchMacro_M` (wear, colour patches, boot scuffs and divots, dryness) and `T_PitchVariation_M`
   (tileable noise): procedural numpy, fixed seeds, from the pitch constants of `Source\HurlingGame\HurlingPractice.h`.
-* Pitch markings: analytic, exact, in the `M_PitchTurf` shader (generated from `BuildPitchCommon.pitch_lines()`), so no
-  paint texture exists to go out of date.
+* Pitch markings: analytic line and arc layout in `M_PitchTurf`, generated from `BuildPitchCommon.pitch_lines()`. The
+  13 m, 20 m, 45 m and 65 m labels use the same paint coverage and wear, with no separate texture to align.
 * Goal posts, padding, net supports, ground sleeves, ball-stop net frame, goal net and ball-stop netting meshes; textures
   `T_GoalPaint_*`, `T_GoalPad_*`, `T_NetGoal_*`, `T_NetBackstop_*` (procedural paint, vinyl, knotted square mesh).
 * Sliotar mesh (tennis-ball seam, rib, stitches) and leather/print/wear textures `T_Sliotar_*` (procedural pebble grain;

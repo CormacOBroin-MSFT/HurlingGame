@@ -1,0 +1,386 @@
+{
+"macrodetails/african-female-baby.target": [
+"3acfecdfa7af0b09467da53519a31ea4a5863668",
+463097
+],
+"macrodetails/african-female-child.target": [
+"3c4860cc0c91875a231dceb0b2a5a324ad2460f0",
+442183
+],
+"macrodetails/african-female-old.target": [
+"d135b064567df7810b3a91396bdd5c2e76b10a9d",
+408823
+],
+"macrodetails/african-female-young.target": [
+"a7d2b130667cc81ecd1ca0598da9be27bec1864a",
+411735
+],
+"macrodetails/african-male-baby.target": [
+"f533e5325452aa62b7a0e944f54dbb3fc932a871",
+463002
+],
+"macrodetails/african-male-child.target": [
+"dd02a4f63d29097e0589b3b7d2436545f1db87d3",
+439005
+],
+"macrodetails/african-male-old.target": [
+"3e67c58f7e0f56495e7f4fbf20f0076ffb6f92ab",
+411367
+],
+"macrodetails/african-male-young.target": [
+"dd5743e48700267d76596f575bf17b4b5cc3b3e0",
+406170
+],
+"macrodetails/asian-female-baby.target": [
+"91fa4366037582ab9af31d945b70654dece1ff27",
+463063
+],
+"macrodetails/asian-female-child.target": [
+"260bf0ccffd331a597e2abd761ebc552fdc9b249",
+447393
+],
+"macrodetails/asian-female-old.target": [
+"a2afe59829cd0caa66c3eea160f2f05d15890e23",
+426301
+],
+"macrodetails/asian-female-young.target": [
+"f862c96add11c31ab1ca75c69e1c67ae5e0e3d5f",
+435553
+],
+"macrodetails/asian-male-baby.target": [
+"385d888efa256564c68785153cd7baecfa2ff1c0",
+463045
+],
+"macrodetails/asian-male-child.target": [
+"7d56f395d9133e226e8be25d88b1cd64e991bdbb",
+442344
+],
+"macrodetails/asian-male-old.target": [
+"d327b85e0b3de07b113cf4fc756f410668880359",
+427966
+],
+"macrodetails/asian-male-young.target": [
+"8cd3ef3e9ddb06ee2d166f75f9ac10871251f938",
+421040
+],
+"macrodetails/caucasian-female-baby.target": [
+"8812b2774f0424d1b9de3fd4269456da779b2fff",
+463014
+],
+"macrodetails/caucasian-female-child.target": [
+"ff74bbad4e2b3cfb68faff34f25b06d6017202a1",
+446405
+],
+"macrodetails/caucasian-female-old.target": [
+"2359bb525ddc620d43d309ba3dfea12b1fa88671",
+408930
+],
+"macrodetails/caucasian-female-young.target": [
+"9d1f0cbeedc9a6a51abe33f1ebb5fa7c5a7edbf1",
+420559
+],
+"macrodetails/caucasian-male-baby.target": [
+"9e60e823ce7137601a20ffbb743905981e60c2ec",
+463026
+],
+"macrodetails/caucasian-male-child.target": [
+"027c36a1fdb0e47efb33700c29ef012f8c6ccfe3",
+441028
+],
+"macrodetails/caucasian-male-old.target": [
+"07b1f5526a3139dbd528efe07452d0a454106d0d",
+400125
+],
+"macrodetails/caucasian-male-young.target": [
+"c3b82f92c5ced85599199cd184b0faf3b3fc6881",
+396479
+],
+"macrodetails/universal-female-baby-averagemuscle-averageweight.target": [
+"3f92e2939e50403aa89607e4889639ab337bcead",
+604
+],
+"macrodetails/universal-female-baby-averagemuscle-maxweight.target": [
+"72f152307c6ebc2dd8c0f78262a48c3b79237161",
+78732
+],
+"macrodetails/universal-female-baby-averagemuscle-minweight.target": [
+"56b9120b04ddf6b74972c456cc43a6973a91fe81",
+99593
+],
+"macrodetails/universal-female-baby-maxmuscle-averageweight.target": [
+"2c0ce4d16b49b982f9dec047dba31dfa8aac38fd",
+106456
+],
+"macrodetails/universal-female-baby-maxmuscle-maxweight.target": [
+"3dac01f571103cb9acec57d2f21d3f9aa9924963",
+108136
+],
+"macrodetails/universal-female-baby-maxmuscle-minweight.target": [
+"c4e32f792a11ba22a8df3c6580e6d2fef018e58c",
+108257
+],
+"macrodetails/universal-female-baby-minmuscle-averageweight.target": [
+"f7eed51a12f4f9c041e050d2eb43d0496e64fc75",
+45166
+],
+"macrodetails/universal-female-baby-minmuscle-maxweight.target": [
+"92539e6474dff5fe5d9333f7700af1185ef9d3ee",
+131238
+],
+"macrodetails/universal-female-baby-minmuscle-minweight.target": [
+"3754733a45f4bbfbcfdf4c7d4ba196d1ef895331",
+224648
+],
+"macrodetails/universal-female-child-averagemuscle-averageweight.target": [
+"3f92e2939e50403aa89607e4889639ab337bcead",
+604
+],
+"macrodetails/universal-female-child-averagemuscle-maxweight.target": [
+"33ae258c1aef5b7ec94fec397ad4b17a08bda61f",
+129308
+],
+"macrodetails/universal-female-child-averagemuscle-minweight.target": [
+"a0647aec2035238b8531acfea7cb37ca357a7063",
+140164
+],
+"macrodetails/universal-female-child-maxmuscle-averageweight.target": [
+"43073eec531045221796f2c535ec596fd1a9f0fa",
+142401
+],
+"macrodetails/universal-female-child-maxmuscle-maxweight.target": [
+"1364b9201691dfa20ca2278b3297d0c6e50b9195",
+135259
+],
+"macrodetails/universal-female-child-maxmuscle-minweight.target": [
+"f6444dd0c3e082ba7720bb1d49b9dc75adee87cf",
+136725
+],
+"macrodetails/universal-female-child-minmuscle-averageweight.target": [
+"21ed0b29b5a0efe20053bfb949aa95275f5c645f",
+255132
+],
+"macrodetails/universal-female-child-minmuscle-maxweight.target": [
+"7d5cf436332fd7b6f9c831cc40fef9148fe8a796",
+279002
+],
+"macrodetails/universal-female-child-minmuscle-minweight.target": [
+"1c8548ecf40f3d6a78c8862f7de3b5bbc4a1d978",
+236366
+],
+"macrodetails/universal-female-old-averagemuscle-averageweight.target": [
+"3f92e2939e50403aa89607e4889639ab337bcead",
+604
+],
+"macrodetails/universal-female-old-averagemuscle-maxweight.target": [
+"ce2b522615a12e6b1309d5c13b26a83aa5c477c7",
+157586
+],
+"macrodetails/universal-female-old-averagemuscle-minweight.target": [
+"bc3a0847f3661babd14252853c5d62fdd0cf4b03",
+150212
+],
+"macrodetails/universal-female-old-maxmuscle-averageweight.target": [
+"1c5f1f0945a0c627a8b7df717c218dd0f97fb20a",
+141235
+],
+"macrodetails/universal-female-old-maxmuscle-maxweight.target": [
+"1be1614584b49502e58ada4395649527163422b5",
+163497
+],
+"macrodetails/universal-female-old-maxmuscle-minweight.target": [
+"ab6e5bc63b403072bde0e6b75f5b9f36bcf32fd7",
+148741
+],
+"macrodetails/universal-female-old-minmuscle-averageweight.target": [
+"3f94175239c7684b4cae763d45e79047c3c1fce6",
+103383
+],
+"macrodetails/universal-female-old-minmuscle-maxweight.target": [
+"bf7691c99bb6bb780cd545031a3bf5c0d2921413",
+197647
+],
+"macrodetails/universal-female-old-minmuscle-minweight.target": [
+"55755b92039a7399d43d155933f0a1cce52cc7ad",
+245778
+],
+"macrodetails/universal-female-young-averagemuscle-averageweight.target": [
+"3f92e2939e50403aa89607e4889639ab337bcead",
+604
+],
+"macrodetails/universal-female-young-averagemuscle-maxweight.target": [
+"e0b442f75e36ad0980cd7ccda41b6b8d67b9f200",
+124481
+],
+"macrodetails/universal-female-young-averagemuscle-minweight.target": [
+"7b4dfc290b1228f48f00e7b121ffe8932a7bbb75",
+147131
+],
+"macrodetails/universal-female-young-maxmuscle-averageweight.target": [
+"91ca14d335389e4e4a964132fc6580ada688cb64",
+138225
+],
+"macrodetails/universal-female-young-maxmuscle-maxweight.target": [
+"c3f7a80bfa534dc8723deff98d045c9f99679ccd",
+164037
+],
+"macrodetails/universal-female-young-maxmuscle-minweight.target": [
+"7eb470715d485b9f21733dd7142f0cd0369638ac",
+147219
+],
+"macrodetails/universal-female-young-minmuscle-averageweight.target": [
+"8d3c861b41dda1167fac41eae3dd6458cc28e8c8",
+100650
+],
+"macrodetails/universal-female-young-minmuscle-maxweight.target": [
+"a4317e0dd09303df9034d1fe1906d49d98cdcfa8",
+202635
+],
+"macrodetails/universal-female-young-minmuscle-minweight.target": [
+"da95e85f2ab24a32c2d2ae037254325b2f10fec3",
+380075
+],
+"macrodetails/universal-male-baby-averagemuscle-averageweight.target": [
+"3f92e2939e50403aa89607e4889639ab337bcead",
+604
+],
+"macrodetails/universal-male-baby-averagemuscle-maxweight.target": [
+"602eb584b2917d9a897e3c38181d656b485a2735",
+79455
+],
+"macrodetails/universal-male-baby-averagemuscle-minweight.target": [
+"72bf54290af613ea4eca562efef52ef00266ab7b",
+99829
+],
+"macrodetails/universal-male-baby-maxmuscle-averageweight.target": [
+"d4eca0b2ca3ec3d1ebea781ceced3e30201d99e8",
+106590
+],
+"macrodetails/universal-male-baby-maxmuscle-maxweight.target": [
+"714fc63137aef31d5450cfd713d06224f3863716",
+107972
+],
+"macrodetails/universal-male-baby-maxmuscle-minweight.target": [
+"188614d0b2ae0114de2f65225e4685cbc5ec986d",
+107906
+],
+"macrodetails/universal-male-baby-minmuscle-averageweight.target": [
+"174d9f2bcf34cb689e62e5ed36a929d439b4439c",
+45240
+],
+"macrodetails/universal-male-baby-minmuscle-maxweight.target": [
+"58363937d8973fdf776c1910c92ec4d151f70cb1",
+131641
+],
+"macrodetails/universal-male-baby-minmuscle-minweight.target": [
+"af451ddc3f03bef712bf1c425e00a9330d65502c",
+224823
+],
+"macrodetails/universal-male-child-averagemuscle-averageweight.target": [
+"3f92e2939e50403aa89607e4889639ab337bcead",
+604
+],
+"macrodetails/universal-male-child-averagemuscle-maxweight.target": [
+"809fb1f1959f54518664b6a7cb03752a327fece0",
+148084
+],
+"macrodetails/universal-male-child-averagemuscle-minweight.target": [
+"4a0725ea4ec5d71602cb38c2458bd0f2684ad6b8",
+145955
+],
+"macrodetails/universal-male-child-maxmuscle-averageweight.target": [
+"7101cfa84878c103b699e41756fec8c45db93bf9",
+162191
+],
+"macrodetails/universal-male-child-maxmuscle-maxweight.target": [
+"be33a14ffdaa7bf66fa0f8e99a4b9d14ea0d6d59",
+169701
+],
+"macrodetails/universal-male-child-maxmuscle-minweight.target": [
+"fe58f68defc3b085b5ddc7db4013e6abec84b9a3",
+151983
+],
+"macrodetails/universal-male-child-minmuscle-averageweight.target": [
+"e0275818b02191b0835232a4825275703e071610",
+151083
+],
+"macrodetails/universal-male-child-minmuscle-maxweight.target": [
+"09fcc106dff0ff87d2cdf86fafa35b392b8ef4b3",
+228630
+],
+"macrodetails/universal-male-child-minmuscle-minweight.target": [
+"ab32aad8ea478456bed4a978bd347b316fffc7f1",
+208583
+],
+"macrodetails/universal-male-old-averagemuscle-averageweight.target": [
+"3f92e2939e50403aa89607e4889639ab337bcead",
+604
+],
+"macrodetails/universal-male-old-averagemuscle-maxweight.target": [
+"c141b155458cc6c581aa5d23273f04ca68dd3a38",
+154294
+],
+"macrodetails/universal-male-old-averagemuscle-minweight.target": [
+"83893d9fdbd41122191a7cf20bde5872cf0a8a80",
+148768
+],
+"macrodetails/universal-male-old-maxmuscle-averageweight.target": [
+"0af509d898e9aa551c48493c3510b7f13a0385e6",
+149874
+],
+"macrodetails/universal-male-old-maxmuscle-maxweight.target": [
+"12b47a58050ddc338b2b76c9dba4ead91c73bd6e",
+175314
+],
+"macrodetails/universal-male-old-maxmuscle-minweight.target": [
+"9cf196719df98a3deabd59482a91945f8399b9e8",
+150982
+],
+"macrodetails/universal-male-old-minmuscle-averageweight.target": [
+"a619e8a22121a30e940da5e26844308f8aa267f8",
+156099
+],
+"macrodetails/universal-male-old-minmuscle-maxweight.target": [
+"dbd928193b6308083b7aaeae6160a70a59172042",
+235736
+],
+"macrodetails/universal-male-old-minmuscle-minweight.target": [
+"001f8543efd2e65df97516aa9015ac1558893557",
+182402
+],
+"macrodetails/universal-male-young-averagemuscle-averageweight.target": [
+"3f92e2939e50403aa89607e4889639ab337bcead",
+604
+],
+"macrodetails/universal-male-young-averagemuscle-maxweight.target": [
+"15d495149eec197fed9ab8dda745cdfd4878ab2b",
+155861
+],
+"macrodetails/universal-male-young-averagemuscle-minweight.target": [
+"0a53c15a2d6cf23120c786d95b36d7a618c61acf",
+147071
+],
+"macrodetails/universal-male-young-maxmuscle-averageweight.target": [
+"b7c039c7f463fe1f1721b9ab269c7248d9c4f2f7",
+147110
+],
+"macrodetails/universal-male-young-maxmuscle-maxweight.target": [
+"a0f12e4b0c0f84f2a6b90badfaf252a125e9e3d1",
+175015
+],
+"macrodetails/universal-male-young-maxmuscle-minweight.target": [
+"6b21e86b3800e7bd736b8d9aa98cd98040acd334",
+150179
+],
+"macrodetails/universal-male-young-minmuscle-averageweight.target": [
+"2b585bb27c88a0ef63972f0b2d480d61850c5889",
+155256
+],
+"macrodetails/universal-male-young-minmuscle-maxweight.target": [
+"42d9f8ca69fe7bdc40429efc7c515e08e90b7a20",
+235752
+],
+"macrodetails/universal-male-young-minmuscle-minweight.target": [
+"e63021e74918cff0f60b65e2d134ce6f256a3cb2",
+182223
+]
+}

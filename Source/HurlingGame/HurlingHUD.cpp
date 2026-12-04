@@ -118,6 +118,11 @@ void AHurlingHUD::DrawHUD()
 	constexpr float StatusWidth = 374.f;
 	const float ControlsHeight = bFirstTouch ? 67.f : bContest ? 122.f : 100.f;
 	const float ControlsY = Height - Margin - ControlsHeight * S;
+	const float IdentityY = ControlsY - 30.f * S;
+	const int32 Number = Player->GetShirtNumber();
+	Panel(Margin, IdentityY, 165, 28, Gold);
+	Text(FString::Printf(TEXT("%02d  %s"), Number, Number == 13 ? TEXT("RUNNER") : TEXT("CAPTAIN")),
+		White, Margin + 13 * S, IdentityY + 5 * S, true);
 	Panel(Margin, ControlsY, ControlsWidth, ControlsHeight, Mint);
 	if (bFirstTouch)
 	{

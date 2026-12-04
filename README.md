@@ -2,7 +2,7 @@
 
 A Windows-first Unreal Engine C++ project for a hurling practice prototype.
 
-Run `git lfs pull` after checkout to fetch the authored pitch and stadium packages.
+Run `git lfs pull` after checkout to fetch the authored pitch, venue, crowd and hurler art.
 
 ## Setup
 
@@ -20,7 +20,7 @@ Open `HurlingGame.uproject` in Unreal Editor after building. To regenerate VS Co
 
 Press **Play** in Unreal Editor. The editor map is empty by design: C++ assembles the field, stands, posts, player and sliotar as play starts. The meshes, turf, and sounds under `Content\Ashfield` are tracked with the project. Blender is not required to play.
 
-Ashfield defaults to DirectX 12 and Shader Model 6 on Windows, with software Lumen, virtual shadow maps, TSR, and Nanite on the instanced crowd mesh. The first launch after changing rendering settings can take longer while Unreal builds shaders.
+Ashfield defaults to DirectX 12 and Shader Model 6 on Windows, with software Lumen, Virtual Shadow Maps, TSR, and Nanite on the crowd and opaque stadium meshes. The first launch after changing rendering settings can take longer while Unreal builds shaders.
 
 See the [Ashfield production reference](Docs/AshfieldProduction.md) for measured adult sprint splits, UE distance targets, and the match-day asset build table.
 
@@ -32,7 +32,7 @@ The low sideline broadcast camera keeps right as the attacking direction. Move a
 
 A light push on the left stick walks; pushing it farther builds to a run. Squeeze RT to add sprint speed progressively. Ease off before a tight turn: at full sprint it takes a moment to change direction. Keyboard movement uses the same acceleration and braking, with Shift for full sprint.
 
-The broadcast camera keeps its side-on angle and pans toward a long strike, keeping some of the player's position in the framing. A faint trail marks the sliotar's recent flight on passes and shots. Try a charged strike from the 45 m line in solo practice and watch it cross the posts. The wind arrow shows where the breeze is blowing on screen; gusts drift airborne passes and shots, but do not move a carried or resting sliotar.
+The low gantry follows play from the side, pans across the goal for shots, and briefly holds the goal end when a net catches the sliotar. A faint trail marks the ball's recent flight. The wind arrow shows where the breeze is blowing on screen; gusts drift airborne passes and shots, but do not move a carried or resting sliotar.
 
 | Action | Keyboard | Xbox-style controller |
 |---|---|---|
@@ -63,12 +63,6 @@ The original defence drill still has a runner, three field defenders, and a keep
 
 ## Presentation assets
 
-- The kit, helmet, hurley blade, spectators, and foley are authored by `Tools\BakeAshfield.py` in Blender. `Tools\ImportAshfield.py` imports the bake and builds its Unreal materials.
-- The head geometry is adapted from [MakeHuman's bundled CC0 base mesh](https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data/3dobjs/base.obj). The turf uses [ambientCG Grass 001](https://ambientcg.com/view?id=Grass%20001) (CC0).
-- A local portrait may be sculpted and baked with `--reference` and imported by setting `ASHFIELD_PRIVATE_FACE` to its generated `T_Portrait.png`. The bake also saves an editable Blender studio in its `Private` folder. Keep the reference JSON and bake under `Saved`. The imported `Content\Ashfield\LocalLikeness` directory is ignored by Git; the shared build uses a generic face when it is absent.
-
-To reimport, set `ASHFIELD_BAKE` to the export directory and `ASHFIELD_TURF` to the extracted Grass 001 1K JPG directory. Use a separate editor project for the import so the running game is not holding the destination assets open. Run `UnrealEditor-Cmd.exe` with that project path, `-run=pythonscript`, `-script=<absolute path to Tools\ImportAshfield.py>`, `-EnablePlugins=PythonScriptPlugin -Unattended -NullRHI -AllowCommandletAudio`, and `"-ini:Engine:[/Script/Engine.AudioSettings]:DefaultAudioCompressionType=PCM"`.
-
-Set `ASHFIELD_REFRESH_GRAPHICS=1` to bake `M_MatchTurf` and enable Nanite on the spectator mesh from the existing assets. Start with a staging project that has the turf textures and spectator mesh but not the generated `M_MatchTurf` package. This mode does not reimport source textures or local likeness files.
-
-The live pitch uses the native 4096 × 4096 albedo, DirectX normal, and roughness maps from ambientCG Grass 001. To reproduce them, point `ASHFIELD_TURF_4K` at the extracted 4K JPG pack in a fresh staging project and run the same import command. This path bakes only the 4K turf packages and material, leaving the crowd, audio, and local likeness untouched.
+- [Runtime animation and asset rebuild](Docs/AshfieldRuntimeAnimation.md): the hero kit, pose clips, crowd atlas, stadium imports and staged Unreal captures.
+- [Source ledgers](Docs/Sources): the pinned materials and meshes used by the shared build. The current hurler uses a generic head; any optional local portrait assets under `Content\Ashfield\LocalLikeness` remain ignored by Git.
+- `Tools\BakeAshfield.py` and `Tools\ImportAshfield.py` still provide the original procedural stand-ins and foley. The live pitch uses the authored Grass008 material and the original goal-end geometry built by `Tools\BuildPitch.py`.

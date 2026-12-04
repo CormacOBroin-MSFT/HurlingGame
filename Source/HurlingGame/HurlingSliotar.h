@@ -49,6 +49,7 @@ public:
 	AHurlingPlayer* GetLauncher() const;
 	AHurlingPlayer* GetReceiver() const;
 	const HurlingPractice::FShot& GetLastShot() const { return LastShot; }
+	const FVector& GetShotOrigin() const { return ShotOrigin; }
 	const HurlingPractice::FPass& GetLastPass() const { return LastPass; }
 	double GetBestRange() const { return BestRange; }
 

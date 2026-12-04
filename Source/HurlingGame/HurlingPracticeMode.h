@@ -42,11 +42,12 @@ public:
 	void ResolveContact(AHurlingPlayer& Initiator, HurlingPractice::EContact Action, const FVector& Approach);
 	bool ContestFlight(const FVector& Previous, const FVector& Current);
 	void OnCollection(AHurlingPlayer& Collector);
+	void OnScore();
 
 private:
 	virtual void Tick(float DeltaSeconds) override;
 	bool SpawnDrillPlayers();
-	AHurlingPlayer* SpawnHurler(const FTransform& Transform, EHurlerRole InRole);
+	AHurlingPlayer* SpawnHurler(const FTransform& Transform, EHurlerRole InRole, int32 ShirtNumber);
 	void NotifyPlayer(const TCHAR* Cue) const;
 	void TickSupport(AHurlingPlayer& Runner, const AHurlingPlayer& Controlled, float DeltaSeconds);
 	AHurlingPlayer* ClosestDefender(const FVector& Position, const FVector& Facing = FVector::ZeroVector,

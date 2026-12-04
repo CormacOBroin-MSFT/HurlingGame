@@ -1,0 +1,853 @@
+{
+ "version": 1,
+ "units": "cm",
+ "mesh_forward_axis": "+Y in Unreal mesh space (Blender -Y); to face world yaw Y use instance yaw = Y - 90 degrees",
+ "origin": "seated meshes: hips on the seat surface, centred on the seat pan (z = 0 is the seat surface); standing meshes: ground contact between the feet",
+ "seat_model": {
+  "seat_surface_above_floor_cm": 45,
+  "seat_width_cm": 50
+ },
+ "palette_texture": "T_Spectator_Palette",
+ "palette_rows": {
+  "skin": 0,
+  "hair": 1,
+  "casual_a": 2,
+  "casual_b": 3,
+  "county_a": 4,
+  "county_b": 5,
+  "bottoms": 6,
+  "accent": 7,
+  "hat": 8
+ },
+ "meshes": [
+  {
+   "name": "SM_Spectator_AdultMan_Relaxed_Puffer",
+   "body": "adult_man",
+   "pose": "seated_relaxed",
+   "kind": "seat",
+   "seated": true,
+   "weight": 1.0,
+   "triangles": 7123,
+   "height_cm": 95.3,
+   "size_cm": [
+    71.6,
+    79.3,
+    140.3
+   ],
+   "skin_range": [
+    0.0,
+    0.34
+   ],
+   "hair_range": [
+    0.0,
+    0.62
+   ],
+   "county_share": 0.12,
+   "material_instance": "MI_Spectator_Fair_Young_C12"
+  },
+  {
+   "name": "SM_Spectator_AdultMan_Lean_Hoodie",
+   "body": "adult_man_heavy",
+   "pose": "seated_lean",
+   "kind": "seat",
+   "seated": true,
+   "weight": 0.8,
+   "triangles": 7240,
+   "height_cm": 92.6,
+   "size_cm": [
+    64.0,
+    76.0,
+    137.6
+   ],
+   "skin_range": [
+    0.04,
+    0.46
+   ],
+   "hair_range": [
+    0.0,
+    0.62
+   ],
+   "county_share": 0.1,
+   "material_instance": "MI_Spectator_Tan_Young_C10"
+  },
+  {
+   "name": "SM_Spectator_AdultMan_Crossed_Jersey",
+   "body": "adult_man",
+   "pose": "seated_crossed",
+   "kind": "seat",
+   "seated": true,
+   "weight": 0.9,
+   "triangles": 6888,
+   "height_cm": 94.7,
+   "size_cm": [
+    55.8,
+    76.8,
+    139.7
+   ],
+   "skin_range": [
+    0.0,
+    0.34
+   ],
+   "hair_range": [
+    0.0,
+    0.62
+   ],
+   "county_share": 1.0,
+   "material_instance": "MI_Spectator_Fair_Young_C100"
+  },
+  {
+   "name": "SM_Spectator_AdultMan_Clap_Parka",
+   "body": "adult_man_b",
+   "pose": "seated_clap",
+   "kind": "seat",
+   "seated": true,
+   "weight": 0.5,
+   "triangles": 7204,
+   "height_cm": 96.1,
+   "size_cm": [
+    67.9,
+    77.7,
+    141.2
+   ],
+   "skin_range": [
+    0.62,
+    1.0
+   ],
+   "hair_range": [
+    0.0,
+    0.3
+   ],
+   "county_share": 0.15,
+   "material_instance": "MI_Spectator_Deep_Dark_C15"
+  },
+  {
+   "name": "SM_Spectator_AdultMan_Relaxed_BaseCap",
+   "body": "adult_man_heavy",
+   "pose": "seated_relaxed",
+   "kind": "seat",
+   "seated": true,
+   "weight": 0.7,
+   "triangles": 7610,
+   "height_cm": 95.7,
+   "size_cm": [
+    67.8,
+    76.5,
+    140.7
+   ],
+   "skin_range": [
+    0.0,
+    0.34
+   ],
+   "hair_range": [
+    0.0,
+    0.62
+   ],
+   "county_share": 0.12,
+   "material_instance": "MI_Spectator_Fair_Young_C12"
+  },
+  {
+   "name": "SM_Spectator_AdultMan_Cheer_Jersey",
+   "body": "adult_man",
+   "pose": "seated_cheer",
+   "kind": "seat",
+   "seated": true,
+   "weight": 0.5,
+   "triangles": 6990,
+   "height_cm": 121.3,
+   "size_cm": [
+    96.2,
+    76.5,
+    166.4
+   ],
+   "skin_range": [
+    0.0,
+    0.34
+   ],
+   "hair_range": [
+    0.0,
+    0.62
+   ],
+   "county_share": 1.0,
+   "material_instance": "MI_Spectator_Fair_Young_C100"
+  },
+  {
+   "name": "SM_Spectator_AdultWoman_Relaxed_Parka",
+   "body": "adult_woman",
+   "pose": "seated_relaxed",
+   "kind": "seat",
+   "seated": true,
+   "weight": 1.0,
+   "triangles": 7747,
+   "height_cm": 94.4,
+   "size_cm": [
+    57.3,
+    71.8,
+    139.4
+   ],
+   "skin_range": [
+    0.0,
+    0.34
+   ],
+   "hair_range": [
+    0.0,
+    0.62
+   ],
+   "county_share": 0.12,
+   "material_instance": "MI_Spectator_Fair_Young_C12"
+  },
+  {
+   "name": "SM_Spectator_AdultWoman_Lean_Puffer",
+   "body": "adult_woman_b",
+   "pose": "seated_lean",
+   "kind": "seat",
+   "seated": true,
+   "weight": 0.8,
+   "triangles": 7259,
+   "height_cm": 89.6,
+   "size_cm": [
+    55.9,
+    72.5,
+    134.5
+   ],
+   "skin_range": [
+    0.2,
+    0.7
+   ],
+   "hair_range": [
+    0.0,
+    0.3
+   ],
+   "county_share": 0.12,
+   "material_instance": "MI_Spectator_Mixed_Dark_C12"
+  },
+  {
+   "name": "SM_Spectator_AdultWoman_Crossed_Hoodie",
+   "body": "adult_woman",
+   "pose": "seated_crossed",
+   "kind": "seat",
+   "seated": true,
+   "weight": 0.8,
+   "triangles": 7564,
+   "height_cm": 95.2,
+   "size_cm": [
+    49.2,
+    71.2,
+    140.3
+   ],
+   "skin_range": [
+    0.0,
+    0.34
+   ],
+   "hair_range": [
+    0.0,
+    0.62
+   ],
+   "county_share": 0.1,
+   "material_instance": "MI_Spectator_Fair_Young_C10"
+  },
+  {
+   "name": "SM_Spectator_AdultWoman_Clap_Jersey",
+   "body": "adult_woman_b",
+   "pose": "seated_clap",
+   "kind": "seat",
+   "seated": true,
+   "weight": 0.8,
+   "triangles": 7258,
+   "height_cm": 92.2,
+   "size_cm": [
+    48.2,
+    70.4,
+    137.2
+   ],
+   "skin_range": [
+    0.04,
+    0.46
+   ],
+   "hair_range": [
+    0.0,
+    0.62
+   ],
+   "county_share": 1.0,
+   "material_instance": "MI_Spectator_Tan_Young_C100"
+  },
+  {
+   "name": "SM_Spectator_AdultWoman_Cheer_Puffer",
+   "body": "adult_woman",
+   "pose": "seated_cheer",
+   "kind": "seat",
+   "seated": true,
+   "weight": 0.5,
+   "triangles": 7182,
+   "height_cm": 112.5,
+   "size_cm": [
+    82.6,
+    73.5,
+    157.5
+   ],
+   "skin_range": [
+    0.0,
+    0.34
+   ],
+   "hair_range": [
+    0.0,
+    0.62
+   ],
+   "county_share": 0.2,
+   "material_instance": "MI_Spectator_Fair_Young_C20"
+  },
+  {
+   "name": "SM_Spectator_OlderMan_Relaxed_Coat",
+   "body": "older_man",
+   "pose": "seated_relaxed",
+   "kind": "seat",
+   "seated": true,
+   "weight": 0.9,
+   "triangles": 7718,
+   "height_cm": 91.1,
+   "size_cm": [
+    62.0,
+    73.5,
+    135.7
+   ],
+   "skin_range": [
+    0.0,
+    0.34
+   ],
+   "hair_range": [
+    0.58,
+    0.92
+   ],
+   "county_share": 0.05,
+   "material_instance": "MI_Spectator_Fair_Older_C05"
+  },
+  {
+   "name": "SM_Spectator_OlderMan_Crossed_Parka",
+   "body": "older_man",
+   "pose": "seated_crossed",
+   "kind": "seat",
+   "seated": true,
+   "weight": 0.8,
+   "triangles": 7323,
+   "height_cm": 91.4,
+   "size_cm": [
+    51.6,
+    73.6,
+    136.1
+   ],
+   "skin_range": [
+    0.0,
+    0.34
+   ],
+   "hair_range": [
+    0.58,
+    0.92
+   ],
+   "county_share": 0.1,
+   "material_instance": "MI_Spectator_Fair_Older_C10"
+  },
+  {
+   "name": "SM_Spectator_OlderMan_Clap_Puffer",
+   "body": "older_man",
+   "pose": "seated_clap",
+   "kind": "seat",
+   "seated": true,
+   "weight": 0.5,
+   "triangles": 7587,
+   "height_cm": 93.5,
+   "size_cm": [
+    62.0,
+    75.6,
+    138.6
+   ],
+   "skin_range": [
+    0.04,
+    0.46
+   ],
+   "hair_range": [
+    0.58,
+    0.92
+   ],
+   "county_share": 0.15,
+   "material_instance": "MI_Spectator_Tan_Older_C15"
+  },
+  {
+   "name": "SM_Spectator_OlderWoman_Relaxed_Coat",
+   "body": "older_woman",
+   "pose": "seated_relaxed",
+   "kind": "seat",
+   "seated": true,
+   "weight": 0.9,
+   "triangles": 7936,
+   "height_cm": 90.4,
+   "size_cm": [
+    55.9,
+    68.2,
+    135.3
+   ],
+   "skin_range": [
+    0.0,
+    0.34
+   ],
+   "hair_range": [
+    0.58,
+    0.92
+   ],
+   "county_share": 0.05,
+   "material_instance": "MI_Spectator_Fair_Older_C05"
+  },
+  {
+   "name": "SM_Spectator_OlderWoman_Clap_Puffer",
+   "body": "older_woman",
+   "pose": "seated_clap",
+   "kind": "seat",
+   "seated": true,
+   "weight": 0.7,
+   "triangles": 7900,
+   "height_cm": 91.3,
+   "size_cm": [
+    55.7,
+    70.7,
+    136.2
+   ],
+   "skin_range": [
+    0.0,
+    0.34
+   ],
+   "hair_range": [
+    0.58,
+    0.92
+   ],
+   "county_share": 0.15,
+   "material_instance": "MI_Spectator_Fair_Older_C15"
+  },
+  {
+   "name": "SM_Spectator_OlderWoman_Crossed_Parka",
+   "body": "older_woman",
+   "pose": "seated_crossed",
+   "kind": "seat",
+   "seated": true,
+   "weight": 0.6,
+   "triangles": 7519,
+   "height_cm": 90.8,
+   "size_cm": [
+    47.2,
+    68.6,
+    135.7
+   ],
+   "skin_range": [
+    0.04,
+    0.46
+   ],
+   "hair_range": [
+    0.58,
+    0.92
+   ],
+   "county_share": 0.1,
+   "material_instance": "MI_Spectator_Tan_Older_C10"
+  },
+  {
+   "name": "SM_Spectator_Teen_Relaxed_Hoodie",
+   "body": "teen",
+   "pose": "seated_relaxed",
+   "kind": "seat",
+   "seated": true,
+   "weight": 0.8,
+   "triangles": 7358,
+   "height_cm": 92.8,
+   "size_cm": [
+    62.2,
+    72.0,
+    137.8
+   ],
+   "skin_range": [
+    0.0,
+    0.34
+   ],
+   "hair_range": [
+    0.0,
+    0.62
+   ],
+   "county_share": 0.2,
+   "material_instance": "MI_Spectator_Fair_Young_C20"
+  },
+  {
+   "name": "SM_Spectator_Teen_Lean_Jersey",
+   "body": "teen",
+   "pose": "seated_lean",
+   "kind": "seat",
+   "seated": true,
+   "weight": 0.7,
+   "triangles": 7082,
+   "height_cm": 91.0,
+   "size_cm": [
+    57.8,
+    72.3,
+    136.0
+   ],
+   "skin_range": [
+    0.0,
+    0.34
+   ],
+   "hair_range": [
+    0.0,
+    0.62
+   ],
+   "county_share": 1.0,
+   "material_instance": "MI_Spectator_Fair_Young_C100"
+  },
+  {
+   "name": "SM_Spectator_Teen_Clap_Puffer",
+   "body": "teen",
+   "pose": "seated_clap",
+   "kind": "seat",
+   "seated": true,
+   "weight": 0.6,
+   "triangles": 7160,
+   "height_cm": 94.9,
+   "size_cm": [
+    61.3,
+    74.4,
+    139.9
+   ],
+   "skin_range": [
+    0.2,
+    0.7
+   ],
+   "hair_range": [
+    0.0,
+    0.62
+   ],
+   "county_share": 0.2,
+   "material_instance": "MI_Spectator_Mixed_Young_C20"
+  },
+  {
+   "name": "SM_Spectator_Teen_Cheer_Jersey",
+   "body": "teen",
+   "pose": "seated_cheer",
+   "kind": "seat",
+   "seated": true,
+   "weight": 0.5,
+   "triangles": 6969,
+   "height_cm": 112.5,
+   "size_cm": [
+    88.3,
+    72.2,
+    157.5
+   ],
+   "skin_range": [
+    0.0,
+    0.34
+   ],
+   "hair_range": [
+    0.0,
+    0.62
+   ],
+   "county_share": 1.0,
+   "material_instance": "MI_Spectator_Fair_Young_C100"
+  },
+  {
+   "name": "SM_Spectator_Child_Relaxed_Puffer",
+   "body": "child",
+   "pose": "seated_relaxed",
+   "kind": "seat",
+   "seated": true,
+   "weight": 0.7,
+   "triangles": 7706,
+   "height_cm": 82.0,
+   "size_cm": [
+    52.8,
+    60.2,
+    124.4
+   ],
+   "skin_range": [
+    0.0,
+    0.34
+   ],
+   "hair_range": [
+    0.08,
+    0.62
+   ],
+   "county_share": 0.25,
+   "material_instance": "MI_Spectator_Fair_Child_C25"
+  },
+  {
+   "name": "SM_Spectator_Child_Clap_Jersey",
+   "body": "child",
+   "pose": "seated_clap",
+   "kind": "seat",
+   "seated": true,
+   "weight": 0.8,
+   "triangles": 6879,
+   "height_cm": 78.8,
+   "size_cm": [
+    40.7,
+    58.7,
+    121.2
+   ],
+   "skin_range": [
+    0.0,
+    0.34
+   ],
+   "hair_range": [
+    0.08,
+    0.62
+   ],
+   "county_share": 1.0,
+   "material_instance": "MI_Spectator_Fair_Child_C100"
+  },
+  {
+   "name": "SM_Spectator_Child_Cheer_Hoodie",
+   "body": "child",
+   "pose": "seated_cheer",
+   "kind": "seat",
+   "seated": true,
+   "weight": 0.6,
+   "triangles": 7335,
+   "height_cm": 92.0,
+   "size_cm": [
+    67.2,
+    60.2,
+    134.4
+   ],
+   "skin_range": [
+    0.04,
+    0.46
+   ],
+   "hair_range": [
+    0.08,
+    0.62
+   ],
+   "county_share": 0.3,
+   "material_instance": "MI_Spectator_Tan_Child_C30"
+  },
+  {
+   "name": "SM_Spectator_Child_Lean_Parka",
+   "body": "child",
+   "pose": "seated_lean",
+   "kind": "seat",
+   "seated": true,
+   "weight": 0.5,
+   "triangles": 7722,
+   "height_cm": 76.9,
+   "size_cm": [
+    44.8,
+    59.4,
+    119.2
+   ],
+   "skin_range": [
+    0.0,
+    0.34
+   ],
+   "hair_range": [
+    0.08,
+    0.62
+   ],
+   "county_share": 0.2,
+   "material_instance": "MI_Spectator_Fair_Child_C20"
+  },
+  {
+   "name": "SM_Spectator_AdultMan_ArmsUp_Jersey",
+   "body": "adult_man",
+   "pose": "stand_arms_up",
+   "kind": "standing",
+   "seated": false,
+   "weight": 1.0,
+   "triangles": 6992,
+   "height_cm": 210.7,
+   "size_cm": [
+    98.8,
+    37.5,
+    210.7
+   ],
+   "skin_range": [
+    0.0,
+    0.34
+   ],
+   "hair_range": [
+    0.0,
+    0.62
+   ],
+   "county_share": 1.0,
+   "material_instance": "MI_Spectator_Fair_Young_C100"
+  },
+  {
+   "name": "SM_Spectator_AdultMan_FistPump_Puffer",
+   "body": "adult_man_heavy",
+   "pose": "stand_fist_pump",
+   "kind": "standing",
+   "seated": false,
+   "weight": 0.8,
+   "triangles": 6996,
+   "height_cm": 198.0,
+   "size_cm": [
+    81.5,
+    49.7,
+    198.0
+   ],
+   "skin_range": [
+    0.04,
+    0.46
+   ],
+   "hair_range": [
+    0.0,
+    0.62
+   ],
+   "county_share": 0.2,
+   "material_instance": "MI_Spectator_Tan_Young_C20"
+  },
+  {
+   "name": "SM_Spectator_AdultWoman_ArmsUp_Parka",
+   "body": "adult_woman",
+   "pose": "stand_arms_up",
+   "kind": "standing",
+   "seated": false,
+   "weight": 0.8,
+   "triangles": 7371,
+   "height_cm": 190.3,
+   "size_cm": [
+    84.3,
+    35.5,
+    190.3
+   ],
+   "skin_range": [
+    0.0,
+    0.34
+   ],
+   "hair_range": [
+    0.0,
+    0.62
+   ],
+   "county_share": 0.2,
+   "material_instance": "MI_Spectator_Fair_Young_C20"
+  },
+  {
+   "name": "SM_Spectator_AdultWoman_Clap_Hoodie",
+   "body": "adult_woman_b",
+   "pose": "stand_clap",
+   "kind": "standing",
+   "seated": false,
+   "weight": 0.6,
+   "triangles": 7065,
+   "height_cm": 166.3,
+   "size_cm": [
+    50.0,
+    45.4,
+    166.3
+   ],
+   "skin_range": [
+    0.2,
+    0.7
+   ],
+   "hair_range": [
+    0.0,
+    0.3
+   ],
+   "county_share": 0.2,
+   "material_instance": "MI_Spectator_Mixed_Dark_C20"
+  },
+  {
+   "name": "SM_Spectator_OlderMan_Stand_Coat",
+   "body": "older_man",
+   "pose": "stand_relaxed",
+   "kind": "standing",
+   "seated": false,
+   "weight": 0.6,
+   "triangles": 7718,
+   "height_cm": 174.4,
+   "size_cm": [
+    54.9,
+    36.5,
+    174.4
+   ],
+   "skin_range": [
+    0.0,
+    0.34
+   ],
+   "hair_range": [
+    0.58,
+    0.92
+   ],
+   "county_share": 0.05,
+   "material_instance": "MI_Spectator_Fair_Older_C05"
+  },
+  {
+   "name": "SM_Spectator_Teen_ArmsUp_Hoodie",
+   "body": "teen",
+   "pose": "stand_arms_up",
+   "kind": "standing",
+   "seated": false,
+   "weight": 0.7,
+   "triangles": 7096,
+   "height_cm": 194.4,
+   "size_cm": [
+    90.7,
+    35.9,
+    194.4
+   ],
+   "skin_range": [
+    0.0,
+    0.34
+   ],
+   "hair_range": [
+    0.0,
+    0.62
+   ],
+   "county_share": 0.3,
+   "material_instance": "MI_Spectator_Fair_Young_C30"
+  },
+  {
+   "name": "SM_Spectator_Child_ArmsUp_Jersey",
+   "body": "child",
+   "pose": "stand_arms_up",
+   "kind": "standing",
+   "seated": false,
+   "weight": 0.6,
+   "triangles": 6878,
+   "height_cm": 151.7,
+   "size_cm": [
+    69.0,
+    27.0,
+    151.7
+   ],
+   "skin_range": [
+    0.0,
+    0.34
+   ],
+   "hair_range": [
+    0.08,
+    0.62
+   ],
+   "county_share": 1.0,
+   "material_instance": "MI_Spectator_Fair_Child_C100"
+  },
+  {
+   "name": "SM_Spectator_AdultMan_Clap_Tee",
+   "body": "adult_man_b",
+   "pose": "stand_clap",
+   "kind": "standing",
+   "seated": false,
+   "weight": 0.4,
+   "triangles": 6665,
+   "height_cm": 186.1,
+   "size_cm": [
+    64.5,
+    44.0,
+    186.1
+   ],
+   "skin_range": [
+    0.62,
+    1.0
+   ],
+   "hair_range": [
+    0.0,
+    0.3
+   ],
+   "county_share": 0.4,
+   "material_instance": "MI_Spectator_Deep_Dark_C40"
+  }
+ ],
+ "variation": "PerInstanceRandom drives colour, hair, skin and the phase of arm sway.",
+ "runtime_material_parameters": {
+  "Excitement": "0 calm .. 1 reacting to a score"
+ }
+}

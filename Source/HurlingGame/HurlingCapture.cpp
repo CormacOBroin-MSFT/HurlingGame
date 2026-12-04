@@ -137,25 +137,24 @@ void UHurlingCaptureSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 			Add(3.05, EKeys::Gamepad_RightShoulder, IE_Released);
 		}
 	}
-	else if (Scenario == TEXT("contact") || Scenario == TEXT("save"))
+	else if (Scenario == TEXT("save"))
+	{
+		Add(.45, EKeys::Gamepad_LeftShoulder, IE_Pressed);
+		Add(.50, EKeys::Gamepad_FaceButton_Right, IE_Pressed);
+		Add(.55, EKeys::Gamepad_FaceButton_Right, IE_Released);
+		Add(.75, EKeys::Gamepad_LeftShoulder, IE_Released);
+	}
+	else if (Scenario == TEXT("contact"))
 	{
 		// Menu cycles to the two-on-one drill, which starts the player with the sliotar.
 		Add(.3, EKeys::Gamepad_Special_Right, IE_Pressed);
 		Add(.35, EKeys::Gamepad_Special_Right, IE_Released);
 		Add(1.6, Right, IE_Axis, 1.f);
 		Add(1.6, Trigger, IE_Axis, .8f);
-		if (Scenario == TEXT("contact"))
-		{
-			Add(3.6, EKeys::Gamepad_FaceButton_Top, IE_Pressed);
-			Add(3.65, EKeys::Gamepad_FaceButton_Top, IE_Released);
-			Add(4.6, EKeys::Gamepad_FaceButton_Left, IE_Pressed);
-			Add(4.65, EKeys::Gamepad_FaceButton_Left, IE_Released);
-		}
-		else
-		{
-			Add(2.9, EKeys::Gamepad_FaceButton_Right, IE_Pressed);
-			Add(3.6, EKeys::Gamepad_FaceButton_Right, IE_Released);
-		}
+		Add(3.6, EKeys::Gamepad_FaceButton_Top, IE_Pressed);
+		Add(3.65, EKeys::Gamepad_FaceButton_Top, IE_Released);
+		Add(4.6, EKeys::Gamepad_FaceButton_Left, IE_Pressed);
+		Add(4.65, EKeys::Gamepad_FaceButton_Left, IE_Released);
 	}
 	Script.Sort([](const FStep& A, const FStep& B) { return A.At < B.At; });
 	Ticker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UHurlingCaptureSubsystem::Tick));
@@ -221,7 +220,8 @@ bool UHurlingCaptureSubsystem::PlaceReviewPlayer()
 	using namespace HurlingPractice;
 	const bool bTouchline = Scenario == TEXT("touchline");
 	const bool bPoint = Scenario == TEXT("point");
-	if (!bPoint && !bTouchline && Scenario != TEXT("goal"))
+	const bool bSave = Scenario == TEXT("save");
+	if (!bPoint && !bTouchline && !bSave && Scenario != TEXT("goal"))
 	{
 		return true;
 	}
@@ -231,7 +231,7 @@ bool UHurlingCaptureSubsystem::PlaceReviewPlayer()
 	{
 		return false;
 	}
-	Mode->SetDrill(*Controller, bTouchline ? EPracticeDrill::Contact : EPracticeDrill::Solo);
+	Mode->SetDrill(*Controller, bTouchline || bSave ? EPracticeDrill::Contact : EPracticeDrill::Solo);
 	auto* Player = Cast<AHurlingPlayer>(Controller->GetPawn());
 	const FVector Position(bPoint ? GoalLine - 4500 : StartX, bTouchline ? Touchline - 300 : 0, CapsuleHalfHeight + 2.0);
 	if (!Player || !Player->ResetAt(FTransform(Position)))
@@ -239,6 +239,21 @@ bool UHurlingCaptureSubsystem::PlaceReviewPlayer()
 		return false;
 	}
 	Mode->GetSliotar()->GiveTo(*Player);
+	if (bSave)
+	{
+		if (!Mode->GetKeeper())
+		{
+			return false;
+		}
+		int32 Index = 0;
+		for (AHurlingPlayer* Defender : Mode->GetDefenders())
+		{
+			if (!Defender->ResetAt(FTransform(Position + FVector(-1400, 1200 + 500 * Index++, 0))))
+			{
+				return false;
+			}
+		}
+	}
 	return true;
 }
 

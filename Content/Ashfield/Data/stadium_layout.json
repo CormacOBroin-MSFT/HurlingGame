@@ -29,7 +29,8 @@
     "MI_Stadium_SteelGalv",
     "MI_Stadium_Render",
     "MI_Stadium_SteelWhite"
-   ]
+   ],
+   "rotate_for_minus_x_end": false
   },
   {
    "asset": "SM_Stadium_MainStandRoof",
@@ -50,7 +51,8 @@
     "MI_Stadium_RoofSheet",
     "MI_Stadium_FasciaPaint",
     "MI_Stadium_SignGold"
-   ]
+   ],
+   "rotate_for_minus_x_end": false
   },
   {
    "asset": "SM_Stadium_MainStandGlass",
@@ -67,7 +69,8 @@
    "materials": [
     "MI_Stadium_Glass",
     "MI_Stadium_RoofLight"
-   ]
+   ],
+   "rotate_for_minus_x_end": false
   },
   {
    "asset": "SM_Stadium_Perimeter",
@@ -80,7 +83,7 @@
    "yaw_degrees": 0,
    "nanite": true,
    "collision": "none",
-   "triangles": 33232,
+   "triangles": 28324,
    "materials": [
     "MI_Stadium_Tarmac",
     "MI_Stadium_ConcreteWall",
@@ -90,7 +93,8 @@
     "MI_Stadium_SteelGalv",
     "MI_Stadium_Seat",
     "MI_Stadium_Timber"
-   ]
+   ],
+   "rotate_for_minus_x_end": false
   },
   {
    "asset": "SM_Stadium_PerimeterGlass",
@@ -106,7 +110,8 @@
    "triangles": 80,
    "materials": [
     "MI_Stadium_Glass"
-   ]
+   ],
+   "rotate_for_minus_x_end": false
   },
   {
    "asset": "SM_Stadium_Floodlight",
@@ -125,7 +130,173 @@
     "MI_Stadium_SteelGalv",
     "MI_Stadium_SteelDark",
     "MI_Stadium_LampFace"
-   ]
+   ],
+   "rotate_for_minus_x_end": false
+  },
+  {
+   "asset": "SM_Stadium_NearTerrace",
+   "file": "Meshes/SM_Stadium_NearTerrace.fbx",
+   "location": [
+    0,
+    0,
+    0
+   ],
+   "yaw_degrees": 0,
+   "nanite": true,
+   "collision": "none",
+   "triangles": 59140,
+   "materials": [
+    "MI_Stadium_ConcreteTread",
+    "MI_Stadium_ConcreteWall",
+    "MI_Stadium_Tarmac",
+    "MI_Stadium_SteelRail",
+    "MI_Stadium_SteelGalv",
+    "MI_Stadium_MarkingYellow",
+    "MI_Stadium_SteelWhite",
+    "MI_Stadium_RoofSheet",
+    "MI_Stadium_FasciaPaint"
+   ],
+   "rotate_for_minus_x_end": false
+  },
+  {
+   "asset": "SM_Stadium_NearFence",
+   "file": "Meshes/SM_Stadium_NearFence.fbx",
+   "location": [
+    0,
+    0,
+    0
+   ],
+   "yaw_degrees": 0,
+   "nanite": false,
+   "collision": "none",
+   "triangles": 7232,
+   "materials": [
+    "MI_Stadium_ChainLink",
+    "MI_Stadium_SteelGalvFence"
+   ],
+   "rotate_for_minus_x_end": false
+  },
+  {
+   "asset": "SM_Stadium_EndTerrace",
+   "file": "Meshes/SM_Stadium_EndTerrace.fbx",
+   "location": [
+    0,
+    0,
+    0
+   ],
+   "yaw_degrees": 0,
+   "nanite": true,
+   "collision": "none",
+   "triangles": 63374,
+   "materials": [
+    "MI_Stadium_ConcreteTread",
+    "MI_Stadium_ConcreteWall",
+    "MI_Stadium_Tarmac",
+    "MI_Stadium_SteelRail",
+    "MI_Stadium_SteelGalv",
+    "MI_Stadium_MarkingYellow"
+   ],
+   "rotate_for_minus_x_end": true
+  },
+  {
+   "asset": "SM_Stadium_EndFence",
+   "file": "Meshes/SM_Stadium_EndFence.fbx",
+   "location": [
+    0,
+    0,
+    0
+   ],
+   "yaw_degrees": 0,
+   "nanite": false,
+   "collision": "none",
+   "triangles": 10992,
+   "materials": [
+    "MI_Stadium_ChainLink",
+    "MI_Stadium_SteelGalvFence"
+   ],
+   "rotate_for_minus_x_end": true
+  },
+  {
+   "asset": "SM_Stadium_Scoreboard",
+   "file": "Meshes/SM_Stadium_Scoreboard.fbx",
+   "location": [
+    0,
+    0,
+    0
+   ],
+   "yaw_degrees": 0,
+   "nanite": true,
+   "collision": "none",
+   "triangles": 1864,
+   "materials": [
+    "MI_Stadium_ConcreteWall",
+    "MI_Stadium_SteelGalv",
+    "MI_Stadium_SteelDark",
+    "MI_Stadium_SteelWhite",
+    "MI_Stadium_ScorePanel"
+   ],
+   "rotate_for_minus_x_end": false
+  },
+  {
+   "asset": "SM_Stadium_Flagpoles",
+   "file": "Meshes/SM_Stadium_Flagpoles.fbx",
+   "location": [
+    0,
+    0,
+    0
+   ],
+   "yaw_degrees": 0,
+   "nanite": true,
+   "collision": "none",
+   "triangles": 984,
+   "materials": [
+    "MI_Stadium_SteelGalv",
+    "MI_Stadium_SteelWhite",
+    "MI_Stadium_SignGold"
+   ],
+   "rotate_for_minus_x_end": false
+  },
+  {
+   "asset": "SM_Stadium_Flags",
+   "file": "Meshes/SM_Stadium_Flags.fbx",
+   "location": [
+    0,
+    0,
+    0
+   ],
+   "yaw_degrees": 0,
+   "nanite": false,
+   "collision": "none",
+   "triangles": 2040,
+   "materials": [
+    "MI_Stadium_Flag"
+   ],
+   "rotate_for_minus_x_end": false
+  },
+  {
+   "asset": "SM_Stadium_Details",
+   "file": "Meshes/SM_Stadium_Details.fbx",
+   "location": [
+    0,
+    0,
+    0
+   ],
+   "yaw_degrees": 0,
+   "nanite": true,
+   "collision": "none",
+   "triangles": 5082,
+   "materials": [
+    "MI_Stadium_SteelDark",
+    "MI_Stadium_SignGold",
+    "MI_Stadium_BinGreen",
+    "MI_Stadium_Brick",
+    "MI_Stadium_SteelWhite",
+    "MI_Stadium_SteelGalv",
+    "MI_Stadium_ConcreteWall",
+    "MI_Stadium_SignAtlas",
+    "MI_Stadium_FasciaPaint"
+   ],
+   "rotate_for_minus_x_end": false
   }
  ],
  "instances": {
@@ -174,15 +345,85 @@
     "note": "lamp bank faces mesh +X; yaw aims it at the pitch centre",
     "lamp_height_cm": 3486.0
    }
+  ],
+  "flagpole_tops_ue": [
+   [
+    -6600.0,
+    -5620.0,
+    1995.0
+   ],
+   [
+    -3300.0,
+    -5620.0,
+    1995.0
+   ],
+   [
+    -1100.0,
+    -5620.0,
+    1995.0
+   ],
+   [
+    1100.0,
+    -5620.0,
+    1995.0
+   ],
+   [
+    3300.0,
+    -5620.0,
+    1995.0
+   ],
+   [
+    6600.0,
+    -5620.0,
+    1995.0
+   ]
   ]
  },
  "info": {
-  "phase": 1,
+  "phase": 3,
+  "ballstop_pole_sockets_ue": [
+   [
+    -7875.0,
+    1230.0,
+    3.4
+   ],
+   [
+    -7875.0,
+    -1230.0,
+    3.4
+   ],
+   [
+    7875.0,
+    1230.0,
+    3.4
+   ],
+   [
+    7875.0,
+    -1230.0,
+    3.4
+   ]
+  ],
   "lamp_aim": [
    0.9563047559630354,
    0.0,
    -0.29237170472273677
-  ]
+  ],
+  "end_terrace": {
+   "top_z": 380.0,
+   "back_x": 10140.0,
+   "mirrored_by_game": "rotate 180 degrees about Z for the -X end"
+  },
+  "scoreboard": {
+   "centre_ue": [
+    10260.0,
+    -0.0,
+    760.0
+   ],
+   "facing": "toward the pitch (-X in Blender/Unreal)",
+   "panels": [
+    "ScorePanel (4 emissive blank quads, UV 0-1 each)"
+   ]
+  }
  },
  "interface": {
   "kerb_inner_y": 4750.0,

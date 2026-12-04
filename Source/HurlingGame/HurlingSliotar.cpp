@@ -246,9 +246,10 @@ void AHurlingSliotar::TrackCrossing(const FVector& Current)
 			{
 				Striker->CelebrateScore(bGoal);
 			}
-			if (const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>(); Mode && bGoal)
+			if (auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>())
 			{
-				if (AHurlingPlayer* Keeper = Mode->GetKeeper())
+				Mode->OnScore();
+				if (AHurlingPlayer* Keeper = bGoal ? Mode->GetKeeper() : nullptr)
 				{
 					Keeper->Concede();
 				}

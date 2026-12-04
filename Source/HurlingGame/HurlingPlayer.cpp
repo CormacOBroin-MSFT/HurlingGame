@@ -109,7 +109,6 @@ AHurlingPlayer::AHurlingPlayer()
 
 namespace
 {
-	// Placeholder colours for any skeletal-mesh slot that has no authored material, keyed on the slot name.
 	FColor SlotColour(const FString& Slot, bool bHome, bool bKeeper)
 	{
 		const FColor JerseyTint = bKeeper ? FColor(78, 47, 150) : bHome ? FColor(33, 99, 123) : FColor(154, 43, 35);
@@ -117,15 +116,19 @@ namespace
 		{
 			return bHome ? FColor(242, 170, 39) : FColor(236, 220, 184);
 		}
-		if (Slot.StartsWith(TEXT("Jersey")))
+		if (Slot.StartsWith(TEXT("Jersey")) || Slot == TEXT("Socks"))
 		{
 			return JerseyTint;
 		}
-		if (Slot.StartsWith(TEXT("Shorts")) || Slot.StartsWith(TEXT("Boot")) || Slot.StartsWith(TEXT("HurleyGrip")))
+		if (Slot == TEXT("Shorts") || Slot == TEXT("Numbers"))
+		{
+			return FColor(228, 231, 220);
+		}
+		if (Slot.StartsWith(TEXT("Boot")) || Slot == TEXT("HurleyGrip"))
 		{
 			return FColor(25, 34, 49);
 		}
-		if (Slot.StartsWith(TEXT("Socks")) || Slot.StartsWith(TEXT("Eye")) || Slot.StartsWith(TEXT("Teeth")))
+		if (Slot.StartsWith(TEXT("Eye")) || Slot.StartsWith(TEXT("Teeth")))
 		{
 			return FColor(227, 233, 223);
 		}
@@ -133,9 +136,9 @@ namespace
 		{
 			return FColor(50, 37, 32);
 		}
-		if (Slot.StartsWith(TEXT("Cage")))
+		if (Slot == TEXT("Cage") || Slot == TEXT("HurleyBand"))
 		{
-			return FColor(82, 91, 94);
+			return FColor(147, 155, 159);
 		}
 		if (Slot.StartsWith(TEXT("Hurley")))
 		{
@@ -161,19 +164,33 @@ void AHurlingPlayer::TintPlayer()
 	const TArray<FName> Slots = Body->GetMaterialSlotNames();
 	for (int32 Index = 0; Index < Slots.Num(); ++Index)
 	{
+		const FName Slot = Slots[Index];
+		const FColor Colour = SlotColour(Slot.ToString(), bHome, bKeeper);
 		UMaterialInterface* Current = Body->GetMaterial(Index);
+		if (!Current || !Current->GetPathName().StartsWith(TEXT("/Game/Ashfield/Hurler/")))
+		{
+			// Geometry-only FBX imports keep the slot names but leave their material interfaces unset.
+			const FString Surface = Slot == TEXT("Numbers") ? TEXT("M_HurlerNumbers") : TEXT("MI_Hurler_") + Slot.ToString();
+			Current = HurlingVenue::TryLoad<UMaterialInterface>(TEXT("Hurler/Surfaces"), Surface);
+		}
 		UMaterialInstanceDynamic* Dynamic = nullptr;
-		if (Current && Current->GetPathName().StartsWith(TEXT("/Game/Ashfield/Hurler/")))
+		if (Current)
 		{
 			Dynamic = Body->CreateDynamicMaterialInstance(Index, Current);
 		}
 		else if (BaseMaterial)
 		{
-			Dynamic = HurlingVisuals::Tint(BaseMaterial, this, SlotColour(Slots[Index].ToString(), bHome, bKeeper));
+			Dynamic = HurlingVisuals::Tint(BaseMaterial, this, Colour);
 			Body->SetMaterial(Index, Dynamic);
 		}
 		if (Dynamic)
 		{
+			Dynamic->SetVectorParameterValue(TEXT("Color"), FLinearColor::FromSRGBColor(Colour));
+			if (Slot == TEXT("Numbers"))
+			{
+				Dynamic->SetScalarParameterValue(TEXT("DigitA"), ShirtNumber >= 10 ? static_cast<float>(ShirtNumber / 10) : -1.f);
+				Dynamic->SetScalarParameterValue(TEXT("DigitB"), static_cast<float>(ShirtNumber % 10));
+			}
 			Dynamic->SetVectorParameterValue(TEXT("PrimaryColor"), Primary);
 			Dynamic->SetVectorParameterValue(TEXT("SecondaryColor"), Secondary);
 			Dynamic->SetVectorParameterValue(TEXT("TrimColor"), Trim);
@@ -398,9 +415,14 @@ FVector AHurlingPlayer::CarryPosition() const
 	const FVector Hand = SocketWorld(CarrySocket);
 
 	// Strike: the left hand tosses the ball into the hurley's sweet spot, which the clip brings to a known point at contact.
-	if (Swing != ESwing::None && bReleasePending && StrikeAge < ContactTime)
+	if (Swing != ESwing::None && bReleasePending)
 	{
 		const EHurlerClip Clip = StrikeClip(bStrikeRun);
+		const UHurlerAnimInstance* Anim = Cast<UHurlerAnimInstance>(Body->GetAnimInstance());
+		if (StrikeAge >= ContactTime && Anim && Anim->CanPlay(Clip))
+		{
+			return SocketWorld(BasSocket);
+		}
 		const FVector ContactWorld = MeshTransform.TransformPosition(HurlerMotion::ContactPoint(Clip, FVector(-20, 70, 100)));
 		const FVector From = MeshTransform.TransformPosition(TossStartLocal);
 		const float Alpha = FMath::Clamp(StrikeAge / ContactTime, 0.f, 1.f);
@@ -420,6 +442,18 @@ FVector AHurlingPlayer::CarryPosition() const
 		const float Alpha = FMath::Clamp((SoloAnimationAge - Tap) / FMath::Max(Catch - Tap, .05f), 0.f, 1.f);
 		return FMath::Lerp(MeshTransform.TransformPosition(TapLocal), Hand, Alpha) + FVector(0, 0, 70.f * 4.f * Alpha * (1.f - Alpha));
 	}
+	if (ScoopAge < .6f)
+	{
+		const EHurlerClip Clip = bScoopRun ? EHurlerClip::ScoopGroundRun : EHurlerClip::ScoopGroundStand;
+		const float LiftAt = HurlerMotion::EventTime(Clip, TEXT("scoop"), 0.f);
+		const float CatchAt = HurlerMotion::EventTime(Clip, TEXT("catch"), 0.f);
+		if (LiftAt > 0.f && ScoopAge < CatchAt)
+		{
+			const FVector Bas = SocketWorld(BasSocket);
+			return ScoopAge < LiftAt ? FMath::Lerp(ScoopOrigin, Bas, Ease(ScoopAge, LiftAt))
+				: FMath::Lerp(Bas, Hand, Ease(ScoopAge - LiftAt, CatchAt - LiftAt));
+		}
+	}
 	return Hand;
 }
 
@@ -428,6 +462,11 @@ void AHurlingPlayer::SnapBallToHand()
 	if (Sliotar && HasSliotar())
 	{
 		Sliotar->MoveWithCarrier(*this, SoloAnimationAge < HurlingPractice::SoloDuration);
+		if (bReleasePending && StrikeAge >= ContactTime)
+		{
+			bReleasePending = false;
+			PlayBall();
+		}
 	}
 }
 
@@ -681,9 +720,10 @@ bool AHurlingPlayer::TryCollect(double Reach, double Height)
 	{
 		return false;
 	}
-	Sliotar->GiveTo(*this);
+	ScoopOrigin = Ball;
 	ScoopAge = 0.f;
 	bScoopRun = Planar(GetVelocity()).SizeSquared() > FMath::Square(RunStrikeSpeed);
+	Sliotar->GiveTo(*this);
 	if (IsKeeper())
 	{
 		GatherSliotar();
@@ -795,16 +835,7 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 	{
 		return;
 	}
-	if (HasSliotar())
-	{
-		Sliotar->MoveWithCarrier(*this, SoloAnimationAge < HurlingPractice::SoloDuration);
-		if (bReleasePending && StrikeAge >= ContactTime)
-		{
-			bReleasePending = false;
-			PlayBall();
-		}
-	}
-	else if (!IsKeeper() || HurlingPractice::IsKeeperPickupArea(Sliotar->GetActorLocation()))
+	if (!HasSliotar() && (!IsKeeper() || HurlingPractice::IsKeeperPickupArea(Sliotar->GetActorLocation())))
 	{
 		TryCollect(90.0, 0.0);
 	}
@@ -906,6 +937,10 @@ float AHurlingPlayer::StrikeClipTime(EHurlerClip Clip) const
 	{
 		const float Power = GetShotPower();
 		return Peak * Power * Power * (3.f - 2.f * Power);
+	}
+	if (bReleasePending && StrikeAge >= ContactTime)
+	{
+		return ContactAt;
 	}
 	if (StrikeAge < ContactTime)
 	{

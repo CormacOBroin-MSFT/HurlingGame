@@ -5673,6 +5673,5504 @@
 "seat_height_cm": 488.5,
 "floor_z_cm": 443.5,
 "kind": "seat"
+},
+{
+"stand": "NearTerrace",
+"row": 1,
+"start": [
+-7186.0,
+5515.0,
+28.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 9,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 28.0,
+"floor_z_cm": 28.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 1,
+"start": [
+-6536.0,
+5515.0,
+28.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 28.0,
+"floor_z_cm": 28.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 1,
+"start": [
+-5336.0,
+5515.0,
+28.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 28.0,
+"floor_z_cm": 28.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 1,
+"start": [
+-4136.0,
+5515.0,
+28.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 28.0,
+"floor_z_cm": 28.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 1,
+"start": [
+-2936.0,
+5515.0,
+28.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 28.0,
+"floor_z_cm": 28.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 1,
+"start": [
+-1736.0,
+5515.0,
+28.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 28.0,
+"floor_z_cm": 28.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 1,
+"start": [
+-536.0,
+5515.0,
+28.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 28.0,
+"floor_z_cm": 28.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 1,
+"start": [
+664.0,
+5515.0,
+28.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 28.0,
+"floor_z_cm": 28.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 1,
+"start": [
+1864.0,
+5515.0,
+28.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 28.0,
+"floor_z_cm": 28.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 1,
+"start": [
+3064.0,
+5515.0,
+28.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 28.0,
+"floor_z_cm": 28.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 1,
+"start": [
+4264.0,
+5515.0,
+28.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 28.0,
+"floor_z_cm": 28.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 1,
+"start": [
+5464.0,
+5515.0,
+28.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 28.0,
+"floor_z_cm": 28.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 1,
+"start": [
+6664.0,
+5515.0,
+28.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 11,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 28.0,
+"floor_z_cm": 28.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 2,
+"start": [
+-7186.0,
+5585.0,
+45.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 9,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 45.0,
+"floor_z_cm": 45.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 2,
+"start": [
+-6536.0,
+5585.0,
+45.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 45.0,
+"floor_z_cm": 45.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 2,
+"start": [
+-5336.0,
+5585.0,
+45.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 45.0,
+"floor_z_cm": 45.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 2,
+"start": [
+-4136.0,
+5585.0,
+45.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 45.0,
+"floor_z_cm": 45.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 2,
+"start": [
+-2936.0,
+5585.0,
+45.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 45.0,
+"floor_z_cm": 45.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 2,
+"start": [
+-1736.0,
+5585.0,
+45.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 45.0,
+"floor_z_cm": 45.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 2,
+"start": [
+-536.0,
+5585.0,
+45.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 45.0,
+"floor_z_cm": 45.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 2,
+"start": [
+664.0,
+5585.0,
+45.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 45.0,
+"floor_z_cm": 45.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 2,
+"start": [
+1864.0,
+5585.0,
+45.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 45.0,
+"floor_z_cm": 45.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 2,
+"start": [
+3064.0,
+5585.0,
+45.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 45.0,
+"floor_z_cm": 45.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 2,
+"start": [
+4264.0,
+5585.0,
+45.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 45.0,
+"floor_z_cm": 45.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 2,
+"start": [
+5464.0,
+5585.0,
+45.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 45.0,
+"floor_z_cm": 45.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 2,
+"start": [
+6664.0,
+5585.0,
+45.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 11,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 45.0,
+"floor_z_cm": 45.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 3,
+"start": [
+-7186.0,
+5655.0,
+62.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 9,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 62.0,
+"floor_z_cm": 62.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 3,
+"start": [
+-6536.0,
+5655.0,
+62.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 62.0,
+"floor_z_cm": 62.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 3,
+"start": [
+-5336.0,
+5655.0,
+62.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 62.0,
+"floor_z_cm": 62.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 3,
+"start": [
+-4136.0,
+5655.0,
+62.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 62.0,
+"floor_z_cm": 62.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 3,
+"start": [
+-2936.0,
+5655.0,
+62.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 62.0,
+"floor_z_cm": 62.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 3,
+"start": [
+-1736.0,
+5655.0,
+62.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 62.0,
+"floor_z_cm": 62.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 3,
+"start": [
+-536.0,
+5655.0,
+62.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 62.0,
+"floor_z_cm": 62.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 3,
+"start": [
+664.0,
+5655.0,
+62.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 62.0,
+"floor_z_cm": 62.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 3,
+"start": [
+1864.0,
+5655.0,
+62.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 62.0,
+"floor_z_cm": 62.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 3,
+"start": [
+3064.0,
+5655.0,
+62.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 62.0,
+"floor_z_cm": 62.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 3,
+"start": [
+4264.0,
+5655.0,
+62.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 62.0,
+"floor_z_cm": 62.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 3,
+"start": [
+5464.0,
+5655.0,
+62.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 62.0,
+"floor_z_cm": 62.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 3,
+"start": [
+6664.0,
+5655.0,
+62.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 11,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 62.0,
+"floor_z_cm": 62.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 4,
+"start": [
+-7186.0,
+5725.0,
+79.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 9,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 79.0,
+"floor_z_cm": 79.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 4,
+"start": [
+-6536.0,
+5725.0,
+79.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 79.0,
+"floor_z_cm": 79.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 4,
+"start": [
+-5336.0,
+5725.0,
+79.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 79.0,
+"floor_z_cm": 79.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 4,
+"start": [
+-4136.0,
+5725.0,
+79.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 79.0,
+"floor_z_cm": 79.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 4,
+"start": [
+-2936.0,
+5725.0,
+79.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 79.0,
+"floor_z_cm": 79.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 4,
+"start": [
+-1736.0,
+5725.0,
+79.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 79.0,
+"floor_z_cm": 79.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 4,
+"start": [
+-536.0,
+5725.0,
+79.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 79.0,
+"floor_z_cm": 79.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 4,
+"start": [
+664.0,
+5725.0,
+79.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 79.0,
+"floor_z_cm": 79.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 4,
+"start": [
+1864.0,
+5725.0,
+79.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 79.0,
+"floor_z_cm": 79.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 4,
+"start": [
+3064.0,
+5725.0,
+79.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 79.0,
+"floor_z_cm": 79.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 4,
+"start": [
+4264.0,
+5725.0,
+79.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 79.0,
+"floor_z_cm": 79.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 4,
+"start": [
+5464.0,
+5725.0,
+79.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 79.0,
+"floor_z_cm": 79.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 4,
+"start": [
+6664.0,
+5725.0,
+79.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 11,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 79.0,
+"floor_z_cm": 79.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 5,
+"start": [
+-7186.0,
+5795.0,
+96.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 9,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 96.0,
+"floor_z_cm": 96.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 5,
+"start": [
+-6536.0,
+5795.0,
+96.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 96.0,
+"floor_z_cm": 96.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 5,
+"start": [
+-5336.0,
+5795.0,
+96.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 96.0,
+"floor_z_cm": 96.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 5,
+"start": [
+-4136.0,
+5795.0,
+96.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 96.0,
+"floor_z_cm": 96.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 5,
+"start": [
+-2936.0,
+5795.0,
+96.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 96.0,
+"floor_z_cm": 96.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 5,
+"start": [
+-1736.0,
+5795.0,
+96.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 96.0,
+"floor_z_cm": 96.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 5,
+"start": [
+-536.0,
+5795.0,
+96.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 96.0,
+"floor_z_cm": 96.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 5,
+"start": [
+664.0,
+5795.0,
+96.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 96.0,
+"floor_z_cm": 96.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 5,
+"start": [
+1864.0,
+5795.0,
+96.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 96.0,
+"floor_z_cm": 96.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 5,
+"start": [
+3064.0,
+5795.0,
+96.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 96.0,
+"floor_z_cm": 96.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 5,
+"start": [
+4264.0,
+5795.0,
+96.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 96.0,
+"floor_z_cm": 96.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 5,
+"start": [
+5464.0,
+5795.0,
+96.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 96.0,
+"floor_z_cm": 96.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 5,
+"start": [
+6664.0,
+5795.0,
+96.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 11,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 96.0,
+"floor_z_cm": 96.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 6,
+"start": [
+-7186.0,
+5865.0,
+113.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 9,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 113.0,
+"floor_z_cm": 113.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 6,
+"start": [
+-6536.0,
+5865.0,
+113.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 113.0,
+"floor_z_cm": 113.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 6,
+"start": [
+-5336.0,
+5865.0,
+113.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 113.0,
+"floor_z_cm": 113.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 6,
+"start": [
+-4136.0,
+5865.0,
+113.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 113.0,
+"floor_z_cm": 113.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 6,
+"start": [
+-2936.0,
+5865.0,
+113.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 113.0,
+"floor_z_cm": 113.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 6,
+"start": [
+-1736.0,
+5865.0,
+113.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 113.0,
+"floor_z_cm": 113.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 6,
+"start": [
+-536.0,
+5865.0,
+113.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 113.0,
+"floor_z_cm": 113.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 6,
+"start": [
+664.0,
+5865.0,
+113.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 113.0,
+"floor_z_cm": 113.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 6,
+"start": [
+1864.0,
+5865.0,
+113.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 113.0,
+"floor_z_cm": 113.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 6,
+"start": [
+3064.0,
+5865.0,
+113.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 113.0,
+"floor_z_cm": 113.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 6,
+"start": [
+4264.0,
+5865.0,
+113.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 113.0,
+"floor_z_cm": 113.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 6,
+"start": [
+5464.0,
+5865.0,
+113.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 113.0,
+"floor_z_cm": 113.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 6,
+"start": [
+6664.0,
+5865.0,
+113.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 11,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 113.0,
+"floor_z_cm": 113.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 7,
+"start": [
+-7186.0,
+5935.0,
+130.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 9,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 130.0,
+"floor_z_cm": 130.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 7,
+"start": [
+-6536.0,
+5935.0,
+130.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 130.0,
+"floor_z_cm": 130.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 7,
+"start": [
+-5336.0,
+5935.0,
+130.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 130.0,
+"floor_z_cm": 130.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 7,
+"start": [
+-4136.0,
+5935.0,
+130.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 130.0,
+"floor_z_cm": 130.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 7,
+"start": [
+-2936.0,
+5935.0,
+130.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 130.0,
+"floor_z_cm": 130.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 7,
+"start": [
+-1736.0,
+5935.0,
+130.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 130.0,
+"floor_z_cm": 130.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 7,
+"start": [
+-536.0,
+5935.0,
+130.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 130.0,
+"floor_z_cm": 130.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 7,
+"start": [
+664.0,
+5935.0,
+130.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 130.0,
+"floor_z_cm": 130.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 7,
+"start": [
+1864.0,
+5935.0,
+130.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 130.0,
+"floor_z_cm": 130.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 7,
+"start": [
+3064.0,
+5935.0,
+130.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 130.0,
+"floor_z_cm": 130.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 7,
+"start": [
+4264.0,
+5935.0,
+130.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 130.0,
+"floor_z_cm": 130.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 7,
+"start": [
+5464.0,
+5935.0,
+130.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 130.0,
+"floor_z_cm": 130.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 7,
+"start": [
+6664.0,
+5935.0,
+130.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 11,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 130.0,
+"floor_z_cm": 130.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 8,
+"start": [
+-7186.0,
+6005.0,
+147.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 9,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 147.0,
+"floor_z_cm": 147.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 8,
+"start": [
+-6536.0,
+6005.0,
+147.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 147.0,
+"floor_z_cm": 147.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 8,
+"start": [
+-5336.0,
+6005.0,
+147.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 147.0,
+"floor_z_cm": 147.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 8,
+"start": [
+-4136.0,
+6005.0,
+147.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 147.0,
+"floor_z_cm": 147.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 8,
+"start": [
+-2936.0,
+6005.0,
+147.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 147.0,
+"floor_z_cm": 147.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 8,
+"start": [
+-1736.0,
+6005.0,
+147.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 147.0,
+"floor_z_cm": 147.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 8,
+"start": [
+-536.0,
+6005.0,
+147.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 147.0,
+"floor_z_cm": 147.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 8,
+"start": [
+664.0,
+6005.0,
+147.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 147.0,
+"floor_z_cm": 147.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 8,
+"start": [
+1864.0,
+6005.0,
+147.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 147.0,
+"floor_z_cm": 147.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 8,
+"start": [
+3064.0,
+6005.0,
+147.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 147.0,
+"floor_z_cm": 147.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 8,
+"start": [
+4264.0,
+6005.0,
+147.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 147.0,
+"floor_z_cm": 147.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 8,
+"start": [
+5464.0,
+6005.0,
+147.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 147.0,
+"floor_z_cm": 147.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 8,
+"start": [
+6664.0,
+6005.0,
+147.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 11,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 147.0,
+"floor_z_cm": 147.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 9,
+"start": [
+-7186.0,
+6075.0,
+164.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 9,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 164.0,
+"floor_z_cm": 164.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 9,
+"start": [
+-6536.0,
+6075.0,
+164.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 164.0,
+"floor_z_cm": 164.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 9,
+"start": [
+-5336.0,
+6075.0,
+164.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 164.0,
+"floor_z_cm": 164.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 9,
+"start": [
+-4136.0,
+6075.0,
+164.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 164.0,
+"floor_z_cm": 164.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 9,
+"start": [
+-2936.0,
+6075.0,
+164.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 164.0,
+"floor_z_cm": 164.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 9,
+"start": [
+-1736.0,
+6075.0,
+164.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 164.0,
+"floor_z_cm": 164.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 9,
+"start": [
+-536.0,
+6075.0,
+164.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 164.0,
+"floor_z_cm": 164.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 9,
+"start": [
+664.0,
+6075.0,
+164.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 164.0,
+"floor_z_cm": 164.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 9,
+"start": [
+1864.0,
+6075.0,
+164.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 164.0,
+"floor_z_cm": 164.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 9,
+"start": [
+3064.0,
+6075.0,
+164.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 164.0,
+"floor_z_cm": 164.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 9,
+"start": [
+4264.0,
+6075.0,
+164.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 164.0,
+"floor_z_cm": 164.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 9,
+"start": [
+5464.0,
+6075.0,
+164.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 164.0,
+"floor_z_cm": 164.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 9,
+"start": [
+6664.0,
+6075.0,
+164.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 11,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 164.0,
+"floor_z_cm": 164.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 10,
+"start": [
+-7186.0,
+6145.0,
+181.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 9,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 181.0,
+"floor_z_cm": 181.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 10,
+"start": [
+-6536.0,
+6145.0,
+181.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 181.0,
+"floor_z_cm": 181.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 10,
+"start": [
+-5336.0,
+6145.0,
+181.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 181.0,
+"floor_z_cm": 181.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 10,
+"start": [
+-4136.0,
+6145.0,
+181.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 181.0,
+"floor_z_cm": 181.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 10,
+"start": [
+-2936.0,
+6145.0,
+181.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 181.0,
+"floor_z_cm": 181.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 10,
+"start": [
+-1736.0,
+6145.0,
+181.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 181.0,
+"floor_z_cm": 181.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 10,
+"start": [
+-536.0,
+6145.0,
+181.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 181.0,
+"floor_z_cm": 181.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 10,
+"start": [
+664.0,
+6145.0,
+181.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 181.0,
+"floor_z_cm": 181.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 10,
+"start": [
+1864.0,
+6145.0,
+181.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 181.0,
+"floor_z_cm": 181.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 10,
+"start": [
+3064.0,
+6145.0,
+181.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 181.0,
+"floor_z_cm": 181.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 10,
+"start": [
+4264.0,
+6145.0,
+181.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 181.0,
+"floor_z_cm": 181.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 10,
+"start": [
+5464.0,
+6145.0,
+181.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 21,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 181.0,
+"floor_z_cm": 181.0,
+"kind": "standing"
+},
+{
+"stand": "NearTerrace",
+"row": 10,
+"start": [
+6664.0,
+6145.0,
+181.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 11,
+"spacing": 48.0,
+"facing_yaw_degrees": -90.0,
+"seat_height_cm": 181.0,
+"floor_z_cm": 181.0,
+"kind": "standing"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 1,
+"start": [
+8560.0,
+5386.0,
+28.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 28.0,
+"floor_z_cm": 28.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 1,
+"start": [
+8560.0,
+3586.0,
+28.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 28.0,
+"floor_z_cm": 28.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 1,
+"start": [
+8560.0,
+1736.0,
+28.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 28.0,
+"floor_z_cm": 28.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 1,
+"start": [
+8560.0,
+-114.0,
+28.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 28.0,
+"floor_z_cm": 28.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 1,
+"start": [
+8560.0,
+-1964.0,
+28.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 28.0,
+"floor_z_cm": 28.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 1,
+"start": [
+8560.0,
+-3814.0,
+28.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 28.0,
+"floor_z_cm": 28.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 2,
+"start": [
+8620.0,
+5386.0,
+44.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 44.0,
+"floor_z_cm": 44.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 2,
+"start": [
+8620.0,
+3586.0,
+44.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 44.0,
+"floor_z_cm": 44.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 2,
+"start": [
+8620.0,
+1736.0,
+44.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 44.0,
+"floor_z_cm": 44.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 2,
+"start": [
+8620.0,
+-114.0,
+44.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 44.0,
+"floor_z_cm": 44.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 2,
+"start": [
+8620.0,
+-1964.0,
+44.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 44.0,
+"floor_z_cm": 44.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 2,
+"start": [
+8620.0,
+-3814.0,
+44.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 44.0,
+"floor_z_cm": 44.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 3,
+"start": [
+8680.0,
+5386.0,
+60.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 60.0,
+"floor_z_cm": 60.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 3,
+"start": [
+8680.0,
+3586.0,
+60.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 60.0,
+"floor_z_cm": 60.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 3,
+"start": [
+8680.0,
+1736.0,
+60.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 60.0,
+"floor_z_cm": 60.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 3,
+"start": [
+8680.0,
+-114.0,
+60.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 60.0,
+"floor_z_cm": 60.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 3,
+"start": [
+8680.0,
+-1964.0,
+60.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 60.0,
+"floor_z_cm": 60.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 3,
+"start": [
+8680.0,
+-3814.0,
+60.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 60.0,
+"floor_z_cm": 60.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 4,
+"start": [
+8740.0,
+5386.0,
+76.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 76.0,
+"floor_z_cm": 76.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 4,
+"start": [
+8740.0,
+3586.0,
+76.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 76.0,
+"floor_z_cm": 76.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 4,
+"start": [
+8740.0,
+1736.0,
+76.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 76.0,
+"floor_z_cm": 76.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 4,
+"start": [
+8740.0,
+-114.0,
+76.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 76.0,
+"floor_z_cm": 76.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 4,
+"start": [
+8740.0,
+-1964.0,
+76.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 76.0,
+"floor_z_cm": 76.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 4,
+"start": [
+8740.0,
+-3814.0,
+76.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 76.0,
+"floor_z_cm": 76.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 5,
+"start": [
+8800.0,
+5386.0,
+92.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 92.0,
+"floor_z_cm": 92.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 5,
+"start": [
+8800.0,
+3586.0,
+92.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 92.0,
+"floor_z_cm": 92.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 5,
+"start": [
+8800.0,
+1736.0,
+92.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 92.0,
+"floor_z_cm": 92.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 5,
+"start": [
+8800.0,
+-114.0,
+92.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 92.0,
+"floor_z_cm": 92.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 5,
+"start": [
+8800.0,
+-1964.0,
+92.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 92.0,
+"floor_z_cm": 92.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 5,
+"start": [
+8800.0,
+-3814.0,
+92.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 92.0,
+"floor_z_cm": 92.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 6,
+"start": [
+8860.0,
+5386.0,
+108.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 108.0,
+"floor_z_cm": 108.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 6,
+"start": [
+8860.0,
+3586.0,
+108.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 108.0,
+"floor_z_cm": 108.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 6,
+"start": [
+8860.0,
+1736.0,
+108.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 108.0,
+"floor_z_cm": 108.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 6,
+"start": [
+8860.0,
+-114.0,
+108.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 108.0,
+"floor_z_cm": 108.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 6,
+"start": [
+8860.0,
+-1964.0,
+108.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 108.0,
+"floor_z_cm": 108.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 6,
+"start": [
+8860.0,
+-3814.0,
+108.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 108.0,
+"floor_z_cm": 108.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 7,
+"start": [
+8920.0,
+5386.0,
+124.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 124.0,
+"floor_z_cm": 124.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 7,
+"start": [
+8920.0,
+3586.0,
+124.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 124.0,
+"floor_z_cm": 124.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 7,
+"start": [
+8920.0,
+1736.0,
+124.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 124.0,
+"floor_z_cm": 124.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 7,
+"start": [
+8920.0,
+-114.0,
+124.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 124.0,
+"floor_z_cm": 124.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 7,
+"start": [
+8920.0,
+-1964.0,
+124.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 124.0,
+"floor_z_cm": 124.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 7,
+"start": [
+8920.0,
+-3814.0,
+124.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 124.0,
+"floor_z_cm": 124.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 8,
+"start": [
+8980.0,
+5386.0,
+140.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 140.0,
+"floor_z_cm": 140.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 8,
+"start": [
+8980.0,
+3586.0,
+140.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 140.0,
+"floor_z_cm": 140.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 8,
+"start": [
+8980.0,
+1736.0,
+140.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 140.0,
+"floor_z_cm": 140.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 8,
+"start": [
+8980.0,
+-114.0,
+140.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 140.0,
+"floor_z_cm": 140.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 8,
+"start": [
+8980.0,
+-1964.0,
+140.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 140.0,
+"floor_z_cm": 140.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 8,
+"start": [
+8980.0,
+-3814.0,
+140.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 140.0,
+"floor_z_cm": 140.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 9,
+"start": [
+9040.0,
+5386.0,
+156.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 156.0,
+"floor_z_cm": 156.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 9,
+"start": [
+9040.0,
+3586.0,
+156.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 156.0,
+"floor_z_cm": 156.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 9,
+"start": [
+9040.0,
+1736.0,
+156.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 156.0,
+"floor_z_cm": 156.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 9,
+"start": [
+9040.0,
+-114.0,
+156.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 156.0,
+"floor_z_cm": 156.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 9,
+"start": [
+9040.0,
+-1964.0,
+156.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 156.0,
+"floor_z_cm": 156.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 9,
+"start": [
+9040.0,
+-3814.0,
+156.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 156.0,
+"floor_z_cm": 156.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 10,
+"start": [
+9100.0,
+5386.0,
+172.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 172.0,
+"floor_z_cm": 172.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 10,
+"start": [
+9100.0,
+3586.0,
+172.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 172.0,
+"floor_z_cm": 172.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 10,
+"start": [
+9100.0,
+1736.0,
+172.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 172.0,
+"floor_z_cm": 172.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 10,
+"start": [
+9100.0,
+-114.0,
+172.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 172.0,
+"floor_z_cm": 172.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 10,
+"start": [
+9100.0,
+-1964.0,
+172.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 172.0,
+"floor_z_cm": 172.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 10,
+"start": [
+9100.0,
+-3814.0,
+172.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 172.0,
+"floor_z_cm": 172.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 11,
+"start": [
+9160.0,
+5386.0,
+188.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 188.0,
+"floor_z_cm": 188.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 11,
+"start": [
+9160.0,
+3586.0,
+188.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 188.0,
+"floor_z_cm": 188.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 11,
+"start": [
+9160.0,
+1736.0,
+188.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 188.0,
+"floor_z_cm": 188.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 11,
+"start": [
+9160.0,
+-114.0,
+188.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 188.0,
+"floor_z_cm": 188.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 11,
+"start": [
+9160.0,
+-1964.0,
+188.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 188.0,
+"floor_z_cm": 188.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 11,
+"start": [
+9160.0,
+-3814.0,
+188.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 188.0,
+"floor_z_cm": 188.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 12,
+"start": [
+9220.0,
+5386.0,
+204.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 204.0,
+"floor_z_cm": 204.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 12,
+"start": [
+9220.0,
+3586.0,
+204.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 204.0,
+"floor_z_cm": 204.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 12,
+"start": [
+9220.0,
+1736.0,
+204.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 204.0,
+"floor_z_cm": 204.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 12,
+"start": [
+9220.0,
+-114.0,
+204.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 204.0,
+"floor_z_cm": 204.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 12,
+"start": [
+9220.0,
+-1964.0,
+204.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 204.0,
+"floor_z_cm": 204.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 12,
+"start": [
+9220.0,
+-3814.0,
+204.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 204.0,
+"floor_z_cm": 204.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 13,
+"start": [
+9280.0,
+5386.0,
+220.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 220.0,
+"floor_z_cm": 220.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 13,
+"start": [
+9280.0,
+3586.0,
+220.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 220.0,
+"floor_z_cm": 220.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 13,
+"start": [
+9280.0,
+1736.0,
+220.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 220.0,
+"floor_z_cm": 220.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 13,
+"start": [
+9280.0,
+-114.0,
+220.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 220.0,
+"floor_z_cm": 220.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 13,
+"start": [
+9280.0,
+-1964.0,
+220.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 220.0,
+"floor_z_cm": 220.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 13,
+"start": [
+9280.0,
+-3814.0,
+220.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 220.0,
+"floor_z_cm": 220.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 14,
+"start": [
+9340.0,
+5386.0,
+236.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 236.0,
+"floor_z_cm": 236.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 14,
+"start": [
+9340.0,
+3586.0,
+236.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 236.0,
+"floor_z_cm": 236.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 14,
+"start": [
+9340.0,
+1736.0,
+236.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 236.0,
+"floor_z_cm": 236.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 14,
+"start": [
+9340.0,
+-114.0,
+236.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 236.0,
+"floor_z_cm": 236.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 14,
+"start": [
+9340.0,
+-1964.0,
+236.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 236.0,
+"floor_z_cm": 236.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 14,
+"start": [
+9340.0,
+-3814.0,
+236.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 236.0,
+"floor_z_cm": 236.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 15,
+"start": [
+9400.0,
+5386.0,
+252.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 252.0,
+"floor_z_cm": 252.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 15,
+"start": [
+9400.0,
+3586.0,
+252.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 252.0,
+"floor_z_cm": 252.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 15,
+"start": [
+9400.0,
+1736.0,
+252.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 252.0,
+"floor_z_cm": 252.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 15,
+"start": [
+9400.0,
+-114.0,
+252.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 252.0,
+"floor_z_cm": 252.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 15,
+"start": [
+9400.0,
+-1964.0,
+252.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 252.0,
+"floor_z_cm": 252.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 15,
+"start": [
+9400.0,
+-3814.0,
+252.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 252.0,
+"floor_z_cm": 252.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 16,
+"start": [
+9460.0,
+5386.0,
+268.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 268.0,
+"floor_z_cm": 268.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 16,
+"start": [
+9460.0,
+3586.0,
+268.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 268.0,
+"floor_z_cm": 268.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 16,
+"start": [
+9460.0,
+1736.0,
+268.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 268.0,
+"floor_z_cm": 268.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 16,
+"start": [
+9460.0,
+-114.0,
+268.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 268.0,
+"floor_z_cm": 268.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 16,
+"start": [
+9460.0,
+-1964.0,
+268.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 268.0,
+"floor_z_cm": 268.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 16,
+"start": [
+9460.0,
+-3814.0,
+268.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 268.0,
+"floor_z_cm": 268.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 17,
+"start": [
+9520.0,
+5386.0,
+284.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 284.0,
+"floor_z_cm": 284.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 17,
+"start": [
+9520.0,
+3586.0,
+284.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 284.0,
+"floor_z_cm": 284.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 17,
+"start": [
+9520.0,
+1736.0,
+284.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 284.0,
+"floor_z_cm": 284.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 17,
+"start": [
+9520.0,
+-114.0,
+284.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 284.0,
+"floor_z_cm": 284.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 17,
+"start": [
+9520.0,
+-1964.0,
+284.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 284.0,
+"floor_z_cm": 284.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 17,
+"start": [
+9520.0,
+-3814.0,
+284.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 284.0,
+"floor_z_cm": 284.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 18,
+"start": [
+9580.0,
+5386.0,
+300.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 300.0,
+"floor_z_cm": 300.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 18,
+"start": [
+9580.0,
+3586.0,
+300.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 300.0,
+"floor_z_cm": 300.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 18,
+"start": [
+9580.0,
+1736.0,
+300.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 300.0,
+"floor_z_cm": 300.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 18,
+"start": [
+9580.0,
+-114.0,
+300.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 300.0,
+"floor_z_cm": 300.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 18,
+"start": [
+9580.0,
+-1964.0,
+300.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 300.0,
+"floor_z_cm": 300.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 18,
+"start": [
+9580.0,
+-3814.0,
+300.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 300.0,
+"floor_z_cm": 300.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 19,
+"start": [
+9640.0,
+5386.0,
+316.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 316.0,
+"floor_z_cm": 316.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 19,
+"start": [
+9640.0,
+3586.0,
+316.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 316.0,
+"floor_z_cm": 316.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 19,
+"start": [
+9640.0,
+1736.0,
+316.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 316.0,
+"floor_z_cm": 316.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 19,
+"start": [
+9640.0,
+-114.0,
+316.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 316.0,
+"floor_z_cm": 316.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 19,
+"start": [
+9640.0,
+-1964.0,
+316.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 316.0,
+"floor_z_cm": 316.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 19,
+"start": [
+9640.0,
+-3814.0,
+316.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 316.0,
+"floor_z_cm": 316.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 20,
+"start": [
+9700.0,
+5386.0,
+332.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 332.0,
+"floor_z_cm": 332.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 20,
+"start": [
+9700.0,
+3586.0,
+332.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 332.0,
+"floor_z_cm": 332.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 20,
+"start": [
+9700.0,
+1736.0,
+332.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 332.0,
+"floor_z_cm": 332.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 20,
+"start": [
+9700.0,
+-114.0,
+332.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 332.0,
+"floor_z_cm": 332.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 20,
+"start": [
+9700.0,
+-1964.0,
+332.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 332.0,
+"floor_z_cm": 332.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 20,
+"start": [
+9700.0,
+-3814.0,
+332.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 332.0,
+"floor_z_cm": 332.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 21,
+"start": [
+9760.0,
+5386.0,
+348.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 348.0,
+"floor_z_cm": 348.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 21,
+"start": [
+9760.0,
+3586.0,
+348.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 348.0,
+"floor_z_cm": 348.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 21,
+"start": [
+9760.0,
+1736.0,
+348.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 348.0,
+"floor_z_cm": 348.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 21,
+"start": [
+9760.0,
+-114.0,
+348.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 348.0,
+"floor_z_cm": 348.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 21,
+"start": [
+9760.0,
+-1964.0,
+348.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 348.0,
+"floor_z_cm": 348.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 21,
+"start": [
+9760.0,
+-3814.0,
+348.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 348.0,
+"floor_z_cm": 348.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 22,
+"start": [
+9820.0,
+5386.0,
+364.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 364.0,
+"floor_z_cm": 364.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 22,
+"start": [
+9820.0,
+3586.0,
+364.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 364.0,
+"floor_z_cm": 364.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 22,
+"start": [
+9820.0,
+1736.0,
+364.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 364.0,
+"floor_z_cm": 364.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 22,
+"start": [
+9820.0,
+-114.0,
+364.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 364.0,
+"floor_z_cm": 364.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 22,
+"start": [
+9820.0,
+-1964.0,
+364.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 364.0,
+"floor_z_cm": 364.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 22,
+"start": [
+9820.0,
+-3814.0,
+364.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 364.0,
+"floor_z_cm": 364.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 23,
+"start": [
+9880.0,
+5386.0,
+380.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 380.0,
+"floor_z_cm": 380.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 23,
+"start": [
+9880.0,
+3586.0,
+380.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 380.0,
+"floor_z_cm": 380.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 23,
+"start": [
+9880.0,
+1736.0,
+380.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 380.0,
+"floor_z_cm": 380.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 23,
+"start": [
+9880.0,
+-114.0,
+380.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 380.0,
+"floor_z_cm": 380.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 23,
+"start": [
+9880.0,
+-1964.0,
+380.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 34,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 380.0,
+"floor_z_cm": 380.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
+},
+{
+"stand": "EndTerracePlusX",
+"row": 23,
+"start": [
+9880.0,
+-3814.0,
+380.0
+],
+"direction": [
+0.0,
+-1.0,
+0.0
+],
+"count": 33,
+"spacing": 48.0,
+"facing_yaw_degrees": 180.0,
+"seat_height_cm": 380.0,
+"floor_z_cm": 380.0,
+"kind": "standing",
+"note": "+X end; the game rotates the whole end set 180 degrees about Z for the -X end"
 }
 ]
 }

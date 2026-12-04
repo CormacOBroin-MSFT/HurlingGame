@@ -24,9 +24,10 @@ public:
 	AHurlingPlayer();
 	void ApplyDriveInput(const FVector2D& RawStick, float RawSprint, bool bGuard, float DeltaSeconds);
 	void GuideTo(const FVector& Destination, float Pace, bool bGuard, float DeltaSeconds);
-	void SetDrillRole(EHurlerRole InRole) { DrillRole = InRole; }
+	void SetDrillRole(EHurlerRole InRole, int32 InShirtNumber) { DrillRole = InRole; ShirtNumber = InShirtNumber; }
 	bool IsHome() const { return DrillRole == EHurlerRole::Captain || DrillRole == EHurlerRole::Support; }
 	bool IsKeeper() const { return DrillRole == EHurlerRole::Keeper; }
+	int32 GetShirtNumber() const { return ShirtNumber; }
 	bool ResetAt(const FTransform& Start);
 	void ReactToSave(const FVector& ContactPoint, double ParrySide);
 	void ShowCue(const TCHAR* Text);
@@ -134,6 +135,7 @@ private:
 	FVector TapLocal = FVector::ZeroVector;
 	bool bTapCaptured = false;
 	float ScoopAge = 10.f;
+	FVector ScoopOrigin = FVector::ZeroVector;
 	bool bScoopRun = false;
 	float HitAge = 10.f;
 	float HitSide = 0.f;
@@ -145,6 +147,7 @@ private:
 	ESwing QueuedSwing = ESwing::None;
 	ESwing Swing = ESwing::None;
 	EHurlerRole DrillRole = EHurlerRole::Captain;
+	int32 ShirtNumber = 11;
 	HurlingPractice::EContact Contact = HurlingPractice::EContact::None;
 	float ContactAge = 0.f;
 	float RecoveryTime = 0.f;

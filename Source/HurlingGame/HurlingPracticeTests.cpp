@@ -13,6 +13,7 @@
 #include "HurlingPracticeMode.h"
 #include "HurlingSliotar.h"
 #include "InputKeyEventArgs.h"
+#include "Materials/Material.h"
 #include "Misc/AutomationTest.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlingCrossingTest, "Hurling.Practice.PostCrossing",
@@ -1270,6 +1271,15 @@ namespace
 				Test.TestTrue(TEXT("The player wears a helmet with a face cage"),
 					(Body->GetMaterialIndex(TEXT("Helmet")) != INDEX_NONE && Body->GetMaterialIndex(TEXT("Cage")) != INDEX_NONE)
 					|| (HasGear(TEXT("head"), TEXT("SM_Helmet")) && HasGear(TEXT("head"), TEXT("SM_Grille"))));
+				const int32 Numbers = Body->GetMaterialIndex(TEXT("Numbers"));
+				if (Numbers != INDEX_NONE)
+				{
+					const UMaterialInterface* Shirt = Body->GetMaterial(Body->GetMaterialIndex(TEXT("Jersey")));
+					const UMaterialInterface* Digits = Body->GetMaterial(Numbers);
+					Test.TestTrue(TEXT("The hero uses the authored cloth and masked shirt numbers rather than the flat prototype tint"),
+						Shirt && Shirt->GetMaterial()->GetFName() == TEXT("M_HurlerSurface")
+						&& Digits && Digits->GetMaterial()->GetFName() == TEXT("M_HurlerNumbers"));
+				}
 				const UHurlerAnimInstance* Anim = Cast<UHurlerAnimInstance>(Body->GetAnimInstance());
 				Test.TestNotNull(TEXT("The hurler runs the C++ animation instance"), Anim);
 				bClips = Anim && Anim->HasClips();
@@ -1323,14 +1333,11 @@ namespace
 				break;
 			case 4:
 			{
-				if (Player->HasSliotar() || Ball->GetState() != ESliotarState::Shot)
-				{
-					MinGap = FMath::Min(MinGap, static_cast<double>(FVector::Dist(Ball->GetActorLocation(), Body->GetSocketLocation(Bas))));
-				}
 				if (Ball->GetState() == ESliotarState::Shot || Now - PhaseAt > 2.0)
 				{
-					Test.TestTrue(FString::Printf(TEXT("The hurley sweet spot meets the sliotar at contact (closest %.0f cm)"), MinGap),
-						MinGap < 40.0);
+					const double Gap = FVector::Dist(Ball->GetShotOrigin(), Body->GetSocketLocation(Bas));
+					Test.TestTrue(FString::Printf(TEXT("A running strike launches from the posed hurley sweet spot (gap %.1f cm)"), Gap),
+						Ball->GetState() == ESliotarState::Shot && Gap < 15.0);
 					SendInput(*PC, EKeys::Gamepad_LeftX, IE_Axis, 0.f);
 					SendInput(*PC, EKeys::Gamepad_RightTriggerAxis, IE_Axis, 0.f);
 					return true;
@@ -1347,7 +1354,6 @@ namespace
 		const double Deadline = FPlatformTime::Seconds() + 12.0;
 		double PhaseAt = 0.0;
 		double Stretch = 0.0;
-		double MinGap = TNumericLimits<double>::Max();
 		int32 Phase = 0;
 		bool bClips = false;
 	};

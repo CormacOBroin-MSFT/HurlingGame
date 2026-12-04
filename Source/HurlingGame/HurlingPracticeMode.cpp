@@ -102,13 +102,13 @@ void AHurlingPracticeMode::RestartPlayer(AController* NewPlayer)
 	}
 }
 
-AHurlingPlayer* AHurlingPracticeMode::SpawnHurler(const FTransform& Transform, EHurlerRole InRole)
+AHurlingPlayer* AHurlingPracticeMode::SpawnHurler(const FTransform& Transform, EHurlerRole InRole, int32 ShirtNumber)
 {
 	AHurlingPlayer* Hurler = GetWorld()->SpawnActorDeferred<AHurlingPlayer>(DefaultPawnClass, Transform, nullptr,
 		nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (Hurler)
 	{
-		Hurler->SetDrillRole(InRole);
+		Hurler->SetDrillRole(InRole, ShirtNumber);
 		Hurler->FinishSpawning(Transform);
 	}
 	return Hurler;
@@ -119,7 +119,7 @@ bool AHurlingPracticeMode::SpawnDrillPlayers()
 	using namespace HurlingPractice;
 	if (!IsValid(Teammate))
 	{
-		Teammate = SpawnHurler(At(StartX + 680, -660), EHurlerRole::Support);
+		Teammate = SpawnHurler(At(StartX + 680, -660), EHurlerRole::Support, 13);
 	}
 	const int32 Count = IsFirstTouchDrill() ? 2 : UE_ARRAY_COUNT(DefenderMarks);
 	while (Defenders.Num() > Count)
@@ -136,13 +136,13 @@ bool AHurlingPracticeMode::SpawnDrillPlayers()
 	{
 		if (!IsValid(Defenders[Index]))
 		{
-			Defenders[Index] = SpawnHurler(DefenderStart(Index, false), EHurlerRole::Visitor);
+			Defenders[Index] = SpawnHurler(DefenderStart(Index, false), EHurlerRole::Visitor, 5 + Index);
 		}
 		bDefendersReady &= IsValid(Defenders[Index]);
 	}
 	if (!IsValid(Keeper))
 	{
-		Keeper = SpawnHurler(At(KeeperLine, 0, 180), EHurlerRole::Keeper);
+		Keeper = SpawnHurler(At(KeeperLine, 0, 180), EHurlerRole::Keeper, 1);
 	}
 	if (!Teammate || !bDefendersReady || !Keeper)
 	{
@@ -268,6 +268,14 @@ AHurlingPlayer* AHurlingPracticeMode::GetTeammate(const AHurlingPlayer& Player) 
 }
 
 AHurlingPlayer* AHurlingPracticeMode::GetKeeper() const { return Keeper; }
+
+void AHurlingPracticeMode::OnScore()
+{
+	if (Pitch)
+	{
+		Pitch->ReactToScore();
+	}
+}
 
 AHurlingPlayer* AHurlingPracticeMode::FindReceiver(const AHurlingPlayer& Passer, const FVector& Direction) const
 {

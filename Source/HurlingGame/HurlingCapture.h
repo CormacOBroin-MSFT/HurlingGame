@@ -10,7 +10,7 @@
 // game quits. Combine with -RenderOffScreen -ResX=1920 -ResY=1080 to capture without a visible window.
 // Scenarios: stand, walk, run, sprint, guard, pickup (scoop the loose ball then run), strike (pick up, run, charge
 // and strike), solo (pick up, run, solo), contact (two-on-one drill: run at the defenders, shoulder, poke) and
-// save (two-on-one drill: run in and shoot at the keeper). Point and goal shoot from set marks;
+// save (contact drill: stage a low shot down the middle for the keeper). Point and goal shoot from set marks;
 // touchline checks camera clearance near the stand.
 // The optional camera, "x|y|z|targetX|targetY|targetZ|fov[|1]" in world centimetres (offsets from the player's feet when
 // it ends in |1), replaces the broadcast view with a fixed review camera so a single asset can be inspected up close;
