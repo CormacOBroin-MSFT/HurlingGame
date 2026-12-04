@@ -20,6 +20,8 @@ Press **Play** in Unreal Editor. The editor map is empty by design: C++ assemble
 
 Ashfield defaults to DirectX 12 and Shader Model 6 on Windows, with software Lumen, virtual shadow maps, TSR, and Nanite on the instanced crowd mesh. The first launch after changing rendering settings can take longer while Unreal builds shaders.
 
+See the [Ashfield production reference](Docs/AshfieldProduction.md) for measured adult sprint splits, UE distance targets, and the match-day asset build table.
+
 The default drill starts with a loose sliotar near the 45 m line. The 30-second clock starts when you move. Scoop with **X**, then carry into space or pass to the runner with **A**. Press and release **B** just before the catch to strike on the first touch, or keep holding it through the catch to continue charging. **LB** at release still selects a goal attempt. With the stick neutral, a queued shot aims toward the posts; move the stick to choose a direction.
 
 Two defenders follow repeatable routes. If you lose possession, use **L3** to switch and challenge for the sliotar again. A score, clearance, ball out, or the clock ends the rep. **View** restarts it. **Menu** cycles through the first-touch drill, the original defence drill, and solo practice.
@@ -64,3 +66,5 @@ The original defence drill still has a runner, three field defenders, and a keep
 To reimport, set `ASHFIELD_BAKE` to the export directory and `ASHFIELD_TURF` to the extracted Grass 001 1K JPG directory. Use a separate editor project for the import so the running game is not holding the destination assets open. Run `UnrealEditor-Cmd.exe` with that project path, `-run=pythonscript`, `-script=<absolute path to Tools\ImportAshfield.py>`, `-EnablePlugins=PythonScriptPlugin -Unattended -NullRHI -AllowCommandletAudio`, and `"-ini:Engine:[/Script/Engine.AudioSettings]:DefaultAudioCompressionType=PCM"`.
 
 Set `ASHFIELD_REFRESH_GRAPHICS=1` to bake `M_MatchTurf` and enable Nanite on the spectator mesh from the existing assets. Start with a staging project that has the turf textures and spectator mesh but not the generated `M_MatchTurf` package. This mode does not reimport source textures or local likeness files.
+
+The live pitch uses the native 4096 × 4096 albedo, DirectX normal, and roughness maps from ambientCG Grass 001. To reproduce them, point `ASHFIELD_TURF_4K` at the extracted 4K JPG pack in a fresh staging project and run the same import command. This path bakes only the 4K turf packages and material, leaving the crowd, audio, and local likeness untouched.

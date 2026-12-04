@@ -95,7 +95,7 @@ AHurlingPitch::AHurlingPitch()
 	Cube = Shape.Object;
 	Cylinder = RoundShape.Object;
 	BaseMaterial = HurlingVisuals::FindTintMaterial();
-	TurfMaterial = HurlingVisuals::Find<UMaterialInterface>(TEXT("Materials"), TEXT("M_MatchTurf"));
+	TurfMaterial = HurlingVisuals::Find<UMaterialInterface>(TEXT("Materials"), TEXT("M_MatchTurf4K"));
 	CrowdMaterial = HurlingVisuals::Find<UMaterialInterface>(TEXT("Materials"), TEXT("M_Kit"));
 	SpectatorMesh = HurlingVisuals::Find<UStaticMesh>(TEXT("Meshes"), TEXT("SM_MatchSpectator"));
 

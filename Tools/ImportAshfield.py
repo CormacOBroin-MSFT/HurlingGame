@@ -91,13 +91,17 @@ def make_kit():
     ])
 
 
-def make_turf(grass=None):
+def make_turf(grass=None, high_res=False):
     textures = {}
+    source_resolution = "4K" if high_res else "1K"
     for name, file_name in (("T_TurfColor", "Color"), ("T_TurfNormal", "NormalDX"), ("T_TurfRoughness", "Roughness")):
-        tex = (import_asset(grass / f"Grass001_1K-JPG_{file_name}.jpg", name, "Turf")
+        destination = f"{name}_4K" if high_res else name
+        tex = (import_asset(grass / f"Grass001_{source_resolution}-JPG_{file_name}.jpg", destination, "Turf")
                if grass else EDIT.load_asset(f"{ROOT}/Turf/{name}"))
         if not tex:
             raise RuntimeError(f"Missing turf texture {name}")
+        if high_res and (tex.blueprint_get_size_x(), tex.blueprint_get_size_y()) != (4096, 4096):
+            raise RuntimeError(f"{destination} is not native 4096 x 4096")
         if grass and file_name != "Color":
             tex.srgb = False
             tex.compression_settings = (unreal.TextureCompressionSettings.TC_NORMALMAP if file_name == "NormalDX"
@@ -105,7 +109,7 @@ def make_turf(grass=None):
             EDIT.save_loaded_asset(tex, only_if_is_dirty=False)
         textures[name] = tex
 
-    material = make_material("M_MatchTurf", create_only=True)
+    material = make_material("M_MatchTurf4K" if high_res else "M_MatchTurf", create_only=True)
     material.set_editor_property("used_with_instanced_static_meshes", True)
     position = expr(material, unreal.MaterialExpressionWorldPosition, -950, 30)
     xy = expr(material, unreal.MaterialExpressionComponentMask, -760, 30, r=True, g=True, b=False, a=False)
@@ -177,6 +181,12 @@ def enable_crowd_nanite():
 
 
 def main():
+    turf_4k = os.environ.get("ASHFIELD_TURF_4K")
+    if turf_4k:
+        unreal.SystemLibrary.execute_console_command(None, "Interchange.FeatureFlags.Import.SyncToBrowser 0")
+        make_turf(Path(turf_4k), high_res=True)
+        unreal.log("Ashfield native 4K turf bake finished.")
+        return
     if os.environ.get("ASHFIELD_REFRESH_GRAPHICS") == "1":
         if not EDIT.does_asset_exist(f"{ROOT}/Materials/M_MatchTurf"):
             make_turf()
