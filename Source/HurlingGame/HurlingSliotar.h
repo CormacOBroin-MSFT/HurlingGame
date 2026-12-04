@@ -33,7 +33,7 @@ public:
 	void GiveTo(AHurlingPlayer& Player);
 	void MoveWithCarrier(const AHurlingPlayer& Player, bool bSolo);
 	void Pass(const FVector& Velocity, AHurlingPlayer* Receiver = nullptr, bool bCountPracticeGate = true);
-	void Strike(const FVector& Velocity, float Power);
+	void Strike(const FVector& Velocity, float Power, bool bGoalAttempt);
 	void KnockLoose(const FVector& Position, const FVector& Velocity);
 	void ParryShot(const FVector& Position, const FVector& Velocity);
 	void ClearHistory();

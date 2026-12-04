@@ -126,7 +126,7 @@ void AHurlingSliotar::Pass(const FVector& Velocity, AHurlingPlayer* Receiver, bo
 	Launch(ESliotarState::Pass, Velocity);
 }
 
-void AHurlingSliotar::Strike(const FVector& Velocity, float Power)
+void AHurlingSliotar::Strike(const FVector& Velocity, float Power, bool bGoalAttempt)
 {
 	Launcher = Carrier;
 	PassReceiver.Reset();
@@ -136,6 +136,7 @@ void AHurlingSliotar::Strike(const FVector& Velocity, float Power)
 	LastShot.Number = Number;
 	LastShot.SpeedMetresPerSecond = Velocity.Size() / 100.0;
 	LastShot.Power = Power;
+	LastShot.bGoalAttempt = bGoalAttempt;
 	if (HurleySound)
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, HurleySound, ShotOrigin, FMath::Lerp(.83f, 1.f, Power), .98f);

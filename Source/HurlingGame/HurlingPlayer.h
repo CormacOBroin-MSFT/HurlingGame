@@ -43,6 +43,7 @@ public:
 	int32 GetPassTarget() const;
 	bool IsChargingShot() const { return ShotStartedAt.IsSet(); }
 	float GetShotPower() const;
+	bool IsGoalModifierHeld() const;
 
 private:
 	enum class ESwing : uint8 { None, Pass, Shot, Clearance };
@@ -134,6 +135,7 @@ private:
 	bool bReleasePending = false;
 	TOptional<double> ShotStartedAt;
 	float ShotPower = 0.f;
+	bool bGoalAttempt = false;
 	FString PracticeCue;
 	double CueUntil = 0.0;
 };

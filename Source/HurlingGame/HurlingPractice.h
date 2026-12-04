@@ -58,6 +58,7 @@ namespace HurlingPractice
 		double SpeedMetresPerSecond = 0.0;
 		double RangeMetres = 0.0;
 		float Power = 0.f;
+		bool bGoalAttempt = false;
 		bool bLanded = false;
 	};
 

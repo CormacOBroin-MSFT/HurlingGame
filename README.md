@@ -30,7 +30,8 @@ The broadcast camera keeps its side-on angle and pans toward a long strike, keep
 | Sprint | Shift | RT (pressure-sensitive) |
 | Solo on the run | Space | RB |
 | Pass to the marked runner | J | A |
-| Shoot | K (tap, or hold and release) | B (tap, or hold and release) |
+| Aim for a point | K | B |
+| Aim low for a goal | Q + K | LB (L1) + B |
 | Poke tackle / scoop a loose sliotar | E | X |
 | Shoulder / nudge | F | Y |
 | Hold to guard, jockey or shield | Q | LB |
@@ -39,10 +40,10 @@ The broadcast camera keeps its side-on angle and pans toward a long strike, keep
 | Restart on defence | C | D-pad Up |
 | Toggle defence drill / solo practice | M | Menu |
 
-1. Draw the closest red defender toward you, then look for a gap between the other two. Aim toward the blue runner until **LINK** appears and press **A**. Control switches on the catch. The purple keeper shifts to cover the angle, lunges at low shots, and gathers loose balls in front of goal. Try drawing the keeper across before shooting into the open corner, or hold **B** to send a point over the bar.
+1. Draw the closest red defender toward you, then look for a gap between the other two. Aim toward the blue runner until **LINK** appears and press **A**. Control switches on the catch. The purple keeper covers the angle, lunges at low shots, and gathers loose balls. Try drawing the keeper across before using **LB + B** to shoot into the open corner.
 2. Restart on defence to give the rival the sliotar. Close down and poke it loose, or hold guard in the lane when **CLEARANCE COMING** appears. A block deflects the ball; chase it down before the rival.
 3. Use shoulder while closing side-on at pace to knock the ball loose or make space as the carrier. At low speed or head-on it's a nudge: it moves the opponent but doesn't win the ball by itself.
-4. Toggle **Solo practice** to return to the blue pass gates and an unopposed shot from the mark. A tap produces a low shot, while a longer hold gives a faster, higher ball. The shot panel records the first bounce. Restarting a rep keeps its counters; toggling drills starts a fresh set.
+4. Toggle **Solo practice** to compare targets from the same mark. **B** aims above the bar; hold **LB** through the release of **B** to aim below it. Holding **B** longer adds power in either mode. Stick direction, wind and defenders still matter. Restarting a rep keeps its counters; toggling drills starts a fresh set.
 
 Both ends have a net below the crossbar and a separate, taller ball-stop net behind it. The 13 m-radius hurling arc is centred on the 20 m line and curves toward midfield at each end, as specified by [GAA Official Guide, Part 2, Rule 1.4](https://learning.gaa.ie/sites/default/files/2026-04/GAA%20Rule%20Book%20April%202026.pdf). The marks do not enforce penalty positioning in this drill.
 

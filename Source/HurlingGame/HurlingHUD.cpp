@@ -110,17 +110,18 @@ void AHurlingHUD::DrawHUD()
 
 	constexpr float ControlsWidth = 443.f;
 	constexpr float StatusWidth = 374.f;
-	const float ControlsHeight = bContest ? 100.f : 80.f;
+	const float ControlsHeight = bContest ? 122.f : 100.f;
 	const float ControlsY = Height - Margin - ControlsHeight * S;
 	Panel(Margin, ControlsY, ControlsWidth, ControlsHeight, Mint);
 	Text(TEXT("Left stick  Move     RT  Sprint     RB  Solo"), White, Margin + 16 * S, ControlsY + 10 * S);
-	Text(bContest ? TEXT("A  Pass     B  Shoot     X  Tackle / Scoop     Y  Shoulder")
-		: TEXT("A  Pass     B  Shoot     X  Scoop     View  Reset"), Quiet, Margin + 16 * S, ControlsY + 32 * S);
+	Text(TEXT("A  Pass     B  Point shot     LB + B  Goal shot"), Quiet, Margin + 16 * S, ControlsY + 32 * S);
 	Text(bContest ? TEXT("LB  Guard     L3  Switch     D-pad Up  Defend")
-		: TEXT("Menu  Return to defence drill"), Quiet, Margin + 16 * S, ControlsY + 54 * S);
+		: TEXT("X  Scoop     View  Reset"), Quiet, Margin + 16 * S, ControlsY + 54 * S);
+	Text(bContest ? TEXT("X  Tackle / Scoop     Y  Shoulder")
+		: TEXT("Menu  Return to defence drill"), Quiet, Margin + 16 * S, ControlsY + 76 * S);
 	if (bContest)
 	{
-		Text(TEXT("View  Attack reset     Menu  Solo practice"), Quiet, Margin + 16 * S, ControlsY + 76 * S);
+		Text(TEXT("View  Attack reset     Menu  Solo practice"), Quiet, Margin + 16 * S, ControlsY + 98 * S);
 	}
 
 	if (!Ball)
@@ -165,7 +166,8 @@ void AHurlingHUD::DrawHUD()
 	}
 	else
 	{
-		Text(FString::Printf(TEXT("SHOT %02d   /   %d%% POWER"), Shot.Number, FMath::RoundToInt(Shot.Power * 100)),
+		Text(FString::Printf(TEXT("SHOT %02d  /  %s  /  %d%%"), Shot.Number,
+			Shot.bGoalAttempt ? TEXT("GOAL") : TEXT("POINT"), FMath::RoundToInt(Shot.Power * 100)),
 			Gold, LabelX, Margin + 9 * S);
 		Text(ShotResult(Shot.Result), White, LabelX, Margin + 31 * S, true);
 		Text(FString::Printf(TEXT("%.1f m/s launch speed"), Shot.SpeedMetresPerSecond), Quiet, LabelX, Margin + 72 * S);
@@ -192,14 +194,15 @@ void AHurlingHUD::DrawHUD()
 		const float BarX = StatusX + 14 * S;
 		const float BarY = StatusY + 42 * S;
 		const float BarWidth = (StatusWidth - 28.f) * S;
-		Text(TEXT("SHOT POWER  /  RELEASE TO STRIKE"), Gold, BarX, StatusY + 10 * S);
+		Text(Player->IsGoalModifierHeld() ? TEXT("GOAL SHOT  /  RELEASE B") : TEXT("POINT SHOT  /  RELEASE B"),
+			Gold, BarX, StatusY + 10 * S);
 		DrawRect(FLinearColor(0.12f, 0.20f, 0.23f), BarX, BarY, BarWidth, 10 * S);
 		DrawRect(Gold, BarX, BarY, BarWidth * Player->GetShotPower(), 10 * S);
 	}
 	else
 	{
 		const TCHAR* Status = TEXT("IN POSSESSION");
-		const TCHAR* Hint = TEXT("Aim with movement. Hold shoot for more power.");
+		const TCHAR* Hint = TEXT("B aims high. Hold LB to aim low.");
 		switch (State)
 		{
 		case ESliotarState::Solo: Status = TEXT("SOLO"); Hint = TEXT("Keep moving, pass, or shoot."); break;

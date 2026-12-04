@@ -7,6 +7,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
@@ -437,11 +438,18 @@ void AHurlingPlayer::BeginShot()
 	}
 }
 
+bool AHurlingPlayer::IsGoalModifierHeld() const
+{
+	const APlayerController* PC = Cast<APlayerController>(GetController());
+	return PC && (PC->IsInputKeyDown(EKeys::Gamepad_LeftShoulder) || PC->IsInputKeyDown(EKeys::Q));
+}
+
 void AHurlingPlayer::EndShot()
 {
 	if (IsChargingShot())
 	{
 		ShotPower = GetShotPower();
+		bGoalAttempt = IsGoalModifierHeld();
 		ShotStartedAt.Reset();
 		if (CanSwing())
 		{
@@ -481,9 +489,26 @@ void AHurlingPlayer::PlayBall()
 	else
 	{
 		const FVector Direction = AimAtPosts(Origin, SwingDirection);
-		const double Loft = FMath::DegreesToRadians(FMath::Lerp(14.0, 20.0, ShotPower));
-		const FVector Launch = Direction * FMath::Cos(Loft) + FVector::UpVector * FMath::Sin(Loft);
-		Sliotar->Strike(Launch * FMath::Lerp(2260.0, 3180.0, ShotPower), ShotPower);
+		const double Speed = FMath::Lerp(2260.0, 3180.0, ShotPower);
+		const bool bTowardPosts = Origin.X < GoalLine && Direction.X > .65;
+		double Loft = FMath::DegreesToRadians(bGoalAttempt ? 9.0 : 20.0);
+		if (!bGoalAttempt && bTowardPosts)
+		{
+			// A point attempt needs extra loft at close range, not more speed.
+			const double Distance = (GoalLine - Origin.X) / Direction.X;
+			Loft = FMath::Clamp(FMath::Atan2(CrossbarHeight + 100.0 - Origin.Z, Distance), Loft,
+				FMath::DegreesToRadians(65.0));
+		}
+		const double ForwardSpeed = Speed * FMath::Cos(Loft);
+		double Lift = Speed * FMath::Sin(Loft);
+		if (bGoalAttempt && bTowardPosts)
+		{
+			// Aim through the lower half of the mouth without turning a long goal attempt into a lob.
+			const double Travel = FMath::Max(.12, (GoalLine - Origin.X) / (Direction.X * ForwardSpeed));
+			Lift = FMath::Clamp((115.0 - Origin.Z) / Travel - .5 * GetWorld()->GetGravityZ() * Travel,
+				-.21 * ForwardSpeed, .25 * ForwardSpeed);
+		}
+		Sliotar->Strike(Direction * ForwardSpeed + FVector(0, 0, Lift), ShotPower, bGoalAttempt);
 	}
 	SoloAnimationAge = 1.f;
 }

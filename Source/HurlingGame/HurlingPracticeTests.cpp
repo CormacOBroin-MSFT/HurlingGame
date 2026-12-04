@@ -126,6 +126,7 @@ namespace
 				Send(EKeys::LeftShift, IE_Released);
 				Send(EKeys::Gamepad_LeftY, IE_Axis, 0.f);
 				Send(EKeys::Gamepad_FaceButton_Right, IE_Released);
+				Send(EKeys::Gamepad_LeftShoulder, IE_Released);
 				Test.AddError(FString::Printf(TEXT("Practice did not advance past phase %d."), Phase));
 				return true;
 			}
@@ -177,7 +178,8 @@ namespace
 			case 4:
 				if (AtMark(*Player, *Ball))
 				{
-					Tap(EKeys::K);
+					Send(EKeys::Gamepad_LeftShoulder, IE_Pressed);
+					Tap(EKeys::Gamepad_FaceButton_Right);
 					++Phase;
 				}
 				break;
@@ -185,7 +187,8 @@ namespace
 				if (Ball->GetLastShot().Number == 1 && Ball->GetLastShot().bLanded)
 				{
 					const FShot& Shot = Ball->GetLastShot();
-					Test.TestTrue(TEXT("A tap produces a low goal from the mark"), Shot.Result == EResult::Goal && Shot.Power < 0.1f);
+					Send(EKeys::Gamepad_LeftShoulder, IE_Released);
+					Test.TestTrue(TEXT("A bumper-modified tap aims low and scores a goal"), Shot.bGoalAttempt && Shot.Result == EResult::Goal && Shot.Power < 0.1f);
 					const double RemainingPace = Ball->GetFlightVelocity().Size2D();
 					Test.TestTrue(FString::Printf(TEXT("The goal net stops the low strike (net %d, bounce %.2f m, pace %.1f cm/s)"),
 						static_cast<int32>(Shot.Net), Shot.RangeMetres, RemainingPace),
@@ -336,6 +339,64 @@ namespace
 				if (AtMark(*Player, *Ball))
 				{
 					Test.TestTrue(TEXT("Reset clears the trail rather than drawing back to the mark"), Ball->GetFlightTrail().IsEmpty());
+					Tap(EKeys::Gamepad_FaceButton_Right);
+					++Phase;
+				}
+				break;
+			case 20:
+				if (Ball->GetLastShot().Number == 4 && Ball->GetLastShot().bLanded)
+				{
+					const FShot& Shot = Ball->GetLastShot();
+					Test.TestTrue(TEXT("Unmodified B aims for a point even at tap power"),
+						!Shot.bGoalAttempt && Shot.Power < .1f && Shot.Result == EResult::Point);
+					Tap(EKeys::R);
+					++Phase;
+				}
+				break;
+			case 21:
+				if (AtMark(*Player, *Ball))
+				{
+					PhaseAt = Now;
+					Send(EKeys::Gamepad_FaceButton_Right, IE_Pressed);
+					++Phase;
+				}
+				break;
+			case 22:
+				if (Now - PhaseAt >= .73)
+				{
+					Send(EKeys::Gamepad_LeftShoulder, IE_Pressed);
+					Send(EKeys::Gamepad_FaceButton_Right, IE_Released);
+					++Phase;
+				}
+				break;
+			case 23:
+				if (Ball->GetLastShot().Number == 5 && Ball->GetLastShot().bLanded)
+				{
+					Send(EKeys::Gamepad_LeftShoulder, IE_Released);
+					const FShot& Shot = Ball->GetLastShot();
+					Test.TestTrue(TEXT("Adding LB during a full charge changes the target, not the power"),
+						Shot.bGoalAttempt && Shot.Power > .95f && Shot.Result == EResult::Goal && Shot.SpeedMetresPerSecond > 30);
+					Tap(EKeys::R);
+					++Phase;
+				}
+				break;
+			case 24:
+				if (AtMark(*Player, *Ball))
+				{
+					if (!Test.TestTrue(TEXT("Set up the close point attempt"),
+						PC->GetPawn()->TeleportTo(FVector(GoalLine - 320, 0, CapsuleHalfHeight + 2.0), FRotator::ZeroRotator)))
+					{
+						return true;
+					}
+					Tap(EKeys::Gamepad_FaceButton_Right);
+					++Phase;
+				}
+				break;
+			case 25:
+				if (Ball->GetLastShot().Number == 6 && Ball->GetLastShot().Result != EResult::Unresolved)
+				{
+					Test.TestTrue(TEXT("An unmodified strike close to goal still aims above the crossbar"),
+						Ball->GetLastShot().Result == EResult::Point);
 					return true;
 				}
 				break;
@@ -372,7 +433,7 @@ namespace
 
 		FAutomationTestBase& Test;
 		TWeakObjectPtr<APlayerController> Controller;
-		const double Deadline = FPlatformTime::Seconds() + 18.0;
+		const double Deadline = FPlatformTime::Seconds() + 24.0;
 		int32 Phase = 0;
 		FVector Start = FVector::ZeroVector;
 		double PhaseAt = 0;
@@ -779,6 +840,7 @@ namespace
 					&& Defenders[2]->GetActorLocation().Y - Defenders[1]->GetActorLocation().Y > 1350);
 				Mode->ResetDrill(*PC, false);
 				StageFinish(*Mode, *Shooter, 0);
+				SendInput(*PC, EKeys::Gamepad_LeftShoulder, IE_Pressed);
 				TapInput(*PC, EKeys::Gamepad_FaceButton_Right);
 				++Phase;
 			}
@@ -795,6 +857,7 @@ namespace
 				Test.TestTrue(TEXT("A save includes a visible lateral lunge"), FMath::Abs(Mode->GetKeeper()->GetActorLocation().Y) > 20);
 				Mode->ResetDrill(*PC, false);
 				StageFinish(*Mode, *Shooter, 28);
+				SendInput(*PC, EKeys::Gamepad_LeftShoulder, IE_Pressed);
 				TapInput(*PC, EKeys::Gamepad_FaceButton_Right);
 				++Phase;
 			}
@@ -802,6 +865,7 @@ namespace
 			{
 				Test.TestTrue(TEXT("A low shot into the open corner can beat the keeper and reach the goal net"),
 					Shot.Result == EResult::Goal && Shot.Net == EShotNet::Goal);
+				SendInput(*PC, EKeys::Gamepad_LeftShoulder, IE_Released);
 				Mode->ResetDrill(*PC, false);
 				StageFinish(*Mode, *Shooter, 0);
 				SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Pressed);
