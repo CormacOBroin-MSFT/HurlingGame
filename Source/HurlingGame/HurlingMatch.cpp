@@ -226,8 +226,10 @@ void AHurlingPracticeMode::ObserveMatchBall(const FVector& Previous, const FVect
 		return;
 	}
 	const bool bAttackHome = AttackEnd(true) == Cross->End;
-	const bool bGoal = Cross->Score == EResult::Goal && !Sliotar->IsInPossession();
-	const bool bPoint = Cross->Score == EResult::Point && !Sliotar->IsInPossession();
+	const bool bDirectAttackingHandPass = Sliotar->WasHandPassed() && Touch && Touch->IsHome() == bAttackHome;
+	const bool bCanScore = !Sliotar->IsInPossession() && !bDirectAttackingHandPass;
+	const bool bGoal = Cross->Score == EResult::Goal && bCanScore;
+	const bool bPoint = Cross->Score == EResult::Point && bCanScore;
 	if (bGoal || bPoint)
 	{
 		FScore& Score = bAttackHome ? HomeScore : AwayScore;
@@ -245,7 +247,8 @@ void AHurlingPracticeMode::ObserveMatchBall(const FVector& Previous, const FVect
 	else
 	{
 		QueueMatchRestart(ERestart::PuckOut, FVector(Cross->End * (GoalLine - 320.0), 0, 0), !bAttackHome,
-			bAttackHome ? TEXT("Wide - rivals puck-out") : TEXT("Wide - Ashfield puck-out"));
+			bDirectAttackingHandPass && (Cross->Score == EResult::Goal || Cross->Score == EResult::Point) ? TEXT("No score from a hand pass")
+				: bAttackHome ? TEXT("Wide - rivals puck-out") : TEXT("Wide - Ashfield puck-out"));
 	}
 }
 

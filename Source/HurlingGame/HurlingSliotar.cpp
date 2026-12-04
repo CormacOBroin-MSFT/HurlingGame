@@ -120,6 +120,7 @@ void AHurlingSliotar::PlaceLoose(const FVector& Position)
 	PassReceiver.Reset();
 	Dispossessed.Reset();
 	LastTouch.Reset();
+	bLastTouchWasHandPass = false;
 	SpilledAt = -1.0;
 	bPracticeGatePass = false;
 	SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
@@ -142,18 +143,19 @@ void AHurlingSliotar::Launch(ESliotarState NextState, const FVector& Velocity)
 	Mesh->WakeAllRigidBodies();
 }
 
-void AHurlingSliotar::Pass(const FVector& Velocity, AHurlingPlayer* Receiver, bool bCountPracticeGate)
+void AHurlingSliotar::Pass(const FVector& Velocity, AHurlingPlayer* Receiver, bool bCountPracticeGate, bool bHandPass)
 {
 	Launcher = Carrier;
 	PassReceiver = Receiver;
 	bPracticeGatePass = bCountPracticeGate;
+	bLastTouchWasHandPass = bHandPass;
 	if (bPracticeGatePass)
 	{
 		++LastPass.Attempts;
 		LastPass.bLanded = false;
 		LastPass.LandedGate = INDEX_NONE;
 	}
-	if (HurleySound)
+	if (HurleySound && !bHandPass)
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, HurleySound, GetActorLocation(), .64f, 1.03f);
 	}
@@ -236,6 +238,7 @@ AHurlingPlayer* AHurlingSliotar::GetReceiver() const { return PassReceiver.Get()
 void AHurlingSliotar::MarkTouch(AHurlingPlayer& Player)
 {
 	LastTouch = &Player;
+	bLastTouchWasHandPass = false;
 }
 
 void AHurlingSliotar::AnnounceScore(bool bGoal, double End)

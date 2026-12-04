@@ -335,7 +335,7 @@ AHurlingPlayer* AHurlingPracticeMode::FindReceiver(const AHurlingPlayer& Passer,
 		? Runner : nullptr;
 }
 
-void AHurlingPracticeMode::LinkPass(AHurlingPlayer& Passer, const FVector& Direction)
+void AHurlingPracticeMode::LinkPass(AHurlingPlayer& Passer, const FVector& Direction, bool bHandPass)
 {
 	AHurlingPlayer* Runner = FindReceiver(Passer, Direction);
 	if (!Runner)
@@ -345,14 +345,14 @@ void AHurlingPracticeMode::LinkPass(AHurlingPlayer& Passer, const FVector& Direc
 	}
 	const FVector Origin = Sliotar->GetActorLocation();
 	const double Distance = FVector::Dist2D(Origin, Runner->GetActorLocation());
-	const double Flight = FMath::Clamp(Distance / 1950.0, .22, 1.28);
+	const double Flight = FMath::Clamp(Distance / (bHandPass ? 1550.0 : 1950.0), .22, 1.28);
 	const FVector Running = FVector(Runner->GetVelocity().X, Runner->GetVelocity().Y, 0);
 	const FVector Target = OnPitch(Runner->GetActorLocation() + Running * Flight + FVector(0, 0, 34));
 	PassRunTarget = OnPitch(Target + Running.GetSafeNormal2D() * 105);
 	FVector Velocity = (Target - Origin) / Flight;
 	Velocity.Z -= .5 * GetWorld()->GetGravityZ() * Flight;
-	Sliotar->Pass(Velocity, Runner, false);
-	Passer.ShowCue(TEXT("Pass played into your teammate's run."));
+	Sliotar->Pass(Velocity, Runner, false, bHandPass);
+	Passer.ShowCue(bHandPass ? TEXT("Hand pass into your teammate's run.") : TEXT("Hurley pass into your teammate's run."));
 }
 
 void AHurlingPracticeMode::SwitchSupport(AHurlingPracticeController& Controller)

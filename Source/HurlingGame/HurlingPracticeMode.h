@@ -50,7 +50,7 @@ public:
 	void CycleDrill(AHurlingPracticeController& Controller);
 	void ResetDrill(AHurlingPracticeController& Controller, bool bDefending);
 	void SwitchSupport(AHurlingPracticeController& Controller);
-	void LinkPass(AHurlingPlayer& Passer, const FVector& Direction);
+	void LinkPass(AHurlingPlayer& Passer, const FVector& Direction, bool bHandPass);
 	void ResolveContact(AHurlingPlayer& Initiator, HurlingPractice::EContact Action, const FVector& Approach);
 	bool ContestFlight(const FVector& Previous, const FVector& Current);
 	void OnCollection(AHurlingPlayer& Collector);

@@ -26,11 +26,11 @@ SLOT_CONTRACT = (
     "Boots", "BootSole", "Helmet", "HelmetTrim", "Cage", "Hurley", "HurleyGrip", "HurleyBand", "Numbers",
 )
 SURFACES = {
-    "Jersey": ("Cloth", .66, 0), "JerseyTrim": ("Cloth", .74, 0),
+    "JerseyTrim": ("Cloth", .74, 0),
     "Shorts": ("Cloth", .71, 0), "Socks": ("Cloth", .82, 0),
     "Boots": ("Leather", .42, 0), "BootSole": ("Leather", .77, 0),
     "Hurley": ("Ash", .48, 0), "HurleyGrip": ("Leather", .72, 0),
-    "SkinBody": (None, .51, 0), "SkinHead": (None, .48, 0),
+    "SkinBody": ("Skin", .54, 0), "SkinHead": ("Skin", .50, 0),
     "Helmet": (None, .32, 0), "HelmetTrim": (None, .45, 0),
     "Cage": (None, .35, .7), "HurleyBand": (None, .39, .75),
     "Eyes": (None, .21, 0), "Teeth": (None, .31, 0),
@@ -173,10 +173,94 @@ def import_surface_texture(path, normal):
     return texture
 
 
+def build_jersey_finish(cloth):
+    """Original Ashfield patch and garment construction details, projected in the skinned mesh's rest space."""
+    mat = load_or_create("M_HurlerJersey", unreal.Material, unreal.MaterialFactoryNew)
+    graph = unreal.MaterialEditingLibrary
+    mat.set_editor_property("used_with_skeletal_mesh", True)
+    graph.delete_all_material_expressions(mat)
+
+    def node(cls, x, y, **settings):
+        expr = graph.create_material_expression(mat, cls, x, y)
+        for key, value in settings.items():
+            expr.set_editor_property(key, value)
+        return expr
+
+    def wire(source, target, name, pin=""):
+        if not graph.connect_material_expressions(source, pin, target, name):
+            raise RuntimeError(f"Ashfield jersey: cannot connect {name}")
+
+    position = node(unreal.MaterialExpressionPreSkinnedPosition, -1230, -240)
+    rest = node(unreal.MaterialExpressionVertexInterpolator, -950, -240)
+    wire(position, rest, "")
+    uv = node(unreal.MaterialExpressionTextureCoordinate, -970, 100, coordinate_index=1)
+    colour = node(unreal.MaterialExpressionVectorParameter, -690, -540, parameter_name="Color",
+                  default_value=unreal.LinearColor(.018, .15, .20))
+    accent = node(unreal.MaterialExpressionVectorParameter, -690, -350, parameter_name="SecondaryColor",
+                  default_value=unreal.LinearColor(.83, .42, .04))
+    base = node(unreal.MaterialExpressionTextureSample, -645, 100, texture=cloth[0],
+                sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    detail = node(unreal.MaterialExpressionTextureSample, -645, 355, texture=cloth[1],
+                  sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+    wire(uv, base, "UVs")
+    wire(uv, detail, "UVs")
+    finish = node(unreal.MaterialExpressionCustom, -200, -360,
+                  output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3, code="""
+float sideX = abs(Rest.x);
+float sidePanel = smoothstep(14, 21, sideX) * (1 - smoothstep(142, 149, Rest.z));
+float seamX = 15.6 + 1.8 * cos((Rest.z - 103) * .063);
+float seam = (1 - smoothstep(.1, .48, abs(sideX - seamX))) * (1 - smoothstep(141, 147, Rest.z));
+float stitches = smoothstep(.12, .48, sin(Rest.z * 15.5));
+float rally = (Rest.z - 121) + sin(Rest.x * .27) * 2.4 + (sideX - 10) * .24;
+float fold = sin(.50 * rally) * .038 + sin(.91 * rally + Rest.x * .11) * .022;
+float collarShadow = smoothstep(145, 153, Rest.z) * (1 - smoothstep(8, 15, sideX));
+float3 textile = Shirt * Weave * (1 + fold - .22 * sidePanel - .11 * collarShadow);
+textile = lerp(textile, lerp(Shirt * .47, Shirt * 1.31, stitches), seam * .78);
+
+// Original Ashfield crest: a stitched shield with two crossed ash hurleys.
+float2 p = (Rest.xz - float2(9.4, 137.0)) / float2(4.0, 4.85);
+float d = max(abs(p.x) - (p.y > 0 ? 1 : .47 + .53 * saturate(p.y + 1)), abs(p.y) - 1);
+float aa = max(fwidth(d), .025);
+float front = smoothstep(5, 9, Rest.y);
+float edge = (1 - smoothstep(-aa, aa, d)) * front;
+float inset = 1 - smoothstep(-.18 - aa, -.18 + aa, d);
+float2 v = abs(p);
+float sticks = (1 - smoothstep(.055, .105 + aa, abs(v.x - v.y * .73))) * (1 - smoothstep(.57, .72, v.y));
+float2 tip = abs(float2(v.x - .43, p.y - .54));
+float blades = (1 - smoothstep(.10, .145 + aa, tip.x)) * (1 - smoothstep(.08, .125 + aa, tip.y));
+float thread = .86 + .14 * sin(18 * p.x + 19 * p.y);
+float3 badge = lerp(Accent * thread, lerp(float3(.018,.035,.038), float3(.81,.75,.59), max(sticks, blades)), inset);
+return lerp(textile, badge, edge);
+""")
+    inputs = []
+    sources = {"Rest": (rest, ""), "Shirt": (colour, "RGB"), "Accent": (accent, "RGB"), "Weave": (base, "R")}
+    for name in sources:
+        item = unreal.CustomInput()
+        item.set_editor_property("input_name", name)
+        inputs.append(item)
+    finish.set_editor_property("inputs", inputs)
+    for name, (source, pin) in sources.items():
+        wire(source, finish, name, pin)
+    rough = node(unreal.MaterialExpressionConstant, -210, 170, r=.68)
+    specular = node(unreal.MaterialExpressionConstant, -210, 290, r=.34)
+    for expr, pin, prop in ((finish, "", "BASE_COLOR"), (detail, "RGB", "NORMAL"),
+                            (rough, "", "ROUGHNESS"), (specular, "", "SPECULAR")):
+        if not graph.connect_material_property(expr, pin, getattr(unreal.MaterialProperty, f"MP_{prop}")):
+            raise RuntimeError(f"Ashfield jersey: cannot connect {prop}")
+    graph.recompile_material(mat)
+    EDIT.save_loaded_asset(mat, only_if_is_dirty=False)
+
+    jersey = load_or_create("MI_Hurler_Jersey", unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew)
+    graph.set_material_instance_parent(jersey, mat)
+    graph.update_material_instance(jersey)
+    EDIT.save_loaded_asset(jersey, only_if_is_dirty=False)
+    return jersey
+
+
 def build_surfaces(static_hurley, root):
     library = unreal.MaterialEditingLibrary
     textures = {family: tuple(import_surface_texture(root / f"T_Hurler{family}_{s}.png", s == "N") for s in ("BC", "N"))
-                for family in ("Cloth", "Leather", "Ash")}
+                for family in ("Cloth", "Leather", "Ash", "Skin")}
     material = load_or_create("M_HurlerSurface", unreal.Material, unreal.MaterialFactoryNew)
     material.set_editor_property("used_with_skeletal_mesh", True)
     library.delete_all_material_expressions(material)
@@ -225,10 +309,14 @@ def build_surfaces(static_hurley, root):
         if slot == "Numbers":
             instances[slot] = build_numbers()
             continue
+        if slot == "Jersey":
+            instances[slot] = build_jersey_finish(textures["Cloth"])
+            continue
         family, roughness, metallic = SURFACES.get(slot, (None, .58, 0))
         instance = load_or_create(f"MI_Hurler_{slot}", unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew)
         library.set_material_instance_parent(instance, material)
-        for param, value in (("Roughness", roughness), ("Metallic", metallic), ("DetailAmount", .72 if family else 0.0)):
+        strength = .36 if family == "Skin" else .72 if family else 0.0
+        for param, value in (("Roughness", roughness), ("Metallic", metallic), ("DetailAmount", strength)):
             library.set_material_instance_scalar_parameter_value(instance, param, value)
         if family:
             library.set_material_instance_texture_parameter_value(instance, "DetailColor", textures[family][0])

@@ -337,7 +337,13 @@ void AHurlingHUD::DrawHUD()
 		{
 		case ESliotarState::Solo: Status = TEXT("SOLO"); Hint = TEXT("Keep moving, pass, or shoot."); break;
 		case ESliotarState::Pass:
-			if (bContest && Ball->GetLauncher() && !Ball->GetLauncher()->IsHome())
+			if (Ball->WasHandPassed())
+			{
+				const AHurlingPlayer* Sender = Ball->GetLauncher();
+				Status = Sender && !Sender->IsHome() ? TEXT("RIVAL HAND PASS") : TEXT("HAND PASS");
+				Hint = Sender && !Sender->IsHome() ? TEXT("Close down the receiver.") : TEXT("Follow the pass.");
+			}
+			else if (bContest && Ball->GetLauncher() && !Ball->GetLauncher()->IsHome())
 			{
 				Status = TEXT("RIVAL CLEARANCE");
 				Hint = TEXT("Hold LB in the flight path to block.");

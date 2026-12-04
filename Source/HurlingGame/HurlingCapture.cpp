@@ -158,6 +158,11 @@ void UHurlingCaptureSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		Add(4.6, EKeys::Gamepad_FaceButton_Left, IE_Pressed);
 		Add(4.65, EKeys::Gamepad_FaceButton_Left, IE_Released);
 	}
+	else if (Scenario == TEXT("hand-pass"))
+	{
+		Add(.55, EKeys::Gamepad_FaceButton_Bottom, IE_Pressed);
+		Add(.72, EKeys::Gamepad_FaceButton_Bottom, IE_Released);
+	}
 	else if (Scenario == TEXT("match"))
 	{
 		Add(1.4, Up, IE_Axis, -.85f);
@@ -247,7 +252,7 @@ bool UHurlingCaptureSubsystem::PlaceReviewPlayer()
 	if (!bPoint && !bTouchline && !bSave && !bGoal)
 	{
 		Mode->SetDrill(*Controller, Scenario == TEXT("match") ? EPracticeDrill::Match
-			: Scenario == TEXT("contact") ? EPracticeDrill::Contact : EPracticeDrill::FirstTouch);
+			: Scenario == TEXT("contact") || Scenario == TEXT("hand-pass") ? EPracticeDrill::Contact : EPracticeDrill::FirstTouch);
 		return true;
 	}
 	Mode->SetDrill(*Controller, bTouchline || bSave ? EPracticeDrill::Contact : EPracticeDrill::Solo);

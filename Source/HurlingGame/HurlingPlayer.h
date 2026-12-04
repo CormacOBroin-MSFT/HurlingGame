@@ -160,6 +160,7 @@ private:
 	bool bGuarding = false;
 	bool bContactPending = false;
 	bool bReleasePending = false;
+	bool bHandPassSwing = false;
 	TOptional<double> ShotStartedAt;
 	float ShotPower = 0.f;
 	bool bGoalAttempt = false;

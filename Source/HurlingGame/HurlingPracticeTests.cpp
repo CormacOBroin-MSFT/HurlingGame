@@ -1277,7 +1277,7 @@ namespace
 					const UMaterialInterface* Shirt = Body->GetMaterial(Body->GetMaterialIndex(TEXT("Jersey")));
 					const UMaterialInterface* Digits = Body->GetMaterial(Numbers);
 					Test.TestTrue(TEXT("The hero uses the authored cloth and masked shirt numbers rather than the flat prototype tint"),
-						Shirt && Shirt->GetMaterial()->GetFName() == TEXT("M_HurlerSurface")
+						Shirt && Shirt->GetMaterial()->GetFName() == TEXT("M_HurlerJersey")
 						&& Digits && Digits->GetMaterial()->GetFName() == TEXT("M_HurlerNumbers"));
 				}
 				const UHurlerAnimInstance* Anim = Cast<UHurlerAnimInstance>(Body->GetAnimInstance());

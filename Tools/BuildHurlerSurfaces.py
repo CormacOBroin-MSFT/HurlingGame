@@ -30,6 +30,9 @@ def bake(out, surface, seed):
         height = .40 * np.maximum(warp, weft) + .17 * warp * weft
     elif surface == "Leather":
         height = .7 * warp_noise(rng, 128, 128) + .16 * warp_noise(rng, 512, 512)
+    elif surface == "Skin":
+        pores = warp_noise(rng, 768, 768)
+        height = -.32 * np.maximum(.44 - pores, 0) + .07 * warp_noise(rng, 220, 190)
     else:
         bend = np.sin(2 * y + .3 * np.sin(x)) + .35 * np.sin(5 * y)
         height = .31 * np.sin(73 * x + bend) + .15 * np.sin(137 * x + 1.7 * bend)
@@ -38,7 +41,12 @@ def bake(out, surface, seed):
 
     # The base-color map carries only detail modulation so club colors stay material parameters.
     albedo = np.uint8(np.clip(228 + 34 * height, 0, 255))
-    Image.fromarray(albedo).convert("RGB").save(out / f"T_Hurler{surface}_BC.png")
+    if surface == "Skin":
+        tone = (warp_noise(rng, 15, 16) - .5) * 16
+        rgb = np.clip(np.stack((albedo + tone * .35, albedo - tone * .42, albedo - tone * .65), axis=2), 0, 255)
+        Image.fromarray(rgb.astype(np.uint8)).save(out / f"T_Hurler{surface}_BC.png")
+    else:
+        Image.fromarray(albedo).convert("RGB").save(out / f"T_Hurler{surface}_BC.png")
     dx = (np.roll(height, -1, axis=1) - np.roll(height, 1, axis=1)) * -1.6
     dy = (np.roll(height, -1, axis=0) - np.roll(height, 1, axis=0)) * -1.6
     length = np.sqrt(1 + dx * dx + dy * dy)
@@ -55,5 +63,5 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    for seed, family in enumerate(("Cloth", "Leather", "Ash"), 238):
+    for seed, family in enumerate(("Cloth", "Leather", "Ash", "Skin"), 238):
         bake(args.out, family, seed)

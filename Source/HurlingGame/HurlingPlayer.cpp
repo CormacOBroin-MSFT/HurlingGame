@@ -30,6 +30,7 @@ namespace
 	constexpr float SprintSpeed = 770.f;
 	constexpr double StickDeadZone = 0.18;
 	constexpr float ContactTime = 0.17f;
+	constexpr double HandPassRange = 1250.0;
 	constexpr float LeadPlantTime = .12f;
 	constexpr float LeadReleaseTime = .27f;
 	constexpr float FollowThroughTime = 0.33f;
@@ -163,16 +164,20 @@ void AHurlingPlayer::TintPlayer()
 	const FLinearColor Primary = FLinearColor::FromSRGBColor(bKeeper ? FColor(78, 47, 150) : bHome ? FColor(33, 99, 123) : FColor(154, 43, 35));
 	const FLinearColor Secondary = FLinearColor::FromSRGBColor(bHome ? FColor(242, 170, 39) : FColor(236, 220, 184));
 	const FLinearColor Trim = FLinearColor::FromSRGBColor(FColor(25, 34, 49));
+	const FColor SkinTones[] = {FColor(189, 130, 107), FColor(212, 154, 127), FColor(161, 110, 82),
+		FColor(197, 138, 108), FColor(141, 93, 71), FColor(220, 167, 146)};
+	const FColor Skin = SkinTones[(ShirtNumber + (bHome ? 1 : 3)) % UE_ARRAY_COUNT(SkinTones)];
 	const TArray<FName> Slots = Body->GetMaterialSlotNames();
 	for (int32 Index = 0; Index < Slots.Num(); ++Index)
 	{
 		const FName Slot = Slots[Index];
-		const FColor Colour = SlotColour(Slot.ToString(), bHome, bKeeper);
+		const FString SlotName = Slot.ToString();
+		const FColor Colour = SlotName.StartsWith(TEXT("Skin")) ? Skin : SlotColour(SlotName, bHome, bKeeper);
 		UMaterialInterface* Current = Body->GetMaterial(Index);
 		if (!Current || !Current->GetPathName().StartsWith(TEXT("/Game/Ashfield/Hurler/")))
 		{
 			// Geometry-only FBX imports keep the slot names but leave their material interfaces unset.
-			const FString Surface = Slot == TEXT("Numbers") ? TEXT("M_HurlerNumbers") : TEXT("MI_Hurler_") + Slot.ToString();
+			const FString Surface = Slot == TEXT("Numbers") ? TEXT("M_HurlerNumbers") : TEXT("MI_Hurler_") + SlotName;
 			Current = HurlingVenue::TryLoad<UMaterialInterface>(TEXT("Hurler/Surfaces"), Surface);
 		}
 		UMaterialInstanceDynamic* Dynamic = nullptr;
@@ -436,13 +441,13 @@ FVector AHurlingPlayer::CarryPosition() const
 		const UHurlerAnimInstance* Anim = Cast<UHurlerAnimInstance>(Body->GetAnimInstance());
 		if (StrikeAge >= ContactTime && Anim && Anim->CanPlay(Clip))
 		{
-			return SocketWorld(BasSocket);
+			return bHandPassSwing ? Hand : SocketWorld(BasSocket);
 		}
 		const FVector ContactWorld = MeshTransform.TransformPosition(HurlerMotion::ContactPoint(Clip, FVector(-20, 70, 100)));
 		const FVector From = MeshTransform.TransformPosition(TossStartLocal);
 		float Alpha = FMath::Clamp(StrikeAge / ContactTime, 0.f, 1.f);
 		const float TossAt = HurlerMotion::EventTime(Clip, TEXT("toss_start"), -1.f);
-		if (Swing == ESwing::Shot && TossAt >= 0.f && StrikeAge < ContactTime)
+		if (TossAt >= 0.f && StrikeAge < ContactTime)
 		{
 			const float Time = StrikeClipTime(Clip);
 			if (Time <= TossAt)
@@ -487,7 +492,7 @@ void AHurlingPlayer::SnapBallToHand()
 {
 	if (Sliotar && HasSliotar())
 	{
-		if (Swing == ESwing::Shot && bReleasePending && StrikeAge < ContactTime)
+		if (bReleasePending && StrikeAge < ContactTime)
 		{
 			const EHurlerClip Clip = StrikeClip(bStrikeRun);
 			if (StrikeClipTime(Clip) <= HurlerMotion::EventTime(Clip, TEXT("toss_start"), -1.f))
@@ -571,6 +576,7 @@ void AHurlingPlayer::LoseSliotar()
 	QueuedShotAim.Reset();
 	QueuedSwing = Swing = ESwing::None;
 	bReleasePending = false;
+	bHandPassSwing = false;
 	StrikeAge = SoloAnimationAge = 1.f;
 }
 
@@ -723,7 +729,7 @@ void AHurlingPlayer::PlayBall()
 	{
 		if (PracticeMode && PracticeMode->IsContactDrill())
 		{
-			PracticeMode->LinkPass(*this, SwingDirection);
+			PracticeMode->LinkPass(*this, SwingDirection, bHandPassSwing);
 		}
 		else
 		{
@@ -868,6 +874,14 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 		StrikeAge = 0.f;
 		bReleasePending = true;
 		bStrikeRun = Planar(GetVelocity()).SizeSquared() > FMath::Square(RunStrikeSpeed);
+		bHandPassSwing = false;
+		if (Swing == ESwing::Pass && PracticeMode && PracticeMode->IsContactDrill())
+		{
+			const AHurlingPlayer* Receiver = PracticeMode->FindReceiver(*this, SwingDirection);
+			const auto* Anim = Cast<UHurlerAnimInstance>(GetMesh()->GetAnimInstance());
+			bHandPassSwing = Receiver && Anim && Anim->HasClip(EHurlerClip::HandPass)
+				&& FVector::DistSquared2D(GetActorLocation(), Receiver->GetActorLocation()) <= FMath::Square(HandPassRange);
+		}
 		const EHurlerClip Clip = StrikeClip(bStrikeRun);
 		StrikeChargeTime = Swing == ESwing::Shot
 			? HurlerMotion::EventTime(Clip, TEXT("windup_peak"), .4f) * ShotPower * ShotPower * (3.f - 2.f * ShotPower) : 0.f;
@@ -993,9 +1007,9 @@ namespace
 
 EHurlerClip AHurlingPlayer::StrikeClip(bool bRun) const
 {
-	if (IsKeeper() && Swing == ESwing::Clearance)
+	if (Swing == ESwing::Pass && bHandPassSwing)
 	{
-		return EHurlerClip::KeeperClear;
+		return EHurlerClip::HandPass;
 	}
 	return PickStrike(Swing == ESwing::Pass, Swing == ESwing::Clearance, bGoalAttempt, bRun);
 }

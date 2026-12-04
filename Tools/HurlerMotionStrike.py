@@ -252,7 +252,7 @@ def scoring_footwork(clip, model, body, times, run, low):
     clip.meta["lead_step_cm"] = abs(lead + 12.0)
 
 
-def fit_scoring_grip(clip, model, solver):
+def fit_two_handed_grip(clip, model, solver):
     arrays = clip.param_arrays(solver)
     chest = clip.chest_xforms(solver, arrays)
     right, handle, face = clip.frames["rh"].resolve(clip.n, chest)
@@ -276,17 +276,27 @@ def fit_scoring_grip(clip, model, solver):
     for frame in range(clip.n + 1):
         pose = clip.pose_at(arrays, frame)
         pose.update(rh_h=handle[frame], rh_f=face[frame], lh_n=normal[frame], lh_a=direction[frame], lh_grip_roll=rolls[frame])
-        for _ in range(12):
+        for attempt in range(40):
             pose.update(rh_pos=right[frame], lh_pos=left[frame])
             result = solver.solve(pose)
             right_error = result.err.get("rh", 0)
             left_error = result.err.get("lh", 0)
-            if max(right_error, left_error) < .12:
+            elbow_limit = 146.0 if attempt < 12 else 148.0
+            right_fold = mc.joint_flex(model, result, "upperarm_r", "lowerarm_r") - elbow_limit
+            left_fold = mc.joint_flex(model, result, "upperarm_l", "lowerarm_l") - elbow_limit
+            if max(right_error, left_error) < .12 and max(right_fold, left_fold) <= 0.0:
                 break
             if right_error >= .12:
                 right[frame] += .9 * (result.H[model.idx["hurley_grip_r"]] - right[frame])
-            if left_error >= .12:
-                delta = result.H[model.idx["ball_carry_l"]] - result.targets["left_ball"]
+            elif right_fold > 0.0:
+                arm = result.H[model.idx["hand_r"]] - result.H[model.idx["upperarm_r"]]
+                right[frame] += min(.6 * right_fold, 4.0) * unit(arm)
+            if left_error >= .12 or left_fold > 0.0:
+                if left_error >= .12:
+                    delta = result.H[model.idx["ball_carry_l"]] - result.targets["left_ball"]
+                else:
+                    arm = result.H[model.idx["hand_l"]] - result.H[model.idx["upperarm_l"]]
+                    delta = min(.6 * left_fold, 4.0) * unit(arm)
                 lock = float(pose["lh_handle"])
                 if lock >= .75:
                     right[frame] += .9 * delta
@@ -349,6 +359,8 @@ def strike_clip(model, solver, name, kind_name, variant):
     for i, t in enumerate(times):
         clip.key(t, ease="flat" if PHASES[i] in ("carry", "wp", "f", "end") else "auto", rpole_c=poles[i])
     t_rel = round((tf + 0.1) * FPS) / FPS
+    lock_at = (f_wp + max(2, round(.45 * (f_c - f_wp)))) / FPS
+    release_at = (f_f + 3) / FPS
     for t, pole in ((0.0, (0.45, 0.6, -0.65)), (wp, (0.5, 0.5, -0.6)), (tc, (0.6, 0.4, -0.5)), (tf, (0.6, 0.5, -0.5)),
                     (end, (0.45, 0.6, -0.65))):
         clip.key(t, ease="flat" if t in (0.0, wp, end) else "auto", lpole_c=pole)
@@ -357,10 +369,13 @@ def strike_clip(model, solver, name, kind_name, variant):
     # ---- left hand: ball in the palm until windup_peak, then it follows the toss, opens and relaxes
     bp, bn, ba = gait.CARRY_BALL
     carry_p, carry_h, carry_f = model.hurley_carry(flex=6, abd=-33, elb=-8, tilt=18)
-    t_open = round((wp + 0.4 * (tc - wp)) * FPS) / FPS
+    t_open = (f_wp + 1) / FPS
     clip.key(0.0, ease="flat", lh_ik=1.0, fing_l_style=1.0, fing_l=HOLD_FINGERS)
-    clip.key(wp, ease="flat", lh_ik=1.0, fing_l_style=1.0, fing_l=HOLD_FINGERS)
+    clip.key(wp, ease="flat", lh_handle=0.0, lh_ik=1.0, fing_l_style=1.0, fing_l=HOLD_FINGERS)
     clip.key(t_open, lh_ik=1.0, fing_l_style=2.0, fing_l=(1, 1, 1, 1, 1))
+    for t in (lock_at, tc, release_at):
+        clip.key(t, ease="flat", lh_handle=1.0, lh_ik=1.0, fing_l_style=0.0, fing_l=(1.,) * 5)
+    clip.key(end, ease="flat", lh_handle=0.0)
     clip.key(t_rel, lh_ik=1.0, fing_l_style=2.0, fing_l=(1, 1, 1, 1, 1))
     clip.key(end, ease="flat", lh_ik=0.0, fing_l_style=0.0, fing_l=(0.15,) * 5)
     if run and not scoring:
@@ -429,23 +444,8 @@ def strike_clip(model, solver, name, kind_name, variant):
     mc.relax_hand(solver, clip, arr, xf, "r", 1, f_wp - 1)
     mc.relax_hand(solver, clip, arr, xf, "r", f_c + 2, f_end - 1)
     mc.limit_elbow(solver, clip, arr, xf, emax=kind.get("elbow_max", 130.0), protect=(f_c,), taper=3, f0=0, f1=f_end)
-    # the open left hand after the toss: relieve its wrist with the right hand's final track in the pose
-    rp, rhv, rfv = clip.frames["rh"].resolve(n, xf)
-    arr["rh_pos"], arr["rh_h"], arr["rh_f"] = rp, rhv, rfv
-    if scoring:
-        lock_at = (f_c - 2) / FPS
-        clip.key(wp, ease="flat", lh_handle=0.0)
-        clip.key(lock_at, ease="flat", lh_handle=1.0, lh_ik=1.0, fing_l_style=0.0, fing_l=(1.,) * 5)
-        clip.key(tc, ease="flat", lh_handle=1.0, lh_ik=1.0, fing_l_style=0.0, fing_l=(1.,) * 5)
-        clip.key(tf, ease="flat", lh_handle=1.0, lh_ik=1.0, fing_l_style=0.0, fing_l=(1.,) * 5)
-        clip.key(end, ease="flat", lh_handle=0.0)
-        clip.event("lock_grip", lock_at)
-        fit_scoring_grip(clip, model, solver)
-    else:
-        mc.relax_hand(solver, clip, arr, xf, "l", f_wp + 1, f_end - 1, ramp=3, tilt_span=36)
-    if run and not scoring:                        # strike layer fades in over the first frames and out by `end`
-        times_a = np.arange(n + 1) / FPS
-        clip.hand_mix["rh"] = np.clip(times_a / 0.10, 0, 1) * np.clip((end - times_a) / 0.20, 0, 1)
+    clip.event("lock_grip", lock_at).event("unlock_grip", release_at)
+    fit_two_handed_grip(clip, model, solver)
     # ---- events
     clip.event("windup_start", 0.0).event("windup_peak", wp).event("toss_start", wp)
     clip.event("contact", tc).event("follow_peak", tf).event("end", end)
@@ -480,6 +480,12 @@ def finish_strike(res, model, f_wp, f_c):
     clip.ball = ball
     res.metrics["toss_cm"] = [round(float(x), 1) for x in (bas[f_c] - palm[f_wp])]
     res.metrics["ball_hand_err_cm"] = round(float(np.max([np.linalg.norm(res.sols[f].H[ix["ball_carry_l"]] - palm[f]) for f in range(f_wp)])), 2)
+    lock = round(clip.events["lock_grip"] * FPS)
+    unlock = round(clip.events["unlock_grip"] * FPS)
+    grip = np.array([s.H[ix["hurley_grip_r"]] for s in res.sols])
+    axis = (bas - grip) / HURLEY_SWEET
+    lower_grip = grip + axis * lib.HURLEY_LEFT_GRIP
+    res.metrics["locked_grip_gap_cm"] = round(float(np.linalg.norm(palm[lock:unlock + 1] - lower_grip[lock:unlock + 1], axis=1).max()), 2)
     if "lead_plant" in clip.events:
         start = round(clip.events["lead_plant"] * FPS)
         stop = round(clip.events["lead_release"] * FPS)
@@ -495,4 +501,33 @@ def build_strike_clips(model, solver, names=None):
             if names and name not in names:
                 continue
             out.append(strike_clip(model, solver, name, kind_name, variant))
+    if not names or "Hand_Pass" in names:
+        out.append(hand_pass_clip(model, solver))
     return out
+
+
+def hand_pass_clip(model, solver):
+    clip = mc.Clip("Hand_Pass", 36, "hand_pass", carry=True,
+                   notes="Release the sliotar, then strike it with the same hand while the dominant hand holds the hurley.")
+    from HurlerMotionPickup import fit_hands
+
+    carry, normal, direction = gait.CARRY_BALL
+    ready = model.hurley_carry(flex=6, abd=-33, elb=-8, tilt=18)
+    palm_forward = unit((.02, -.98, .15))
+    fingers_up = unit((-.11, .13, .99))
+    for frame, at, n, a, curl, style in (
+        (0, carry, normal, direction, .95, 1.0),
+        (6, (24, -23, 140), normal, direction, .7, 1.0),
+        (10, (26, -28, 146), normal, direction, .03, 1.0),
+        (14, (29, -7, 127), palm_forward, fingers_up, .10, 2.0),
+        (19, (24, -51, 142), palm_forward, fingers_up, .75, 2.0),
+        (23, (23, -58, 145), palm_forward, fingers_up, .65, 2.0),
+        (36, carry, normal, direction, .15, 0.0),
+    ):
+        t = frame / FPS
+        clip.hand("rh", t, *ready)
+        clip.hand("lh", t, at, n, a)
+        clip.key(t, lh_ik=1.0, fing_l_style=style, fing_l=(curl,) * 5)
+    clip.event("toss_start", 10 / FPS).event("contact", 19 / FPS).event("follow_peak", 23 / FPS).event("end", 36 / FPS)
+    clip.post.append(lambda result: setattr(clip, "contact_point", result.sols[19].H[model.idx["ball_carry_l"]].copy()))
+    return fit_hands(model, solver, clip, elbow_limit=141.0)

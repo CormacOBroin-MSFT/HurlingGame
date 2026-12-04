@@ -33,7 +33,7 @@ public:
 	void GiveTo(AHurlingPlayer& Player);
 	void PlaceLoose(const FVector& Position);
 	void MoveWithCarrier(const AHurlingPlayer& Player, bool bSolo);
-	void Pass(const FVector& Velocity, AHurlingPlayer* Receiver = nullptr, bool bCountPracticeGate = true);
+	void Pass(const FVector& Velocity, AHurlingPlayer* Receiver = nullptr, bool bCountPracticeGate = true, bool bHandPass = false);
 	void Strike(const FVector& Velocity, float Power, bool bGoalAttempt);
 	void KnockLoose(const FVector& Position, const FVector& Velocity);
 	void ParryShot(const FVector& Position, const FVector& Velocity);
@@ -50,6 +50,7 @@ public:
 	AHurlingPlayer* GetLauncher() const;
 	AHurlingPlayer* GetReceiver() const;
 	const AHurlingPlayer* GetLastTouch() const { return LastTouch.Get(); }
+	bool WasHandPassed() const { return bLastTouchWasHandPass; }
 	void MarkTouch(AHurlingPlayer& Player);
 	const HurlingPractice::FShot& GetLastShot() const { return LastShot; }
 	const FVector& GetShotOrigin() const { return ShotOrigin; }
@@ -93,6 +94,7 @@ private:
 	bool bPracticeGatePass = false;
 	bool bNetContactPending = false;
 	TWeakObjectPtr<AHurlingPlayer> LastTouch;
+	bool bLastTouchWasHandPass = false;
 	TOptional<double> NetContactAt;
 	HurlingPractice::FShot LastShot;
 	HurlingPractice::FPass LastPass;

@@ -2,6 +2,7 @@
 
 #include "HurlingMatch.h"
 
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -151,7 +152,7 @@ namespace
 					Away[Index]->ResetAt(FTransform(FVector(-4500 + 230 * Index, 3670, CapsuleHalfHeight + 2)));
 				}
 				Home[10]->ResetAt(FTransform(FVector(1650, -2520, CapsuleHalfHeight + 2)));
-				Home[13]->ResetAt(FTransform(FVector(2860, -2520, CapsuleHalfHeight + 2)));
+				Home[13]->ResetAt(FTransform(FVector(2590, -2520, CapsuleHalfHeight + 2)));
 				Ball.GiveTo(*Home[10]);
 				Controller->SelectHurler(*Home[10], false);
 				Tap(EKeys::Gamepad_FaceButton_Bottom);
@@ -162,6 +163,9 @@ namespace
 				PassTarget = Ball.GetReceiver();
 				Test.TestTrue(TEXT("A targets an upfield teammate from the complete roster"),
 					PassTarget->IsHome() && PassTarget.Get() != Home[10].Get());
+				const auto* Pose = Cast<UHurlerAnimInstance>(Home[10]->GetMesh()->GetAnimInstance());
+				Test.TestTrue(TEXT("A short pass uses the one-handed animation and hand-pass ball state"),
+					Ball.WasHandPassed() && Pose && Pose->GetInput().Action == EHurlerClip::HandPass);
 				++Phase;
 			}
 			else if (Phase == 10 && PassTarget.IsValid() && Ball.GetCarrier() == PassTarget.Get())
@@ -177,14 +181,24 @@ namespace
 					FString(Mode->GetMatchMessage()).StartsWith(TEXT("Overcarrying")));
 				++Phase;
 			}
-			else if (Phase == 12 && Mode->GetMatchHalf() == 2)
+			else if (Phase == 12 && !Mode->IsPlayStopped())
+			{
+				Ball.GiveTo(*Home[10]);
+				Ball.Pass(FVector(1250, 0, 0), nullptr, false, true);
+				const auto Score = Mode->GetMatchScore(true);
+				Mode->ObserveMatchBall(FVector(GoalLine - 25, 0, 105), FVector(GoalLine + 25, 0, 105));
+				Test.TestTrue(TEXT("A direct attacking hand pass through the posts cannot score"),
+					Mode->GetMatchRestart() == ERestart::PuckOut && Mode->GetMatchScore(true).Total() == Score.Total());
+				++Phase;
+			}
+			else if (Phase == 13 && Mode->GetMatchHalf() == 2)
 			{
 				Test.TestTrue(TEXT("At halftime the teams change ends and keep their scores"),
 					Mode->AttackEnd(true) == -1.0 && Home[0]->GetActorLocation().X > 6800
 					&& Away[0]->GetActorLocation().X < -6800 && Mode->GetMatchScore(true).Goals >= 1 && Mode->GetMatchScore(false).Points >= 1);
 				++Phase;
 			}
-			else if (Phase == 13 && Mode->GetMatchRestart() == ERestart::FullTime)
+			else if (Phase == 14 && Mode->GetMatchRestart() == ERestart::FullTime)
 			{
 				Test.TestTrue(TEXT("The second half ends with a stopped clock and result"), Mode->IsPlayStopped()
 					&& Mode->GetMatchTimeLeft() == 0.f && FString(Mode->GetMatchMessage()).StartsWith(TEXT("FULL-TIME")));
