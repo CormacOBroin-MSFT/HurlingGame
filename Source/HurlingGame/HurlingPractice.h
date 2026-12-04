@@ -7,6 +7,7 @@ namespace HurlingPractice
 	inline constexpr double GoalLine = 7250.0;
 	inline constexpr double Touchline = 4250.0;
 	inline constexpr double GoalHalfWidth = 325.0;
+	inline constexpr double PostHeight = 1300.0;
 	inline constexpr double PostHalfThickness = 7.0;
 	inline constexpr double PostOffset = GoalHalfWidth + PostHalfThickness;
 	inline constexpr double CrossbarHeight = 250.0;

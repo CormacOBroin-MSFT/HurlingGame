@@ -8,6 +8,7 @@ import numpy as np
 from mathutils import Vector
 
 import BuildStadiumConfig as C
+from BuildPitchCommon import POST_HEIGHT
 
 REPO = Path(__file__).resolve().parents[1]
 HDRI_DIR = REPO / "Saved" / "Stadium" / "downloads" / "hdri"
@@ -145,7 +146,7 @@ def setup_world(args):
 
 def reference_goal(tex_dir, side=1):
     """QA-only stand-ins for the pitch kit's hurling goal (H-posts) and ball-stop net frame, to check clearances and the
-    composition behind the goal.  Dimensions from the game: posts 710 cm tall, 650 cm apart (inner faces), 14 cm round,
+    composition behind the goal. Dimensions from the game: inter-county posts, 650 cm apart (inner faces), 14 cm round,
     crossbar underside at 250 cm; net 200 cm deep; ball-stop poles at x = 7,875, 2,460 cm apart and 905 cm high.  Not exported."""
     white = bpy.data.materials.new("QAGoalWhite")
     white.diffuse_color = (0.85, 0.85, 0.83, 1)
@@ -212,7 +213,7 @@ def reference_goal(tex_dir, side=1):
 
     gx = side * C.GOAL_X
     for sy in (-1, 1):
-        cylinder(gx + side * 7.0, sy * 332.0, 0.0, 710.0, 7.0, white)
+        cylinder(gx + side * 7.0, sy * 332.0, 0.0, POST_HEIGHT, 7.0, white)
     box(gx, gx + side * 14.0, -332.0, 332.0, 250.0, 264.0, white)
     depth = 200.0
     front, back = gx + side * 14.0, gx + side * (14.0 + depth)

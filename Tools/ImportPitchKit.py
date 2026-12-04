@@ -331,7 +331,7 @@ def import_goals_and_ball(textures):
 
 
 def check_scale():
-    """Scale checks after import: posts 710 cm, goal 650 cm clear width, sliotar 7 cm."""
+    """Scale checks after import for the uprights, ball-stop frame and sliotar."""
     def box(name, folder):
         mesh = EDIT.load_asset(f"{ROOT}/{folder}/{name}")
         if not mesh:
@@ -342,8 +342,8 @@ def check_scale():
     if posts:
         lo, hi = posts
         height = hi.z
-        if abs(height - 710.0) > 0.5:
-            raise RuntimeError(f"SM_GoalPosts is {height:.2f} cm tall; expected 710")
+        if abs(height - C.POST_HEIGHT) > 0.5:
+            raise RuntimeError(f"SM_GoalPosts is {height:.2f} cm tall; expected {C.POST_HEIGHT:g}")
         note(f"scale OK: SM_GoalPosts top at {height:.2f} cm, y extent {lo.y:.1f}..{hi.y:.1f}")
     ball = box("SM_Sliotar", "Sliotar")
     if ball:

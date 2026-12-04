@@ -334,13 +334,13 @@ namespace
 					};
 					const FVector Aim = View + Angle.Vector() * (View.Y / -Angle.Vector().Y);
 					const bool bBallInFrame = InFrame(Ball->GetActorLocation());
-					const bool bPostsInFrame = InFrame(FVector(GoalLine, -PostOffset, 710))
-						&& InFrame(FVector(GoalLine, PostOffset, 710)) && InFrame(FVector(GoalLine, 0, 0));
+					const bool bPostsInFrame = InFrame(FVector(GoalLine, -PostOffset, PostHeight))
+						&& InFrame(FVector(GoalLine, PostOffset, PostHeight)) && InFrame(FVector(GoalLine, 0, 0));
 					Test.TestTrue(FString::Printf(TEXT("The camera follows the shot and frames ball and posts (lead %.0f cm, ball %d, posts %d)"),
 						Aim.X - Player->GetActorLocation().X, bBallInFrame, bPostsInFrame),
 						Aim.X - Player->GetActorLocation().X > 2900 && bBallInFrame && bPostsInFrame);
-					const FVector FarUpright = Angle.UnrotateVector(FVector(GoalLine, -PostOffset, 710) - View);
-					const FVector NearUpright = Angle.UnrotateVector(FVector(GoalLine, PostOffset, 710) - View);
+					const FVector FarUpright = Angle.UnrotateVector(FVector(GoalLine, -PostOffset, PostHeight) - View);
+					const FVector NearUpright = Angle.UnrotateVector(FVector(GoalLine, PostOffset, PostHeight) - View);
 					Test.TestTrue(TEXT("The goal-end pan keeps the two uprights visibly apart"),
 						FMath::Abs(FarUpright.Y * NearUpright.X - NearUpright.Y * FarUpright.X)
 						> .018 * FarUpright.X * NearUpright.X);
@@ -901,7 +901,7 @@ namespace
 				FVector View;
 				FRotator Angle;
 				PC->GetPlayerViewPoint(View, Angle);
-				const FVector NearPost = Angle.UnrotateVector(FVector(GoalLine, PostOffset, 710) - View);
+				const FVector NearPost = Angle.UnrotateVector(FVector(GoalLine, PostOffset, PostHeight) - View);
 				const double HalfWidth = Lens ? NearPost.X * FMath::Tan(FMath::DegreesToRadians(Lens->FieldOfView * .5f)) : 0;
 				Test.TestTrue(TEXT("A scored low shot holds the goal in frame after touching down"),
 					Ball->HasRecentNetContact() && NearPost.X > 0 && FMath::Abs(NearPost.Y) < HalfWidth);

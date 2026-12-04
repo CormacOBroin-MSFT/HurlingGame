@@ -1,7 +1,7 @@
 """Hurling goal for the +X end: posts, goal net and ball-stop net (Blender, centimetres, pitch frame of the briefs).
 
 Dimensions follow ``HurlingPitch.cpp`` / ``HurlingPractice.h``: post axes at x = goal line + 7 = 7,257 (front faces on the
-goal line), y = +/-332 (650 cm between the inner faces), 14 cm round tubes 710 cm tall, crossbar axis at 257 so its
+goal line), y = +/-332 (650 cm between the inner faces), 14 cm round tubes 13 m tall, crossbar axis at 257 so its
 underside is at 250, goal net behind the posts and 200 cm deep at the ground, ball-stop net at x = 7,875, 2,460 cm wide
 and 905 cm high. The look follows the supplied hurling-broadcast reference: tall white uprights with black collars,
 a white-framed net box whose rear frame leans back, and a very tall dark-meshed curtain hung from a scalloped cable
@@ -95,11 +95,12 @@ def build_goal_posts(bm, m):
             G.add_hex_bolt(bm, centre + Vector((math.cos(a) * 12.4, math.sin(a) * 12.4, 1.2)), (0, 0, 1), 2.1, 1.1, hw)
         G.add_torus(bm, centre + Vector((0, 0, 1.9)), (0, 0, 1), 9.3, 0.55, major_sides=32, minor_sides=6, material=rub)
         # the white upright with a telescopic joint, then the black collar and cap at the top
-        zs = [11.0, 298.0, 299.0, 300.4, 318.4, 319.8, 320.8, 654.0]
+        cap_base = C.POST_HEIGHT - 56.0
+        zs = [11.0, 298.0, 299.0, 300.4, 318.4, 319.8, 320.8, cap_base]
         rs = [POST_R, POST_R, POST_R + 0.45, POST_R + 0.55, POST_R + 0.55, POST_R + 0.45, POST_R, POST_R]
         _tube(bm, [centre + Vector((0, 0, z)) for z in zs], rs, paint, sides=32, u_scale=1.0,
               v0=0.37 if side < 0 else 0.0)
-        capz = [654.0, 654.8, 656.5, 658.5, 661.0, 700.0, 703.0, 706.0, 708.4, 709.7, 710.0]
+        capz = [cap_base + z for z in (0, .8, 2.5, 4.5, 7, 46, 49, 52, 54.4, 55.7, 56)]
         capr = [POST_R + 0.1, POST_R + 0.55, POST_R + 0.78, POST_R + 0.62, POST_R + 0.52, POST_R + 0.52, POST_R + 0.45,
                 POST_R - 0.8, POST_R - 2.8, POST_R - 5.2, 0.4]
         _tube(bm, [centre + Vector((0, 0, z)) for z in capz], capr, rub, sides=32, cap_end=True, u_scale=1.0,

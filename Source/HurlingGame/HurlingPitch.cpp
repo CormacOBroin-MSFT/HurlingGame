@@ -687,7 +687,6 @@ void AHurlingPitch::BeginPlay()
 		}
 	};
 	constexpr double Thickness = 2 * PostHalfThickness;
-	constexpr double PostHeight = 710;
 	for (double Side : {-1.0, 1.0})
 	{
 		Box(Lines, FVector(0, Side * Touchline, 0.8), FVector(2 * GoalLine + 10, 10, 1));
