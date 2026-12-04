@@ -94,6 +94,22 @@ void AHurlingSliotar::MoveWithCarrier(const AHurlingPlayer& Player, bool bSolo)
 	SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
 }
 
+void AHurlingSliotar::PlaceLoose(const FVector& Position)
+{
+	if (AHurlingPlayer* PreviousCarrier = Carrier.Get())
+	{
+		PreviousCarrier->LoseSliotar();
+	}
+	Launcher.Reset();
+	PassReceiver.Reset();
+	Dispossessed.Reset();
+	SpilledAt = -1.0;
+	bPracticeGatePass = false;
+	SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
+	Launch(ESliotarState::Loose, FVector::ZeroVector);
+	Mesh->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
+}
+
 void AHurlingSliotar::Launch(ESliotarState NextState, const FVector& Velocity)
 {
 	Carrier.Reset();

@@ -31,6 +31,7 @@ public:
 	AHurlingSliotar();
 
 	void GiveTo(AHurlingPlayer& Player);
+	void PlaceLoose(const FVector& Position);
 	void MoveWithCarrier(const AHurlingPlayer& Player, bool bSolo);
 	void Pass(const FVector& Velocity, AHurlingPlayer* Receiver = nullptr, bool bCountPracticeGate = true);
 	void Strike(const FVector& Velocity, float Power, bool bGoalAttempt);

@@ -247,15 +247,13 @@ void AHurlingPlayer::SetupPlayerInputComponent(UInputComponent* Input)
 	Input->BindAxis(TEXT("MoveRight"));
 	Input->BindAction(TEXT("Solo"), IE_Pressed, this, &AHurlingPlayer::Solo);
 	Input->BindAction(TEXT("Pass"), IE_Pressed, this, &AHurlingPlayer::Pass);
-	Input->BindAction(TEXT("Shoot"), IE_Pressed, this, &AHurlingPlayer::BeginShot);
-	Input->BindAction(TEXT("Shoot"), IE_Released, this, &AHurlingPlayer::EndShot);
 	Input->BindAction(TEXT("Scoop"), IE_Pressed, this, &AHurlingPlayer::Scoop);
 	Input->BindAction(TEXT("Shoulder"), IE_Pressed, this, &AHurlingPlayer::Shoulder);
 }
 
 void AHurlingPlayer::ApplyDriveInput(const FVector2D& RawStick, float RawSprint, bool bGuard, float DeltaSeconds)
 {
-	if (IsMoveInputIgnored())
+	if (IsMoveInputIgnored() || (PracticeMode && PracticeMode->IsRepFinished()))
 	{
 		return;
 	}
@@ -333,7 +331,7 @@ double AHurlingPlayer::SoloArc() const
 bool AHurlingPlayer::CanSwing() const
 {
 	return HasSliotar() && StrikeAge >= StrikeDuration && QueuedSwing == ESwing::None
-		&& Contact == HurlingPractice::EContact::None && RecoveryTime <= 0.f;
+		&& Contact == HurlingPractice::EContact::None && RecoveryTime <= 0.f && (!PracticeMode || !PracticeMode->IsRepFinished());
 }
 
 bool AHurlingPlayer::HasSliotar() const
@@ -365,6 +363,7 @@ void AHurlingPlayer::ClearToward(const FVector& Destination)
 void AHurlingPlayer::LoseSliotar()
 {
 	ShotStartedAt.Reset();
+	QueuedShotAim.Reset();
 	QueuedSwing = Swing = ESwing::None;
 	bReleasePending = false;
 	StrikeAge = SoloAnimationAge = 1.f;
@@ -393,7 +392,7 @@ void AHurlingPlayer::ReactToSave(const FVector& ContactPoint, double ParrySide)
 
 bool AHurlingPlayer::StartContact(HurlingPractice::EContact Action)
 {
-	if (!PracticeMode || !PracticeMode->IsContactDrill() || Contact != HurlingPractice::EContact::None
+	if (!PracticeMode || !PracticeMode->IsContactDrill() || PracticeMode->IsRepFinished() || Contact != HurlingPractice::EContact::None
 		|| RecoveryTime > 0.f || StrikeAge < StrikeDuration || IsChargingShot() || QueuedSwing != ESwing::None)
 	{
 		return false;
@@ -458,6 +457,33 @@ void AHurlingPlayer::EndShot()
 	}
 }
 
+void AHurlingPlayer::ResumeShotCharge(double StartedAt)
+{
+	StrikeAge = 1.f;
+	if (CanSwing())
+	{
+		ShotStartedAt = StartedAt;
+	}
+}
+
+void AHurlingPlayer::QueueReceivedShot(float Power, bool bGoal, const FVector& Aim)
+{
+	if (!HasSliotar())
+	{
+		return;
+	}
+	StrikeAge = 1.f;
+	if (CanSwing())
+	{
+		ShotPower = Power;
+		bGoalAttempt = bGoal;
+		QueuedSwing = ESwing::Shot;
+		QueuedShotAim = Aim.IsNearlyZero()
+			? (FVector(HurlingPractice::GoalLine, 0, 0) - GetActorLocation()).GetSafeNormal2D() : Aim;
+		ShowCue(TEXT("First-touch strike."));
+	}
+}
+
 void AHurlingPlayer::PlayBall()
 {
 	using namespace HurlingPractice;
@@ -515,7 +541,7 @@ void AHurlingPlayer::PlayBall()
 
 bool AHurlingPlayer::TryCollect(double Reach, double Height)
 {
-	if (!Sliotar || !Sliotar->CanCollect(*this))
+	if (!Sliotar || !Sliotar->CanCollect(*this) || (PracticeMode && PracticeMode->IsRepFinished()))
 	{
 		return false;
 	}
@@ -587,10 +613,14 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 	{
 		Swing = QueuedSwing;
 		QueuedSwing = ESwing::None;
-		SwingDirection = DriveDirection;
+		SwingDirection = QueuedShotAim.Get(DriveDirection);
+		if (!QueuedShotAim.IsSet())
+		{
+			PracticeCue.Reset();
+		}
+		QueuedShotAim.Reset();
 		StrikeAge = 0.f;
 		bReleasePending = true;
-		PracticeCue.Reset();
 	}
 	RecoveryTime = FMath::Max(0.f, RecoveryTime - DeltaSeconds);
 	SaveTime = FMath::Max(0.f, SaveTime - DeltaSeconds);
@@ -614,7 +644,7 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 	SoloAnimationAge = FMath::Min(1.f, SoloAnimationAge + DeltaSeconds);
 	UpdatePose(DeltaSeconds);
 	UpdateCamera(DeltaSeconds);
-	if (!Sliotar)
+	if (!Sliotar || (PracticeMode && PracticeMode->IsRepFinished()))
 	{
 		return;
 	}

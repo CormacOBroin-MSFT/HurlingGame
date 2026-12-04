@@ -93,10 +93,12 @@ void AHurlingHUD::DrawHUD()
 
 	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
 	const bool bContest = Mode && Mode->IsContactDrill();
+	const bool bFirstTouch = Mode && Mode->IsFirstTouchDrill();
 	Panel(Margin, Margin, 331, 128, Mint);
 	Text(bContest ? TEXT("ASHFIELD  /  CONTACT DRILL") : TEXT("ASHFIELD  /  BROADCAST DRILL"),
 		Gold, Margin + 16 * S, Margin + 11 * S);
-	Text(bContest ? TEXT("2-ON-3 + KEEPER") : TEXT("PASS & FINISH"), White, Margin + 16 * S, Margin + 33 * S, true);
+	Text(bFirstTouch ? TEXT("FIRST TOUCH  /  THE 45") : bContest ? TEXT("2-ON-3 + KEEPER") : TEXT("PASS & FINISH"),
+		White, Margin + 16 * S, Margin + 33 * S, true);
 	const FVector Wind = HurlingPractice::WindAt(GetWorld()->GetTimeSeconds());
 	Text(FString::Printf(TEXT("WIND  %.1f m/s"), Wind.Size2D() / 100), Quiet, Margin + 16 * S, Margin + 100 * S);
 	const FVector2D Arrow = FVector2D(Wind.X, Wind.Y).GetSafeNormal() * (9 * S);
@@ -115,13 +117,15 @@ void AHurlingHUD::DrawHUD()
 	Panel(Margin, ControlsY, ControlsWidth, ControlsHeight, Mint);
 	Text(TEXT("Left stick  Move     RT  Sprint     RB  Solo"), White, Margin + 16 * S, ControlsY + 10 * S);
 	Text(TEXT("A  Pass     B  Point shot     LB + B  Goal shot"), Quiet, Margin + 16 * S, ControlsY + 32 * S);
-	Text(bContest ? TEXT("LB  Guard     L3  Switch     D-pad Up  Defend")
+	Text(bFirstTouch ? TEXT("LB  Guard     L3  Switch")
+		: bContest ? TEXT("LB  Guard     L3  Switch     D-pad Up  Defend")
 		: TEXT("X  Scoop     View  Reset"), Quiet, Margin + 16 * S, ControlsY + 54 * S);
 	Text(bContest ? TEXT("X  Tackle / Scoop     Y  Shoulder")
-		: TEXT("Menu  Return to defence drill"), Quiet, Margin + 16 * S, ControlsY + 76 * S);
+		: TEXT("Menu  First-touch drill"), Quiet, Margin + 16 * S, ControlsY + 76 * S);
 	if (bContest)
 	{
-		Text(TEXT("View  Attack reset     Menu  Solo practice"), Quiet, Margin + 16 * S, ControlsY + 98 * S);
+		Text(bFirstTouch ? TEXT("View  Reset rep     Menu  Defence drill") : TEXT("View  Attack reset     Menu  Solo practice"),
+			Quiet, Margin + 16 * S, ControlsY + 98 * S);
 	}
 
 	if (!Ball)
@@ -134,7 +138,8 @@ void AHurlingHUD::DrawHUD()
 	if (bContest)
 	{
 		const auto& Stats = Mode->GetContest();
-		Text(FString::Printf(TEXT("LINKS %d    TACKLES %d    BLOCKS %d"), Stats.Links, Stats.Tackles, Stats.Blocks),
+		Text(bFirstTouch ? FString::Printf(TEXT("%02ds    LINKS %d    TACKLES %d"), FMath::CeilToInt(Mode->GetRepTimeLeft()), Stats.Links, Stats.Tackles)
+			: FString::Printf(TEXT("LINKS %d    TACKLES %d    BLOCKS %d"), Stats.Links, Stats.Tackles, Stats.Blocks),
 			Quiet, Margin + 16 * S, Margin + 73 * S);
 	}
 	else
@@ -189,7 +194,12 @@ void AHurlingHUD::DrawHUD()
 	const bool bEnemyHasBall = Carrier && !Carrier->IsHome();
 	Panel(StatusX, StatusY, StatusWidth, 67, bCharging ? Gold : bEnemyHasBall ? Rival : Mint);
 	const FString& Cue = Player->GetPracticeCue();
-	if (bCharging)
+	if (bFirstTouch && Mode->IsRepFinished())
+	{
+		Text(Mode->GetRepResult(), Gold, StatusX + 14 * S, StatusY + 10 * S);
+		Text(TEXT("Press View for another rep."), White, StatusX + 14 * S, StatusY + 37 * S);
+	}
+	else if (bCharging)
 	{
 		const float BarX = StatusX + 14 * S;
 		const float BarY = StatusY + 42 * S;
@@ -215,7 +225,8 @@ void AHurlingHUD::DrawHUD()
 			else
 			{
 				Status = TEXT("PASS IN FLIGHT");
-				Hint = bContest ? TEXT("Stay with your runner.") : TEXT("Land the first bounce inside the gate.");
+				Hint = bFirstTouch ? TEXT("Press B before the catch for a first-touch shot.")
+					: bContest ? TEXT("Stay with your runner.") : TEXT("Land the first bounce inside the gate.");
 			}
 			break;
 		case ESliotarState::Shot: Status = TEXT("SLIOTAR IN FLIGHT"); Hint = TEXT("First bounce sets your range."); break;

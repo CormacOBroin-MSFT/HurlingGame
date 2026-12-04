@@ -6,6 +6,7 @@
 #include "GameFramework/PlayerInput.h"
 #include "HurlingPlayer.h"
 #include "HurlingPracticeMode.h"
+#include "HurlingSliotar.h"
 
 void AHurlingPracticeController::SetupInputComponent()
 {
@@ -14,6 +15,75 @@ void AHurlingPracticeController::SetupInputComponent()
 	InputComponent->BindAction(TEXT("DefendRep"), IE_Pressed, this, &AHurlingPracticeController::QueueDefend);
 	InputComponent->BindAction(TEXT("ToggleDrill"), IE_Pressed, this, &AHurlingPracticeController::QueueToggle);
 	InputComponent->BindAction(TEXT("SwitchHurler"), IE_Pressed, this, &AHurlingPracticeController::QueueSwitch);
+	InputComponent->BindAction(TEXT("Shoot"), IE_Pressed, this, &AHurlingPracticeController::PressShoot);
+	InputComponent->BindAction(TEXT("Shoot"), IE_Released, this, &AHurlingPracticeController::ReleaseShoot);
+}
+
+void AHurlingPracticeController::ClearReception()
+{
+	IntendedReceiver.Reset();
+	ReceiveChargeAt.Reset();
+	ReceiveReleasedAt.Reset();
+}
+
+void AHurlingPracticeController::PressShoot()
+{
+	ClearReception();
+	AHurlingPlayer* Hurler = Cast<AHurlingPlayer>(GetPawn());
+	if (!Hurler)
+	{
+		return;
+	}
+	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
+	const auto* Ball = Hurler->GetSliotar();
+	if (Mode && Mode->IsFirstTouchDrill() && !Mode->IsRepFinished() && Ball && Ball->GetReceiver())
+	{
+		IntendedReceiver = Ball->GetReceiver();
+		ReceiveChargeAt = GetWorld()->GetTimeSeconds();
+		Hurler->ShowCue(TEXT("Shot queued for the runner."));
+		return;
+	}
+	Hurler->BeginShot();
+}
+
+void AHurlingPracticeController::ReleaseShoot()
+{
+	AHurlingPlayer* Hurler = Cast<AHurlingPlayer>(GetPawn());
+	if (!Hurler)
+	{
+		return;
+	}
+	if (ReceiveChargeAt.IsSet())
+	{
+		ReceiveReleasedAt = GetWorld()->GetTimeSeconds();
+		bReceiveGoal = Hurler->IsGoalModifierHeld();
+		const double Right = PlayerInput->GetRawKeyValue(EKeys::Gamepad_LeftX)
+			+ int32(IsInputKeyDown(EKeys::D)) - int32(IsInputKeyDown(EKeys::A));
+		const double Up = PlayerInput->GetRawKeyValue(EKeys::Gamepad_LeftY)
+			+ int32(IsInputKeyDown(EKeys::W)) - int32(IsInputKeyDown(EKeys::S));
+		ReceiveAim = FVector(Right, -Up, 0).GetSafeNormal(FMath::Square(.18));
+		return;
+	}
+	Hurler->EndShot();
+}
+
+void AHurlingPracticeController::CompleteReception(AHurlingPlayer& Receiver)
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (GetPawn() == &Receiver && IntendedReceiver.Get() == &Receiver && ReceiveChargeAt.IsSet())
+	{
+		if (!ReceiveReleasedAt.IsSet())
+		{
+			Receiver.ResumeShotCharge(*ReceiveChargeAt);
+		}
+		else if (Now - *ReceiveReleasedAt <= .40)
+		{
+			const float Power = FMath::Clamp(static_cast<float>(*ReceiveReleasedAt - *ReceiveChargeAt)
+				/ HurlingPractice::ChargeDuration, 0.f, 1.f);
+			Receiver.QueueReceivedShot(Power, bReceiveGoal, ReceiveAim);
+		}
+	}
+	ClearReception();
 }
 
 void AHurlingPracticeController::SelectHurler(AHurlingPlayer& Hurler, bool bBlend)
@@ -68,7 +138,7 @@ void AHurlingPracticeController::PostProcessInput(float DeltaTime, bool bGamePau
 			{
 			case EDrillCommand::Reset: Mode->ResetDrill(*this, false); break;
 			case EDrillCommand::Defend: Mode->ResetDrill(*this, true); break;
-			case EDrillCommand::Toggle: Mode->SetContactDrill(*this, !Mode->IsContactDrill()); break;
+			case EDrillCommand::Toggle: Mode->CycleDrill(*this); break;
 			case EDrillCommand::Switch: Mode->SwitchSupport(*this); break;
 			default: break;
 			}
@@ -80,6 +150,11 @@ void AHurlingPracticeController::PostProcessInput(float DeltaTime, bool bGamePau
 	if (!Hurler)
 	{
 		return;
+	}
+	if (ReceiveChargeAt.IsSet() && (!Hurler->GetSliotar()
+		|| Hurler->GetSliotar()->GetReceiver() != IntendedReceiver.Get()))
+	{
+		ClearReception();
 	}
 	// Read both raw axes together so Unreal's per-axis dead zones don't snap diagonals.
 	const FVector2D Stick(PlayerInput->GetRawKeyValue(EKeys::Gamepad_LeftX), PlayerInput->GetRawKeyValue(EKeys::Gamepad_LeftY));

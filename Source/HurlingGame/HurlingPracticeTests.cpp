@@ -69,7 +69,7 @@ bool FHurlingAssistTest::RunTest(const FString&)
 
 namespace
 {
-	AHurlingPracticeController* PrepareDrill(bool bContact)
+	AHurlingPracticeController* PrepareDrill(EPracticeDrill Drill)
 	{
 		for (const FWorldContext& Context : GEngine->GetWorldContexts())
 		{
@@ -80,7 +80,7 @@ namespace
 				auto* Mode = World->GetAuthGameMode<AHurlingPracticeMode>();
 				if (PC && Mode && Cast<AHurlingPlayer>(PC->GetPawn()))
 				{
-					Mode->SetContactDrill(*PC, bContact);
+					Mode->SetDrill(*PC, Drill);
 					return PC;
 				}
 			}
@@ -927,7 +927,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlingLoopTest, "Hurling.Practice.BroadcastCo
 
 bool FHurlingLoopTest::RunTest(const FString&)
 {
-	if (auto* Controller = PrepareDrill(false))
+	if (auto* Controller = PrepareDrill(EPracticeDrill::Solo))
 	{
 		ADD_LATENT_AUTOMATION_COMMAND(FPlayPractice(*this, *Controller));
 		return true;
@@ -941,7 +941,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlingAnalogTest, "Hurling.Practice.Controlle
 
 bool FHurlingAnalogTest::RunTest(const FString&)
 {
-	if (auto* Controller = PrepareDrill(false))
+	if (auto* Controller = PrepareDrill(EPracticeDrill::Solo))
 	{
 		ADD_LATENT_AUTOMATION_COMMAND(FCheckAnalogMotion(*this, *Controller));
 		return true;
@@ -955,7 +955,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlingContactTest, "Hurling.Practice.TeamCont
 
 bool FHurlingContactTest::RunTest(const FString&)
 {
-	if (auto* Controller = PrepareDrill(true))
+	if (auto* Controller = PrepareDrill(EPracticeDrill::Contact))
 	{
 		ADD_LATENT_AUTOMATION_COMMAND(FPlayContactDrill(*this, *Controller));
 		return true;
@@ -969,9 +969,204 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlingGoalEndTest, "Hurling.Practice.GoalEnd"
 
 bool FHurlingGoalEndTest::RunTest(const FString&)
 {
-	if (auto* Controller = PrepareDrill(true))
+	if (auto* Controller = PrepareDrill(EPracticeDrill::Contact))
 	{
 		ADD_LATENT_AUTOMATION_COMMAND(FPlayGoalEnd(*this, *Controller));
+		return true;
+	}
+	AddError(TEXT("Run this practice test in the game's standalone client."));
+	return false;
+}
+
+namespace
+{
+	class FFirstTouchRep : public IAutomationLatentCommand
+	{
+	public:
+		FFirstTouchRep(FAutomationTestBase& InTest, AHurlingPracticeController& InController)
+			: Test(InTest), Controller(&InController) {}
+
+		bool Update() override
+		{
+			using namespace HurlingPractice;
+			auto* PC = Controller.Get();
+			auto* Controlled = PC ? Cast<AHurlingPlayer>(PC->GetPawn()) : nullptr;
+			auto* Mode = Controlled ? Controlled->GetWorld()->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
+			if (!Test.TestNotNull(TEXT("The first-touch drill has a possessed hurler"), Mode))
+			{
+				return true;
+			}
+			auto* Ball = Mode->GetSliotar();
+			const double Now = Controlled->GetWorld()->GetTimeSeconds();
+			if (FPlatformTime::Seconds() > Deadline)
+			{
+				SendInput(*PC, EKeys::D, IE_Released);
+				SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Released);
+				Test.AddError(FString::Printf(TEXT("First-touch rep stalled at phase %d (ball %d, links %d)."),
+					Phase, static_cast<int32>(Ball->GetState()), Mode->GetContest().Links));
+				return true;
+			}
+			switch (Phase)
+			{
+			case -1:
+				if (Now - ReadyAt < .45)
+				{
+					break;
+				}
+				Test.TestTrue(TEXT("The clock and sliotar stay put until the player starts"),
+					Mode->GetRepTimeLeft() >= 30.f && Ball->GetFlightVelocity().Size2D() < 5
+					&& FMath::Abs(Ball->GetActorLocation().X - (GoalLine - 4500)) < 10);
+				SendInput(*PC, EKeys::D, IE_Pressed);
+				Phase = 1;
+				break;
+			case 0:
+				if (!Test.TestTrue(TEXT("The drill opens with two defenders and a loose ball near the 45"),
+					Mode->IsFirstTouchDrill() && Mode->GetDefenders().Num() == 2 && Ball->GetState() == ESliotarState::Loose
+					&& FMath::Abs(Ball->GetActorLocation().X - (GoalLine - 4500)) < 30))
+				{
+					return true;
+				}
+				Captain = Controlled;
+				Runner = Mode->GetTeammate(*Controlled);
+				ReadyAt = Now;
+				Phase = -1;
+				break;
+			case 1:
+				if (FVector::Dist2D(Ball->GetActorLocation(), Controlled->GetActorLocation()) < 158)
+				{
+					TapInput(*PC, EKeys::Gamepad_FaceButton_Left);
+					++Phase;
+				}
+				break;
+			case 2:
+				if (Ball->GetCarrier() == Controlled)
+				{
+					CarriedFromX = Controlled->GetActorLocation().X;
+					++Phase;
+				}
+				break;
+			case 3:
+				if (Controlled->GetActorLocation().X > CarriedFromX + 100)
+				{
+					Test.TestTrue(TEXT("A scoop can turn into a carry, not just a pass"), Ball->GetCarrier() == Controlled);
+					SendInput(*PC, EKeys::D, IE_Released);
+					TapInput(*PC, EKeys::Gamepad_FaceButton_Bottom);
+					++Phase;
+				}
+				break;
+			case 4:
+				if (Ball->GetReceiver() == Runner.Get()
+					&& FVector::Dist(Ball->GetActorLocation(), Runner->GetActorLocation() + FVector(0, 0, 33)) < 395)
+				{
+					Test.TestTrue(TEXT("The shot is pressed before the catch"), !Ball->IsInPossession() && Controlled == Captain.Get());
+					TapInput(*PC, EKeys::Gamepad_FaceButton_Right);
+					++Phase;
+				}
+				break;
+			case 5:
+				if (Ball->GetCarrier() == Runner.Get())
+				{
+					Test.TestTrue(TEXT("The receiver keeps their stride through the handoff"),
+						Controlled == Runner.Get() && Controlled->GetVelocity().Size2D() > 45);
+					CaughtAt = Now;
+					++Phase;
+				}
+				break;
+			case 6:
+				if (Ball->GetLastShot().Number == 1)
+				{
+					Test.TestTrue(TEXT("The buffered strike comes from the receiver on the first touch"),
+						Ball->GetLauncher() == Runner.Get() && Now - CaughtAt < .3 && !Ball->GetLastShot().bGoalAttempt);
+					Mode->ResetDrill(*PC, false);
+					// Stage a loss of possession without resetting the rep after it happens.
+					Ball->GiveTo(*Mode->GetDefenders()[0]);
+					TapInput(*PC, EKeys::Gamepad_LeftThumbstick);
+					++Phase;
+				}
+				break;
+			case 7:
+				if (Controlled == Runner.Get())
+				{
+					Test.TestTrue(TEXT("A turnover keeps the rep live and allows a manual switch"), !Mode->IsRepFinished());
+					Ball->KnockLoose(FVector(3000, Touchline + 100, BallRadius + 10), FVector::ZeroVector);
+					++Phase;
+				}
+				break;
+			case 8:
+				if (Mode->IsRepFinished())
+				{
+					Test.TestTrue(TEXT("Crossing the touchline ends the rep"), FString(Mode->GetRepResult()) == TEXT("BALL OUT"));
+					TapInput(*PC, EKeys::Gamepad_Special_Left);
+					++Phase;
+				}
+				break;
+			case 9:
+				if (!Mode->IsRepFinished())
+				{
+					Test.TestTrue(TEXT("View restores the captain, loose ball and clock"), Controlled == Captain.Get()
+						&& Ball->GetState() == ESliotarState::Loose && Mode->GetRepTimeLeft() > 29.8f);
+					Ball->GiveTo(*Controlled);
+					TapInput(*PC, EKeys::Gamepad_FaceButton_Bottom);
+					++Phase;
+				}
+				break;
+			case 10:
+				if (Ball->GetReceiver() == Runner.Get())
+				{
+					HeldAt = Now;
+					SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Pressed);
+					++Phase;
+				}
+				break;
+			case 11:
+				if (Ball->GetCarrier() == Runner.Get())
+				{
+					Test.TestTrue(TEXT("A held shot charge transfers across the catch without resetting"),
+						Controlled == Runner.Get() && Controlled->IsChargingShot() && Controlled->GetShotPower() > .2f);
+					++Phase;
+				}
+				break;
+			case 12:
+				if (Now - HeldAt > .74)
+				{
+					Test.TestEqual(TEXT("Holding through the catch does not release the shot"), Ball->GetLastShot().Number, 0);
+					SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Released);
+					++Phase;
+				}
+				break;
+			case 13:
+				if (Ball->GetLastShot().Number == 1)
+				{
+					Test.TestTrue(TEXT("Release after the catch strikes with the retained charge"),
+						Ball->GetLauncher() == Runner.Get() && Ball->GetLastShot().Power > .95f);
+					return true;
+				}
+				break;
+			}
+			return false;
+		}
+
+	private:
+		FAutomationTestBase& Test;
+		TWeakObjectPtr<AHurlingPracticeController> Controller;
+		TWeakObjectPtr<AHurlingPlayer> Captain, Runner;
+		const double Deadline = FPlatformTime::Seconds() + 13.0;
+		double CarriedFromX = 0.0;
+		double CaughtAt = 0.0;
+		double HeldAt = 0.0;
+		double ReadyAt = 0.0;
+		int32 Phase = 0;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAshfieldFirstTouchTest, "Hurling.Practice.FirstTouchRep",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FAshfieldFirstTouchTest::RunTest(const FString&)
+{
+	if (auto* Controller = PrepareDrill(EPracticeDrill::FirstTouch))
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FFirstTouchRep(*this, *Controller));
 		return true;
 	}
 	AddError(TEXT("Run this practice test in the game's standalone client."));

@@ -44,6 +44,10 @@ public:
 	bool IsChargingShot() const { return ShotStartedAt.IsSet(); }
 	float GetShotPower() const;
 	bool IsGoalModifierHeld() const;
+	void BeginShot();
+	void EndShot();
+	void ResumeShotCharge(double StartedAt);
+	void QueueReceivedShot(float Power, bool bGoal, const FVector& Aim);
 
 private:
 	enum class ESwing : uint8 { None, Pass, Shot, Clearance };
@@ -64,8 +68,6 @@ private:
 
 	void Solo();
 	void Pass();
-	void BeginShot();
-	void EndShot();
 	void Scoop();
 	void Shoulder();
 	void Move(const FVector& Direction, float Strength, float SpeedLimit, bool bGuard, float DeltaSeconds);
@@ -112,6 +114,7 @@ private:
 	FVector CarryLocal = FVector::ZeroVector;
 	FVector DriveDirection = FVector::ForwardVector;
 	FVector SwingDirection = FVector::ForwardVector;
+	TOptional<FVector> QueuedShotAim;
 	FVector ContactMomentum = FVector::ZeroVector;
 	FVector GaitDirection = FVector::ForwardVector;
 	FVector ContactWrist = FVector::ZeroVector;

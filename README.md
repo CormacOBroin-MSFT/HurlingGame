@@ -14,9 +14,13 @@ With Unreal Editor closed, run from the repository root in PowerShell:
 
 Open `HurlingGame.uproject` in Unreal Editor after building. To regenerate VS Code project files, use **Tools > Refresh Visual Studio Code Project** in the editor.
 
-## Playtest: Ashfield defence drill
+## Playtest: Ashfield first-touch drill
 
 Press **Play** in Unreal Editor. The editor map is empty by design: C++ assembles the field, stands, posts, player and sliotar as play starts. The meshes, turf, and sounds under `Content\Ashfield` are tracked with the project. Blender is not required to play.
+
+The default drill starts with a loose sliotar near the 45 m line. The 30-second clock starts when you move. Scoop with **X**, then carry into space or pass to the runner with **A**. Press and release **B** just before the catch to strike on the first touch, or keep holding it through the catch to continue charging. **LB** at release still selects a goal attempt. With the stick neutral, a queued shot aims toward the posts; move the stick to choose a direction.
+
+Two defenders follow repeatable routes. If you lose possession, use **L3** to switch and challenge for the sliotar again. A score, clearance, ball out, or the clock ends the rep. **View** restarts it. **Menu** cycles through the first-touch drill, the original defence drill, and solo practice.
 
 The camera is side-on and the right-hand goal is your shooting target. Move and aim in screen directions with the left stick. The last direction you moved is still your aim when you stop. The HUD shows controller prompts only; the existing keyboard bindings still work.
 
@@ -38,7 +42,7 @@ The broadcast camera keeps its side-on angle and pans toward a long strike, keep
 | Switch hurlers when off the ball | Tab | L3 (left stick click) |
 | Restart on attack | R | View |
 | Restart on defence | C | D-pad Up |
-| Toggle defence drill / solo practice | M | Menu |
+| Cycle drills | M | Menu |
 
 1. Draw the closest red defender toward you, then look for a gap between the other two. Aim toward the blue runner until **LINK** appears and press **A**. Control switches on the catch. The purple keeper covers the angle, lunges at low shots, and gathers loose balls. Try drawing the keeper across before using **LB + B** to shoot into the open corner.
 2. Restart on defence to give the rival the sliotar. Close down and poke it loose, or hold guard in the lane when **CLEARANCE COMING** appears. A block deflects the ball; chase it down before the rival.
@@ -47,7 +51,7 @@ The broadcast camera keeps its side-on angle and pans toward a long strike, keep
 
 Both ends have a net below the crossbar and a separate, taller ball-stop net behind it. The 13 m-radius hurling arc is centred on the 20 m line and curves toward midfield at each end, as specified by [GAA Official Guide, Part 2, Rule 1.4](https://learning.gaa.ie/sites/default/files/2026-04/GAA%20Rule%20Book%20April%202026.pdf). The marks do not enforce penalty positioning in this drill.
 
-This is a single-player drill with a runner, three field defenders, and a keeper. Contact is tuned for the prototype, not an officiating model. Full teams, match rules and multiplayer are out of scope.
+The original defence drill still has a runner, three field defenders, and a keeper. Contact is tuned for the prototype, not an officiating model. Full teams, match rules and multiplayer are out of scope.
 
 ## Presentation assets
 

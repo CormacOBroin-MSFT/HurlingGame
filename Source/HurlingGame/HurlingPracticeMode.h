@@ -10,6 +10,7 @@ class AHurlingPlayer;
 class AHurlingPracticeController;
 class AHurlingSliotar;
 enum class EHurlerRole : uint8;
+enum class EPracticeDrill : uint8 { FirstTouch, Contact, Solo };
 
 UCLASS()
 class AHurlingPracticeMode final : public AGameModeBase
@@ -21,7 +22,11 @@ public:
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 	virtual void RestartPlayer(AController* NewPlayer) override;
 	AHurlingSliotar* GetSliotar() const { return Sliotar; }
-	bool IsContactDrill() const { return bContactDrill; }
+	bool IsContactDrill() const { return Drill != EPracticeDrill::Solo; }
+	bool IsFirstTouchDrill() const { return Drill == EPracticeDrill::FirstTouch; }
+	bool IsRepFinished() const { return RepResult != nullptr; }
+	const TCHAR* GetRepResult() const { return RepResult; }
+	float GetRepTimeLeft() const { return RepTimeLeft; }
 	bool IsClearanceComing() const;
 	const HurlingPractice::FContest& GetContest() const { return Contest; }
 	AHurlingPlayer* GetTeammate(const AHurlingPlayer& Player) const;
@@ -29,7 +34,8 @@ public:
 	AHurlingPlayer* GetKeeper() const;
 	AHurlingPlayer* FindReceiver(const AHurlingPlayer& Passer, const FVector& Direction) const;
 
-	void SetContactDrill(AHurlingPracticeController& Controller, bool bEnabled);
+	void SetDrill(AHurlingPracticeController& Controller, EPracticeDrill NewDrill);
+	void CycleDrill(AHurlingPracticeController& Controller);
 	void ResetDrill(AHurlingPracticeController& Controller, bool bDefending);
 	void SwitchSupport(AHurlingPracticeController& Controller);
 	void LinkPass(AHurlingPlayer& Passer, const FVector& Direction);
@@ -46,6 +52,7 @@ private:
 	AHurlingPlayer* ClosestDefender(const FVector& Position, const FVector& Facing = FVector::ZeroVector,
 		const AHurlingPlayer* Preferred = nullptr) const;
 	void TickDefenders(float DeltaSeconds);
+	bool TickFirstTouch(float DeltaSeconds, const AHurlingPlayer& Controlled);
 	void TickKeeper(float DeltaSeconds);
 
 	UPROPERTY()
@@ -66,7 +73,10 @@ private:
 	UPROPERTY()
 	TObjectPtr<AHurlingPlayer> Keeper;
 
-	bool bContactDrill = true;
+	EPracticeDrill Drill = EPracticeDrill::FirstTouch;
+	bool bRepStarted = false;
+	float RepTimeLeft = 30.f;
+	const TCHAR* RepResult = nullptr;
 	bool bRepEngaged = false;
 	HurlingPractice::FContest Contest;
 	FVector PassRunTarget = FVector::ZeroVector;
