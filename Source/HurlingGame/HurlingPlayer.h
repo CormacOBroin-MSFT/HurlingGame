@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "HurlerAnim.h"
 #include "HurlingPractice.h"
 #include "HurlingPlayer.generated.h"
 
@@ -10,8 +11,6 @@ class AHurlingSliotar;
 class UMaterialInterface;
 class USoundBase;
 class USpringArmComponent;
-class UStaticMesh;
-class UStaticMeshComponent;
 
 enum class EHurlerRole : uint8 { Captain, Support, Visitor, Keeper };
 
@@ -48,18 +47,20 @@ public:
 	void EndShot();
 	void ResumeShotCharge(double StartedAt);
 	void QueueReceivedShot(float Power, bool bGoal, const FVector& Aim);
+	// Reactions to a score: the striker celebrates, the keeper who conceded a goal is dejected.
+	void CelebrateScore(bool bGoal);
+	void Concede();
+	// The keeper has gathered the sliotar.
+	void GatherSliotar();
 
 private:
 	enum class ESwing : uint8 { None, Pass, Shot, Clearance };
 
-	struct FLimbMeshes
+	struct FActionChoice
 	{
-		UStaticMeshComponent* UpperArm;
-		UStaticMeshComponent* Forearm;
-		UStaticMeshComponent* Hand;
-		UStaticMeshComponent* Thigh;
-		UStaticMeshComponent* Shin;
-		UStaticMeshComponent* Boot;
+		EHurlerClip Clip = EHurlerClip::None;
+		float Time = 0.f;
+		float Lower = 0.f;
 	};
 
 	virtual void BeginPlay() override;
@@ -76,10 +77,13 @@ private:
 	void PlayBall();
 	void UpdateCamera(float DeltaSeconds);
 
-	UStaticMeshComponent* MakeMesh(FName Name, UStaticMesh* Shape);
 	void TintPlayer();
-	void UpdatePose(float DeltaSeconds);
-	double SoloArc() const;
+	void UpdateAnimation(float DeltaSeconds);
+	FActionChoice ChooseAction() const;
+	float StrikeClipTime(EHurlerClip Clip) const;
+	EHurlerClip StrikeClip(bool bRun) const;
+	FVector SocketWorld(FName Socket) const;
+	void SnapBallToHand();
 
 	UPROPERTY()
 	TObjectPtr<AHurlingPracticeMode> PracticeMode;
@@ -91,37 +95,44 @@ private:
 	TObjectPtr<USpringArmComponent> BroadcastArm;
 
 	UPROPERTY()
-	TObjectPtr<USceneComponent> VisualRoot;
-
-	UPROPERTY()
 	TObjectPtr<UMaterialInterface> BaseMaterial;
 
 	UPROPERTY()
 	TObjectPtr<USoundBase> FootstepSound;
 
-	// All visual mesh pointers reference default subobjects owned by the character.
-	UStaticMeshComponent* Torso;
-	UStaticMeshComponent* Shorts;
-	UStaticMeshComponent* Neck;
-	UStaticMeshComponent* Head;
-	UStaticMeshComponent* Helmet;
-	UStaticMeshComponent* FaceGuard;
-	UStaticMeshComponent* Shaft;
-	UStaticMeshComponent* Blade;
-	UStaticMeshComponent* Grip;
-	FLimbMeshes Limbs[2];
-
-	FVector CarryLocal = FVector::ZeroVector;
 	FVector DriveDirection = FVector::ForwardVector;
 	FVector SwingDirection = FVector::ForwardVector;
 	TOptional<FVector> QueuedShotAim;
 	FVector ContactMomentum = FVector::ZeroVector;
-	FVector GaitDirection = FVector::ForwardVector;
-	FVector ContactWrist = FVector::ZeroVector;
-	FVector ContactDirection = FVector::ForwardVector;
-	double GaitPhase = 0.0;
-	float GaitBlend = 0.0f;
-	float SprintBlend = 0.0f;
+
+	// Animation state, driven on the game thread and handed to UHurlerAnimInstance each tick.
+	float GaitPhase = 0.f;
+	float GuardPhase = 0.f;
+	float IdlePhase = 0.f;
+	float CarryBlend = 0.f;
+	float GuardBlend = 0.f;
+	float ActionBlend = 0.f;
+	EHurlerClip ActionClip = EHurlerClip::None;
+	float ActionTime = 0.f;
+	float ActionLower = 0.f;
+	float LookBlend = 0.f;
+	FVector LookLocal = FVector::ZeroVector;
+	float LeanForward = 0.f;
+	float LeanRight = 0.f;
+	float PreviousSpeed = 0.f;
+	float PreviousYaw = 0.f;
+	float StrikeChargeTime = 0.f;
+	bool bStrikeRun = false;
+	FVector TossStartLocal = FVector::ZeroVector;
+	FVector TapLocal = FVector::ZeroVector;
+	bool bTapCaptured = false;
+	float ScoopAge = 10.f;
+	bool bScoopRun = false;
+	float HitAge = 10.f;
+	float HitSide = 0.f;
+	EHurlerClip ReactionClip = EHurlerClip::None;
+	float ReactionAge = 10.f;
+
 	float SoloAnimationAge = 1.0f;
 	float StrikeAge = 1.0f;
 	ESwing QueuedSwing = ESwing::None;

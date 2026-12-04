@@ -3,14 +3,17 @@
 #include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Components/VolumetricCloudComponent.h"
 #include "Engine/StaticMesh.h"
 #include "HurlingGame.h"
 #include "HurlingPractice.h"
+#include "HurlingVenue.h"
 #include "HurlingVisuals.h"
 #include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
@@ -90,6 +93,17 @@ AHurlingPitch::AHurlingPitch()
 	Ambient->SetIntensity(1.05f);
 	Ambient->SetRealTimeCaptureEnabled(true);
 
+	// A thin, slightly warm haze gives the far stand and the horizon real aerial perspective.
+	UExponentialHeightFogComponent* Haze = CreateDefaultSubobject<UExponentialHeightFogComponent>(TEXT("MatchDayHaze"));
+	Haze->SetupAttachment(RootComponent);
+	Haze->SetFogDensity(.0022f);
+	Haze->SetFogHeightFalloff(.32f);
+	Haze->SetFogInscatteringColor(FLinearColor(.58f, .68f, .82f));
+	Haze->SetStartDistance(2500.f);
+	Haze->SetFogMaxOpacity(.72f);
+	Haze->SetDirectionalInscatteringColor(FLinearColor(1.f, .86f, .68f));
+	Haze->SetDirectionalInscatteringExponent(18.f);
+
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Shape(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> RoundShape(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	Cube = Shape.Object;
@@ -129,6 +143,128 @@ void AHurlingPitch::ShowPassGates(bool bShow)
 	{
 		PassGateMarkers->SetVisibility(bShow);
 	}
+}
+
+UStaticMeshComponent* AHurlingPitch::SpawnAuthored(const FString& Folder, const FString& Name, const FTransform& At)
+{
+	UStaticMesh* Shape = HurlingVenue::TryLoad<UStaticMesh>(Folder, Name);
+	if (!Shape)
+	{
+		return nullptr;
+	}
+	auto* Part = NewObject<UStaticMeshComponent>(this, *FString::Printf(TEXT("%s_%d"), *Name, ++AuthoredParts));
+	AddInstanceComponent(Part);
+	Part->SetupAttachment(RootComponent);
+	Part->SetMobility(EComponentMobility::Static);
+	Part->SetStaticMesh(Shape);
+	Part->SetRelativeTransform(At);
+	Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Part->SetCanEverAffectNavigation(false);
+	Part->RegisterComponent();
+	return Part;
+}
+
+bool AHurlingPitch::SpawnTurf()
+{
+	UStaticMeshComponent* Surface = SpawnAuthored(TEXT("Pitch/Turf"), TEXT("SM_PitchSurface"));
+	if (!Surface)
+	{
+		return false;
+	}
+	if (UMaterialInterface* Match = HurlingVenue::TryLoad<UMaterialInterface>(TEXT("Pitch/Turf"), TEXT("MI_PitchTurf_Match")))
+	{
+		Surface->SetMaterial(0, Match);
+	}
+	return true;
+}
+
+bool AHurlingPitch::SpawnGoals()
+{
+	// The goal furniture is authored for the +X end only; the -X end is the same set turned half way round.
+	bool bAny = false;
+	for (const double End : {1.0, -1.0})
+	{
+		const FTransform At(FRotator(0, End > 0 ? 0 : 180, 0));
+		for (const TCHAR* Name : {TEXT("SM_GoalPosts"), TEXT("SM_GoalNet"), TEXT("SM_BackstopNet"), TEXT("SM_BackstopFrame")})
+		{
+			if (UStaticMeshComponent* Part = SpawnAuthored(TEXT("Pitch/Goals"), Name, At))
+			{
+				const bool bNetting = FCString::Strstr(Name, TEXT("Net")) != nullptr;
+				Part->SetCastShadow(!bNetting);
+				bAny = true;
+			}
+		}
+	}
+	return bAny;
+}
+
+// Spawns the meshes listed in the stadium layout (every mesh is authored in world space around the origin) and the
+// repeated instances such as floodlights, and reports which parts of the ground are now real.
+AHurlingPitch::FStadiumKit AHurlingPitch::SpawnStadium()
+{
+	FStadiumKit Kit;
+	const TSharedPtr<FJsonObject> Layout = HurlingVenue::ReadData(TEXT("stadium_layout.json"));
+	if (!Layout)
+	{
+		return Kit;
+	}
+	TSet<FString> Placed;
+	const TSharedPtr<FJsonObject>* Instances = nullptr;
+	if (Layout->TryGetObjectField(TEXT("instances"), Instances))
+	{
+		for (const auto& Group : (*Instances)->Values)
+		{
+			const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
+			if (!Group.Value->TryGetArray(List))
+			{
+				continue;
+			}
+			Placed.Add(Group.Key);
+			for (const TSharedPtr<FJsonValue>& Item : *List)
+			{
+				const TSharedPtr<FJsonObject>* Instance = nullptr;
+				FVector Location;
+				if (Item->TryGetObject(Instance) && HurlingVenue::ReadVector(**Instance, TEXT("location"), Location))
+				{
+					SpawnAuthored(TEXT("Stadium/Meshes"), Group.Key,
+						FTransform(FRotator(0, (*Instance)->GetNumberField(TEXT("yaw_degrees")), 0), Location));
+				}
+			}
+		}
+	}
+	const TArray<TSharedPtr<FJsonValue>>* Meshes = nullptr;
+	if (!Layout->TryGetArrayField(TEXT("meshes"), Meshes))
+	{
+		return Kit;
+	}
+	for (const TSharedPtr<FJsonValue>& Item : *Meshes)
+	{
+		const TSharedPtr<FJsonObject>* Entry = nullptr;
+		FVector Location = FVector::ZeroVector;
+		if (!Item->TryGetObject(Entry))
+		{
+			continue;
+		}
+		const FString Asset = (*Entry)->GetStringField(TEXT("asset"));
+		if (Placed.Contains(Asset))
+		{
+			continue;
+		}
+		HurlingVenue::ReadVector(**Entry, TEXT("location"), Location);
+		const double Yaw = (*Entry)->GetNumberField(TEXT("yaw_degrees"));
+		bool bSpawned = SpawnAuthored(TEXT("Stadium/Meshes"), Asset, FTransform(FRotator(0, Yaw, 0), Location)) != nullptr;
+		// The end terrace is authored for the +X end; the -X end is the same mesh turned half way round.
+		if (bSpawned && Asset.Contains(TEXT("EndTerrace")))
+		{
+			SpawnAuthored(TEXT("Stadium/Meshes"), Asset,
+				FTransform(FRotator(0, Yaw + 180, 0), FVector(-Location.X, -Location.Y, Location.Z)));
+		}
+		Kit.bFarStand |= bSpawned && Asset.Contains(TEXT("MainStand"));
+		Kit.bNearStand |= bSpawned && Asset.Contains(TEXT("NearTerrace"));
+		Kit.bEndStands |= bSpawned && Asset.Contains(TEXT("EndTerrace"));
+		Kit.bPerimeter |= bSpawned && Asset.Contains(TEXT("Perimeter"));
+	}
+	return Kit;
 }
 
 void AHurlingPitch::BuildEndMarkings(UInstancedStaticMeshComponent& Lines, double End)
@@ -226,6 +362,10 @@ void AHurlingPitch::BeginPlay()
 		return;
 	}
 
+	const bool bAuthoredTurf = SpawnTurf();
+	const bool bAuthoredGoals = SpawnGoals();
+	const FStadiumKit Stadium = SpawnStadium();
+
 	auto& Apron = MakeBatch(TEXT("Apron"), FColor(103, 113, 108));
 	Box(Apron, FVector(0, 0, -15), FVector(2 * (StandFrontX + ApronDepth), 2 * (StandFrontY + ApronDepth), 26));
 
@@ -235,14 +375,16 @@ void AHurlingPitch::BeginPlay()
 		false, nullptr, TurfMaterial);
 	constexpr int32 Strips = 14;
 	constexpr double StripWidth = 2 * GoalLine / Strips;
-	for (int32 Strip = 0; Strip < Strips; ++Strip)
+	for (int32 Strip = 0; !bAuthoredTurf && Strip < Strips; ++Strip)
 	{
 		Box(Strip % 2 ? GrassA : GrassB, FVector(-GoalLine + StripWidth * (Strip + 0.5), 0, -2.5),
 			FVector(StripWidth, 2 * Touchline, 5));
 	}
 
+	// The authored turf carries its own paint, so the procedural markings only draw when it is missing.
 	auto& Lines = MakeBatch(TEXT("PitchMarkings"), FColor(235, 243, 231));
 	Lines.SetCastShadow(false);
+	Lines.SetVisibility(!bAuthoredTurf);
 	const auto AcrossPitch = [&Lines](double X)
 	{
 		Box(Lines, FVector(X, 0, 0.7), FVector(10, 2 * Touchline + 10, 1));
@@ -279,7 +421,14 @@ void AHurlingPitch::BeginPlay()
 	auto& BackstopMesh = MakeBatch(TEXT("BallStopNetting"), FColor(120, 139, 120));
 	GoalMesh.SetCastShadow(false);
 	BackstopMesh.SetCastShadow(false);
+	// The posts, bars and net panels are collision proxies once the authored goals draw them.
+	for (UInstancedStaticMeshComponent* Proxy : {&Posts, &Bars, &Fixtures, &GoalMesh, &BackstopMesh})
+	{
+		Proxy->SetVisibility(!bAuthoredGoals);
+	}
 	auto& Wall = MakeBatch(TEXT("RetainingWalls"), FColor(33, 54, 60), true);
+	// The retaining walls keep the ball in play; the authored perimeter draws the real hoardings in front of them.
+	Wall.SetVisibility(!Stadium.bPerimeter);
 	auto& Fascia = MakeBatch(TEXT("StandTrim"), FColor(177, 175, 154));
 	auto& Concrete = MakeBatch(TEXT("Terraces"), FColor(148, 147, 140));
 	auto& Seats = MakeBatch(TEXT("StandSeating"), FColor(64, 81, 78));
@@ -345,16 +494,20 @@ void AHurlingPitch::BeginPlay()
 
 		Box(Wall, FVector(0, Side * StandFrontY, 62), FVector(2 * StandFrontX, 32, 124));
 		Box(Wall, FVector(Side * StandFrontX, 0, 62), FVector(32, 2 * StandFrontY + 32, 124));
-		Box(Fascia, FVector(0, Side * (StandFrontY - 17), 111), FVector(2 * StandFrontX, 4, 9));
-		Box(Fascia, FVector(Side * (StandFrontX - 17), 0, 111), FVector(4, 2 * StandFrontY, 9));
+		if (!Stadium.bPerimeter)
+		{
+			Box(Fascia, FVector(0, Side * (StandFrontY - 17), 111), FVector(2 * StandFrontX, 4, 9));
+			Box(Fascia, FVector(Side * (StandFrontX - 17), 0, 111), FVector(4, 2 * StandFrontY, 9));
+		}
 
 		const bool bBroadcastBackdrop = Side < 0;
+		const bool bSideAuthored = bBroadcastBackdrop ? Stadium.bFarStand : Stadium.bNearStand;
 		const int32 SideRows = bBroadcastBackdrop ? 13 : 8;
 		for (int32 Row = 0; Row < SideRows; ++Row)
 		{
 			const double Height = 142 + Row * 43;
 			const double Depth = 100 + Row * 167;
-			for (int32 Bay = 0; Bay < 6; ++Bay)
+			for (int32 Bay = 0; !bSideAuthored && Bay < 6; ++Bay)
 			{
 				const double X = (Bay - 2.5) * 2390;
 				const double Y = Side * (StandFrontY + Depth);
@@ -362,7 +515,7 @@ void AHurlingPitch::BeginPlay()
 				Box(Seats, FVector(X, Y, Height + 12), FVector(2180, 71, 24));
 				FillRow(FVector(X, Y, Height - 14), FVector::ForwardVector, -90 * Side, bBroadcastBackdrop ? .88f : .54f);
 			}
-			for (int32 Bay = 0; Row < 8 && Bay < 4; ++Bay)
+			for (int32 Bay = 0; !Stadium.bEndStands && Row < 8 && Bay < 4; ++Bay)
 			{
 				const double X = Side * (StandFrontX + Depth);
 				const double Y = (Bay - 1.5) * 2350;
@@ -375,14 +528,17 @@ void AHurlingPitch::BeginPlay()
 		const double RoofY = Side * (StandFrontY + (bBroadcastBackdrop ? 1265 : 1000));
 		const double RoofHeight = bBroadcastBackdrop ? 1000 : 690;
 		const double RoofDepth = bBroadcastBackdrop ? 2100 : 1610;
-		Box(Roof, FVector(0, RoofY, RoofHeight), FVector(9800, RoofDepth, 45));
-		Box(Fascia, FVector(0, RoofY - Side * (RoofDepth * .5 + 10), RoofHeight - 6), FVector(9800, 27, 24));
-		for (double X : {-4780.0, -2390.0, 0.0, 2390.0, 4780.0})
+		if (!bSideAuthored)
 		{
-			Box(Roof, FVector(X, RoofY + Side * (RoofDepth * .5 - 195), (RoofHeight - 10) * .5),
-				FVector(48, 48, RoofHeight - 10));
+			Box(Roof, FVector(0, RoofY, RoofHeight), FVector(9800, RoofDepth, 45));
+			Box(Fascia, FVector(0, RoofY - Side * (RoofDepth * .5 + 10), RoofHeight - 6), FVector(9800, 27, 24));
+			for (double X : {-4780.0, -2390.0, 0.0, 2390.0, 4780.0})
+			{
+				Box(Roof, FVector(X, RoofY + Side * (RoofDepth * .5 - 195), (RoofHeight - 10) * .5),
+					FVector(48, 48, RoofHeight - 10));
+			}
 		}
-		if (bBroadcastBackdrop)
+		if (bBroadcastBackdrop && !Stadium.bPerimeter)
 		{
 			const TCHAR* BoardCopy[] = {TEXT("ASHFIELD"), TEXT("CLUB HURLING"), TEXT("MATCH DAY")};
 			for (int32 Board = 0; Board < 12; ++Board)
@@ -405,19 +561,58 @@ void AHurlingPitch::BeginPlay()
 		}
 	}
 
-	const FVector SignCentre(StandFrontX + 850, 1570, 590);
-	Box(Roof, SignCentre, FVector(40, 1540, 225));
+	// Spectators on the real seats of every authored stand, taken from the stadium's own row list.
+	const TSharedPtr<FJsonObject> SeatRows = Crowd[0] ? HurlingVenue::ReadData(TEXT("crowd_rows.json")) : nullptr;
+	const TArray<TSharedPtr<FJsonValue>>* RowList = nullptr;
+	if (SeatRows && SeatRows->TryGetArrayField(TEXT("rows"), RowList))
+	{
+		for (const TSharedPtr<FJsonValue>& Item : *RowList)
+		{
+			const TSharedPtr<FJsonObject>* Row = nullptr;
+			FVector Start, Along;
+			if (!Item->TryGetObject(Row) || !HurlingVenue::ReadVector(**Row, TEXT("start"), Start)
+				|| !HurlingVenue::ReadVector(**Row, TEXT("direction"), Along) || (*Row)->GetStringField(TEXT("kind")) != TEXT("seat"))
+			{
+				continue;
+			}
+			const FString Stand = (*Row)->GetStringField(TEXT("stand"));
+			if (Stand.StartsWith(TEXT("Main")) ? !Stadium.bFarStand : Stand.StartsWith(TEXT("Near")) ? !Stadium.bNearStand
+				: !Stadium.bEndStands)
+			{
+				continue;
+			}
+			const int32 SeatCount = static_cast<int32>((*Row)->GetNumberField(TEXT("count")));
+			const double Spacing = (*Row)->GetNumberField(TEXT("spacing"));
+			const double Yaw = (*Row)->GetNumberField(TEXT("facing_yaw_degrees"));
+			for (int32 Seat = 0; Seat < SeatCount; ++Seat)
+			{
+				if (Seating.FRand() > .9f)
+				{
+					continue;
+				}
+				const FVector At = Start + Along * (Spacing * Seat) + FVector(0, 0, -3);
+				Crowd[Seating.RandRange(0, UE_ARRAY_COUNT(Crowd) - 1)]->AddInstance(FTransform(
+					FRotator(0, Yaw + Seating.FRandRange(-9.0, 9.0), 0), At, FVector(Seating.FRandRange(.9, 1.04))));
+			}
+		}
+	}
 
-	UTextRenderComponent* Sign = NewObject<UTextRenderComponent>(this, TEXT("AshfieldSign"));
-	AddInstanceComponent(Sign);
-	Sign->SetupAttachment(RootComponent);
-	Sign->SetRelativeLocation(SignCentre - FVector(21, 0, 0));
-	Sign->SetRelativeRotation(FRotator(0, 180, 0));
-	Sign->SetHorizontalAlignment(EHTA_Center);
-	Sign->SetVerticalAlignment(EVRTA_TextCenter);
-	Sign->SetText(FText::FromString(TEXT("ASHFIELD  /  TRAINING")));
-	Sign->SetTextRenderColor(FColor(255, 226, 172));
-	Sign->SetWorldSize(105);
-	Sign->RegisterComponent();
+	if (!Stadium.bEndStands)
+	{
+		const FVector SignCentre(StandFrontX + 850, 1570, 590);
+		Box(Roof, SignCentre, FVector(40, 1540, 225));
+
+		UTextRenderComponent* Sign = NewObject<UTextRenderComponent>(this, TEXT("AshfieldSign"));
+		AddInstanceComponent(Sign);
+		Sign->SetupAttachment(RootComponent);
+		Sign->SetRelativeLocation(SignCentre - FVector(21, 0, 0));
+		Sign->SetRelativeRotation(FRotator(0, 180, 0));
+		Sign->SetHorizontalAlignment(EHTA_Center);
+		Sign->SetVerticalAlignment(EVRTA_TextCenter);
+		Sign->SetText(FText::FromString(TEXT("ASHFIELD  /  TRAINING")));
+		Sign->SetTextRenderColor(FColor(255, 226, 172));
+		Sign->SetWorldSize(105);
+		Sign->RegisterComponent();
+	}
 	CrowdAudio->Play();
 }

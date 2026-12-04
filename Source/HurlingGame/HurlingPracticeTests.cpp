@@ -2,7 +2,9 @@
 
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "HurlerAnim.h"
 #include "HurlingPlayer.h"
 #include "HurlingPracticeController.h"
 #include "HurlingPracticeMode.h"
@@ -1167,6 +1169,144 @@ bool FAshfieldFirstTouchTest::RunTest(const FString&)
 	if (auto* Controller = PrepareDrill(EPracticeDrill::FirstTouch))
 	{
 		ADD_LATENT_AUTOMATION_COMMAND(FFirstTouchRep(*this, *Controller));
+		return true;
+	}
+	AddError(TEXT("Run this practice test in the game's standalone client."));
+	return false;
+}
+
+namespace
+{
+	// The skeleton contract (sockets), the carried sliotar riding the left hand, the gait animating the legs, and a
+	// charged strike whose hurley sweet spot meets the sliotar. The clip checks only run once clips are imported.
+	class FCheckHurlerAnimation : public IAutomationLatentCommand
+	{
+	public:
+		FCheckHurlerAnimation(FAutomationTestBase& InTest, AHurlingPracticeController& InController)
+			: Test(InTest), Controller(&InController)
+		{
+		}
+
+		bool Update() override
+		{
+			APlayerController* PC = Controller.Get();
+			AHurlingPlayer* Player = PC ? Cast<AHurlingPlayer>(PC->GetPawn()) : nullptr;
+			const AHurlingSliotar* Ball = Player ? Player->GetSliotar() : nullptr;
+			if (!Test.TestNotNull(TEXT("The drill has a hurler and a sliotar"), Ball))
+			{
+				return true;
+			}
+			USkeletalMeshComponent* Body = Player->GetMesh();
+			const double Now = FPlatformTime::Seconds();
+			if (Now > Deadline)
+			{
+				SendInput(*PC, EKeys::Gamepad_LeftX, IE_Axis, 0.f);
+				SendInput(*PC, EKeys::Gamepad_RightTriggerAxis, IE_Axis, 0.f);
+				SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Released);
+				Test.AddError(FString::Printf(TEXT("The animation check did not finish (phase %d)."), Phase));
+				return true;
+			}
+			const FName Hand(TEXT("ball_carry_l")), Bas(TEXT("hurley_bas_r"));
+			switch (Phase)
+			{
+			case 0:
+			{
+				Test.TestNotNull(TEXT("The hurler has a skeletal mesh"), Body->GetSkeletalMeshAsset());
+				for (const TCHAR* Socket : {TEXT("ball_carry_l"), TEXT("hurley_grip_r"), TEXT("hurley_bas_r"), TEXT("foot_l"), TEXT("foot_r")})
+				{
+					Test.TestTrue(FString::Printf(TEXT("The skeleton exposes %s"), Socket), Body->DoesSocketExist(Socket));
+				}
+				const UHurlerAnimInstance* Anim = Cast<UHurlerAnimInstance>(Body->GetAnimInstance());
+				Test.TestNotNull(TEXT("The hurler runs the C++ animation instance"), Anim);
+				bClips = Anim && Anim->HasClips();
+				PhaseAt = Now;
+				Phase = 1;
+				break;
+			}
+			case 1:
+				if (Now - PhaseAt >= .6)
+				{
+					if (Player->HasSliotar())
+					{
+						Test.TestTrue(TEXT("A carried sliotar rides the left hand"),
+							FVector::Dist(Ball->GetActorLocation(), Body->GetSocketLocation(Hand)) < 12.0);
+					}
+					if (!bClips || !Player->HasSliotar())
+					{
+						return true;
+					}
+					SendInput(*PC, EKeys::Gamepad_LeftX, IE_Axis, 1.f);
+					SendInput(*PC, EKeys::Gamepad_RightTriggerAxis, IE_Axis, .7f);
+					PhaseAt = Now;
+					Phase = 2;
+				}
+				break;
+			case 2:
+			{
+				const FVector Stride = Body->GetSocketLocation(TEXT("foot_l")) - Body->GetSocketLocation(TEXT("foot_r"));
+				Stretch = FMath::Max(Stretch, FMath::Abs(FVector::DotProduct(Stride, Player->GetActorForwardVector())));
+				if (Player->HasSliotar())
+				{
+					Test.TestTrue(TEXT("The sliotar stays in the hand while running"),
+						FVector::Dist(Ball->GetActorLocation(), Body->GetSocketLocation(Hand)) < 14.0);
+				}
+				if (Now - PhaseAt >= 2.2)
+				{
+					Test.TestTrue(FString::Printf(TEXT("The running gait opens the stride (%.0f cm)"), Stretch), Stretch > 30.0);
+					SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Pressed);
+					PhaseAt = Now;
+					Phase = 3;
+				}
+				break;
+			}
+			case 3:
+				if (Now - PhaseAt >= .5)
+				{
+					SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Released);
+					PhaseAt = Now;
+					Phase = 4;
+				}
+				break;
+			case 4:
+			{
+				if (Player->HasSliotar() || Ball->GetState() != ESliotarState::Shot)
+				{
+					MinGap = FMath::Min(MinGap, static_cast<double>(FVector::Dist(Ball->GetActorLocation(), Body->GetSocketLocation(Bas))));
+				}
+				if (Ball->GetState() == ESliotarState::Shot || Now - PhaseAt > 2.0)
+				{
+					Test.TestTrue(FString::Printf(TEXT("The hurley sweet spot meets the sliotar at contact (closest %.0f cm)"), MinGap),
+						MinGap < 40.0);
+					SendInput(*PC, EKeys::Gamepad_LeftX, IE_Axis, 0.f);
+					SendInput(*PC, EKeys::Gamepad_RightTriggerAxis, IE_Axis, 0.f);
+					return true;
+				}
+				break;
+			}
+			}
+			return false;
+		}
+
+	private:
+		FAutomationTestBase& Test;
+		TWeakObjectPtr<AHurlingPracticeController> Controller;
+		const double Deadline = FPlatformTime::Seconds() + 12.0;
+		double PhaseAt = 0.0;
+		double Stretch = 0.0;
+		double MinGap = TNumericLimits<double>::Max();
+		int32 Phase = 0;
+		bool bClips = false;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlerAnimationTest, "Hurling.Practice.HurlerAnimation",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FHurlerAnimationTest::RunTest(const FString&)
+{
+	if (auto* Controller = PrepareDrill(EPracticeDrill::Solo))
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FCheckHurlerAnimation(*this, *Controller));
 		return true;
 	}
 	AddError(TEXT("Run this practice test in the game's standalone client."));

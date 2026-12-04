@@ -1,0 +1,237 @@
+#include "HurlingCapture.h"
+
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "AssetCompilingManager.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/PlatformMisc.h"
+#include "HAL/PlatformTime.h"
+#include "HurlingGame.h"
+#include "HurlingPractice.h"
+#include "InputKeyEventArgs.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "ContentStreaming.h"
+#include "ShaderCompiler.h"
+#include "UnrealClient.h"
+
+namespace
+{
+	bool ReadSwitch(FString& Value)
+	{
+		return FParse::Value(FCommandLine::Get(), TEXT("AshfieldCapture="), Value);
+	}
+}
+
+bool UHurlingCaptureSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+	FString Value;
+	const UWorld* World = Cast<UWorld>(Outer);
+	return World && World->IsGameWorld() && ReadSwitch(Value);
+}
+
+void UHurlingCaptureSubsystem::Send(const FKey& Key, EInputEvent Event, float Value) const
+{
+	if (APlayerController* Controller = GetWorld()->GetFirstPlayerController())
+	{
+		const float Amount = Event == IE_Axis ? Value : Event == IE_Released ? 0.f : 1.f;
+		Controller->InputKey(FInputKeyEventArgs(nullptr, FInputDeviceId::CreateFromInternalId(0), Key, Event,
+			Amount, false, FPlatformTime::Cycles64()));
+	}
+}
+
+void UHurlingCaptureSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+	FString Value;
+	ReadSwitch(Value);
+	TArray<FString> Parts;
+	Value.TrimQuotesInline();
+	Value.ParseIntoArray(Parts, TEXT(";"));
+	if (Parts.Num() < 3)
+	{
+		UE_LOG(LogHurlingGame, Error, TEXT("-AshfieldCapture expects \"scenario;directory;seconds,seconds\"."));
+		return;
+	}
+	Scenario = Parts[0].ToLower();
+	OutputDirectory = Parts[1];
+	TArray<FString> Times;
+	Parts[2].ParseIntoArray(Times, TEXT("|"));
+	for (const FString& Time : Times)
+	{
+		Stills.Add(FCString::Atod(*Time));
+	}
+	Stills.Sort();
+	if (Parts.Num() > 3)
+	{
+		TArray<FString> Numbers;
+		Parts[3].ParseIntoArray(Numbers, TEXT("|"));
+		if (Numbers.Num() == 7 || Numbers.Num() == 8)
+		{
+			for (const FString& Number : Numbers)
+			{
+				ReviewCamera.Add(FCString::Atod(*Number));
+			}
+		}
+		else
+		{
+			UE_LOG(LogHurlingGame, Error, TEXT("The capture camera needs x|y|z|targetX|targetY|targetZ|fov[|1]."));
+		}
+	}
+	IFileManager::Get().MakeDirectory(*OutputDirectory, true);
+
+	const auto Add = [this](double At, const FKey& Key, EInputEvent Event, float Amount = 0.f)
+	{
+		Script.Add({At, Key, Event, Amount});
+	};
+	const FKey Right = EKeys::Gamepad_LeftX, Up = EKeys::Gamepad_LeftY, Trigger = EKeys::Gamepad_RightTriggerAxis;
+	if (Scenario == TEXT("walk"))
+	{
+		Add(.4, Right, IE_Axis, .45f);
+	}
+	else if (Scenario == TEXT("run"))
+	{
+		Add(.4, Right, IE_Axis, 1.f);
+	}
+	else if (Scenario == TEXT("sprint"))
+	{
+		Add(.4, Right, IE_Axis, 1.f);
+		Add(.4, Trigger, IE_Axis, 1.f);
+	}
+	else if (Scenario == TEXT("guard"))
+	{
+		Add(.2, EKeys::Gamepad_LeftShoulder, IE_Pressed);
+		Add(1.0, Up, IE_Axis, .8f);
+	}
+	else if (Scenario == TEXT("pickup") || Scenario == TEXT("strike") || Scenario == TEXT("solo"))
+	{
+		Add(.5, EKeys::Gamepad_FaceButton_Left, IE_Pressed);
+		Add(.55, EKeys::Gamepad_FaceButton_Left, IE_Released);
+		Add(1.5, Right, IE_Axis, 1.f);
+		Add(1.5, Trigger, IE_Axis, .6f);
+		if (Scenario == TEXT("strike"))
+		{
+			Add(3.0, EKeys::Gamepad_FaceButton_Right, IE_Pressed);
+			Add(3.6, EKeys::Gamepad_FaceButton_Right, IE_Released);
+		}
+		else if (Scenario == TEXT("solo"))
+		{
+			Add(3.0, EKeys::Gamepad_RightShoulder, IE_Pressed);
+			Add(3.05, EKeys::Gamepad_RightShoulder, IE_Released);
+		}
+	}
+	else if (Scenario == TEXT("contact") || Scenario == TEXT("save"))
+	{
+		// Menu cycles to the two-on-one drill, which starts the player with the sliotar.
+		Add(.3, EKeys::Gamepad_Special_Right, IE_Pressed);
+		Add(.35, EKeys::Gamepad_Special_Right, IE_Released);
+		Add(1.6, Right, IE_Axis, 1.f);
+		Add(1.6, Trigger, IE_Axis, .8f);
+		if (Scenario == TEXT("contact"))
+		{
+			Add(3.6, EKeys::Gamepad_FaceButton_Top, IE_Pressed);
+			Add(3.65, EKeys::Gamepad_FaceButton_Top, IE_Released);
+			Add(4.6, EKeys::Gamepad_FaceButton_Left, IE_Pressed);
+			Add(4.65, EKeys::Gamepad_FaceButton_Left, IE_Released);
+		}
+		else
+		{
+			Add(2.9, EKeys::Gamepad_FaceButton_Right, IE_Pressed);
+			Add(3.6, EKeys::Gamepad_FaceButton_Right, IE_Released);
+		}
+	}
+	Script.Sort([](const FStep& A, const FStep& B) { return A.At < B.At; });
+	Ticker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UHurlingCaptureSubsystem::Tick));
+	UE_LOG(LogHurlingGame, Display, TEXT("Capture scenario '%s' started; %d stills into %s."), *Scenario, Stills.Num(), *OutputDirectory);
+}
+
+bool UHurlingCaptureSubsystem::Tick(float DeltaSeconds)
+{
+	// Hold the clock until shaders, async assets and texture streaming have caught up, or stills show default materials.
+	if (!bSettled)
+	{
+		WaitedFor += DeltaSeconds;
+		const bool bBusy = (GShaderCompilingManager && GShaderCompilingManager->IsCompiling())
+			|| FAssetCompilingManager::Get().GetNumRemainingAssets() > 0;
+		if (bBusy && WaitedFor < 300.0)
+		{
+			return true;
+		}
+		if (GShaderCompilingManager)
+		{
+			GShaderCompilingManager->FinishAllCompilation();
+		}
+		FAssetCompilingManager::Get().FinishAllCompilation();
+		IStreamingManager::Get().StreamAllResources(30.f);
+		bSettled = true;
+		UE_LOG(LogHurlingGame, Display, TEXT("Capture scene settled after %.1f s of compiling and streaming."), WaitedFor);
+		return true;
+	}
+	Elapsed += DeltaSeconds;
+	if (!bReviewCameraApplied && ReviewCamera.Num() >= 7 && Elapsed >= .15)
+	{
+		ApplyReviewCamera();
+	}
+	while (Script.IsValidIndex(NextStep) && Script[NextStep].At <= Elapsed)
+	{
+		Send(Script[NextStep].Key, Script[NextStep].Event, Script[NextStep].Value);
+		++NextStep;
+	}
+	while (Stills.IsValidIndex(NextStill) && Stills[NextStill] <= Elapsed)
+	{
+		const FString Path = FPaths::Combine(OutputDirectory, FString::Printf(TEXT("%s_%05.2f.png"), *Scenario, Stills[NextStill]));
+		FScreenshotRequest::RequestScreenshot(Path, false, false);
+		UE_LOG(LogHurlingGame, Display, TEXT("Capture still requested: %s"), *Path);
+		QuitAt = Elapsed + 1.5;
+		++NextStill;
+	}
+	if (QuitAt > 0.0 && Elapsed >= QuitAt && !Stills.IsValidIndex(NextStill))
+	{
+		FPlatformMisc::RequestExit(false);
+		return false;
+	}
+	return true;
+}
+
+void UHurlingCaptureSubsystem::ApplyReviewCamera()
+{
+	APlayerController* Controller = GetWorld()->GetFirstPlayerController();
+	APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
+	if (!Pawn)
+	{
+		return;
+	}
+	bReviewCameraApplied = true;
+	// A trailing 1 makes the positions offsets from the point on the ground below the player.
+	const FVector Base = ReviewCamera.Num() == 8 && ReviewCamera[7] != 0.0
+		? Pawn->GetActorLocation() - FVector(0, 0, HurlingPractice::CapsuleHalfHeight) : FVector::ZeroVector;
+	const FVector Location = Base + FVector(ReviewCamera[0], ReviewCamera[1], ReviewCamera[2]);
+	const FVector Target = Base + FVector(ReviewCamera[3], ReviewCamera[4], ReviewCamera[5]);
+	FActorSpawnParameters Parameters;
+	Parameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	ACameraActor* Review = GetWorld()->SpawnActor<ACameraActor>(Location, (Target - Location).Rotation(), Parameters);
+	if (!Review)
+	{
+		return;
+	}
+	UCameraComponent* Lens = Review->GetCameraComponent();
+	Lens->SetFieldOfView(static_cast<float>(ReviewCamera[6]));
+	Lens->bConstrainAspectRatio = false;
+	if (const UCameraComponent* Broadcast = Pawn->FindComponentByClass<UCameraComponent>())
+	{
+		Lens->PostProcessSettings = Broadcast->PostProcessSettings;
+		Lens->PostProcessBlendWeight = 1.f;
+	}
+	Controller->SetViewTarget(Review);
+	UE_LOG(LogHurlingGame, Display, TEXT("Review camera at %s looking at %s; the player stands at %s."),
+		*Location.ToCompactString(), *Target.ToCompactString(), *Pawn->GetActorLocation().ToCompactString());
+}
+
+void UHurlingCaptureSubsystem::Deinitialize()
+{
+	FTSTicker::GetCoreTicker().RemoveTicker(Ticker);
+	Super::Deinitialize();
+}

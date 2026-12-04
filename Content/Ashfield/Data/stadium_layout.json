@@ -1,0 +1,193 @@
+{
+ "version": 1,
+ "units": "cm",
+ "convention": "All positions and yaws are in Unreal coordinates (x, y_ue = -y_blender, z; yaw in Unreal degrees). Every mesh is authored in world space with its pivot at the origin: spawn each at (0,0,0), yaw 0.",
+ "pitch": {
+  "goal_line_x": 7250.0,
+  "touchline_y": 4250.0,
+  "runoff": 500.0
+ },
+ "meshes": [
+  {
+   "asset": "SM_Stadium_MainStand",
+   "file": "Meshes/SM_Stadium_MainStand.fbx",
+   "location": [
+    0,
+    0,
+    0
+   ],
+   "yaw_degrees": 0,
+   "nanite": true,
+   "collision": "none",
+   "triangles": 738888,
+   "materials": [
+    "MI_Stadium_ConcreteTread",
+    "MI_Stadium_ConcreteWall",
+    "MI_Stadium_Seat",
+    "MI_Stadium_SteelDark",
+    "MI_Stadium_SteelRail",
+    "MI_Stadium_SteelGalv",
+    "MI_Stadium_Render",
+    "MI_Stadium_SteelWhite"
+   ]
+  },
+  {
+   "asset": "SM_Stadium_MainStandRoof",
+   "file": "Meshes/SM_Stadium_MainStandRoof.fbx",
+   "location": [
+    0,
+    0,
+    0
+   ],
+   "yaw_degrees": 0,
+   "nanite": true,
+   "collision": "none",
+   "triangles": 7659,
+   "materials": [
+    "MI_Stadium_SteelWhite",
+    "MI_Stadium_ConcreteWall",
+    "MI_Stadium_SteelGalv",
+    "MI_Stadium_RoofSheet",
+    "MI_Stadium_FasciaPaint",
+    "MI_Stadium_SignGold"
+   ]
+  },
+  {
+   "asset": "SM_Stadium_MainStandGlass",
+   "file": "Meshes/SM_Stadium_MainStandGlass.fbx",
+   "location": [
+    0,
+    0,
+    0
+   ],
+   "yaw_degrees": 0,
+   "nanite": false,
+   "collision": "none",
+   "triangles": 76,
+   "materials": [
+    "MI_Stadium_Glass",
+    "MI_Stadium_RoofLight"
+   ]
+  },
+  {
+   "asset": "SM_Stadium_Perimeter",
+   "file": "Meshes/SM_Stadium_Perimeter.fbx",
+   "location": [
+    0,
+    0,
+    0
+   ],
+   "yaw_degrees": 0,
+   "nanite": true,
+   "collision": "none",
+   "triangles": 33232,
+   "materials": [
+    "MI_Stadium_Tarmac",
+    "MI_Stadium_ConcreteWall",
+    "MI_Stadium_SteelDark",
+    "MI_Stadium_Marking",
+    "MI_Stadium_Hoarding",
+    "MI_Stadium_SteelGalv",
+    "MI_Stadium_Seat",
+    "MI_Stadium_Timber"
+   ]
+  },
+  {
+   "asset": "SM_Stadium_PerimeterGlass",
+   "file": "Meshes/SM_Stadium_PerimeterGlass.fbx",
+   "location": [
+    0,
+    0,
+    0
+   ],
+   "yaw_degrees": 0,
+   "nanite": false,
+   "collision": "none",
+   "triangles": 80,
+   "materials": [
+    "MI_Stadium_Glass"
+   ]
+  },
+  {
+   "asset": "SM_Stadium_Floodlight",
+   "file": "Meshes/SM_Stadium_Floodlight.fbx",
+   "location": [
+    0,
+    0,
+    0
+   ],
+   "yaw_degrees": 0,
+   "nanite": true,
+   "collision": "none",
+   "triangles": 21328,
+   "materials": [
+    "MI_Stadium_ConcreteWall",
+    "MI_Stadium_SteelGalv",
+    "MI_Stadium_SteelDark",
+    "MI_Stadium_LampFace"
+   ]
+  }
+ ],
+ "instances": {
+  "SM_Stadium_Floodlight": [
+   {
+    "name": "Floodlight_NE",
+    "location": [
+     9400.0,
+     -6600.0,
+     0.0
+    ],
+    "yaw_degrees": 144.926,
+    "note": "lamp bank faces mesh +X; yaw aims it at the pitch centre",
+    "lamp_height_cm": 3486.0
+   },
+   {
+    "name": "Floodlight_NW",
+    "location": [
+     -9400.0,
+     -6600.0,
+     0.0
+    ],
+    "yaw_degrees": 35.074,
+    "note": "lamp bank faces mesh +X; yaw aims it at the pitch centre",
+    "lamp_height_cm": 3486.0
+   },
+   {
+    "name": "Floodlight_SE",
+    "location": [
+     9400.0,
+     6600.0,
+     0.0
+    ],
+    "yaw_degrees": -144.926,
+    "note": "lamp bank faces mesh +X; yaw aims it at the pitch centre",
+    "lamp_height_cm": 3486.0
+   },
+   {
+    "name": "Floodlight_SW",
+    "location": [
+     -9400.0,
+     6600.0,
+     0.0
+    ],
+    "yaw_degrees": -35.074,
+    "note": "lamp bank faces mesh +X; yaw aims it at the pitch centre",
+    "lamp_height_cm": 3486.0
+   }
+  ]
+ },
+ "info": {
+  "phase": 1,
+  "lamp_aim": [
+   0.9563047559630354,
+   0.0,
+   -0.29237170472273677
+  ]
+ },
+ "interface": {
+  "kerb_inner_y": 4750.0,
+  "kerb_inner_x": 7950.0,
+  "walkway_top_z": 1.0,
+  "note": "Perimeter kerb and tarmac start 5.0 m beyond the touchlines (y=+/-4,750) and 7,950 cm along x; the tarmac top is +1.0 cm and the kerb top +1.4 cm. Trim the turf mesh to that rectangle or keep it below +0.5 cm."
+ }
+}

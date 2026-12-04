@@ -8,6 +8,7 @@ class UAudioComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
 class UStaticMesh;
+class UStaticMeshComponent;
 
 UCLASS()
 class AHurlingPitch final : public AActor
@@ -26,6 +27,19 @@ private:
 	void BuildNets(UInstancedStaticMeshComponent& Fixtures, UInstancedStaticMeshComponent& GoalMesh,
 		UInstancedStaticMeshComponent& BackstopMesh, double End);
 	void AddNetCollision(const FVector& Centre, const FVector& Size, FName Tag);
+
+	// Authored venue kit: each returns true when the real asset replaced its procedural stand-in.
+	struct FStadiumKit
+	{
+		bool bFarStand = false;
+		bool bNearStand = false;
+		bool bEndStands = false;
+		bool bPerimeter = false;
+	};
+	UStaticMeshComponent* SpawnAuthored(const FString& Folder, const FString& Name, const FTransform& At = FTransform::Identity);
+	bool SpawnTurf();
+	bool SpawnGoals();
+	FStadiumKit SpawnStadium();
 
 	UPROPERTY()
 	TObjectPtr<UStaticMesh> Cube;
@@ -51,5 +65,6 @@ private:
 	UPROPERTY()
 	TObjectPtr<UInstancedStaticMeshComponent> PassGateMarkers;
 
+	int32 AuthoredParts = 0;
 	bool bShowPassGates = true;
 };

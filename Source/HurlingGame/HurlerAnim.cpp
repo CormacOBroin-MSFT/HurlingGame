@@ -1,0 +1,479 @@
+#include "HurlerAnim.h"
+
+#include "Animation/AnimInstanceProxy.h"
+#include "Animation/AnimNodeBase.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/AnimationPoseData.h"
+#include "BonePose.h"
+#include "HurlerMotionTable.h"
+#include "HurlingGame.h"
+#include "Misc/PackageName.h"
+
+namespace
+{
+	const TCHAR* const ClipNames[] = {
+#define ASHFIELD_CLIP_NAME(Id, Name) TEXT(Name),
+		ASHFIELD_HURLER_CLIPS(ASHFIELD_CLIP_NAME)
+#undef ASHFIELD_CLIP_NAME
+	};
+	static_assert(UE_ARRAY_COUNT(ClipNames) == static_cast<size_t>(EHurlerClip::Count));
+
+	// Locomotion knots: idle, walk, jog, run, sprint.
+	constexpr float Knots[] = {0.f, HurlerAnim::WalkSpeed, HurlerAnim::JogSpeed, HurlerAnim::RunSpeed, HurlerAnim::SprintSpeed};
+	constexpr EHurlerClip FreeLoops[] = {EHurlerClip::IdleFree, EHurlerClip::WalkFree, EHurlerClip::JogFree,
+		EHurlerClip::RunFree, EHurlerClip::SprintFree};
+	constexpr EHurlerClip CarryLoops[] = {EHurlerClip::IdleCarry, EHurlerClip::WalkCarry, EHurlerClip::JogCarry,
+		EHurlerClip::RunCarry, EHurlerClip::SprintCarry};
+
+	void Bracket(float Speed, int32& Low, int32& High, float& Alpha)
+	{
+		Speed = FMath::Max(Speed, 0.f);
+		if (Speed >= Knots[UE_ARRAY_COUNT(Knots) - 1])
+		{
+			Low = High = UE_ARRAY_COUNT(Knots) - 1;
+			Alpha = 0.f;
+			return;
+		}
+		Low = 0;
+		while (Low + 1 < static_cast<int32>(UE_ARRAY_COUNT(Knots)) - 1 && Speed >= Knots[Low + 1])
+		{
+			++Low;
+		}
+		High = Low + 1;
+		Alpha = (Speed - Knots[Low]) / (Knots[High] - Knots[Low]);
+	}
+
+	float Ease(float Value)
+	{
+		Value = FMath::Clamp(Value, 0.f, 1.f);
+		return Value * Value * (3.f - 2.f * Value);
+	}
+
+	// Walks the fallback chain until a clip that exists is found (None when nothing in the chain exists).
+	template <typename HasClip>
+	EHurlerClip ResolveClip(EHurlerClip Clip, HasClip Has)
+	{
+		static const TPair<EHurlerClip, EHurlerClip> Fallbacks[] = {
+			{EHurlerClip::IdleCarry, EHurlerClip::IdleFree}, {EHurlerClip::WalkCarry, EHurlerClip::WalkFree},
+			{EHurlerClip::JogCarry, EHurlerClip::JogFree}, {EHurlerClip::RunCarry, EHurlerClip::RunFree},
+			{EHurlerClip::SprintCarry, EHurlerClip::SprintFree}, {EHurlerClip::GuardIdleCarry, EHurlerClip::GuardIdle},
+			{EHurlerClip::GuardIdle, EHurlerClip::IdleFree}, {EHurlerClip::KeeperSet, EHurlerClip::GuardIdle},
+			{EHurlerClip::GuardFwd, EHurlerClip::WalkFree}, {EHurlerClip::GuardBack, EHurlerClip::WalkFree},
+			{EHurlerClip::GuardLeft, EHurlerClip::WalkFree}, {EHurlerClip::GuardRight, EHurlerClip::WalkFree},
+			{EHurlerClip::StrikePointRun, EHurlerClip::StrikePointStand}, {EHurlerClip::StrikeGoalRun, EHurlerClip::StrikeGoalStand},
+			{EHurlerClip::StrikePassRun, EHurlerClip::StrikePassStand}, {EHurlerClip::StrikeClearRun, EHurlerClip::StrikeClearStand},
+			{EHurlerClip::StrikeGoalStand, EHurlerClip::StrikePointStand}, {EHurlerClip::StrikePassStand, EHurlerClip::StrikePointStand},
+			{EHurlerClip::StrikeClearStand, EHurlerClip::StrikePointStand}, {EHurlerClip::WalkFree, EHurlerClip::IdleFree},
+			{EHurlerClip::JogFree, EHurlerClip::WalkFree}, {EHurlerClip::RunFree, EHurlerClip::JogFree},
+			{EHurlerClip::SprintFree, EHurlerClip::RunFree}, {EHurlerClip::KeeperClear, EHurlerClip::StrikeClearStand},
+			{EHurlerClip::KeeperGather, EHurlerClip::ReceiveCatch}, {EHurlerClip::CelebratePoint, EHurlerClip::CelebrateGoal},
+		};
+		for (int32 Step = 0; Step < 8 && Clip != EHurlerClip::None; ++Step)
+		{
+			if (Has(Clip))
+			{
+				return Clip;
+			}
+			EHurlerClip Next = EHurlerClip::None;
+			for (const auto& Pair : Fallbacks)
+			{
+				if (Pair.Key == Clip)
+				{
+					Next = Pair.Value;
+					break;
+				}
+			}
+			Clip = Next;
+		}
+		return EHurlerClip::None;
+	}
+
+	void BlendInto(FCompactPose& Destination, const FCompactPose& Other, float Alpha)
+	{
+		if (Alpha <= UE_KINDA_SMALL_NUMBER)
+		{
+			return;
+		}
+		for (const FCompactPoseBoneIndex Index : Destination.ForEachBoneIndex())
+		{
+			Destination[Index].BlendWith(Other[Index], Alpha);
+		}
+	}
+}
+
+const TCHAR* HurlerAnim::ClipName(EHurlerClip Clip)
+{
+	return Clip < EHurlerClip::Count ? ClipNames[static_cast<int32>(Clip)] : TEXT("None");
+}
+
+// -------------------------------------------------------------------------------------------------------------------
+// Proxy: runs on animation worker threads, so it only touches the data copied for it in PreUpdate.
+// -------------------------------------------------------------------------------------------------------------------
+
+struct FHurlerAnimProxy : public FAnimInstanceProxy
+{
+	explicit FHurlerAnimProxy(UAnimInstance* InInstance) : FAnimInstanceProxy(InInstance) {}
+
+	virtual void PreUpdate(UAnimInstance* InInstance, float DeltaSeconds) override
+	{
+		FAnimInstanceProxy::PreUpdate(InInstance, DeltaSeconds);
+		if (const UHurlerAnimInstance* Instance = Cast<UHurlerAnimInstance>(InInstance))
+		{
+			Input = Instance->Input;
+			if (Clips.Num() != Instance->Sequences.Num())
+			{
+				Clips.Reset();
+				for (const UAnimSequence* Sequence : Instance->Sequences)
+				{
+					Clips.Add(Sequence);
+				}
+			}
+		}
+	}
+
+	virtual bool Evaluate(FPoseContext& Output) override
+	{
+		Output.ResetToRefPose();
+		if (Clips.IsEmpty())
+		{
+			return true;
+		}
+		RefreshBoneCache();
+
+		FPoseContext Base(this);
+		BuildLocomotion(Base);
+		if (Input.Action != EHurlerClip::None && Input.ActionWeight > UE_KINDA_SMALL_NUMBER && Resolve(Input.Action) != EHurlerClip::None)
+		{
+			FPoseContext Action(this);
+			Sample(Input.Action, Input.ActionTime, false, Action);
+			const float Weight = Input.ActionWeight;
+			for (const FCompactPoseBoneIndex Index : Base.Pose.ForEachBoneIndex())
+			{
+				const bool bUpper = UpperBody.IsValidIndex(Index.GetInt()) && UpperBody[Index.GetInt()];
+				Base.Pose[Index].BlendWith(Action.Pose[Index], Weight * (bUpper ? 1.f : Input.ActionLower));
+			}
+		}
+		Base.Pose.NormalizeRotations();
+		Output.Pose = Base.Pose;
+		ApplyProcedural(Output.Pose);
+		Output.Pose.NormalizeRotations();
+		return true;
+	}
+
+	bool Has(EHurlerClip Clip) const
+	{
+		const int32 Index = static_cast<int32>(Clip);
+		return Clips.IsValidIndex(Index) && Clips[Index] != nullptr;
+	}
+
+	// The clip to use when one is missing from the imported set: carry loops fall back to the free ones, run strikes to
+	// standing strikes, guard and keeper stances to each other and to idle.
+	EHurlerClip Resolve(EHurlerClip Clip) const
+	{
+		return ResolveClip(Clip, [this](EHurlerClip Candidate) { return Has(Candidate); });
+	}
+
+	void Sample(EHurlerClip Clip, double Time, bool bLoop, FPoseContext& Out) const
+	{
+		Out.ResetToRefPose();
+		Clip = Resolve(Clip);
+		if (Clip == EHurlerClip::None)
+		{
+			return;
+		}
+		const UAnimSequence* Sequence = Clips[static_cast<int32>(Clip)];
+		const double Length = Sequence->GetPlayLength();
+		const double Clamped = bLoop ? FMath::Fmod(FMath::Max(Time, 0.0), FMath::Max(Length, 1e-4))
+			: FMath::Clamp(Time, 0.0, Length);
+		FAnimationPoseData Data(Out);
+		Sequence->GetAnimationPose(Data, FAnimExtractContext(Clamped, false, FDeltaTimeRecord(), bLoop));
+	}
+
+	void SampleLoop(EHurlerClip Clip, float Phase, FPoseContext& Out) const
+	{
+		Clip = Resolve(Clip);
+		const double Length = Clip != EHurlerClip::None ? Clips[static_cast<int32>(Clip)]->GetPlayLength() : 0.0;
+		Sample(Clip, Phase * Length, true, Out);
+	}
+
+	// Phase-synchronised blend of the loops for one set (free or carrying the sliotar).
+	void BuildGaitSet(FPoseContext& Out, bool bCarry)
+	{
+		const EHurlerClip* Loops = bCarry ? CarryLoops : FreeLoops;
+		int32 Low, High;
+		float Alpha;
+		Bracket(Input.Speed, Low, High, Alpha);
+		const auto Pick = [&](int32 Knot, FPoseContext& Target)
+		{
+			SampleLoop(Loops[Knot], Knot == 0 ? Input.IdlePhase : Input.GaitPhase, Target);
+		};
+		Pick(Low, Out);
+		if (High != Low && Alpha > UE_KINDA_SMALL_NUMBER)
+		{
+			FPoseContext Upper(this);
+			Pick(High, Upper);
+			BlendInto(Out.Pose, Upper.Pose, Alpha);
+		}
+	}
+
+	void BuildGuardSet(FPoseContext& Out, bool bCarry)
+	{
+		const EHurlerClip Idle = Input.bKeeper ? EHurlerClip::KeeperSet
+			: bCarry ? EHurlerClip::GuardIdleCarry : EHurlerClip::GuardIdle;
+		SampleLoop(Idle, Input.IdlePhase, Out);
+		const float Move = FMath::Clamp(Input.Speed / HurlerAnim::GuardSpeed, 0.f, 1.f);
+		if (Move < 0.02f)
+		{
+			return;
+		}
+		const float Forward = FMath::Max(Input.MoveLocal.Y, 0.f), Back = FMath::Max(-Input.MoveLocal.Y, 0.f);
+		const float Right = FMath::Max(Input.MoveLocal.X, 0.f), Left = FMath::Max(-Input.MoveLocal.X, 0.f);
+		const float Total = Forward + Back + Right + Left;
+		if (Total < UE_KINDA_SMALL_NUMBER)
+		{
+			return;
+		}
+		FPoseContext Moving(this);
+		bool bFirst = true;
+		float Accumulated = 0.f;
+		const auto Add = [&](EHurlerClip Clip, float Weight)
+		{
+			if (Weight <= UE_KINDA_SMALL_NUMBER || Resolve(Clip) == EHurlerClip::None)
+			{
+				return;
+			}
+			if (bFirst)
+			{
+				SampleLoop(Clip, Input.GuardPhase, Moving);
+				bFirst = false;
+			}
+			else
+			{
+				FPoseContext Other(this);
+				SampleLoop(Clip, Input.GuardPhase, Other);
+				BlendInto(Moving.Pose, Other.Pose, Weight / (Accumulated + Weight));
+			}
+			Accumulated += Weight;
+		};
+		Add(EHurlerClip::GuardFwd, Forward);
+		Add(EHurlerClip::GuardBack, Back);
+		Add(EHurlerClip::GuardRight, Right);
+		Add(EHurlerClip::GuardLeft, Left);
+		if (!bFirst)
+		{
+			BlendInto(Out.Pose, Moving.Pose, Ease(Move));
+		}
+	}
+
+	void BuildLocomotion(FPoseContext& Out)
+	{
+		const float Carry = FMath::Clamp(Input.CarryAlpha, 0.f, 1.f);
+		const float Guard = FMath::Clamp(Input.GuardAlpha, 0.f, 1.f);
+		const auto BuildStance = [&](FPoseContext& Target, bool bGuard)
+		{
+			const auto BuildSet = [&](FPoseContext& Set, bool bCarry)
+			{
+				if (bGuard)
+				{
+					BuildGuardSet(Set, bCarry);
+				}
+				else
+				{
+					BuildGaitSet(Set, bCarry);
+				}
+			};
+			BuildSet(Target, Carry > 0.5f);
+			if (Carry > UE_KINDA_SMALL_NUMBER && Carry < 1.f - UE_KINDA_SMALL_NUMBER)
+			{
+				FPoseContext Other(this);
+				BuildSet(Other, Carry <= 0.5f);
+				BlendInto(Target.Pose, Other.Pose, Carry > 0.5f ? 1.f - Carry : Carry);
+			}
+		};
+		BuildStance(Out, Guard > 0.5f);
+		if (Guard > UE_KINDA_SMALL_NUMBER && Guard < 1.f - UE_KINDA_SMALL_NUMBER)
+		{
+			FPoseContext Other(this);
+			BuildStance(Other, Guard <= 0.5f);
+			BlendInto(Out.Pose, Other.Pose, Guard > 0.5f ? 1.f - Guard : Guard);
+		}
+	}
+
+	// Which compact bones belong to the upper body (spine_01 and everything below it in the hierarchy) and the bones
+	// the procedural layer drives. Cached against the bone container, which is shared and regenerated on LOD change.
+	void RefreshBoneCache()
+	{
+		const FBoneContainer& Bones = GetRequiredBones();
+		if (CachedSerial == Bones.GetSerialNumber() && CachedCount == Bones.GetCompactPoseNumBones())
+		{
+			return;
+		}
+		CachedSerial = Bones.GetSerialNumber();
+		CachedCount = Bones.GetCompactPoseNumBones();
+		const auto Find = [&Bones](const TCHAR* Name)
+		{
+			const int32 Mesh = Bones.GetPoseBoneIndexForBoneName(FName(Name));
+			return Mesh == INDEX_NONE ? FCompactPoseBoneIndex(INDEX_NONE) : Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Mesh));
+		};
+		Spine[0] = Find(TEXT("spine_01"));
+		Spine[1] = Find(TEXT("spine_02"));
+		Spine[2] = Find(TEXT("spine_03"));
+		Neck = Find(TEXT("neck"));
+		Head = Find(TEXT("head"));
+		UpperBody.Init(0, CachedCount);
+		for (int32 Index = 0; Index < CachedCount; ++Index)
+		{
+			for (FCompactPoseBoneIndex Walk(Index); Walk.GetInt() != INDEX_NONE; Walk = Bones.GetParentBoneIndex(Walk))
+			{
+				if (Walk == Spine[0])
+				{
+					UpperBody[Index] = 1;
+					break;
+				}
+			}
+		}
+		HeadReferenceRotation = FQuat::Identity;
+		for (FCompactPoseBoneIndex Walk = Head; Walk.GetInt() != INDEX_NONE; Walk = Bones.GetParentBoneIndex(Walk))
+		{
+			// FQuat multiplication applies the right operand first, so each parent goes on the left.
+			HeadReferenceRotation = Bones.GetRefPoseTransform(Walk).GetRotation() * HeadReferenceRotation;
+		}
+	}
+
+	// Swing the bone's component-space orientation about its own joint, leaving its parent chain alone.
+	static void RotateInComponentSpace(FCSPose<FCompactPose>& Pose, FCompactPoseBoneIndex Bone, const FQuat& Delta)
+	{
+		if (Bone.GetInt() == INDEX_NONE)
+		{
+			return;
+		}
+		FTransform Transform = Pose.GetComponentSpaceTransform(Bone);
+		Transform.SetRotation((Delta * Transform.GetRotation()).GetNormalized());
+		Pose.SetComponentSpaceTransform(Bone, Transform);
+	}
+
+	void ApplyProcedural(FCompactPose& Pose)
+	{
+		const bool bLean = FMath::Abs(Input.LeanForward) > 1e-3f || FMath::Abs(Input.LeanRight) > 1e-3f;
+		const bool bLook = Input.LookWeight > 1e-3f && Head.GetInt() != INDEX_NONE;
+		if (!bLean && !bLook)
+		{
+			return;
+		}
+		FCSPose<FCompactPose> Component;
+		Component.InitPose(Pose);
+		if (bLean && Spine[0].GetInt() != INDEX_NONE)
+		{
+			// In mesh space the character faces +Y with its left on +X; tilt the up axis toward the lean.
+			const FVector Tilted = FVector(-FMath::Sin(Input.LeanRight), FMath::Sin(Input.LeanForward), 1.0).GetSafeNormal();
+			const FQuat Lean = FQuat::FindBetweenNormals(FVector::ZAxisVector, Tilted);
+			static constexpr float Share[] = {0.40f, 0.35f, 0.25f};
+			for (int32 Index = 0; Index < 3; ++Index)
+			{
+				RotateInComponentSpace(Component, Spine[Index], FQuat::Slerp(FQuat::Identity, Lean, Share[Index]));
+			}
+		}
+		if (bLook)
+		{
+			const FTransform HeadSpace = Component.GetComponentSpaceTransform(Head);
+			const FQuat Current = HeadSpace.GetRotation() * HeadReferenceRotation.Inverse();
+			const FVector Facing = Current.RotateVector(FVector::YAxisVector);
+			FVector Wanted = (Input.LookLocal - HeadSpace.GetLocation()).GetSafeNormal();
+			if (!Wanted.IsNearlyZero())
+			{
+				// Keep the head within an anatomical cone around the body's forward direction.
+				const double Limit = FMath::DegreesToRadians(75.0);
+				const double Angle = FMath::Acos(FMath::Clamp(FVector::DotProduct(Wanted, FVector::YAxisVector), -1.0, 1.0));
+				if (Angle > Limit)
+				{
+					Wanted = FMath::Lerp(FVector::YAxisVector, Wanted, Limit / Angle).GetSafeNormal();
+				}
+				const FQuat Swing = FQuat::FindBetweenNormals(Facing, Wanted);
+				const FQuat Weighted = FQuat::Slerp(FQuat::Identity, Swing, Input.LookWeight);
+				RotateInComponentSpace(Component, Neck, FQuat::Slerp(FQuat::Identity, Weighted, 0.35f));
+				RotateInComponentSpace(Component, Head, FQuat::Slerp(FQuat::Identity, Weighted, 0.65f));
+			}
+		}
+		FCSPose<FCompactPose>::ConvertComponentPosesToLocalPosesSafe(Component, Pose);
+	}
+
+	FHurlerPoseInput Input;
+	TArray<const UAnimSequence*> Clips;
+	TArray<uint8> UpperBody;
+	FCompactPoseBoneIndex Spine[3] = {FCompactPoseBoneIndex(INDEX_NONE), FCompactPoseBoneIndex(INDEX_NONE), FCompactPoseBoneIndex(INDEX_NONE)};
+	FCompactPoseBoneIndex Neck = FCompactPoseBoneIndex(INDEX_NONE);
+	FCompactPoseBoneIndex Head = FCompactPoseBoneIndex(INDEX_NONE);
+	FQuat HeadReferenceRotation = FQuat::Identity;
+	uint16 CachedSerial = 0;
+	int32 CachedCount = -1;
+};
+
+// -------------------------------------------------------------------------------------------------------------------
+// Anim instance (game thread)
+// -------------------------------------------------------------------------------------------------------------------
+
+FAnimInstanceProxy* UHurlerAnimInstance::CreateAnimInstanceProxy()
+{
+	return new FHurlerAnimProxy(this);
+}
+
+void UHurlerAnimInstance::NativeInitializeAnimation()
+{
+	Super::NativeInitializeAnimation();
+	Sequences.Reset();
+	LoadedClips = 0;
+	for (int32 Index = 0; Index < static_cast<int32>(EHurlerClip::Count); ++Index)
+	{
+		const TCHAR* Name = ClipNames[Index];
+		const FString Package = FString::Printf(TEXT("/Game/Ashfield/Hurler/Animation/A_%s"), Name);
+		UAnimSequence* Sequence = FPackageName::DoesPackageExist(Package)
+			? LoadObject<UAnimSequence>(nullptr, *FString::Printf(TEXT("%s.A_%s"), *Package, Name)) : nullptr;
+		Sequences.Add(Sequence);
+		LoadedClips += Sequence ? 1 : 0;
+	}
+	UE_LOG(LogHurlingGame, Log, TEXT("The hurler animation set loaded %d of %d clips."), LoadedClips,
+		static_cast<int32>(EHurlerClip::Count));
+}
+
+bool UHurlerAnimInstance::HasClip(EHurlerClip Clip) const
+{
+	return Sequences.IsValidIndex(static_cast<int32>(Clip)) && Sequences[static_cast<int32>(Clip)] != nullptr;
+}
+
+bool UHurlerAnimInstance::CanPlay(EHurlerClip Clip) const
+{
+	return ResolveClip(Clip, [this](EHurlerClip Candidate) { return HasClip(Candidate); }) != EHurlerClip::None;
+}
+
+float UHurlerAnimInstance::ClipLength(EHurlerClip Clip) const
+{
+	const EHurlerClip Resolved = ResolveClip(Clip, [this](EHurlerClip Candidate) { return HasClip(Candidate); });
+	return Resolved != EHurlerClip::None ? Sequences[static_cast<int32>(Resolved)]->GetPlayLength() : 0.f;
+}
+
+float UHurlerAnimInstance::GaitRate(float Speed, bool bCarry) const
+{
+	int32 Low, High;
+	float Alpha;
+	Bracket(Speed, Low, High, Alpha);
+	const EHurlerClip* Loops = bCarry ? CarryLoops : FreeLoops;
+	float Rate = 0.f, Weight = 0.f;
+	for (const auto& [Knot, Share] : {TPair<int32, float>(Low, 1.f - Alpha), TPair<int32, float>(High, Alpha)})
+	{
+		const float Length = Knot > 0 ? ClipLength(Loops[Knot]) : 0.f;
+		if (Share > 0.f && Length > 0.f)
+		{
+			const float Advertised = HurlerMotion::LoopSpeed(Loops[Knot]);
+			Rate += Share * Speed / ((Advertised > 0.f ? Advertised : Knots[Knot]) * Length);
+			Weight += Share;
+		}
+	}
+	return Weight > 0.f ? Rate / Weight : 0.f;
+}
+
+float UHurlerAnimInstance::GuardRate(float Speed) const
+{
+	const float Length = ClipLength(EHurlerClip::GuardFwd);
+	const float Advertised = HurlerMotion::LoopSpeed(EHurlerClip::GuardFwd);
+	return Length > 0.f ? Speed / ((Advertised > 0.f ? Advertised : HurlerAnim::GuardSpeed) * Length) : 0.f;
+}

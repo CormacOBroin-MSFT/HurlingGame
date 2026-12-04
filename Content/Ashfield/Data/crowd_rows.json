@@ -1,0 +1,5678 @@
+{
+"version": 1,
+"units": "cm",
+"convention": "All positions and yaws are in Unreal coordinates (x, y_ue = -y_blender, z; yaw in Unreal degrees). Every mesh is authored in world space with its pivot at the origin: spawn each at (0,0,0), yaw 0.",
+"fields": "start = centre of the first seat pan surface (z = seat_height_cm); direction = unit vector along the row; facing_yaw_degrees = Unreal yaw the seated person faces; floor_z_cm = tread under the feet.",
+"rows": [
+{
+"stand": "MainStand",
+"row": 1,
+"block": 0,
+"start": [
+-7125.0,
+-5505.0,
+125.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 125.0,
+"floor_z_cm": 80.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 1,
+"block": 1,
+"start": [
+-6325.0,
+-5505.0,
+125.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 125.0,
+"floor_z_cm": 80.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 1,
+"block": 2,
+"start": [
+-5525.0,
+-5505.0,
+125.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 125.0,
+"floor_z_cm": 80.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 1,
+"block": 3,
+"start": [
+-4725.0,
+-5505.0,
+125.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 125.0,
+"floor_z_cm": 80.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 1,
+"block": 4,
+"start": [
+-3925.0,
+-5505.0,
+125.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 125.0,
+"floor_z_cm": 80.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 1,
+"block": 5,
+"start": [
+-3125.0,
+-5505.0,
+125.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 125.0,
+"floor_z_cm": 80.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 1,
+"block": 6,
+"start": [
+-2325.0,
+-5505.0,
+125.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 125.0,
+"floor_z_cm": 80.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 1,
+"block": 7,
+"start": [
+-1525.0,
+-5505.0,
+125.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 125.0,
+"floor_z_cm": 80.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 1,
+"block": 8,
+"start": [
+-725.0,
+-5505.0,
+125.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 125.0,
+"floor_z_cm": 80.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 1,
+"block": 9,
+"start": [
+75.0,
+-5505.0,
+125.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 125.0,
+"floor_z_cm": 80.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 1,
+"block": 10,
+"start": [
+875.0,
+-5505.0,
+125.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 125.0,
+"floor_z_cm": 80.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 1,
+"block": 11,
+"start": [
+1675.0,
+-5505.0,
+125.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 125.0,
+"floor_z_cm": 80.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 1,
+"block": 12,
+"start": [
+2475.0,
+-5505.0,
+125.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 125.0,
+"floor_z_cm": 80.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 1,
+"block": 13,
+"start": [
+3275.0,
+-5505.0,
+125.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 125.0,
+"floor_z_cm": 80.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 1,
+"block": 14,
+"start": [
+4075.0,
+-5505.0,
+125.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 125.0,
+"floor_z_cm": 80.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 1,
+"block": 15,
+"start": [
+4875.0,
+-5505.0,
+125.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 125.0,
+"floor_z_cm": 80.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 1,
+"block": 16,
+"start": [
+5675.0,
+-5505.0,
+125.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 125.0,
+"floor_z_cm": 80.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 1,
+"block": 17,
+"start": [
+6475.0,
+-5505.0,
+125.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 125.0,
+"floor_z_cm": 80.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 2,
+"block": 0,
+"start": [
+-7125.0,
+-5585.0,
+148.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 148.0,
+"floor_z_cm": 103.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 2,
+"block": 1,
+"start": [
+-6325.0,
+-5585.0,
+148.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 148.0,
+"floor_z_cm": 103.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 2,
+"block": 2,
+"start": [
+-5525.0,
+-5585.0,
+148.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 148.0,
+"floor_z_cm": 103.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 2,
+"block": 3,
+"start": [
+-4725.0,
+-5585.0,
+148.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 148.0,
+"floor_z_cm": 103.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 2,
+"block": 4,
+"start": [
+-3925.0,
+-5585.0,
+148.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 148.0,
+"floor_z_cm": 103.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 2,
+"block": 5,
+"start": [
+-3125.0,
+-5585.0,
+148.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 148.0,
+"floor_z_cm": 103.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 2,
+"block": 6,
+"start": [
+-2325.0,
+-5585.0,
+148.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 148.0,
+"floor_z_cm": 103.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 2,
+"block": 7,
+"start": [
+-1525.0,
+-5585.0,
+148.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 148.0,
+"floor_z_cm": 103.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 2,
+"block": 8,
+"start": [
+-725.0,
+-5585.0,
+148.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 148.0,
+"floor_z_cm": 103.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 2,
+"block": 9,
+"start": [
+75.0,
+-5585.0,
+148.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 148.0,
+"floor_z_cm": 103.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 2,
+"block": 10,
+"start": [
+875.0,
+-5585.0,
+148.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 148.0,
+"floor_z_cm": 103.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 2,
+"block": 11,
+"start": [
+1675.0,
+-5585.0,
+148.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 148.0,
+"floor_z_cm": 103.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 2,
+"block": 12,
+"start": [
+2475.0,
+-5585.0,
+148.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 148.0,
+"floor_z_cm": 103.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 2,
+"block": 13,
+"start": [
+3275.0,
+-5585.0,
+148.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 148.0,
+"floor_z_cm": 103.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 2,
+"block": 14,
+"start": [
+4075.0,
+-5585.0,
+148.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 148.0,
+"floor_z_cm": 103.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 2,
+"block": 15,
+"start": [
+4875.0,
+-5585.0,
+148.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 148.0,
+"floor_z_cm": 103.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 2,
+"block": 16,
+"start": [
+5675.0,
+-5585.0,
+148.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 148.0,
+"floor_z_cm": 103.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 2,
+"block": 17,
+"start": [
+6475.0,
+-5585.0,
+148.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 148.0,
+"floor_z_cm": 103.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 3,
+"block": 0,
+"start": [
+-7125.0,
+-5665.0,
+171.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 171.5,
+"floor_z_cm": 126.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 3,
+"block": 1,
+"start": [
+-6325.0,
+-5665.0,
+171.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 171.5,
+"floor_z_cm": 126.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 3,
+"block": 2,
+"start": [
+-5525.0,
+-5665.0,
+171.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 171.5,
+"floor_z_cm": 126.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 3,
+"block": 3,
+"start": [
+-4725.0,
+-5665.0,
+171.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 171.5,
+"floor_z_cm": 126.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 3,
+"block": 4,
+"start": [
+-3925.0,
+-5665.0,
+171.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 171.5,
+"floor_z_cm": 126.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 3,
+"block": 5,
+"start": [
+-3125.0,
+-5665.0,
+171.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 171.5,
+"floor_z_cm": 126.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 3,
+"block": 6,
+"start": [
+-2325.0,
+-5665.0,
+171.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 171.5,
+"floor_z_cm": 126.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 3,
+"block": 7,
+"start": [
+-1525.0,
+-5665.0,
+171.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 171.5,
+"floor_z_cm": 126.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 3,
+"block": 8,
+"start": [
+-725.0,
+-5665.0,
+171.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 171.5,
+"floor_z_cm": 126.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 3,
+"block": 9,
+"start": [
+75.0,
+-5665.0,
+171.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 171.5,
+"floor_z_cm": 126.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 3,
+"block": 10,
+"start": [
+875.0,
+-5665.0,
+171.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 171.5,
+"floor_z_cm": 126.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 3,
+"block": 11,
+"start": [
+1675.0,
+-5665.0,
+171.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 171.5,
+"floor_z_cm": 126.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 3,
+"block": 12,
+"start": [
+2475.0,
+-5665.0,
+171.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 171.5,
+"floor_z_cm": 126.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 3,
+"block": 13,
+"start": [
+3275.0,
+-5665.0,
+171.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 171.5,
+"floor_z_cm": 126.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 3,
+"block": 14,
+"start": [
+4075.0,
+-5665.0,
+171.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 171.5,
+"floor_z_cm": 126.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 3,
+"block": 15,
+"start": [
+4875.0,
+-5665.0,
+171.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 171.5,
+"floor_z_cm": 126.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 3,
+"block": 16,
+"start": [
+5675.0,
+-5665.0,
+171.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 171.5,
+"floor_z_cm": 126.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 3,
+"block": 17,
+"start": [
+6475.0,
+-5665.0,
+171.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 171.5,
+"floor_z_cm": 126.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 4,
+"block": 0,
+"start": [
+-7125.0,
+-5745.0,
+195.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 195.5,
+"floor_z_cm": 150.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 4,
+"block": 1,
+"start": [
+-6325.0,
+-5745.0,
+195.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 195.5,
+"floor_z_cm": 150.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 4,
+"block": 2,
+"start": [
+-5525.0,
+-5745.0,
+195.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 195.5,
+"floor_z_cm": 150.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 4,
+"block": 3,
+"start": [
+-4725.0,
+-5745.0,
+195.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 195.5,
+"floor_z_cm": 150.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 4,
+"block": 4,
+"start": [
+-3925.0,
+-5745.0,
+195.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 195.5,
+"floor_z_cm": 150.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 4,
+"block": 5,
+"start": [
+-3125.0,
+-5745.0,
+195.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 195.5,
+"floor_z_cm": 150.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 4,
+"block": 6,
+"start": [
+-2325.0,
+-5745.0,
+195.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 195.5,
+"floor_z_cm": 150.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 4,
+"block": 7,
+"start": [
+-1525.0,
+-5745.0,
+195.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 195.5,
+"floor_z_cm": 150.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 4,
+"block": 8,
+"start": [
+-725.0,
+-5745.0,
+195.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 195.5,
+"floor_z_cm": 150.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 4,
+"block": 9,
+"start": [
+75.0,
+-5745.0,
+195.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 195.5,
+"floor_z_cm": 150.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 4,
+"block": 10,
+"start": [
+875.0,
+-5745.0,
+195.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 195.5,
+"floor_z_cm": 150.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 4,
+"block": 11,
+"start": [
+1675.0,
+-5745.0,
+195.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 195.5,
+"floor_z_cm": 150.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 4,
+"block": 12,
+"start": [
+2475.0,
+-5745.0,
+195.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 195.5,
+"floor_z_cm": 150.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 4,
+"block": 13,
+"start": [
+3275.0,
+-5745.0,
+195.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 195.5,
+"floor_z_cm": 150.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 4,
+"block": 14,
+"start": [
+4075.0,
+-5745.0,
+195.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 195.5,
+"floor_z_cm": 150.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 4,
+"block": 15,
+"start": [
+4875.0,
+-5745.0,
+195.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 195.5,
+"floor_z_cm": 150.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 4,
+"block": 16,
+"start": [
+5675.0,
+-5745.0,
+195.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 195.5,
+"floor_z_cm": 150.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 4,
+"block": 17,
+"start": [
+6475.0,
+-5745.0,
+195.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 195.5,
+"floor_z_cm": 150.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 5,
+"block": 0,
+"start": [
+-7125.0,
+-5825.0,
+220.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 220.0,
+"floor_z_cm": 175.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 5,
+"block": 1,
+"start": [
+-6325.0,
+-5825.0,
+220.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 220.0,
+"floor_z_cm": 175.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 5,
+"block": 2,
+"start": [
+-5525.0,
+-5825.0,
+220.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 220.0,
+"floor_z_cm": 175.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 5,
+"block": 3,
+"start": [
+-4725.0,
+-5825.0,
+220.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 220.0,
+"floor_z_cm": 175.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 5,
+"block": 4,
+"start": [
+-3925.0,
+-5825.0,
+220.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 220.0,
+"floor_z_cm": 175.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 5,
+"block": 5,
+"start": [
+-3125.0,
+-5825.0,
+220.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 220.0,
+"floor_z_cm": 175.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 5,
+"block": 6,
+"start": [
+-2325.0,
+-5825.0,
+220.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 220.0,
+"floor_z_cm": 175.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 5,
+"block": 7,
+"start": [
+-1525.0,
+-5825.0,
+220.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 220.0,
+"floor_z_cm": 175.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 5,
+"block": 8,
+"start": [
+-725.0,
+-5825.0,
+220.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 220.0,
+"floor_z_cm": 175.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 5,
+"block": 9,
+"start": [
+75.0,
+-5825.0,
+220.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 220.0,
+"floor_z_cm": 175.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 5,
+"block": 10,
+"start": [
+875.0,
+-5825.0,
+220.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 220.0,
+"floor_z_cm": 175.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 5,
+"block": 11,
+"start": [
+1675.0,
+-5825.0,
+220.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 220.0,
+"floor_z_cm": 175.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 5,
+"block": 12,
+"start": [
+2475.0,
+-5825.0,
+220.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 220.0,
+"floor_z_cm": 175.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 5,
+"block": 13,
+"start": [
+3275.0,
+-5825.0,
+220.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 220.0,
+"floor_z_cm": 175.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 5,
+"block": 14,
+"start": [
+4075.0,
+-5825.0,
+220.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 220.0,
+"floor_z_cm": 175.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 5,
+"block": 15,
+"start": [
+4875.0,
+-5825.0,
+220.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 220.0,
+"floor_z_cm": 175.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 5,
+"block": 16,
+"start": [
+5675.0,
+-5825.0,
+220.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 220.0,
+"floor_z_cm": 175.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 5,
+"block": 17,
+"start": [
+6475.0,
+-5825.0,
+220.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 220.0,
+"floor_z_cm": 175.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 6,
+"block": 0,
+"start": [
+-7125.0,
+-5905.0,
+245.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 245.0,
+"floor_z_cm": 200.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 6,
+"block": 1,
+"start": [
+-6325.0,
+-5905.0,
+245.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 245.0,
+"floor_z_cm": 200.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 6,
+"block": 2,
+"start": [
+-5525.0,
+-5905.0,
+245.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 245.0,
+"floor_z_cm": 200.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 6,
+"block": 3,
+"start": [
+-4725.0,
+-5905.0,
+245.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 245.0,
+"floor_z_cm": 200.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 6,
+"block": 4,
+"start": [
+-3925.0,
+-5905.0,
+245.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 245.0,
+"floor_z_cm": 200.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 6,
+"block": 5,
+"start": [
+-3125.0,
+-5905.0,
+245.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 245.0,
+"floor_z_cm": 200.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 6,
+"block": 6,
+"start": [
+-2325.0,
+-5905.0,
+245.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 245.0,
+"floor_z_cm": 200.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 6,
+"block": 7,
+"start": [
+-1525.0,
+-5905.0,
+245.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 245.0,
+"floor_z_cm": 200.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 6,
+"block": 8,
+"start": [
+-725.0,
+-5905.0,
+245.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 245.0,
+"floor_z_cm": 200.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 6,
+"block": 9,
+"start": [
+75.0,
+-5905.0,
+245.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 245.0,
+"floor_z_cm": 200.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 6,
+"block": 10,
+"start": [
+875.0,
+-5905.0,
+245.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 245.0,
+"floor_z_cm": 200.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 6,
+"block": 11,
+"start": [
+1675.0,
+-5905.0,
+245.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 245.0,
+"floor_z_cm": 200.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 6,
+"block": 12,
+"start": [
+2475.0,
+-5905.0,
+245.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 245.0,
+"floor_z_cm": 200.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 6,
+"block": 13,
+"start": [
+3275.0,
+-5905.0,
+245.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 245.0,
+"floor_z_cm": 200.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 6,
+"block": 14,
+"start": [
+4075.0,
+-5905.0,
+245.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 245.0,
+"floor_z_cm": 200.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 6,
+"block": 15,
+"start": [
+4875.0,
+-5905.0,
+245.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 245.0,
+"floor_z_cm": 200.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 6,
+"block": 16,
+"start": [
+5675.0,
+-5905.0,
+245.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 245.0,
+"floor_z_cm": 200.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 6,
+"block": 17,
+"start": [
+6475.0,
+-5905.0,
+245.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 245.0,
+"floor_z_cm": 200.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 7,
+"block": 0,
+"start": [
+-7125.0,
+-5985.0,
+270.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 270.5,
+"floor_z_cm": 225.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 7,
+"block": 1,
+"start": [
+-6325.0,
+-5985.0,
+270.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 270.5,
+"floor_z_cm": 225.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 7,
+"block": 2,
+"start": [
+-5525.0,
+-5985.0,
+270.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 270.5,
+"floor_z_cm": 225.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 7,
+"block": 3,
+"start": [
+-4725.0,
+-5985.0,
+270.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 270.5,
+"floor_z_cm": 225.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 7,
+"block": 4,
+"start": [
+-3925.0,
+-5985.0,
+270.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 270.5,
+"floor_z_cm": 225.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 7,
+"block": 5,
+"start": [
+-3125.0,
+-5985.0,
+270.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 270.5,
+"floor_z_cm": 225.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 7,
+"block": 6,
+"start": [
+-2325.0,
+-5985.0,
+270.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 270.5,
+"floor_z_cm": 225.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 7,
+"block": 7,
+"start": [
+-1525.0,
+-5985.0,
+270.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 270.5,
+"floor_z_cm": 225.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 7,
+"block": 8,
+"start": [
+-725.0,
+-5985.0,
+270.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 270.5,
+"floor_z_cm": 225.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 7,
+"block": 9,
+"start": [
+75.0,
+-5985.0,
+270.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 270.5,
+"floor_z_cm": 225.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 7,
+"block": 10,
+"start": [
+875.0,
+-5985.0,
+270.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 270.5,
+"floor_z_cm": 225.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 7,
+"block": 11,
+"start": [
+1675.0,
+-5985.0,
+270.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 270.5,
+"floor_z_cm": 225.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 7,
+"block": 12,
+"start": [
+2475.0,
+-5985.0,
+270.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 270.5,
+"floor_z_cm": 225.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 7,
+"block": 13,
+"start": [
+3275.0,
+-5985.0,
+270.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 270.5,
+"floor_z_cm": 225.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 7,
+"block": 14,
+"start": [
+4075.0,
+-5985.0,
+270.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 270.5,
+"floor_z_cm": 225.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 7,
+"block": 15,
+"start": [
+4875.0,
+-5985.0,
+270.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 270.5,
+"floor_z_cm": 225.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 7,
+"block": 16,
+"start": [
+5675.0,
+-5985.0,
+270.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 270.5,
+"floor_z_cm": 225.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 7,
+"block": 17,
+"start": [
+6475.0,
+-5985.0,
+270.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 270.5,
+"floor_z_cm": 225.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 8,
+"block": 0,
+"start": [
+-7125.0,
+-6065.0,
+296.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 296.5,
+"floor_z_cm": 251.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 8,
+"block": 1,
+"start": [
+-6325.0,
+-6065.0,
+296.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 296.5,
+"floor_z_cm": 251.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 8,
+"block": 2,
+"start": [
+-5525.0,
+-6065.0,
+296.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 296.5,
+"floor_z_cm": 251.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 8,
+"block": 3,
+"start": [
+-4725.0,
+-6065.0,
+296.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 296.5,
+"floor_z_cm": 251.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 8,
+"block": 4,
+"start": [
+-3925.0,
+-6065.0,
+296.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 296.5,
+"floor_z_cm": 251.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 8,
+"block": 5,
+"start": [
+-3125.0,
+-6065.0,
+296.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 296.5,
+"floor_z_cm": 251.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 8,
+"block": 6,
+"start": [
+-2325.0,
+-6065.0,
+296.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 296.5,
+"floor_z_cm": 251.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 8,
+"block": 7,
+"start": [
+-1525.0,
+-6065.0,
+296.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 296.5,
+"floor_z_cm": 251.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 8,
+"block": 8,
+"start": [
+-725.0,
+-6065.0,
+296.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 296.5,
+"floor_z_cm": 251.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 8,
+"block": 9,
+"start": [
+75.0,
+-6065.0,
+296.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 296.5,
+"floor_z_cm": 251.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 8,
+"block": 10,
+"start": [
+875.0,
+-6065.0,
+296.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 296.5,
+"floor_z_cm": 251.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 8,
+"block": 11,
+"start": [
+1675.0,
+-6065.0,
+296.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 296.5,
+"floor_z_cm": 251.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 8,
+"block": 12,
+"start": [
+2475.0,
+-6065.0,
+296.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 296.5,
+"floor_z_cm": 251.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 8,
+"block": 13,
+"start": [
+3275.0,
+-6065.0,
+296.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 296.5,
+"floor_z_cm": 251.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 8,
+"block": 14,
+"start": [
+4075.0,
+-6065.0,
+296.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 296.5,
+"floor_z_cm": 251.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 8,
+"block": 15,
+"start": [
+4875.0,
+-6065.0,
+296.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 296.5,
+"floor_z_cm": 251.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 8,
+"block": 16,
+"start": [
+5675.0,
+-6065.0,
+296.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 296.5,
+"floor_z_cm": 251.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 8,
+"block": 17,
+"start": [
+6475.0,
+-6065.0,
+296.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 296.5,
+"floor_z_cm": 251.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 9,
+"block": 0,
+"start": [
+-7125.0,
+-6145.0,
+323.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 323.0,
+"floor_z_cm": 278.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 9,
+"block": 1,
+"start": [
+-6325.0,
+-6145.0,
+323.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 323.0,
+"floor_z_cm": 278.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 9,
+"block": 2,
+"start": [
+-5525.0,
+-6145.0,
+323.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 323.0,
+"floor_z_cm": 278.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 9,
+"block": 3,
+"start": [
+-4725.0,
+-6145.0,
+323.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 323.0,
+"floor_z_cm": 278.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 9,
+"block": 4,
+"start": [
+-3925.0,
+-6145.0,
+323.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 323.0,
+"floor_z_cm": 278.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 9,
+"block": 5,
+"start": [
+-3125.0,
+-6145.0,
+323.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 323.0,
+"floor_z_cm": 278.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 9,
+"block": 6,
+"start": [
+-2325.0,
+-6145.0,
+323.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 323.0,
+"floor_z_cm": 278.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 9,
+"block": 7,
+"start": [
+-1525.0,
+-6145.0,
+323.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 323.0,
+"floor_z_cm": 278.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 9,
+"block": 8,
+"start": [
+-725.0,
+-6145.0,
+323.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 323.0,
+"floor_z_cm": 278.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 9,
+"block": 9,
+"start": [
+75.0,
+-6145.0,
+323.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 323.0,
+"floor_z_cm": 278.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 9,
+"block": 10,
+"start": [
+875.0,
+-6145.0,
+323.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 323.0,
+"floor_z_cm": 278.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 9,
+"block": 11,
+"start": [
+1675.0,
+-6145.0,
+323.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 323.0,
+"floor_z_cm": 278.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 9,
+"block": 12,
+"start": [
+2475.0,
+-6145.0,
+323.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 323.0,
+"floor_z_cm": 278.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 9,
+"block": 13,
+"start": [
+3275.0,
+-6145.0,
+323.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 323.0,
+"floor_z_cm": 278.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 9,
+"block": 14,
+"start": [
+4075.0,
+-6145.0,
+323.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 323.0,
+"floor_z_cm": 278.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 9,
+"block": 15,
+"start": [
+4875.0,
+-6145.0,
+323.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 323.0,
+"floor_z_cm": 278.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 9,
+"block": 16,
+"start": [
+5675.0,
+-6145.0,
+323.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 323.0,
+"floor_z_cm": 278.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 9,
+"block": 17,
+"start": [
+6475.0,
+-6145.0,
+323.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 323.0,
+"floor_z_cm": 278.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 10,
+"block": 0,
+"start": [
+-7125.0,
+-6225.0,
+349.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 349.5,
+"floor_z_cm": 304.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 10,
+"block": 1,
+"start": [
+-6325.0,
+-6225.0,
+349.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 349.5,
+"floor_z_cm": 304.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 10,
+"block": 2,
+"start": [
+-5525.0,
+-6225.0,
+349.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 349.5,
+"floor_z_cm": 304.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 10,
+"block": 3,
+"start": [
+-4725.0,
+-6225.0,
+349.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 349.5,
+"floor_z_cm": 304.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 10,
+"block": 4,
+"start": [
+-3925.0,
+-6225.0,
+349.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 349.5,
+"floor_z_cm": 304.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 10,
+"block": 5,
+"start": [
+-3125.0,
+-6225.0,
+349.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 349.5,
+"floor_z_cm": 304.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 10,
+"block": 6,
+"start": [
+-2325.0,
+-6225.0,
+349.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 349.5,
+"floor_z_cm": 304.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 10,
+"block": 7,
+"start": [
+-1525.0,
+-6225.0,
+349.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 349.5,
+"floor_z_cm": 304.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 10,
+"block": 8,
+"start": [
+-725.0,
+-6225.0,
+349.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 349.5,
+"floor_z_cm": 304.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 10,
+"block": 9,
+"start": [
+75.0,
+-6225.0,
+349.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 349.5,
+"floor_z_cm": 304.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 10,
+"block": 10,
+"start": [
+875.0,
+-6225.0,
+349.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 349.5,
+"floor_z_cm": 304.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 10,
+"block": 11,
+"start": [
+1675.0,
+-6225.0,
+349.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 349.5,
+"floor_z_cm": 304.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 10,
+"block": 12,
+"start": [
+2475.0,
+-6225.0,
+349.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 349.5,
+"floor_z_cm": 304.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 10,
+"block": 13,
+"start": [
+3275.0,
+-6225.0,
+349.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 349.5,
+"floor_z_cm": 304.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 10,
+"block": 14,
+"start": [
+4075.0,
+-6225.0,
+349.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 349.5,
+"floor_z_cm": 304.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 10,
+"block": 15,
+"start": [
+4875.0,
+-6225.0,
+349.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 349.5,
+"floor_z_cm": 304.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 10,
+"block": 16,
+"start": [
+5675.0,
+-6225.0,
+349.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 349.5,
+"floor_z_cm": 304.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 10,
+"block": 17,
+"start": [
+6475.0,
+-6225.0,
+349.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 349.5,
+"floor_z_cm": 304.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 11,
+"block": 0,
+"start": [
+-7125.0,
+-6305.0,
+376.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 376.5,
+"floor_z_cm": 331.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 11,
+"block": 1,
+"start": [
+-6325.0,
+-6305.0,
+376.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 376.5,
+"floor_z_cm": 331.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 11,
+"block": 2,
+"start": [
+-5525.0,
+-6305.0,
+376.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 376.5,
+"floor_z_cm": 331.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 11,
+"block": 3,
+"start": [
+-4725.0,
+-6305.0,
+376.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 376.5,
+"floor_z_cm": 331.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 11,
+"block": 4,
+"start": [
+-3925.0,
+-6305.0,
+376.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 376.5,
+"floor_z_cm": 331.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 11,
+"block": 5,
+"start": [
+-3125.0,
+-6305.0,
+376.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 376.5,
+"floor_z_cm": 331.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 11,
+"block": 6,
+"start": [
+-2325.0,
+-6305.0,
+376.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 376.5,
+"floor_z_cm": 331.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 11,
+"block": 7,
+"start": [
+-1525.0,
+-6305.0,
+376.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 376.5,
+"floor_z_cm": 331.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 11,
+"block": 8,
+"start": [
+-725.0,
+-6305.0,
+376.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 376.5,
+"floor_z_cm": 331.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 11,
+"block": 9,
+"start": [
+75.0,
+-6305.0,
+376.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 376.5,
+"floor_z_cm": 331.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 11,
+"block": 10,
+"start": [
+875.0,
+-6305.0,
+376.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 376.5,
+"floor_z_cm": 331.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 11,
+"block": 11,
+"start": [
+1675.0,
+-6305.0,
+376.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 376.5,
+"floor_z_cm": 331.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 11,
+"block": 12,
+"start": [
+2475.0,
+-6305.0,
+376.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 376.5,
+"floor_z_cm": 331.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 11,
+"block": 13,
+"start": [
+3275.0,
+-6305.0,
+376.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 376.5,
+"floor_z_cm": 331.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 11,
+"block": 14,
+"start": [
+4075.0,
+-6305.0,
+376.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 376.5,
+"floor_z_cm": 331.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 11,
+"block": 15,
+"start": [
+4875.0,
+-6305.0,
+376.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 376.5,
+"floor_z_cm": 331.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 11,
+"block": 16,
+"start": [
+5675.0,
+-6305.0,
+376.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 376.5,
+"floor_z_cm": 331.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 11,
+"block": 17,
+"start": [
+6475.0,
+-6305.0,
+376.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 376.5,
+"floor_z_cm": 331.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 12,
+"block": 0,
+"start": [
+-7125.0,
+-6385.0,
+404.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 404.0,
+"floor_z_cm": 359.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 12,
+"block": 1,
+"start": [
+-6325.0,
+-6385.0,
+404.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 404.0,
+"floor_z_cm": 359.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 12,
+"block": 2,
+"start": [
+-5525.0,
+-6385.0,
+404.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 404.0,
+"floor_z_cm": 359.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 12,
+"block": 3,
+"start": [
+-4725.0,
+-6385.0,
+404.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 404.0,
+"floor_z_cm": 359.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 12,
+"block": 4,
+"start": [
+-3925.0,
+-6385.0,
+404.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 404.0,
+"floor_z_cm": 359.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 12,
+"block": 5,
+"start": [
+-3125.0,
+-6385.0,
+404.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 404.0,
+"floor_z_cm": 359.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 12,
+"block": 6,
+"start": [
+-2325.0,
+-6385.0,
+404.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 404.0,
+"floor_z_cm": 359.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 12,
+"block": 7,
+"start": [
+-1525.0,
+-6385.0,
+404.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 404.0,
+"floor_z_cm": 359.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 12,
+"block": 8,
+"start": [
+-725.0,
+-6385.0,
+404.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 404.0,
+"floor_z_cm": 359.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 12,
+"block": 9,
+"start": [
+75.0,
+-6385.0,
+404.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 404.0,
+"floor_z_cm": 359.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 12,
+"block": 10,
+"start": [
+875.0,
+-6385.0,
+404.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 404.0,
+"floor_z_cm": 359.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 12,
+"block": 11,
+"start": [
+1675.0,
+-6385.0,
+404.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 404.0,
+"floor_z_cm": 359.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 12,
+"block": 12,
+"start": [
+2475.0,
+-6385.0,
+404.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 404.0,
+"floor_z_cm": 359.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 12,
+"block": 13,
+"start": [
+3275.0,
+-6385.0,
+404.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 404.0,
+"floor_z_cm": 359.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 12,
+"block": 14,
+"start": [
+4075.0,
+-6385.0,
+404.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 404.0,
+"floor_z_cm": 359.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 12,
+"block": 15,
+"start": [
+4875.0,
+-6385.0,
+404.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 404.0,
+"floor_z_cm": 359.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 12,
+"block": 16,
+"start": [
+5675.0,
+-6385.0,
+404.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 404.0,
+"floor_z_cm": 359.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 12,
+"block": 17,
+"start": [
+6475.0,
+-6385.0,
+404.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 404.0,
+"floor_z_cm": 359.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 13,
+"block": 0,
+"start": [
+-7125.0,
+-6465.0,
+432.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 432.0,
+"floor_z_cm": 387.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 13,
+"block": 1,
+"start": [
+-6325.0,
+-6465.0,
+432.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 432.0,
+"floor_z_cm": 387.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 13,
+"block": 2,
+"start": [
+-5525.0,
+-6465.0,
+432.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 432.0,
+"floor_z_cm": 387.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 13,
+"block": 3,
+"start": [
+-4725.0,
+-6465.0,
+432.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 432.0,
+"floor_z_cm": 387.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 13,
+"block": 4,
+"start": [
+-3925.0,
+-6465.0,
+432.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 432.0,
+"floor_z_cm": 387.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 13,
+"block": 5,
+"start": [
+-3125.0,
+-6465.0,
+432.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 432.0,
+"floor_z_cm": 387.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 13,
+"block": 6,
+"start": [
+-2325.0,
+-6465.0,
+432.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 432.0,
+"floor_z_cm": 387.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 13,
+"block": 7,
+"start": [
+-1525.0,
+-6465.0,
+432.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 432.0,
+"floor_z_cm": 387.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 13,
+"block": 8,
+"start": [
+-725.0,
+-6465.0,
+432.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 432.0,
+"floor_z_cm": 387.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 13,
+"block": 9,
+"start": [
+75.0,
+-6465.0,
+432.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 432.0,
+"floor_z_cm": 387.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 13,
+"block": 10,
+"start": [
+875.0,
+-6465.0,
+432.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 432.0,
+"floor_z_cm": 387.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 13,
+"block": 11,
+"start": [
+1675.0,
+-6465.0,
+432.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 432.0,
+"floor_z_cm": 387.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 13,
+"block": 12,
+"start": [
+2475.0,
+-6465.0,
+432.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 432.0,
+"floor_z_cm": 387.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 13,
+"block": 13,
+"start": [
+3275.0,
+-6465.0,
+432.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 432.0,
+"floor_z_cm": 387.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 13,
+"block": 14,
+"start": [
+4075.0,
+-6465.0,
+432.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 432.0,
+"floor_z_cm": 387.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 13,
+"block": 15,
+"start": [
+4875.0,
+-6465.0,
+432.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 432.0,
+"floor_z_cm": 387.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 13,
+"block": 16,
+"start": [
+5675.0,
+-6465.0,
+432.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 432.0,
+"floor_z_cm": 387.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 13,
+"block": 17,
+"start": [
+6475.0,
+-6465.0,
+432.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 432.0,
+"floor_z_cm": 387.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 14,
+"block": 0,
+"start": [
+-7125.0,
+-6545.0,
+460.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 460.0,
+"floor_z_cm": 415.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 14,
+"block": 1,
+"start": [
+-6325.0,
+-6545.0,
+460.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 460.0,
+"floor_z_cm": 415.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 14,
+"block": 2,
+"start": [
+-5525.0,
+-6545.0,
+460.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 460.0,
+"floor_z_cm": 415.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 14,
+"block": 3,
+"start": [
+-4725.0,
+-6545.0,
+460.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 460.0,
+"floor_z_cm": 415.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 14,
+"block": 4,
+"start": [
+-3925.0,
+-6545.0,
+460.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 460.0,
+"floor_z_cm": 415.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 14,
+"block": 5,
+"start": [
+-3125.0,
+-6545.0,
+460.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 460.0,
+"floor_z_cm": 415.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 14,
+"block": 6,
+"start": [
+-2325.0,
+-6545.0,
+460.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 460.0,
+"floor_z_cm": 415.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 14,
+"block": 7,
+"start": [
+-1525.0,
+-6545.0,
+460.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 460.0,
+"floor_z_cm": 415.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 14,
+"block": 8,
+"start": [
+-725.0,
+-6545.0,
+460.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 460.0,
+"floor_z_cm": 415.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 14,
+"block": 9,
+"start": [
+75.0,
+-6545.0,
+460.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 460.0,
+"floor_z_cm": 415.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 14,
+"block": 10,
+"start": [
+875.0,
+-6545.0,
+460.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 460.0,
+"floor_z_cm": 415.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 14,
+"block": 11,
+"start": [
+1675.0,
+-6545.0,
+460.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 460.0,
+"floor_z_cm": 415.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 14,
+"block": 12,
+"start": [
+2475.0,
+-6545.0,
+460.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 460.0,
+"floor_z_cm": 415.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 14,
+"block": 13,
+"start": [
+3275.0,
+-6545.0,
+460.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 460.0,
+"floor_z_cm": 415.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 14,
+"block": 14,
+"start": [
+4075.0,
+-6545.0,
+460.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 460.0,
+"floor_z_cm": 415.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 14,
+"block": 15,
+"start": [
+4875.0,
+-6545.0,
+460.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 460.0,
+"floor_z_cm": 415.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 14,
+"block": 16,
+"start": [
+5675.0,
+-6545.0,
+460.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 460.0,
+"floor_z_cm": 415.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 14,
+"block": 17,
+"start": [
+6475.0,
+-6545.0,
+460.0
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 460.0,
+"floor_z_cm": 415.0,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 15,
+"block": 0,
+"start": [
+-7125.0,
+-6625.0,
+488.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 488.5,
+"floor_z_cm": 443.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 15,
+"block": 1,
+"start": [
+-6325.0,
+-6625.0,
+488.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 488.5,
+"floor_z_cm": 443.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 15,
+"block": 2,
+"start": [
+-5525.0,
+-6625.0,
+488.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 488.5,
+"floor_z_cm": 443.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 15,
+"block": 3,
+"start": [
+-4725.0,
+-6625.0,
+488.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 488.5,
+"floor_z_cm": 443.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 15,
+"block": 4,
+"start": [
+-3925.0,
+-6625.0,
+488.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 488.5,
+"floor_z_cm": 443.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 15,
+"block": 5,
+"start": [
+-3125.0,
+-6625.0,
+488.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 488.5,
+"floor_z_cm": 443.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 15,
+"block": 6,
+"start": [
+-2325.0,
+-6625.0,
+488.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 488.5,
+"floor_z_cm": 443.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 15,
+"block": 7,
+"start": [
+-1525.0,
+-6625.0,
+488.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 488.5,
+"floor_z_cm": 443.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 15,
+"block": 8,
+"start": [
+-725.0,
+-6625.0,
+488.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 488.5,
+"floor_z_cm": 443.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 15,
+"block": 9,
+"start": [
+75.0,
+-6625.0,
+488.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 488.5,
+"floor_z_cm": 443.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 15,
+"block": 10,
+"start": [
+875.0,
+-6625.0,
+488.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 488.5,
+"floor_z_cm": 443.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 15,
+"block": 11,
+"start": [
+1675.0,
+-6625.0,
+488.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 488.5,
+"floor_z_cm": 443.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 15,
+"block": 12,
+"start": [
+2475.0,
+-6625.0,
+488.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 488.5,
+"floor_z_cm": 443.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 15,
+"block": 13,
+"start": [
+3275.0,
+-6625.0,
+488.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 488.5,
+"floor_z_cm": 443.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 15,
+"block": 14,
+"start": [
+4075.0,
+-6625.0,
+488.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 488.5,
+"floor_z_cm": 443.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 15,
+"block": 15,
+"start": [
+4875.0,
+-6625.0,
+488.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 488.5,
+"floor_z_cm": 443.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 15,
+"block": 16,
+"start": [
+5675.0,
+-6625.0,
+488.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 488.5,
+"floor_z_cm": 443.5,
+"kind": "seat"
+},
+{
+"stand": "MainStand",
+"row": 15,
+"block": 17,
+"start": [
+6475.0,
+-6625.0,
+488.5
+],
+"direction": [
+1.0,
+0.0,
+0.0
+],
+"count": 14,
+"spacing": 50.0,
+"facing_yaw_degrees": 90.0,
+"seat_height_cm": 488.5,
+"floor_z_cm": 443.5,
+"kind": "seat"
+}
+]
+}

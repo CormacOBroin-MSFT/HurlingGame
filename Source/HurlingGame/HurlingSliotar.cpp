@@ -6,6 +6,7 @@
 #include "HurlingGame.h"
 #include "HurlingPlayer.h"
 #include "HurlingPracticeMode.h"
+#include "HurlingVenue.h"
 #include "HurlingVisuals.h"
 #include "Kismet/GameplayStatics.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
@@ -47,6 +48,18 @@ void AHurlingSliotar::BeginPlay()
 	else
 	{
 		UE_LOG(LogHurlingGame, Error, TEXT("The sliotar sphere mesh or material could not be loaded."));
+	}
+	// The authored leather sliotar (7 cm across) rides the physics sphere, enlarged to the same readable gameplay size.
+	if (UStaticMesh* Leather = HurlingVenue::TryLoad<UStaticMesh>(TEXT("Pitch/Sliotar"), TEXT("SM_Sliotar")))
+	{
+		auto* Visual = NewObject<UStaticMeshComponent>(this, TEXT("SliotarLeatherVisual"));
+		Visual->SetupAttachment(Mesh);
+		Visual->SetStaticMesh(Leather);
+		Visual->SetRelativeScale3D(FVector(100.0 / 7.0));
+		Visual->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Visual->SetCanEverAffectNavigation(false);
+		Visual->RegisterComponent();
+		Mesh->SetVisibility(false);
 	}
 	UPhysicalMaterial* Leather = NewObject<UPhysicalMaterial>(this, TEXT("SliotarLeather"));
 	Leather->Friction = 0.46f;
@@ -215,9 +228,24 @@ void AHurlingSliotar::TrackCrossing(const FVector& Current)
 	if (LastShot.Result == HurlingPractice::EResult::Unresolved)
 	{
 		LastShot.Result = HurlingPractice::CrossedPosts(PreviousBallLocation, Current);
-		if (ScoreSound && (LastShot.Result == HurlingPractice::EResult::Goal || LastShot.Result == HurlingPractice::EResult::Point))
+		const bool bGoal = LastShot.Result == HurlingPractice::EResult::Goal;
+		if (bGoal || LastShot.Result == HurlingPractice::EResult::Point)
 		{
-			UGameplayStatics::PlaySound2D(this, ScoreSound, LastShot.Result == HurlingPractice::EResult::Goal ? .56f : .45f);
+			if (ScoreSound)
+			{
+				UGameplayStatics::PlaySound2D(this, ScoreSound, bGoal ? .56f : .45f);
+			}
+			if (AHurlingPlayer* Striker = GetLauncher())
+			{
+				Striker->CelebrateScore(bGoal);
+			}
+			if (const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>(); Mode && bGoal)
+			{
+				if (AHurlingPlayer* Keeper = Mode->GetKeeper())
+				{
+					Keeper->Concede();
+				}
+			}
 		}
 	}
 }
