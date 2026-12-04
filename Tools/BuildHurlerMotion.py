@@ -87,6 +87,8 @@ def qa_flags(clip, m):
         flags.append(f"sole below ground {m['sole_min_z_cm']} cm")
     if m.get("reach_err_hands_cm", 0) > 0.5:
         flags.append(f"hand off target by {m['reach_err_hands_cm']} cm")
+    if m.get("lead_plant_drift_cm", 0) > 1.0:
+        flags.append(f"lead foot drifts {m['lead_plant_drift_cm']} cm during strike")
     if m["knee_flex"][1] > 150 or m["elbow_flex"][1] > 150:
         flags.append("joint flexion beyond 150 degrees")
     if m["knee_flex"][0] < 0 or m["elbow_flex"][0] < 0:

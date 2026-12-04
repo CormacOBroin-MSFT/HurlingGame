@@ -30,6 +30,8 @@ namespace
 	constexpr float SprintSpeed = 770.f;
 	constexpr double StickDeadZone = 0.18;
 	constexpr float ContactTime = 0.17f;
+	constexpr float LeadPlantTime = .12f;
+	constexpr float LeadReleaseTime = .27f;
 	constexpr float FollowThroughTime = 0.33f;
 	constexpr float StrikeDuration = 0.58f;
 	constexpr float ContestContactTime = .12f;
@@ -362,18 +364,30 @@ void AHurlingPlayer::Move(const FVector& Direction, float Strength, float SpeedL
 {
 	bGuarding = bGuard;
 	const bool bBrace = IsGuarding();
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	const bool bPlant = Swing == ESwing::Shot && StrikeAge < StrikeDuration;
+	if (bPlant && Movement->IsMovingOnGround())
+	{
+		const float Mobility = StrikeAge < LeadPlantTime ? 1.f - Ease(StrikeAge, LeadPlantTime)
+			: Ease(StrikeAge - LeadReleaseTime, .14f);
+		SpeedLimit *= Mobility;
+		Strength *= Mobility;
+		const FVector GroundSpeed = Planar(Movement->Velocity).GetClampedToMaxSize(SpeedLimit);
+		Movement->Velocity.X = GroundSpeed.X;
+		Movement->Velocity.Y = GroundSpeed.Y;
+	}
 	const float Speed = static_cast<float>(GetVelocity().Size2D());
 	const float Momentum = FMath::Clamp((Speed - 120.f) / (SprintSpeed - 120.f), 0.f, 1.f);
 
-	UCharacterMovementComponent* Movement = GetCharacterMovement();
 	const bool bPlayerDriven = IsPlayerControlled() && RecoveryTime <= 0.f && !bBrace;
 	Movement->MaxWalkSpeed = bBrace ? FMath::Min(IsKeeper() ? 445.f : 325.f, SpeedLimit) : SpeedLimit;
 	Movement->MaxAcceleration = bPlayerDriven ? FMath::Lerp(2650.f, 1950.f, Momentum) : 1950.f;
 	Movement->BrakingDecelerationWalking = bPlayerDriven ? 1960.f : 1700.f;
 	Movement->GroundFriction = FMath::Lerp(bPlayerDriven ? 7.f : 6.f, 3.1f, Momentum);
 	Movement->RotationRate.Yaw = FMath::Lerp(bPlayerDriven ? 750.0 : 660.0, 310.0, Momentum);
-	Movement->bOrientRotationToMovement = !bBrace || HasSliotar();
-	if (!Movement->bOrientRotationToMovement && Sliotar)
+	const bool bFacingLocked = bPlant && StrikeAge < LeadReleaseTime;
+	Movement->bOrientRotationToMovement = !bFacingLocked && (!bBrace || HasSliotar());
+	if (bBrace && !bFacingLocked && !Movement->bOrientRotationToMovement && Sliotar)
 	{
 		FVector Threat = Planar(Sliotar->GetActorLocation() - GetActorLocation());
 		if (IsKeeper())
@@ -426,7 +440,18 @@ FVector AHurlingPlayer::CarryPosition() const
 		}
 		const FVector ContactWorld = MeshTransform.TransformPosition(HurlerMotion::ContactPoint(Clip, FVector(-20, 70, 100)));
 		const FVector From = MeshTransform.TransformPosition(TossStartLocal);
-		const float Alpha = FMath::Clamp(StrikeAge / ContactTime, 0.f, 1.f);
+		float Alpha = FMath::Clamp(StrikeAge / ContactTime, 0.f, 1.f);
+		const float TossAt = HurlerMotion::EventTime(Clip, TEXT("toss_start"), -1.f);
+		if (Swing == ESwing::Shot && TossAt >= 0.f && StrikeAge < ContactTime)
+		{
+			const float Time = StrikeClipTime(Clip);
+			if (Time <= TossAt)
+			{
+				return Hand;
+			}
+			const float ContactAt = HurlerMotion::EventTime(Clip, TEXT("contact"), TossAt + .15f);
+			Alpha = FMath::Clamp((Time - TossAt) / FMath::Max(ContactAt - TossAt, .01f), 0.f, 1.f);
+		}
 		const float Rise = 4.f * Alpha * (1.f - Alpha);
 		return FMath::Lerp(From, ContactWorld, Alpha * Alpha * (3.f - 2.f * Alpha)) + FVector(0, 0, 14.f * Rise);
 	}
@@ -462,6 +487,14 @@ void AHurlingPlayer::SnapBallToHand()
 {
 	if (Sliotar && HasSliotar())
 	{
+		if (Swing == ESwing::Shot && bReleasePending && StrikeAge < ContactTime)
+		{
+			const EHurlerClip Clip = StrikeClip(bStrikeRun);
+			if (StrikeClipTime(Clip) <= HurlerMotion::EventTime(Clip, TEXT("toss_start"), -1.f))
+			{
+				TossStartLocal = GetMesh()->GetComponentTransform().InverseTransformPosition(SocketWorld(CarrySocket));
+			}
+		}
 		Sliotar->MoveWithCarrier(*this, SoloAnimationAge < HurlingPractice::SoloDuration);
 		if (bReleasePending && StrikeAge >= ContactTime && (!PracticeMode || !PracticeMode->IsPlayStopped()))
 		{
@@ -984,6 +1017,24 @@ float AHurlingPlayer::StrikeClipTime(EHurlerClip Clip) const
 	{
 		return ContactAt;
 	}
+	const float PlantAt = HurlerMotion::EventTime(Clip, TEXT("lead_plant"), -1.f);
+	if (PlantAt > 0.f)
+	{
+		if (StrikeAge < LeadPlantTime)
+		{
+			return FMath::Lerp(StrikeChargeTime, PlantAt, StrikeAge / LeadPlantTime);
+		}
+		if (StrikeAge < ContactTime)
+		{
+			return FMath::Lerp(PlantAt, ContactAt, (StrikeAge - LeadPlantTime) / (ContactTime - LeadPlantTime));
+		}
+		const float LiftAt = HurlerMotion::EventTime(Clip, TEXT("lead_release"), Follow);
+		if (StrikeAge < LeadReleaseTime)
+		{
+			return FMath::Lerp(ContactAt, LiftAt, (StrikeAge - ContactTime) / (LeadReleaseTime - ContactTime));
+		}
+		return FMath::Lerp(LiftAt, End, FMath::Clamp((StrikeAge - LeadReleaseTime) / (StrikeDuration - LeadReleaseTime), 0.f, 1.f));
+	}
 	if (StrikeAge < ContactTime)
 	{
 		return FMath::Lerp(StrikeChargeTime, ContactAt, StrikeAge / ContactTime);
@@ -1019,7 +1070,9 @@ AHurlingPlayer::FActionChoice AHurlingPlayer::ChooseAction() const
 	{
 		Choice.Clip = StrikeClip(bStrikeRun);
 		Choice.Time = StrikeClipTime(Choice.Clip);
-		Choice.Lower = bStrikeRun ? 0.f : Planted;
+		Choice.Lower = Swing == ESwing::Shot ? FMath::Min(1.0, Ease(StrikeAge, LeadPlantTime)
+			* (1.0 - Ease(StrikeAge - LeadReleaseTime, StrikeDuration - LeadReleaseTime)))
+			: bStrikeRun ? 0.f : Planted;
 	}
 	else if (IsChargingShot())
 	{

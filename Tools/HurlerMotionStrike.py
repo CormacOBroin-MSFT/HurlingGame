@@ -222,20 +222,100 @@ def reachable_hold(model, solver, clip, hold, n_vec, a_vec, f_wp, carry, margin=
     return p
 
 
+def scoring_footwork(clip, model, body, times, run, low):
+    """Gather onto the rear leg, step onto the left lead foot, then pivot off the rear toe."""
+    lead = -39.0 if run else -32.0
+    rear = 27.0 if run else 21.0
+    plant = times[4]
+    lf = model.foot_target("l", 17.0, lead, yaw=14)
+    rf = model.foot_target("r", -17.5, rear, yaw=-38)
+    pivot = model.foot_target("r", -17.5, rear - 8.0, yaw=-22, pivot="ball", pitch=-25, toe=24)
+    clip.key(0.0, ease="flat", lf=model.foot_target("l", 14.5, -12, yaw=8), rf=rf)
+    clip.key(times[2], lf=model.foot_target("l", 15.0, -14 if run else -10, yaw=9, lift=6.0 if run else 2.3), rf=rf)
+    clip.key(times[3], lf=model.foot_target("l", 16.0, lead + 11, yaw=12, lift=6.5 if run else 4.5), rf=rf)
+    clip.key(plant, ease="flat", lf=lf, rf=rf)
+    clip.key(times[5], ease="flat", lf=lf, rf=pivot)
+    clip.key(times[7], ease="flat", lf=lf, rf=pivot)
+    clip.key(times[8], lf=lf, rf=model.foot_target("r", -14.0, -18.0, yaw=-7, lift=9.0))
+    clip.key(times[9], ease="flat", lf=lf, rf=model.foot_target("r", -13.0, -43.0 if run else -26.0, yaw=-8))
+
+    forward = (4, 7, 9, 8, -3, -15, -21, -22, -19, -15)
+    lateral = (-1, -3, -6, -7, 0, 7, 10, 11, 7, 2)
+    sink = (7, 9, 13, 14, 14, 13 if low else 9, 11 if low else 7, 9 if low else 5, 6, 5)
+    for i, t in enumerate(times):
+        pp, pr, py = body["pelvis_r"][i]
+        sp, sr, sy = body["spine"][i]
+        clip.key(t, ease="flat" if i in (0, 3, 5, 7, 9) else "auto",
+                 pelvis=(lateral[i], forward[i], -sink[i]), pelvis_r=(pp, pr, py),
+                 spine=(sp, sr, sy), head=body["head"][i])
+    clip.event("lead_plant", plant).event("lead_release", times[7])
+    clip.meta["lead_step_cm"] = abs(lead + 12.0)
+
+
+def fit_scoring_grip(clip, model, solver):
+    arrays = clip.param_arrays(solver)
+    chest = clip.chest_xforms(solver, arrays)
+    right, handle, face = clip.frames["rh"].resolve(clip.n, chest)
+    left, normal, direction = clip.frames["lh"].resolve(clip.n, chest)
+    rolls = np.zeros(clip.n + 1)
+    for frame in range(clip.n + 1):
+        pose = clip.pose_at(arrays, frame)
+        pose.update(rh_pos=right[frame], rh_h=handle[frame], rh_f=face[frame],
+                    lh_pos=left[frame], lh_n=normal[frame], lh_a=direction[frame])
+        lock = float(pose["lh_handle"])
+        if lock > .12:
+            def cost(roll):
+                result = solver.solve({**pose, "lh_grip_roll": roll})
+                bend = mc.wrist_bend(model, result, "l")
+                return bend**2 + 70 * result.err.get("lh", 0)**2 + .26 * (roll - rolls[frame - 1])**2 + .025 * roll**2
+
+            rolls[frame] = min(range(-160, 161, 10), key=cost)
+    rolls[1:-1] = .2 * rolls[:-2] + .6 * rolls[1:-1] + .2 * rolls[2:]
+    clip.base(lh_grip_roll=rolls)
+
+    for frame in range(clip.n + 1):
+        pose = clip.pose_at(arrays, frame)
+        pose.update(rh_h=handle[frame], rh_f=face[frame], lh_n=normal[frame], lh_a=direction[frame], lh_grip_roll=rolls[frame])
+        for _ in range(12):
+            pose.update(rh_pos=right[frame], lh_pos=left[frame])
+            result = solver.solve(pose)
+            right_error = result.err.get("rh", 0)
+            left_error = result.err.get("lh", 0)
+            if max(right_error, left_error) < .12:
+                break
+            if right_error >= .12:
+                right[frame] += .9 * (result.H[model.idx["hurley_grip_r"]] - right[frame])
+            if left_error >= .12:
+                delta = result.H[model.idx["ball_carry_l"]] - result.targets["left_ball"]
+                lock = float(pose["lh_handle"])
+                if lock >= .75:
+                    right[frame] += .9 * delta
+                else:
+                    left[frame] += .9 * delta / (1.0 - lock)
+    for name in ("rh", "lh"):
+        clip.frames[name].keys.clear()
+    clip.hand_frames("rh", right, handle, face, space="world")
+    clip.hand_frames("lh", left, normal, direction, space="world")
+
+
 def strike_clip(model, solver, name, kind_name, variant):
     kind = KINDS[kind_name]
     wp, tc, tf, end = kind["timing"]
     run = variant == "Run"
     n_end = int(round(end * FPS))
-    n = 80 if run else n_end
+    scoring = kind_name in ("Point", "Goal")
+    n = 80 if run and not scoring else n_end
     clip = mc.Clip(name, n, "strike", loop=False, speed=0.0, carry=True,
-                   notes=f"{kind_name} strike from the hand ({'on the run, legs continue the Run_Carry cycle' if run else 'standing'}): "
-                         "ball held in the left palm through the wind-up, tossed at windup_peak, struck at contact.")
+                   notes=f"{kind_name} strike from the hand ({variant.lower()}): "
+                         + ("gather, plant the lead foot, lock the lower hand, transfer weight, and step out." if scoring
+                            else "ball tossed from the left palm and struck at contact."))
     times = phase_times(kind)
     body = kind["body"]
     f_wp, f_c, f_f, f_end = int(round(wp * FPS)), int(round(tc * FPS)), int(round(tf * FPS)), n_end
     # ---- lower body and base arrays
-    if run:
+    if scoring:
+        scoring_footwork(clip, model, body, times, run, kind_name == "Goal")
+    elif run:
         spec = gait.GAITS["Run"]
         free = gait.gait_clip(model, solver, "tmp_free", spec, False)
         tile = lambda a: np.concatenate([a, a[1:]], axis=0)
@@ -272,7 +352,7 @@ def strike_clip(model, solver, name, kind_name, variant):
     for t, pole in ((0.0, (0.45, 0.6, -0.65)), (wp, (0.5, 0.5, -0.6)), (tc, (0.6, 0.4, -0.5)), (tf, (0.6, 0.5, -0.5)),
                     (end, (0.45, 0.6, -0.65))):
         clip.key(t, ease="flat" if t in (0.0, wp, end) else "auto", lpole_c=pole)
-    if run:
+    if run and not scoring:
         clip.key(n / FPS, ease="flat", lpole_c=(0.45, 0.6, -0.65))
     # ---- left hand: ball in the palm until windup_peak, then it follows the toss, opens and relaxes
     bp, bn, ba = gait.CARRY_BALL
@@ -283,7 +363,7 @@ def strike_clip(model, solver, name, kind_name, variant):
     clip.key(t_open, lh_ik=1.0, fing_l_style=2.0, fing_l=(1, 1, 1, 1, 1))
     clip.key(t_rel, lh_ik=1.0, fing_l_style=2.0, fing_l=(1, 1, 1, 1, 1))
     clip.key(end, ease="flat", lh_ik=0.0, fing_l_style=0.0, fing_l=(0.15,) * 5)
-    if run:
+    if run and not scoring:
         clip.key(n / FPS, ease="flat", lh_ik=0.0, fing_l_style=0.0, fing_l=(0.15,) * 5)
     hold_n, hold_a = unit([0.05, 0.08, 1.0]), unit([-0.25, -1.0, 0.05])
     hold = reachable_hold(model, solver, clip, kind["hold"], hold_n, hold_a, f_wp, (carry_p, carry_h, carry_f))
@@ -352,8 +432,18 @@ def strike_clip(model, solver, name, kind_name, variant):
     # the open left hand after the toss: relieve its wrist with the right hand's final track in the pose
     rp, rhv, rfv = clip.frames["rh"].resolve(n, xf)
     arr["rh_pos"], arr["rh_h"], arr["rh_f"] = rp, rhv, rfv
-    mc.relax_hand(solver, clip, arr, xf, "l", f_wp + 1, f_end - 1, ramp=3, tilt_span=36)
-    if run:                                       # strike layer fades in over the first frames and out by `end`
+    if scoring:
+        lock_at = (f_c - 2) / FPS
+        clip.key(wp, ease="flat", lh_handle=0.0)
+        clip.key(lock_at, ease="flat", lh_handle=1.0, lh_ik=1.0, fing_l_style=0.0, fing_l=(1.,) * 5)
+        clip.key(tc, ease="flat", lh_handle=1.0, lh_ik=1.0, fing_l_style=0.0, fing_l=(1.,) * 5)
+        clip.key(tf, ease="flat", lh_handle=1.0, lh_ik=1.0, fing_l_style=0.0, fing_l=(1.,) * 5)
+        clip.key(end, ease="flat", lh_handle=0.0)
+        clip.event("lock_grip", lock_at)
+        fit_scoring_grip(clip, model, solver)
+    else:
+        mc.relax_hand(solver, clip, arr, xf, "l", f_wp + 1, f_end - 1, ramp=3, tilt_span=36)
+    if run and not scoring:                        # strike layer fades in over the first frames and out by `end`
         times_a = np.arange(n + 1) / FPS
         clip.hand_mix["rh"] = np.clip(times_a / 0.10, 0, 1) * np.clip((end - times_a) / 0.20, 0, 1)
     # ---- events
@@ -390,6 +480,11 @@ def finish_strike(res, model, f_wp, f_c):
     clip.ball = ball
     res.metrics["toss_cm"] = [round(float(x), 1) for x in (bas[f_c] - palm[f_wp])]
     res.metrics["ball_hand_err_cm"] = round(float(np.max([np.linalg.norm(res.sols[f].H[ix["ball_carry_l"]] - palm[f]) for f in range(f_wp)])), 2)
+    if "lead_plant" in clip.events:
+        start = round(clip.events["lead_plant"] * FPS)
+        stop = round(clip.events["lead_release"] * FPS)
+        sole = np.array([mc.sole_points(model, sol, "l")["heel"] for sol in res.sols[start:stop + 1]])
+        res.metrics["lead_plant_drift_cm"] = round(float(np.linalg.norm(sole - sole[0], axis=1).max()), 2)
 
 
 def build_strike_clips(model, solver, names=None):

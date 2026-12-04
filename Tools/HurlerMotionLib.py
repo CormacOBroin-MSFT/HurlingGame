@@ -436,7 +436,7 @@ FINGER_OPEN = {"thumb": (0, 0, 0), "index": (2, 3, 2), "middle": (2, 3, 2), "rin
 NEUTRAL = {
     "pelvis": (0.0, 0.0, 0.0), "pelvis_r": (0.0, 0.0, 0.0), "spine": (0.0, 0.0, 0.0), "head": (0.0, 0.0, 0.0),
     "jaw": 0.0, "lk": 0.0, "rk": 0.0, "larm": (0.0, 0.0, 0.0, 0.0), "lh_ik": 0.0, "lh_handle": 0.0,
-    "lh_grip_z": HURLEY_LEFT_GRIP, "clav_l": (0.0, 0.0), "clav_r": (0.0, 0.0),
+    "lh_grip_z": HURLEY_LEFT_GRIP, "lh_grip_roll": 0.0, "clav_l": (0.0, 0.0), "clav_r": (0.0, 0.0),
     "fing_l": (0.15, 0.15, 0.15, 0.15, 0.15), "fing_r": (1.0, 1.0, 1.0, 1.0, 1.0), "fing_l_style": 0.0,
     "fing_r_style": 0.0,
 }
@@ -567,8 +567,9 @@ class Solver:
             handle_pos, o_t = rh["grip"], rh["O"]
             zl = float(self._g(pose, "lh_grip_z"))
             mirror = np.array([-1.0, 1.0, 1.0])
-            tn = o_t @ (mirror * r.palm_in_hurley["n"])
-            ta = o_t @ (mirror * r.palm_in_hurley["a"])
+            grip_roll = axis_angle(o_t[:, 2], math.radians(float(self._g(pose, "lh_grip_roll"))))
+            tn = grip_roll @ o_t @ (mirror * r.palm_in_hurley["n"])
+            ta = grip_roll @ o_t @ (mirror * r.palm_in_hurley["a"])
             centre = handle_pos + o_t[:, 2] * zl - tn * GRIP_DEPTH
             hpos = centre + tn * BALL_OFFSET
             pos = pos * (1 - w) + hpos * w

@@ -110,9 +110,14 @@ void UHurlingCaptureSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		Add(.2, EKeys::Gamepad_LeftShoulder, IE_Pressed);
 		Add(1.0, Up, IE_Axis, .8f);
 	}
-	else if (Scenario == TEXT("point") || Scenario == TEXT("goal"))
+	else if (Scenario == TEXT("point") || Scenario == TEXT("goal") || Scenario == TEXT("point-run") || Scenario == TEXT("goal-run"))
 	{
-		if (Scenario == TEXT("goal"))
+		if (Scenario.EndsWith(TEXT("-run")))
+		{
+			Add(.25, Right, IE_Axis, .94f);
+			Add(1.75, Right, IE_Axis, 0.f);
+		}
+		if (Scenario.StartsWith(TEXT("goal")))
 		{
 			Add(.4, EKeys::Gamepad_LeftShoulder, IE_Pressed);
 			Add(1.4, EKeys::Gamepad_LeftShoulder, IE_Released);
@@ -230,7 +235,8 @@ bool UHurlingCaptureSubsystem::PlaceReviewPlayer()
 {
 	using namespace HurlingPractice;
 	const bool bTouchline = Scenario == TEXT("touchline");
-	const bool bPoint = Scenario == TEXT("point");
+	const bool bPoint = Scenario == TEXT("point") || Scenario == TEXT("point-run");
+	const bool bGoal = Scenario == TEXT("goal") || Scenario == TEXT("goal-run");
 	const bool bSave = Scenario == TEXT("save");
 	auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
 	auto* Controller = GetWorld()->GetFirstPlayerController<AHurlingPracticeController>();
@@ -238,7 +244,7 @@ bool UHurlingCaptureSubsystem::PlaceReviewPlayer()
 	{
 		return false;
 	}
-	if (!bPoint && !bTouchline && !bSave && Scenario != TEXT("goal"))
+	if (!bPoint && !bTouchline && !bSave && !bGoal)
 	{
 		Mode->SetDrill(*Controller, Scenario == TEXT("match") ? EPracticeDrill::Match
 			: Scenario == TEXT("contact") ? EPracticeDrill::Contact : EPracticeDrill::FirstTouch);

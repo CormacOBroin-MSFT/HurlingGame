@@ -1338,6 +1338,16 @@ namespace
 					const double Gap = FVector::Dist(Ball->GetShotOrigin(), Body->GetSocketLocation(Bas));
 					Test.TestTrue(FString::Printf(TEXT("A running strike launches from the posed hurley sweet spot (gap %.1f cm)"), Gap),
 						Ball->GetState() == ESliotarState::Shot && Gap < 15.0);
+					const FVector Lead = Body->GetSocketLocation(TEXT("foot_l"));
+					const FVector Rear = Body->GetSocketLocation(TEXT("foot_r"));
+					const double Step = FVector::DotProduct(Lead - Rear, Player->GetActorForwardVector());
+					Test.TestTrue(FString::Printf(TEXT("The running shot plants the lead foot instead of cycling the sprint (lead %.1f cm, speed %.1f cm/s)"),
+						Step, Player->GetVelocity().Size2D()), Step > 25.0 && Player->GetVelocity().Size2D() < 65.0);
+					const FVector Grip = Body->GetSocketLocation(TEXT("hurley_grip_r"));
+					const FVector Handle = (Body->GetSocketLocation(Bas) - Grip).GetSafeNormal();
+					const double LockGap = FVector::Dist(Body->GetSocketLocation(Hand), Grip - Handle * 10.0);
+					Test.TestTrue(FString::Printf(TEXT("The lower hand closes on the handle by impact (gap %.1f cm)"), LockGap),
+						LockGap < 11.0);
 					SendInput(*PC, EKeys::Gamepad_LeftX, IE_Axis, 0.f);
 					SendInput(*PC, EKeys::Gamepad_RightTriggerAxis, IE_Axis, 0.f);
 					return true;
