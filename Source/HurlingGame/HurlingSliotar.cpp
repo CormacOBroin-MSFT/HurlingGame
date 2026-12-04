@@ -72,6 +72,7 @@ void AHurlingSliotar::GiveTo(AHurlingPlayer& Player)
 		Carrier->LoseSliotar();
 	}
 	Carrier = &Player;
+	FlightTrail.Reset();
 	Launcher.Reset();
 	PassReceiver.Reset();
 	Dispossessed.Reset();
@@ -96,6 +97,7 @@ void AHurlingSliotar::MoveWithCarrier(const AHurlingPlayer& Player, bool bSolo)
 void AHurlingSliotar::Launch(ESliotarState NextState, const FVector& Velocity)
 {
 	Carrier.Reset();
+	FlightTrail.Reset();
 	bNetContactPending = false;
 	PreviousBallLocation = GetActorLocation();
 	State = NextState;
@@ -227,6 +229,9 @@ bool AHurlingSliotar::ResolveFlight(const FVector& Current)
 void AHurlingSliotar::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	const bool bTraceFlight = !bNetContactPending && (State == ESliotarState::Pass
+		|| (State == ESliotarState::Shot && LastShot.Net == HurlingPractice::EShotNet::None));
+	const double Now = GetWorld()->GetTimeSeconds();
 	if (bNetContactPending)
 	{
 		// Dampen after collision callbacks and reduce spin so it doesn't drive the next bounce.
@@ -235,13 +240,17 @@ void AHurlingSliotar::Tick(float DeltaSeconds)
 		Mesh->SetPhysicsLinearVelocity(FVector(Slow.X, Slow.Y, FMath::Min(0.0, Slow.Z)));
 		Mesh->SetPhysicsAngularVelocityInRadians(Mesh->GetPhysicsAngularVelocityInRadians() * .15);
 	}
-	else if (State == ESliotarState::Pass
-		|| (State == ESliotarState::Shot && LastShot.Net == HurlingPractice::EShotNet::None))
+	else if (bTraceFlight)
 	{
-		const FVector WindAcceleration = HurlingPractice::WindAt(GetWorld()->GetTimeSeconds()) * .064;
+		const FVector WindAcceleration = HurlingPractice::WindAt(Now) * .064;
 		Mesh->AddForce(WindAcceleration, NAME_None, true);
 	}
 	const FVector Current = GetActorLocation();
+	FlightTrail.RemoveAll([Now](const FTrailPoint& Point) { return Now - Point.At >= TrailLifetime; });
+	if (bTraceFlight && (FlightTrail.IsEmpty() || Now - FlightTrail.Last().At >= 1.0 / 90))
+	{
+		FlightTrail.Add({Current, Now});
+	}
 	if (!ResolveFlight(Current) && Current.Z < -150.0 && (State == ESliotarState::Pass || State == ESliotarState::Shot))
 	{
 		if (State == ESliotarState::Shot && LastShot.Result == HurlingPractice::EResult::Unresolved)

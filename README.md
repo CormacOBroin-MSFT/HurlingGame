@@ -22,7 +22,7 @@ The camera is side-on and the right-hand goal is your shooting target. Move and 
 
 A light push on the left stick walks; pushing it farther builds to a run. Squeeze RT to add sprint speed progressively. Ease off before a tight turn: at full sprint it takes a moment to change direction. Keyboard movement uses the same acceleration and braking, with Shift for full sprint.
 
-The broadcast camera keeps its side-on angle and pans toward a long strike, keeping some of the player's position in the framing. Try a charged strike from the 45 m line in solo practice and watch it cross the posts. The wind arrow shows where the breeze is blowing on screen; gusts drift airborne passes and shots, but do not move a carried or resting sliotar.
+The broadcast camera keeps its side-on angle and pans toward a long strike, keeping some of the player's position in the framing. A faint trail marks the sliotar's recent flight on passes and shots. Try a charged strike from the 45 m line in solo practice and watch it cross the posts. The wind arrow shows where the breeze is blowing on screen; gusts drift airborne passes and shots, but do not move a carried or resting sliotar.
 
 | Action | Keyboard | Xbox-style controller |
 |---|---|---|

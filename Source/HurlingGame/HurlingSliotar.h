@@ -21,6 +21,13 @@ class AHurlingSliotar final : public AActor
 	GENERATED_BODY()
 
 public:
+	struct FTrailPoint
+	{
+		FVector Position;
+		double At;
+	};
+
+	static constexpr double TrailLifetime = .24;
 	AHurlingSliotar();
 
 	void GiveTo(AHurlingPlayer& Player);
@@ -32,6 +39,7 @@ public:
 	void ClearHistory();
 	bool CanCollect(const AHurlingPlayer& Player) const;
 	FVector GetFlightVelocity() const;
+	TConstArrayView<FTrailPoint> GetFlightTrail() const { return MakeArrayView(FlightTrail); }
 
 	ESliotarState GetState() const { return State; }
 	bool IsInPossession() const { return Carrier.IsValid(); }
@@ -80,6 +88,7 @@ private:
 	bool bNetContactPending = false;
 	HurlingPractice::FShot LastShot;
 	HurlingPractice::FPass LastPass;
+	TArray<FTrailPoint, TInlineAllocator<24>> FlightTrail;
 	FVector ShotOrigin = FVector::ZeroVector;
 	FVector PreviousBallLocation = FVector::ZeroVector;
 	double BestRange = 0.0;

@@ -1,6 +1,7 @@
 #include "HurlingHUD.h"
 
 #include "Engine/Canvas.h"
+#include "CanvasItem.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -64,6 +65,32 @@ void AHurlingHUD::DrawHUD()
 			&& Screen.X > 12 && Screen.X < Width - 12 && Screen.Y > 12 && Screen.Y < Height - 12;
 	};
 
+	const AHurlingSliotar* Ball = Player->GetSliotar();
+	if (Ball)
+	{
+		const double Now = GetWorld()->GetTimeSeconds();
+		const auto Trail = Ball->GetFlightTrail();
+		for (int32 Index = 1; Index < Trail.Num(); ++Index)
+		{
+			FVector2D Start, End;
+			if (Project(Trail[Index - 1].Position, Start) && Project(Trail[Index].Position, End))
+			{
+				const FVector2D Delta = End - Start;
+				const float Fade = 1.f - FMath::Clamp(static_cast<float>((Now - Trail[Index - 1].At) / AHurlingSliotar::TrailLifetime), 0.f, 1.f);
+				const float Thickness = FMath::Lerp(.6f, 2.f, Fade) * S;
+				if (Delta.SizeSquared() > 1.0 && Fade > 0.f)
+				{
+					FCanvasTileItem Stroke(Start - FVector2D(0, Thickness * .5), FVector2D(Delta.Size() + .6, Thickness),
+						FLinearColor(1.f, .90f, .68f, .64f * Fade * Fade));
+					Stroke.BlendMode = SE_BLEND_Translucent;
+					Stroke.Rotation = FRotator(0, FMath::RadiansToDegrees(FMath::Atan2(Delta.Y, Delta.X)), 0);
+					Stroke.PivotPoint = FVector2D(0, .5);
+					Canvas->DrawItem(Stroke);
+				}
+			}
+		}
+	}
+
 	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
 	const bool bContest = Mode && Mode->IsContactDrill();
 	Panel(Margin, Margin, 331, 128, Mint);
@@ -96,7 +123,6 @@ void AHurlingHUD::DrawHUD()
 		Text(TEXT("View  Attack reset     Menu  Solo practice"), Quiet, Margin + 16 * S, ControlsY + 76 * S);
 	}
 
-	const AHurlingSliotar* Ball = Player->GetSliotar();
 	if (!Ball)
 	{
 		Text(TEXT("Ball unavailable. Restart practice."), Gold, Margin, ControlsY - 28 * S);

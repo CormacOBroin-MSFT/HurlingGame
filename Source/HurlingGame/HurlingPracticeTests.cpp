@@ -303,6 +303,11 @@ namespace
 				if (Ball->GetLastShot().Number == 3 && Ball->GetActorLocation().X > GoalLine - 300)
 				{
 					Test.TestTrue(TEXT("The wind drifts an otherwise straight long shot"), Ball->GetActorLocation().Y > 13);
+					const auto Trail = Ball->GetFlightTrail();
+					Test.TestTrue(TEXT("The trail follows recent positions behind the ball"),
+						Trail.Num() >= 3 && Trail[0].Position.X < Ball->GetActorLocation().X - 100
+						&& Trail.Last().Position.Equals(Ball->GetActorLocation(), 45)
+						&& Now - Trail[0].At < AHurlingSliotar::TrailLifetime + .04);
 					FVector View;
 					FRotator Angle;
 					PC->GetPlayerViewPoint(View, Angle);
@@ -324,6 +329,13 @@ namespace
 				{
 					Test.TestTrue(TEXT("The long strike clears the bar"), Ball->GetLastShot().Result == EResult::Point);
 					Tap(EKeys::R);
+					++Phase;
+				}
+				break;
+			case 19:
+				if (AtMark(*Player, *Ball))
+				{
+					Test.TestTrue(TEXT("Reset clears the trail rather than drawing back to the mark"), Ball->GetFlightTrail().IsEmpty());
 					return true;
 				}
 				break;
