@@ -31,6 +31,27 @@ bool FHurlingCrossingTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlingPenaltyArcTest, "Hurling.Practice.PenaltyArc",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FHurlingPenaltyArcTest::RunTest(const FString&)
+{
+	using namespace HurlingPractice;
+	for (double End : {-1.0, 1.0})
+	{
+		const FVector Centre(End * (GoalLine - 2000), 0, 0);
+		TestTrue(TEXT("The arc meets both sides of the 20 m line"),
+			PenaltyArcPoint(End, 0).Equals(Centre + FVector(0, 1300, 0), .1)
+			&& PenaltyArcPoint(End, 1).Equals(Centre - FVector(0, 1300, 0), .1));
+		TestTrue(TEXT("The apex is 33 m from the endline, towards midfield"),
+			PenaltyArcPoint(End, .5).Equals(FVector(End * (GoalLine - 3300), 0, 0), .1));
+		const FVector Quarter = PenaltyArcPoint(End, .25);
+		TestTrue(TEXT("The curved section remains 13 m from the midpoint of the 20 m line"),
+			FMath::IsNearlyEqual(FVector::Dist2D(Centre, Quarter), 1300.0, .1));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlingAssistTest, "Hurling.Practice.DirectionalAssistance",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
@@ -165,7 +186,10 @@ namespace
 				{
 					const FShot& Shot = Ball->GetLastShot();
 					Test.TestTrue(TEXT("A tap produces a low goal from the mark"), Shot.Result == EResult::Goal && Shot.Power < 0.1f);
-					Test.TestTrue(TEXT("The goal has a measured first bounce"), Shot.RangeMetres > 20);
+					const double RemainingPace = Ball->GetFlightVelocity().Size2D();
+					Test.TestTrue(FString::Printf(TEXT("The goal net stops the low strike (net %d, bounce %.2f m, pace %.1f cm/s)"),
+						static_cast<int32>(Shot.Net), Shot.RangeMetres, RemainingPace),
+						Shot.Net == EShotNet::Goal && Shot.RangeMetres > 24 && Shot.RangeMetres < 27 && RemainingPace < 150);
 					Tap(EKeys::R);
 					++Phase;
 				}
@@ -193,6 +217,8 @@ namespace
 					const FShot& Shot = Ball->GetLastShot();
 					Test.TestTrue(TEXT("A charged strike has more pace and clears the bar"),
 						Shot.Result == EResult::Point && Shot.SpeedMetresPerSecond > 30 && Shot.Power > 0.95f);
+					Test.TestTrue(TEXT("The separate ball-stop net catches the high strike after the point counts"), Shot.Net == EShotNet::Backstop
+						&& Shot.RangeMetres > 28 && Shot.RangeMetres < 32 && Ball->GetFlightVelocity().Size2D() < 150);
 					Tap(EKeys::R);
 					++Phase;
 				}
@@ -593,7 +619,8 @@ namespace
 				if (!Mode->IsContactDrill())
 				{
 					Test.TestTrue(TEXT("Solo toggle restores the original hurler, no bots, and the ball"),
-						Controlled == Captain.Get() && Ball->GetCarrier() == Controlled && !Rival && !Mode->GetTeammate(*Controlled));
+						Controlled == Captain.Get() && Ball->GetCarrier() == Controlled && !Rival
+						&& !Mode->GetTeammate(*Controlled) && !Mode->GetKeeper());
 					return true;
 				}
 				break;
@@ -628,6 +655,96 @@ namespace
 		TWeakObjectPtr<AHurlingPlayer> Runner;
 		EPhase Phase = EPhase::Start;
 		double PhaseAt = 0.0;
+	};
+
+	class FPlayGoalEnd : public IAutomationLatentCommand
+	{
+	public:
+		FPlayGoalEnd(FAutomationTestBase& InTest, AHurlingPracticeController& InController)
+			: Test(InTest), Controller(&InController)
+		{
+		}
+
+		bool Update() override
+		{
+			using namespace HurlingPractice;
+			AHurlingPracticeController* PC = Controller.Get();
+			AHurlingPlayer* Shooter = PC ? Cast<AHurlingPlayer>(PC->GetPawn()) : nullptr;
+			auto* Mode = Shooter ? Shooter->GetWorld()->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
+			if (!Test.TestNotNull(TEXT("Goal end drill has a mode"), Mode) || !Mode->GetKeeper() || !Mode->GetVisitor())
+			{
+				Test.AddError(TEXT("The keeper or field defender did not spawn."));
+				return true;
+			}
+			const AHurlingSliotar* Ball = Mode->GetSliotar();
+			const FShot& Shot = Ball->GetLastShot();
+			const double Now = Shooter->GetWorld()->GetTimeSeconds();
+			if (FPlatformTime::Seconds() > Deadline)
+			{
+				SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Released);
+				Test.AddError(FString::Printf(TEXT("Goal end shot %d did not finish (result %d, net %d)."),
+					Shot.Number, static_cast<int32>(Shot.Result), static_cast<int32>(Shot.Net)));
+				return true;
+			}
+			if (Phase == 0)
+			{
+				const AHurlingPlayer* Keeper = Mode->GetKeeper();
+				Test.TestTrue(TEXT("A distinct defending keeper starts in front of the goal"),
+					Keeper->IsKeeper() && !Keeper->IsHome() && Keeper->GetActorLocation().X < GoalLine
+					&& Keeper->GetActorLocation().X > GoalLine - 200);
+				StageFinish(*Mode, *Shooter, 0);
+				TapInput(*PC, EKeys::Gamepad_FaceButton_Right);
+				++Phase;
+			}
+			else if (Phase == 1 && Shot.Number == 1 && Shot.Result != EResult::Unresolved)
+			{
+				Test.TestTrue(TEXT("A low shot down the middle is parried back before the goal line"),
+					Shot.Result == EResult::Saved && Ball->GetState() == ESliotarState::Loose
+					&& Ball->GetActorLocation().X < GoalLine && Ball->GetFlightVelocity().X < 0);
+				Mode->ResetDrill(*PC, false);
+				StageFinish(*Mode, *Shooter, 28);
+				TapInput(*PC, EKeys::Gamepad_FaceButton_Right);
+				++Phase;
+			}
+			else if (Phase == 2 && Shot.Number == 2 && (Shot.bLanded || Shot.Result == EResult::Saved || Shot.Result == EResult::Blocked))
+			{
+				Test.TestTrue(TEXT("A low shot into the open corner can beat the keeper and reach the goal net"),
+					Shot.Result == EResult::Goal && Shot.Net == EShotNet::Goal);
+				Mode->ResetDrill(*PC, false);
+				StageFinish(*Mode, *Shooter, 0);
+				SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Pressed);
+				ChargeStarted = Now;
+				++Phase;
+			}
+			else if (Phase == 3 && Now - ChargeStarted >= .73)
+			{
+				SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Released);
+				++Phase;
+			}
+			else if (Phase == 4 && Shot.Number == 3 && (Shot.bLanded || Shot.Result == EResult::Saved || Shot.Result == EResult::Blocked))
+			{
+				Test.TestTrue(TEXT("The keeper does not stop a point and the backstop catches the strike"),
+					Shot.Result == EResult::Point && Shot.Net == EShotNet::Backstop);
+				return true;
+			}
+			return false;
+		}
+
+	private:
+		void StageFinish(AHurlingPracticeMode& Mode, AHurlingPlayer& Shooter, double AimYaw)
+		{
+			FTransform Mark = HurlingPractice::StartTransform();
+			const bool bDefenderClear = Mode.GetVisitor()->ResetAt(FTransform(Mark.GetLocation() + FVector(-1400, 1500, 0)));
+			Mark.SetRotation(FRotator(0, AimYaw, 0).Quaternion());
+			const bool bShooterReady = Shooter.ResetAt(Mark);
+			Test.TestTrue(TEXT("Stage the shooter with a clear lane to the keeper"), bDefenderClear && bShooterReady);
+		}
+
+		FAutomationTestBase& Test;
+		TWeakObjectPtr<AHurlingPracticeController> Controller;
+		const double Deadline = FPlatformTime::Seconds() + 10.0;
+		int32 Phase = 0;
+		double ChargeStarted = 0.0;
 	};
 }
 
@@ -667,6 +784,20 @@ bool FHurlingContactTest::RunTest(const FString&)
 	if (auto* Controller = PrepareDrill(true))
 	{
 		ADD_LATENT_AUTOMATION_COMMAND(FPlayContactDrill(*this, *Controller));
+		return true;
+	}
+	AddError(TEXT("Run this practice test in the game's standalone client."));
+	return false;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlingGoalEndTest, "Hurling.Practice.GoalEnd",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FHurlingGoalEndTest::RunTest(const FString&)
+{
+	if (auto* Controller = PrepareDrill(true))
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FPlayGoalEnd(*this, *Controller));
 		return true;
 	}
 	AddError(TEXT("Run this practice test in the game's standalone client."));

@@ -76,6 +76,7 @@ void AHurlingSliotar::GiveTo(AHurlingPlayer& Player)
 	PassReceiver.Reset();
 	Dispossessed.Reset();
 	bPracticeGatePass = false;
+	bNetContactPending = false;
 	SpilledAt = -1.0;
 	MoveWithCarrier(Player, false);
 }
@@ -95,6 +96,7 @@ void AHurlingSliotar::MoveWithCarrier(const AHurlingPlayer& Player, bool bSolo)
 void AHurlingSliotar::Launch(ESliotarState NextState, const FVector& Velocity)
 {
 	Carrier.Reset();
+	bNetContactPending = false;
 	PreviousBallLocation = GetActorLocation();
 	State = NextState;
 	Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
@@ -160,6 +162,18 @@ void AHurlingSliotar::KnockLoose(const FVector& Position, const FVector& Velocit
 	Launch(ESliotarState::Loose, Velocity);
 }
 
+void AHurlingSliotar::ParryShot(const FVector& Position, const FVector& Velocity)
+{
+	check(State == ESliotarState::Shot && LastShot.Result == HurlingPractice::EResult::Unresolved);
+	LastShot.Result = HurlingPractice::EResult::Saved;
+	KnockLoose(Position, Velocity);
+}
+
+FVector AHurlingSliotar::GetFlightVelocity() const
+{
+	return Mesh->GetPhysicsLinearVelocity();
+}
+
 bool AHurlingSliotar::CanCollect(const AHurlingPlayer& Player) const
 {
 	const double Delay = Dispossessed.Get() == &Player ? .46 : .13;
@@ -187,36 +201,49 @@ void AHurlingSliotar::TrackCrossing(const FVector& Current)
 			UGameplayStatics::PlaySound2D(this, ScoreSound, LastShot.Result == HurlingPractice::EResult::Goal ? .56f : .45f);
 		}
 	}
+}
+
+bool AHurlingSliotar::ResolveFlight(const FVector& Current)
+{
+	if (State != ESliotarState::Shot && State != ESliotarState::Pass)
+	{
+		return false;
+	}
+	if (auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>())
+	{
+		if (Mode->ContestFlight(PreviousBallLocation, Current))
+		{
+			return true;
+		}
+	}
+	if (State == ESliotarState::Shot)
+	{
+		TrackCrossing(Current);
+	}
 	PreviousBallLocation = Current;
+	return false;
 }
 
 void AHurlingSliotar::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	const FVector Current = GetActorLocation();
-	if (State == ESliotarState::Pass || State == ESliotarState::Shot)
+	if (bNetContactPending)
 	{
-		if (auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>())
+		// Dampen after collision callbacks and reduce spin so it doesn't drive the next bounce.
+		bNetContactPending = false;
+		const FVector Slow = (GetFlightVelocity() * .08).GetClampedToMaxSize2D(80.0);
+		Mesh->SetPhysicsLinearVelocity(FVector(Slow.X, Slow.Y, FMath::Min(0.0, Slow.Z)));
+		Mesh->SetPhysicsAngularVelocityInRadians(Mesh->GetPhysicsAngularVelocityInRadians() * .15);
+	}
+	const FVector Current = GetActorLocation();
+	if (!ResolveFlight(Current) && Current.Z < -150.0 && (State == ESliotarState::Pass || State == ESliotarState::Shot))
+	{
+		if (State == ESliotarState::Shot && LastShot.Result == HurlingPractice::EResult::Unresolved)
 		{
-			if (Mode->ContestFlight(PreviousBallLocation, Current))
-			{
-				return;
-			}
+			LastShot.Result = HurlingPractice::EResult::OutOfBounds;
 		}
-		if (State == ESliotarState::Shot)
-		{
-			TrackCrossing(Current);
-		}
-		PreviousBallLocation = Current;
-		if (Current.Z < -150.0)
-		{
-			if (State == ESliotarState::Shot && LastShot.Result == HurlingPractice::EResult::Unresolved)
-			{
-				LastShot.Result = HurlingPractice::EResult::OutOfBounds;
-			}
-			PassReceiver.Reset();
-			State = ESliotarState::Loose;
-		}
+		PassReceiver.Reset();
+		State = ESliotarState::Loose;
 	}
 }
 
@@ -230,6 +257,8 @@ void AHurlingSliotar::OnBallHit(UPrimitiveComponent*, AActor*, UPrimitiveCompone
 	}
 	const bool bGround = OtherComponent->ComponentHasTag(GroundTag);
 	const bool bPosts = OtherComponent->ComponentHasTag(PostTag);
+	const bool bGoalNet = OtherComponent->ComponentHasTag(GoalNetTag);
+	const bool bBackstop = OtherComponent->ComponentHasTag(BackstopTag);
 	USoundBase* Impact = bPosts ? PostSound.Get() : bGround ? BounceSound.Get() : nullptr;
 	const double Strength = NormalImpulse.Size();
 	const double Now = GetWorld()->GetTimeSeconds();
@@ -239,13 +268,29 @@ void AHurlingSliotar::OnBallHit(UPrimitiveComponent*, AActor*, UPrimitiveCompone
 		const float Volume = static_cast<float>(FMath::Clamp(Strength / 105.0, .22, bPosts ? .85 : .63));
 		UGameplayStatics::PlaySoundAtLocation(this, Impact, Hit.ImpactPoint, Volume);
 	}
+	if (bGoalNet || bBackstop)
+	{
+		if (ResolveFlight(GetActorLocation()))
+		{
+			return;
+		}
+		if (State == ESliotarState::Shot && LastShot.Net == EShotNet::None)
+		{
+			LastShot.Net = bGoalNet ? EShotNet::Goal : EShotNet::Backstop;
+		}
+		bNetContactPending = true;
+		return;
+	}
 	if (!bGround)
+	{
+		return;
+	}
+	if (ResolveFlight(FVector(Hit.ImpactPoint.X, Hit.ImpactPoint.Y, BallRadius)))
 	{
 		return;
 	}
 	if (State == ESliotarState::Shot)
 	{
-		TrackCrossing(FVector(Hit.ImpactPoint.X, Hit.ImpactPoint.Y, BallRadius));
 		LastShot.RangeMetres = FVector::Dist2D(ShotOrigin, Hit.ImpactPoint) / 100.0;
 		LastShot.bLanded = true;
 		BestRange = FMath::Max(BestRange, LastShot.RangeMetres);

@@ -26,6 +26,7 @@ public:
 	const HurlingPractice::FContest& GetContest() const { return Contest; }
 	AHurlingPlayer* GetTeammate(const AHurlingPlayer& Player) const;
 	AHurlingPlayer* GetVisitor() const;
+	AHurlingPlayer* GetKeeper() const;
 	AHurlingPlayer* FindReceiver(const AHurlingPlayer& Passer, const FVector& Direction) const;
 
 	void SetContactDrill(AHurlingPracticeController& Controller, bool bEnabled);
@@ -43,6 +44,7 @@ private:
 	void NotifyPlayer(const TCHAR* Cue) const;
 	void TickSupport(AHurlingPlayer& Runner, const AHurlingPlayer& Controlled, float DeltaSeconds);
 	void TickVisitor(float DeltaSeconds);
+	void TickKeeper(float DeltaSeconds);
 
 	UPROPERTY()
 	TObjectPtr<AHurlingSliotar> Sliotar;
@@ -58,6 +60,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<AHurlingPlayer> Visitor;
+
+	UPROPERTY()
+	TObjectPtr<AHurlingPlayer> Keeper;
 
 	bool bContactDrill = true;
 	bool bRepEngaged = false;

@@ -114,9 +114,13 @@ bool AHurlingPracticeMode::SpawnDrillPlayers()
 	{
 		Visitor = SpawnHurler(At(StartX + 1360, -180, 180), EHurlerRole::Visitor);
 	}
-	if (!Teammate || !Visitor)
+	if (!IsValid(Keeper))
 	{
-		UE_LOG(LogHurlingGame, Error, TEXT("Unable to spawn the two-on-one drill's players."));
+		Keeper = SpawnHurler(At(KeeperLine, 0, 180), EHurlerRole::Keeper);
+	}
+	if (!Teammate || !Visitor || !Keeper)
+	{
+		UE_LOG(LogHurlingGame, Error, TEXT("Unable to spawn the contact drill's runners or keeper."));
 		return false;
 	}
 	return true;
@@ -135,15 +139,14 @@ void AHurlingPracticeMode::SetContactDrill(AHurlingPracticeController& Controlle
 	Sliotar->ClearHistory();
 	if (!bContactDrill)
 	{
-		if (IsValid(Teammate))
+		for (AHurlingPlayer* Hurler : {Teammate.Get(), Visitor.Get(), Keeper.Get()})
 		{
-			Teammate->Destroy();
+			if (IsValid(Hurler))
+			{
+				Hurler->Destroy();
+			}
 		}
-		if (IsValid(Visitor))
-		{
-			Visitor->Destroy();
-		}
-		Teammate = Visitor = nullptr;
+		Teammate = Visitor = Keeper = nullptr;
 	}
 	if (Pitch)
 	{
@@ -172,7 +175,8 @@ void AHurlingPracticeMode::ResetDrill(AHurlingPracticeController& Controller, bo
 	const bool bCaptainReady = Captain->ResetAt(StartTransform());
 	const bool bOthersReady = !bContactDrill
 		|| (Teammate->ResetAt(bDefending ? At(StartX + 80, 650) : At(StartX + 680, -660))
-			&& Visitor->ResetAt(bDefending ? At(StartX + 800, 0, 180) : At(StartX + 1360, -180, 180)));
+			&& Visitor->ResetAt(bDefending ? At(StartX + 800, 0, 180) : At(StartX + 1360, -180, 180))
+			&& Keeper->ResetAt(At(KeeperLine, 0, 180)));
 	if (!bCaptainReady || !bOthersReady)
 	{
 		UE_LOG(LogHurlingGame, Warning, TEXT("One or more hurlers could not return to their drill starting position."));
@@ -198,6 +202,7 @@ AHurlingPlayer* AHurlingPracticeMode::GetTeammate(const AHurlingPlayer& Player) 
 }
 
 AHurlingPlayer* AHurlingPracticeMode::GetVisitor() const { return Visitor; }
+AHurlingPlayer* AHurlingPracticeMode::GetKeeper() const { return Keeper; }
 
 AHurlingPlayer* AHurlingPracticeMode::FindReceiver(const AHurlingPlayer& Passer, const FVector& Direction) const
 {
@@ -374,6 +379,23 @@ bool AHurlingPracticeMode::ContestFlight(const FVector& Previous, const FVector&
 			Blocker = Candidate;
 		}
 	}
+	if (IsValid(Keeper) && Sender->IsHome() && Sliotar->GetState() == ESliotarState::Shot && Step.X > 0)
+	{
+		const FVector Reach = Keeper->GetActorLocation() + FVector(-38, 0, 12);
+		const TOptional<double> Save = FlightEntry(Previous, Step, Reach, 102);
+		if (Save.IsSet() && (!First.IsSet() || *Save < *First))
+		{
+			const FVector Hit = Previous + Step * *Save;
+			if (Hit.X < GoalLine)
+			{
+				const double Side = Hit.Y < Keeper->GetActorLocation().Y ? -1.0 : 1.0;
+				Keeper->ReactToSave(Hit);
+				Sliotar->ParryShot(Hit, FVector(-510, Side * 570, 190));
+				NotifyPlayer(TEXT("Keeper saved it. Follow the rebound."));
+				return true;
+			}
+		}
+	}
 	if (Blocker)
 	{
 		const FVector Side = FVector::CrossProduct(FVector::UpVector, Inbound);
@@ -456,10 +478,34 @@ void AHurlingPracticeMode::TickVisitor(float DeltaSeconds)
 	}
 }
 
+void AHurlingPracticeMode::TickKeeper(float DeltaSeconds)
+{
+	using namespace HurlingPractice;
+	const FVector Ball = Sliotar->GetActorLocation();
+	double Cover = Ball.Y * .25;
+	if (Sliotar->GetState() == ESliotarState::Shot && Sliotar->GetLastShot().Result == EResult::Unresolved)
+	{
+		const FVector Velocity = Sliotar->GetFlightVelocity();
+		if (Velocity.X > 450)
+		{
+			const double Arrival = (KeeperLine - Ball.X) / Velocity.X;
+			if (Arrival > 0.0 && Arrival < .65)
+			{
+				const double Height = Ball.Z + Velocity.Z * Arrival + .5 * GetWorld()->GetGravityZ() * FMath::Square(Arrival);
+				if (Height <= 215.0)
+				{
+					Cover = (Ball.Y + Velocity.Y * Arrival) * .38;
+				}
+			}
+		}
+	}
+	Keeper->GuideTo(FVector(KeeperLine, FMath::Clamp(Cover, -190.0, 190.0), 0), .76f, true, DeltaSeconds);
+}
+
 void AHurlingPracticeMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (!bContactDrill || !IsValid(Teammate) || !IsValid(Visitor) || !Sliotar)
+	if (!bContactDrill || !IsValid(Teammate) || !IsValid(Visitor) || !IsValid(Keeper) || !Sliotar)
 	{
 		return;
 	}
@@ -477,5 +523,6 @@ void AHurlingPracticeMode::Tick(float DeltaSeconds)
 		{
 			TickVisitor(DeltaSeconds);
 		}
+		TickKeeper(DeltaSeconds);
 	}
 }

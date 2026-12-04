@@ -13,7 +13,7 @@ class USpringArmComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 
-enum class EHurlerRole : uint8 { Captain, Support, Visitor };
+enum class EHurlerRole : uint8 { Captain, Support, Visitor, Keeper };
 
 UCLASS()
 class AHurlingPlayer final : public ACharacter
@@ -25,8 +25,10 @@ public:
 	void ApplyDriveInput(const FVector2D& RawStick, float RawSprint, bool bGuard, float DeltaSeconds);
 	void GuideTo(const FVector& Destination, float Pace, bool bGuard, float DeltaSeconds);
 	void SetDrillRole(EHurlerRole InRole) { DrillRole = InRole; }
-	bool IsHome() const { return DrillRole != EHurlerRole::Visitor; }
+	bool IsHome() const { return DrillRole == EHurlerRole::Captain || DrillRole == EHurlerRole::Support; }
+	bool IsKeeper() const { return DrillRole == EHurlerRole::Keeper; }
 	bool ResetAt(const FTransform& Start);
+	void ReactToSave(const FVector& ContactPoint);
 	void ShowCue(const TCHAR* Text);
 	void ReceiveContact(const FVector& VelocityDelta, float Recovery);
 	bool StartContact(HurlingPractice::EContact Action);
@@ -124,6 +126,8 @@ private:
 	HurlingPractice::EContact Contact = HurlingPractice::EContact::None;
 	float ContactAge = 0.f;
 	float RecoveryTime = 0.f;
+	float SaveTime = 0.f;
+	double SaveSide = 0.0;
 	bool bGuarding = false;
 	bool bContactPending = false;
 	bool bReleasePending = false;

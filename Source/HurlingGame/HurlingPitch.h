@@ -22,9 +22,16 @@ private:
 	virtual void BeginPlay() override;
 	UInstancedStaticMeshComponent& MakeBatch(FName Name, FColor Colour, bool bBlocksPlay = false,
 		UStaticMesh* Shape = nullptr, UMaterialInterface* Material = nullptr);
+	void BuildEndMarkings(UInstancedStaticMeshComponent& Lines, double End);
+	void BuildNets(UInstancedStaticMeshComponent& Fixtures, UInstancedStaticMeshComponent& GoalMesh,
+		UInstancedStaticMeshComponent& BackstopMesh, double End);
+	void AddNetCollision(const FVector& Centre, const FVector& Size, FName Tag);
 
 	UPROPERTY()
 	TObjectPtr<UStaticMesh> Cube;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMesh> Cylinder;
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> BaseMaterial;

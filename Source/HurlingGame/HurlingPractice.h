@@ -6,9 +6,14 @@ namespace HurlingPractice
 {
 	inline constexpr double GoalLine = 7250.0;
 	inline constexpr double Touchline = 4250.0;
-	inline constexpr double PostOffset = 325.0;
+	inline constexpr double GoalHalfWidth = 325.0;
 	inline constexpr double PostHalfThickness = 7.0;
+	inline constexpr double PostOffset = GoalHalfWidth + PostHalfThickness;
 	inline constexpr double CrossbarHeight = 250.0;
+	inline constexpr double CrossbarThickness = 14.0;
+	inline constexpr double TwentyMetreLine = 2000.0;
+	inline constexpr double PenaltyArcRadius = 1300.0;
+	inline constexpr double KeeperLine = GoalLine - 95.0;
 	inline constexpr double BallRadius = 9.0;
 	inline constexpr double CapsuleHalfHeight = 91.0;
 	inline constexpr double BroadcastPitch = -43.0;
@@ -24,13 +29,16 @@ namespace HurlingPractice
 	inline const FVector PassGates[] = {{StartX + 650, -1050, 0}, {StartX + 650, 1050, 0}};
 	inline const FName GroundTag(TEXT("PracticeGround"));
 	inline const FName PostTag(TEXT("AshfieldPosts"));
+	inline const FName GoalNetTag(TEXT("GoalNet"));
+	inline const FName BackstopTag(TEXT("BallStopNet"));
 
 	enum class EResult : uint8
 	{
-		Unresolved, Goal, Point, Wide, Short, OutOfBounds, Reset, Blocked
+		Unresolved, Goal, Point, Wide, Short, OutOfBounds, Reset, Blocked, Saved
 	};
 
 	enum class EContact : uint8 { None, Poke, Shoulder };
+	enum class EShotNet : uint8 { None, Goal, Backstop };
 
 	struct FContest
 	{
@@ -44,6 +52,7 @@ namespace HurlingPractice
 	struct FShot
 	{
 		EResult Result = EResult::Unresolved;
+		EShotNet Net = EShotNet::None;
 		int32 Number = 0;
 		double SpeedMetresPerSecond = 0.0;
 		double RangeMetres = 0.0;
@@ -62,6 +71,13 @@ namespace HurlingPractice
 	inline FTransform StartTransform()
 	{
 		return FTransform(FVector(StartX, 0.0, CapsuleHalfHeight + 2.0));
+	}
+
+	inline FVector PenaltyArcPoint(double End, double Fraction)
+	{
+		const double Angle = Fraction * UE_PI;
+		return FVector(End * (GoalLine - TwentyMetreLine - PenaltyArcRadius * FMath::Sin(Angle)),
+			PenaltyArcRadius * FMath::Cos(Angle), 0);
 	}
 
 	inline int32 FindPassGate(const FVector& Origin, const FVector& Direction)
@@ -93,7 +109,7 @@ namespace HurlingPractice
 			return Direction;
 		}
 		const double Side = FMath::Clamp(FVector::CrossProduct(ToCentre, Direction).Z * 2.0, -1.0, 1.0);
-		return (FVector(GoalLine, Side * PostOffset * 0.65, 0) - Origin).GetSafeNormal2D();
+		return (FVector(GoalLine, Side * GoalHalfWidth * 0.65, 0) - Origin).GetSafeNormal2D();
 	}
 
 	inline EResult CrossedPosts(const FVector& Previous, const FVector& Current)
@@ -105,16 +121,15 @@ namespace HurlingPractice
 
 		const double Alpha = (GoalLine - Previous.X) / (Current.X - Previous.X);
 		const FVector Crossing = FMath::Lerp(Previous, Current, Alpha);
-		const double Clearance = BallRadius + PostHalfThickness;
-		if (FMath::Abs(Crossing.Y) >= PostOffset - Clearance)
+		if (FMath::Abs(Crossing.Y) >= GoalHalfWidth - BallRadius)
 		{
 			return EResult::Wide;
 		}
-		if (Crossing.Z > CrossbarHeight + Clearance)
+		if (Crossing.Z > CrossbarHeight + CrossbarThickness + BallRadius)
 		{
 			return EResult::Point;
 		}
-		return Crossing.Z >= BallRadius && Crossing.Z < CrossbarHeight - Clearance
+		return Crossing.Z >= BallRadius && Crossing.Z < CrossbarHeight - BallRadius
 			? EResult::Goal : EResult::Wide;
 	}
 }

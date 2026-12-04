@@ -28,8 +28,10 @@ public:
 	void Pass(const FVector& Velocity, AHurlingPlayer* Receiver = nullptr, bool bCountPracticeGate = true);
 	void Strike(const FVector& Velocity, float Power);
 	void KnockLoose(const FVector& Position, const FVector& Velocity);
+	void ParryShot(const FVector& Position, const FVector& Velocity);
 	void ClearHistory();
 	bool CanCollect(const AHurlingPlayer& Player) const;
+	FVector GetFlightVelocity() const;
 
 	ESliotarState GetState() const { return State; }
 	bool IsInPossession() const { return Carrier.IsValid(); }
@@ -44,6 +46,7 @@ private:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 	void Launch(ESliotarState NextState, const FVector& Velocity);
+	bool ResolveFlight(const FVector& Current);
 	void TrackCrossing(const FVector& Current);
 
 	UFUNCTION()
@@ -74,6 +77,7 @@ private:
 	TWeakObjectPtr<AHurlingPlayer> PassReceiver;
 	TWeakObjectPtr<AHurlingPlayer> Dispossessed;
 	bool bPracticeGatePass = false;
+	bool bNetContactPending = false;
 	HurlingPractice::FShot LastShot;
 	HurlingPractice::FPass LastPass;
 	FVector ShotOrigin = FVector::ZeroVector;

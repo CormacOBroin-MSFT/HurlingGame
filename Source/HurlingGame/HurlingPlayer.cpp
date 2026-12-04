@@ -28,6 +28,7 @@ namespace
 	constexpr float StrikeDuration = 0.58f;
 	constexpr float ContestContactTime = .12f;
 	constexpr float ContestDuration = .56f;
+	constexpr float SavePoseDuration = .38f;
 	constexpr double BladeReach = 76.0;
 	const FVector BaseCameraOffset(620, -100, -65);
 
@@ -150,7 +151,8 @@ void AHurlingPlayer::TintPlayer()
 		UE_LOG(LogHurlingGame, Error, TEXT("The Ashfield player kit material could not be loaded."));
 		return;
 	}
-	auto* Jersey = HurlingVisuals::Tint(BaseMaterial, this, IsHome() ? FColor(33, 99, 123) : FColor(154, 43, 35));
+	const FColor JerseyTint = IsKeeper() ? FColor(78, 47, 150) : IsHome() ? FColor(33, 99, 123) : FColor(154, 43, 35);
+	auto* Jersey = HurlingVisuals::Tint(BaseMaterial, this, JerseyTint);
 	auto* Navy = HurlingVisuals::Tint(BaseMaterial, this, FColor(25, 34, 49));
 	auto* Skin = HurlingVisuals::Tint(BaseMaterial, this, FColor(189, 130, 107));
 	auto* Gold = HurlingVisuals::Tint(BaseMaterial, this, IsHome() ? FColor(242, 170, 39) : FColor(236, 220, 184));
@@ -209,7 +211,7 @@ void AHurlingPlayer::TintPlayer()
 		Side.UpperArm->SetMaterialByName(TEXT("Jersey"), Jersey);
 		Side.UpperArm->SetMaterialByName(TEXT("JerseyTrim"), Gold);
 		Side.Forearm->SetMaterial(0, Skin);
-		Side.Hand->SetMaterial(0, Skin);
+		Side.Hand->SetMaterial(0, IsKeeper() ? Linen : Skin);
 		Side.Thigh->SetMaterial(0, Skin);
 		Side.Shin->SetMaterialByName(TEXT("Sock"), Linen);
 		Side.Shin->SetMaterialByName(TEXT("Jersey"), Jersey);
@@ -369,6 +371,13 @@ void AHurlingPlayer::ReceiveContact(const FVector& VelocityDelta, float Recovery
 	}
 }
 
+void AHurlingPlayer::ReactToSave(const FVector& ContactPoint)
+{
+	const FVector Local = GetActorQuat().UnrotateVector(ContactPoint - GetActorLocation());
+	SaveSide = FMath::Clamp(Local.Y / 60.0, -1.0, 1.0);
+	SaveTime = SavePoseDuration;
+}
+
 bool AHurlingPlayer::StartContact(HurlingPractice::EContact Action)
 {
 	if (!PracticeMode || !PracticeMode->IsContactDrill() || Contact != HurlingPractice::EContact::None
@@ -522,7 +531,7 @@ bool AHurlingPlayer::ResetAt(const FTransform& Start)
 	LoseSliotar();
 	Contact = HurlingPractice::EContact::None;
 	bContactPending = bGuarding = false;
-	RecoveryTime = 0.f;
+	RecoveryTime = SaveTime = 0.f;
 	GaitBlend = SprintBlend = 0.f;
 	GaitDirection = FVector::ForwardVector;
 	PracticeCue.Reset();
@@ -547,6 +556,7 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 		PracticeCue.Reset();
 	}
 	RecoveryTime = FMath::Max(0.f, RecoveryTime - DeltaSeconds);
+	SaveTime = FMath::Max(0.f, SaveTime - DeltaSeconds);
 	if (Contact != HurlingPractice::EContact::None)
 	{
 		ContactAge += DeltaSeconds;
@@ -580,7 +590,7 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 			PlayBall();
 		}
 	}
-	else
+	else if (!IsKeeper())
 	{
 		TryCollect(90.0, 0.0);
 	}
@@ -625,10 +635,12 @@ void AHurlingPlayer::UpdatePose(float DeltaSeconds)
 	const bool bBrace = IsGuarding();
 	const double ContestBlend = Contact != HurlingPractice::EContact::None
 		? Ease(ContactAge, ContestContactTime) * (1.0 - Ease(ContactAge - ContestContactTime, .28)) : 0.0;
+	const double SaveReach = Ease(SaveTime, SavePoseDuration);
 	const double Bob = GaitBlend * FMath::Abs(FMath::Sin(StepAngle)) * FMath::Lerp(1.7, 4.5, RunBlend);
 	const FVector Hips(0, 0, 96 + Bob - (bBrace ? 9 : 0));
 	const FVector Chest = Hips + FVector(0, 0, 40) + GaitDirection * (4 * RunBlend + 11 * SprintBlend)
-		+ FVector(18 * ContestBlend - 12 * FMath::Clamp(RecoveryTime / .25f, 0.f, 1.f), 0, -6 * ContestBlend);
+		+ FVector(18 * ContestBlend - 12 * FMath::Clamp(RecoveryTime / .25f, 0.f, 1.f), 0, -6 * ContestBlend)
+		+ FVector(10, SaveSide * 24, -10) * SaveReach;
 	Torso->SetRelativeLocation((Hips + Chest) * 0.5);
 	Torso->SetRelativeRotation(FQuat::FindBetweenNormals(FVector::UpVector, (Chest - Hips).GetSafeNormal()));
 	Torso->SetRelativeScale3D(FVector(0.30, 0.44, 0.52));
@@ -708,6 +720,11 @@ void AHurlingPlayer::UpdatePose(float DeltaSeconds)
 		{
 			LeftHand = FVector(43, -30, 138);
 		}
+	}
+	if (SaveReach > 0.0)
+	{
+		RightHand = FMath::Lerp(RightHand, FVector(46, SaveSide * 46 + 18, 123), SaveReach);
+		HurleyDirection = FMath::Lerp(HurleyDirection, FVector(.58, SaveSide, .47), SaveReach);
 	}
 
 	for (int32 Index = 0; Index < 2; ++Index)

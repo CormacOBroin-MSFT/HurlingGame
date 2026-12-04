@@ -22,6 +22,31 @@ namespace
 	{
 		Batch.AddInstance(FTransform(FQuat::Identity, Centre, Size / 100.0));
 	}
+
+	void Span(UInstancedStaticMeshComponent& Batch, const FVector& Start, const FVector& End,
+		double Width, double Height)
+	{
+		const FVector Delta = End - Start;
+		Batch.AddInstance(FTransform(Delta.Rotation(), (Start + End) * 0.5,
+			FVector(Delta.Size() + Width, Width, Height) / 100.0));
+	}
+
+	void MeshPanel(UInstancedStaticMeshComponent& Batch, const FVector& Origin, const FVector& Across,
+		const FVector& Up, double Spacing, double Cord)
+	{
+		const int32 Columns = FMath::CeilToInt(Across.Size() / Spacing);
+		const int32 Rows = FMath::CeilToInt(Up.Size() / Spacing);
+		for (int32 Column = 0; Column <= Columns; ++Column)
+		{
+			const FVector Start = Origin + Across * (static_cast<double>(Column) / Columns);
+			Span(Batch, Start, Start + Up, Cord, Cord);
+		}
+		for (int32 Row = 0; Row <= Rows; ++Row)
+		{
+			const FVector Start = Origin + Up * (static_cast<double>(Row) / Rows);
+			Span(Batch, Start, Start + Across, Cord, Cord);
+		}
+	}
 }
 
 AHurlingPitch::AHurlingPitch()
@@ -67,7 +92,9 @@ AHurlingPitch::AHurlingPitch()
 	Ambient->SetRealTimeCaptureEnabled(true);
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Shape(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> RoundShape(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	Cube = Shape.Object;
+	Cylinder = RoundShape.Object;
 	BaseMaterial = HurlingVisuals::FindTintMaterial();
 	TurfMaterial = HurlingVisuals::Find<UMaterialInterface>(TEXT("Materials"), TEXT("M_Turf"));
 	CrowdMaterial = HurlingVisuals::Find<UMaterialInterface>(TEXT("Materials"), TEXT("M_Kit"));
@@ -105,14 +132,98 @@ void AHurlingPitch::ShowPassGates(bool bShow)
 	}
 }
 
+void AHurlingPitch::BuildEndMarkings(UInstancedStaticMeshComponent& Lines, double End)
+{
+	using namespace HurlingPractice;
+	constexpr double PaintZ = .8;
+	constexpr double PaintWidth = 10.0;
+	for (const FVector2D& BoxSize : {FVector2D(450, 700), FVector2D(1300, 950)})
+	{
+		const double Front = End * (GoalLine - BoxSize.X);
+		for (double Edge : {-BoxSize.Y, BoxSize.Y})
+		{
+			Span(Lines, FVector(End * GoalLine, Edge, PaintZ), FVector(Front, Edge, PaintZ), PaintWidth, 1);
+		}
+		if (BoxSize.X < 1300) // The 13 m line already closes the large rectangle.
+		{
+			Span(Lines, FVector(Front, -BoxSize.Y, PaintZ), FVector(Front, BoxSize.Y, PaintZ), PaintWidth, 1);
+		}
+	}
+
+	constexpr int32 Segments = 64;
+	FVector Previous = PenaltyArcPoint(End, 0) + FVector(0, 0, PaintZ);
+	for (int32 Segment = 1; Segment <= Segments; ++Segment)
+	{
+		const FVector Current = PenaltyArcPoint(End, static_cast<double>(Segment) / Segments) + FVector(0, 0, PaintZ);
+		Span(Lines, Previous, Current, PaintWidth, 1);
+		Previous = Current;
+	}
+}
+
+void AHurlingPitch::AddNetCollision(const FVector& Centre, const FVector& Size, FName Tag)
+{
+	auto* Panel = NewObject<UBoxComponent>(this);
+	AddInstanceComponent(Panel);
+	Panel->SetupAttachment(RootComponent);
+	Panel->SetMobility(EComponentMobility::Static);
+	Panel->SetRelativeLocation(Centre);
+	Panel->SetBoxExtent(Size * .5);
+	Panel->SetCollisionObjectType(ECC_WorldStatic);
+	Panel->SetCollisionResponseToAllChannels(ECR_Ignore);
+	Panel->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+	Panel->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	Panel->SetCanEverAffectNavigation(false);
+	Panel->ComponentTags.Add(Tag);
+	Panel->RegisterComponent();
+}
+
+void AHurlingPitch::BuildNets(UInstancedStaticMeshComponent& Fixtures, UInstancedStaticMeshComponent& GoalMesh,
+	UInstancedStaticMeshComponent& BackstopMesh, double End)
+{
+	using namespace HurlingPractice;
+	constexpr double GoalDepth = 200;
+	constexpr double MeshSpacing = 18;
+	constexpr double Cord = 1.25;
+	const double Front = End * (GoalLine + PostHalfThickness * 2);
+	const double Back = Front + End * GoalDepth;
+	const double RoofZ = CrossbarHeight + CrossbarThickness * .5;
+	const double Width = 2 * PostOffset;
+	const FVector Depth(End * GoalDepth, 0, 0);
+	const FVector Across(0, Width, 0);
+	const FVector Up(0, 0, RoofZ);
+	MeshPanel(GoalMesh, FVector(Back, -PostOffset, 0), Across, Up, MeshSpacing, Cord);
+	MeshPanel(GoalMesh, FVector(Front, -PostOffset, RoofZ), Across, Depth, MeshSpacing, Cord);
+	AddNetCollision(FVector(Back, 0, RoofZ * .5), FVector(4, Width, RoofZ), GoalNetTag);
+	AddNetCollision(FVector((Front + Back) * .5, 0, RoofZ), FVector(GoalDepth, Width, 4), GoalNetTag);
+	for (double Edge : {-PostOffset, PostOffset})
+	{
+		MeshPanel(GoalMesh, FVector(Front, Edge, 0), Depth, Up, MeshSpacing, Cord);
+		AddNetCollision(FVector((Front + Back) * .5, Edge, RoofZ * .5), FVector(GoalDepth, 4, RoofZ), GoalNetTag);
+		Span(Fixtures, FVector(Front, Edge, RoofZ), FVector(Back, Edge, RoofZ), 5, 5);
+		Span(Fixtures, FVector(Back, Edge, 0), FVector(Back, Edge, RoofZ), 5, 5);
+	}
+
+	constexpr double StopHalfWidth = 1230;
+	constexpr double StopHeight = 905;
+	const double StopX = End * (GoalLine + 625);
+	MeshPanel(BackstopMesh, FVector(StopX, -StopHalfWidth, 0), FVector(0, StopHalfWidth * 2, 0),
+		FVector(0, 0, StopHeight), 39, 1.7);
+	AddNetCollision(FVector(StopX, 0, StopHeight * .5), FVector(4, StopHalfWidth * 2, StopHeight), BackstopTag);
+	for (double Edge : {-StopHalfWidth, StopHalfWidth})
+	{
+		Box(Fixtures, FVector(StopX, Edge, StopHeight * .5), FVector(13, 13, StopHeight));
+	}
+	Span(Fixtures, FVector(StopX, -StopHalfWidth, StopHeight), FVector(StopX, StopHalfWidth, StopHeight), 3, 3);
+}
+
 void AHurlingPitch::BeginPlay()
 {
 	Super::BeginPlay();
 	using namespace HurlingPractice;
 
-	if (!Cube || !BaseMaterial)
+	if (!Cube || !Cylinder || !BaseMaterial)
 	{
-		UE_LOG(LogHurlingGame, Error, TEXT("Cannot build Ashfield stadium: the engine cube or material is missing."));
+		UE_LOG(LogHurlingGame, Error, TEXT("Cannot build Ashfield stadium: the engine shapes or material are missing."));
 		return;
 	}
 
@@ -160,8 +271,15 @@ void AHurlingPitch::BeginPlay()
 		}
 	}
 
-	auto& Posts = MakeBatch(TEXT("GoalPosts"), FColor(245, 241, 231), true);
+	auto& Posts = MakeBatch(TEXT("GoalPosts"), FColor(245, 241, 231), true, Cylinder);
 	Posts.ComponentTags.Add(PostTag);
+	auto& Bars = MakeBatch(TEXT("Crossbars"), FColor(245, 241, 231), true);
+	Bars.ComponentTags.Add(PostTag);
+	auto& Fixtures = MakeBatch(TEXT("NetSupports"), FColor(192, 205, 194));
+	auto& GoalMesh = MakeBatch(TEXT("WhiteGoalNet"), FColor(233, 237, 223));
+	auto& BackstopMesh = MakeBatch(TEXT("BallStopNetting"), FColor(120, 139, 120));
+	GoalMesh.SetCastShadow(false);
+	BackstopMesh.SetCastShadow(false);
 	auto& Wall = MakeBatch(TEXT("RetainingWalls"), FColor(33, 54, 60), true);
 	auto& Fascia = MakeBatch(TEXT("GoldTrim"), FColor(247, 179, 68));
 	auto& Concrete = MakeBatch(TEXT("Terraces"), FColor(124, 142, 143));
@@ -208,17 +326,21 @@ void AHurlingPitch::BeginPlay()
 	for (double Side : {-1.0, 1.0})
 	{
 		Box(Lines, FVector(0, Side * Touchline, 0.8), FVector(2 * GoalLine + 10, 10, 1));
-		for (double Offset : {0.0, 1300.0, 2000.0, 4500.0, 6500.0})
+		for (double Offset : {0.0, 1300.0, TwentyMetreLine, 4500.0, 6500.0})
 		{
 			AcrossPitch(Side * (GoalLine - Offset));
 		}
+		BuildEndMarkings(Lines, Side);
 
+		const double PostX = Side * (GoalLine + PostHalfThickness);
 		for (double PostSide : {-1.0, 1.0})
 		{
-			Box(Posts, FVector(Side * GoalLine, PostSide * PostOffset, PostHeight * 0.5),
+			Box(Posts, FVector(PostX, PostSide * PostOffset, PostHeight * 0.5),
 				FVector(Thickness, Thickness, PostHeight));
 		}
-		Box(Posts, FVector(Side * GoalLine, 0, CrossbarHeight), FVector(Thickness, 2 * PostOffset, Thickness));
+		Box(Bars, FVector(PostX, 0, CrossbarHeight + CrossbarThickness * .5),
+			FVector(Thickness, 2 * PostOffset, CrossbarThickness));
+		BuildNets(Fixtures, GoalMesh, BackstopMesh, Side);
 
 		Box(Wall, FVector(0, Side * StandFrontY, 62), FVector(2 * StandFrontX, 32, 124));
 		Box(Wall, FVector(Side * StandFrontX, 0, 62), FVector(32, 2 * StandFrontY + 32, 124));
