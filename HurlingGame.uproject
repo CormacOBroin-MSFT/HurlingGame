@@ -1,0 +1,13 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "5.7",
+	"Category": "Games",
+	"Description": "A third-person hurling practice prototype.",
+	"Modules": [
+		{
+			"Name": "HurlingGame",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	]
+}
