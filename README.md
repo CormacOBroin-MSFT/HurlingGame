@@ -14,7 +14,7 @@ With Unreal Editor closed, run from the repository root in PowerShell:
 
 Open `HurlingGame.uproject` in Unreal Editor after building. To regenerate VS Code project files, use **Tools > Refresh Visual Studio Code Project** in the editor.
 
-## Playtest: Ashfield Pass & Finish
+## Playtest: Ashfield 2-on-1
 
 Press **Play** in Unreal Editor. The editor map is empty by design: C++ assembles the field, stands, posts, player and sliotar as play starts. The meshes, turf, and sounds under `Content\Ashfield` are tracked with the project. Blender is not required to play.
 
@@ -27,16 +27,22 @@ A light push on the left stick walks; pushing it farther builds to a run. Squeez
 | Move and aim | WASD | Left stick |
 | Sprint | Shift | RT (pressure-sensitive) |
 | Solo on the run | Space | RB |
-| Pass | J | A |
+| Pass to the marked runner | J | A |
 | Shoot | K (tap, or hold and release) | B (tap, or hold and release) |
-| Scoop from slightly farther away | E | X |
-| Reset to the mark | R | View |
+| Poke tackle / scoop a loose sliotar | E | X |
+| Shoulder / nudge | F | Y |
+| Hold to guard, jockey or shield | Q | LB |
+| Switch hurlers when off the ball | Tab | L3 (left stick click) |
+| Restart on attack | R | View |
+| Restart on defence | C | D-pad Up |
+| Toggle 2-on-1 / solo practice | M | Menu |
 
-1. Aim up or down toward a blue gate and pass. The highlighted gate is the one the pass will be assisted toward. A first bounce inside the ring counts; a pass into space is unassisted. Run onto the loose sliotar to collect it, or reset.
-2. From the mark, tap shoot for a low strike. Reset and hold then release to send a faster, higher ball. Between the posts, below the bar is a goal and above is a point. The shot panel records the first-bounce distance; resets preserve your session's results.
-3. Walk slowly with a shallow stick tilt, then sprint, solo, and cut across the pitch. Check whether slow adjustments are precise and sprint cuts have weight without feeling delayed. You keep possession through the solo and can pass or shoot without waiting for a timing window.
+1. Aim toward the blue runner until **LINK** appears, then pass. The ball leads the runner, and control switches on the catch. Shoot on the move or pass back. The rival can tackle the carrier and get a hurley to a low ball.
+2. Restart on defence to give the rival the sliotar. Close down and poke it loose, or hold guard in the lane when **CLEARANCE COMING** appears. A block deflects the ball; chase it down before the rival.
+3. Use shoulder while closing side-on at pace to knock the ball loose or make space as the carrier. At low speed or head-on it's a nudge: it moves the opponent but doesn't win the ball by itself.
+4. Toggle **Solo practice** to return to the blue pass gates and an unopposed shot from the mark. A tap produces a low shot, while a longer hold gives a faster, higher ball. The shot panel records the first bounce. Restarting a rep keeps its counters; toggling drills starts a fresh set.
 
-This is the single-player practice slice, not a match. Teams, AI, official rules and multiplayer are outside this milestone.
+This is a single-player drill with two computer-controlled hurlers. Contact is tuned for the prototype, not an officiating model. Full teams, match rules and multiplayer are out of scope.
 
 ## Presentation assets
 

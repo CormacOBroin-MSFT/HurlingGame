@@ -2,14 +2,18 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "HurlingPractice.h"
 #include "HurlingPlayer.generated.h"
 
+class AHurlingPracticeMode;
 class AHurlingSliotar;
 class UMaterialInterface;
 class USoundBase;
 class USpringArmComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
+
+enum class EHurlerRole : uint8 { Captain, Support, Visitor };
 
 UCLASS()
 class AHurlingPlayer final : public ACharacter
@@ -18,7 +22,20 @@ class AHurlingPlayer final : public ACharacter
 
 public:
 	AHurlingPlayer();
-	void ApplyDriveInput(const FVector2D& RawStick, float RawSprint);
+	void ApplyDriveInput(const FVector2D& RawStick, float RawSprint, bool bGuard, float DeltaSeconds);
+	void GuideTo(const FVector& Destination, float Pace, bool bGuard, float DeltaSeconds);
+	void SetDrillRole(EHurlerRole InRole) { DrillRole = InRole; }
+	bool IsHome() const { return DrillRole != EHurlerRole::Visitor; }
+	bool ResetAt(const FTransform& Start);
+	void ShowCue(const TCHAR* Text);
+	void ReceiveContact(const FVector& VelocityDelta, float Recovery);
+	bool StartContact(HurlingPractice::EContact Action);
+	void ClearToward(const FVector& Destination);
+	void LoseSliotar();
+	bool HasSliotar() const;
+	bool IsGuarding() const;
+	FVector CarryPosition() const;
+	const FVector& GetDriveDirection() const { return DriveDirection; }
 	const AHurlingSliotar* GetSliotar() const { return Sliotar; }
 	const FString& GetPracticeCue() const { return PracticeCue; }
 	int32 GetPassTarget() const;
@@ -26,7 +43,7 @@ public:
 	float GetShotPower() const;
 
 private:
-	enum class ESwing : uint8 { None, Pass, Shot };
+	enum class ESwing : uint8 { None, Pass, Shot, Clearance };
 
 	struct FLimbMeshes
 	{
@@ -42,15 +59,13 @@ private:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
 
-	void StartSprint();
-	void EndSprint();
 	void Solo();
 	void Pass();
 	void BeginShot();
 	void EndShot();
 	void Scoop();
-	void ResetPractice();
-	void ShowCue(const TCHAR* Text);
+	void Shoulder();
+	void Move(const FVector& Direction, float Strength, float SpeedLimit, bool bGuard, float DeltaSeconds);
 	bool CanSwing() const;
 	bool TryCollect(double Reach, double Height);
 	void PlayBall();
@@ -59,8 +74,10 @@ private:
 	UStaticMeshComponent* MakeMesh(FName Name, UStaticMesh* Shape);
 	void TintPlayer();
 	void UpdatePose(float DeltaSeconds);
-	FVector CarryPosition() const;
 	double SoloArc() const;
+
+	UPROPERTY()
+	TObjectPtr<AHurlingPracticeMode> PracticeMode;
 
 	UPROPERTY()
 	TObjectPtr<AHurlingSliotar> Sliotar;
@@ -92,6 +109,7 @@ private:
 	FVector CarryLocal = FVector::ZeroVector;
 	FVector DriveDirection = FVector::ForwardVector;
 	FVector SwingDirection = FVector::ForwardVector;
+	FVector ContactMomentum = FVector::ZeroVector;
 	FVector GaitDirection = FVector::ForwardVector;
 	FVector ContactWrist = FVector::ZeroVector;
 	FVector ContactDirection = FVector::ForwardVector;
@@ -102,8 +120,13 @@ private:
 	float StrikeAge = 1.0f;
 	ESwing QueuedSwing = ESwing::None;
 	ESwing Swing = ESwing::None;
+	EHurlerRole DrillRole = EHurlerRole::Captain;
+	HurlingPractice::EContact Contact = HurlingPractice::EContact::None;
+	float ContactAge = 0.f;
+	float RecoveryTime = 0.f;
+	bool bGuarding = false;
+	bool bContactPending = false;
 	bool bReleasePending = false;
-	bool bKeyboardSprint = false;
 	TOptional<double> ShotStartedAt;
 	float ShotPower = 0.f;
 	FString PracticeCue;

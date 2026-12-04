@@ -5,6 +5,7 @@
 #include "HurlingPractice.h"
 #include "HurlingSliotar.generated.h"
 
+class AHurlingPlayer;
 class UMaterialInterface;
 class USoundBase;
 class UStaticMeshComponent;
@@ -22,13 +23,19 @@ class AHurlingSliotar final : public AActor
 public:
 	AHurlingSliotar();
 
-	void CarryAt(const FVector& Position);
-	void MoveWithPlayer(const FVector& Position, bool bSolo);
-	void Pass(const FVector& Velocity);
+	void GiveTo(AHurlingPlayer& Player);
+	void MoveWithCarrier(const AHurlingPlayer& Player, bool bSolo);
+	void Pass(const FVector& Velocity, AHurlingPlayer* Receiver = nullptr, bool bCountPracticeGate = true);
 	void Strike(const FVector& Velocity, float Power);
+	void KnockLoose(const FVector& Position, const FVector& Velocity);
+	void ClearHistory();
+	bool CanCollect(const AHurlingPlayer& Player) const;
 
 	ESliotarState GetState() const { return State; }
-	bool IsInPossession() const { return State == ESliotarState::Carried || State == ESliotarState::Solo; }
+	bool IsInPossession() const { return Carrier.IsValid(); }
+	AHurlingPlayer* GetCarrier() const;
+	AHurlingPlayer* GetLauncher() const;
+	AHurlingPlayer* GetReceiver() const;
 	const HurlingPractice::FShot& GetLastShot() const { return LastShot; }
 	const HurlingPractice::FPass& GetLastPass() const { return LastPass; }
 	double GetBestRange() const { return BestRange; }
@@ -61,11 +68,17 @@ private:
 	UPROPERTY()
 	TObjectPtr<USoundBase> ScoreSound;
 
-	ESliotarState State = ESliotarState::Carried;
+	ESliotarState State = ESliotarState::Loose;
+	TWeakObjectPtr<AHurlingPlayer> Carrier;
+	TWeakObjectPtr<AHurlingPlayer> Launcher;
+	TWeakObjectPtr<AHurlingPlayer> PassReceiver;
+	TWeakObjectPtr<AHurlingPlayer> Dispossessed;
+	bool bPracticeGatePass = false;
 	HurlingPractice::FShot LastShot;
 	HurlingPractice::FPass LastPass;
 	FVector ShotOrigin = FVector::ZeroVector;
 	FVector PreviousBallLocation = FVector::ZeroVector;
 	double BestRange = 0.0;
 	double LastImpactAudio = -1.0;
+	double SpilledAt = -1.0;
 };

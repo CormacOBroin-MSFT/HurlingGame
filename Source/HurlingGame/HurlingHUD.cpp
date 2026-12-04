@@ -2,8 +2,10 @@
 
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
+#include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "HurlingPlayer.h"
+#include "HurlingPracticeMode.h"
 #include "HurlingSliotar.h"
 
 namespace
@@ -13,6 +15,7 @@ namespace
 	const FLinearColor Quiet(0.65f, 0.76f, 0.76f);
 	const FLinearColor Mint(0.34f, 0.94f, 0.65f);
 	const FLinearColor Gold(1.0f, 0.76f, 0.30f);
+	const FLinearColor Rival(1.0f, 0.43f, 0.31f);
 
 	const TCHAR* ShotResult(HurlingPractice::EResult Result)
 	{
@@ -25,6 +28,7 @@ namespace
 		case EResult::Short: return TEXT("SHORT OF POSTS");
 		case EResult::OutOfBounds: return TEXT("OUT OF BOUNDS");
 		case EResult::Reset: return TEXT("SHOT RESET");
+		case EResult::Blocked: return TEXT("BLOCKED");
 		default: return TEXT("IN FLIGHT");
 		}
 	}
@@ -59,16 +63,27 @@ void AHurlingHUD::DrawHUD()
 			&& Screen.X > 12 && Screen.X < Width - 12 && Screen.Y > 12 && Screen.Y < Height - 12;
 	};
 
+	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
+	const bool bContest = Mode && Mode->IsContactDrill();
 	Panel(Margin, Margin, 331, 102, Mint);
-	Text(TEXT("ASHFIELD  /  BROADCAST DRILL"), Gold, Margin + 16 * S, Margin + 11 * S);
-	Text(TEXT("PASS & FINISH"), White, Margin + 16 * S, Margin + 33 * S, true);
+	Text(bContest ? TEXT("ASHFIELD  /  CONTACT DRILL") : TEXT("ASHFIELD  /  BROADCAST DRILL"),
+		Gold, Margin + 16 * S, Margin + 11 * S);
+	Text(bContest ? TEXT("2-ON-1  /  WIN & FINISH") : TEXT("PASS & FINISH"), White, Margin + 16 * S, Margin + 33 * S, true);
 
-	constexpr float ControlsWidth = 596.f;
+	constexpr float ControlsWidth = 655.f;
 	constexpr float StatusWidth = 374.f;
-	const float ControlsY = Height - Margin - 67 * S;
-	Panel(Margin, ControlsY, ControlsWidth, 67, Mint);
-	Text(TEXT("WASD / Stick  Move     SHIFT / RT  Sprint     SPACE / RB  Solo"), White, Margin + 16 * S, ControlsY + 10 * S);
-	Text(TEXT("J / A  Pass     K / B  Shoot     E / X  Scoop     R / View  Reset"), Quiet, Margin + 16 * S, ControlsY + 38 * S);
+	const float ControlsHeight = bContest ? 100.f : 80.f;
+	const float ControlsY = Height - Margin - ControlsHeight * S;
+	Panel(Margin, ControlsY, ControlsWidth, ControlsHeight, Mint);
+	Text(TEXT("WASD / Stick  Move    SHIFT / RT  Sprint    SPACE / RB  Solo"), White, Margin + 16 * S, ControlsY + 10 * S);
+	Text(bContest ? TEXT("J / A  Pass    K / B  Shoot    E / X  Tackle or scoop    F / Y  Shoulder")
+		: TEXT("J / A  Pass    K / B  Shoot    E / X  Scoop    R / View  Reset"), Quiet, Margin + 16 * S, ControlsY + 32 * S);
+	Text(bContest ? TEXT("Q / LB  Guard    TAB / L3  Switch    C / D-pad Up  Defend")
+		: TEXT("M / Menu  2-on-1 contact drill"), Quiet, Margin + 16 * S, ControlsY + 54 * S);
+	if (bContest)
+	{
+		Text(TEXT("R / View  Attack reset    M / Menu  Solo practice"), Quiet, Margin + 16 * S, ControlsY + 76 * S);
+	}
 
 	const AHurlingSliotar* Ball = Player->GetSliotar();
 	if (!Ball)
@@ -78,18 +93,27 @@ void AHurlingHUD::DrawHUD()
 	}
 
 	const ESliotarState State = Ball->GetState();
-	const auto& Pass = Ball->GetLastPass();
-	FString PassStatus = TEXT("Land a pass in either blue gate.");
-	if (Pass.Attempts > 0)
+	if (bContest)
 	{
-		PassStatus = FString::Printf(TEXT("Passes on target: %d / %d"), Pass.OnTarget, Pass.Attempts);
-		if (Pass.bLanded)
-		{
-			PassStatus += Pass.LandedGate == INDEX_NONE ? TEXT("   /   missed")
-				: FString::Printf(TEXT("   /   gate %c"), TEXT('A') + Pass.LandedGate);
-		}
+		const auto& Stats = Mode->GetContest();
+		Text(FString::Printf(TEXT("LINKS %d    TACKLES %d    BLOCKS %d"), Stats.Links, Stats.Tackles, Stats.Blocks),
+			Quiet, Margin + 16 * S, Margin + 73 * S);
 	}
-	Text(PassStatus, Quiet, Margin + 16 * S, Margin + 73 * S);
+	else
+	{
+		const auto& Pass = Ball->GetLastPass();
+		FString PassStatus = TEXT("Land a pass in either blue gate.");
+		if (Pass.Attempts > 0)
+		{
+			PassStatus = FString::Printf(TEXT("Passes on target: %d / %d"), Pass.OnTarget, Pass.Attempts);
+			if (Pass.bLanded)
+			{
+				PassStatus += Pass.LandedGate == INDEX_NONE ? TEXT("   /   missed")
+					: FString::Printf(TEXT("   /   gate %c"), TEXT('A') + Pass.LandedGate);
+			}
+		}
+		Text(PassStatus, Quiet, Margin + 16 * S, Margin + 73 * S);
+	}
 
 	const auto& Shot = Ball->GetLastShot();
 	const float ShotX = Width - Margin - 253 * S;
@@ -114,9 +138,11 @@ void AHurlingHUD::DrawHUD()
 	}
 
 	const float StatusX = Width - Margin - StatusWidth * S;
-	const float StatusY = StatusX > 2 * Margin + ControlsWidth * S ? ControlsY : ControlsY - 79 * S;
+	const float StatusY = StatusX > 2 * Margin + ControlsWidth * S ? Height - Margin - 67 * S : ControlsY - 79 * S;
 	const bool bCharging = Player->IsChargingShot();
-	Panel(StatusX, StatusY, StatusWidth, 67, bCharging ? Gold : Mint);
+	const AHurlingPlayer* Carrier = Ball->GetCarrier();
+	const bool bEnemyHasBall = Carrier && !Carrier->IsHome();
+	Panel(StatusX, StatusY, StatusWidth, 67, bCharging ? Gold : bEnemyHasBall ? Rival : Mint);
 	const FString& Cue = Player->GetPracticeCue();
 	if (bCharging)
 	{
@@ -134,13 +160,36 @@ void AHurlingHUD::DrawHUD()
 		switch (State)
 		{
 		case ESliotarState::Solo: Status = TEXT("SOLO"); Hint = TEXT("Keep moving, pass, or shoot."); break;
-		case ESliotarState::Pass: Status = TEXT("PASS IN FLIGHT"); Hint = TEXT("Land the first bounce inside the gate."); break;
+		case ESliotarState::Pass:
+			if (bContest && Ball->GetLauncher() && !Ball->GetLauncher()->IsHome())
+			{
+				Status = TEXT("RIVAL CLEARANCE");
+				Hint = TEXT("Hold Q / LB in the flight path to block.");
+			}
+			else
+			{
+				Status = TEXT("PASS IN FLIGHT");
+				Hint = bContest ? TEXT("Stay with your runner.") : TEXT("Land the first bounce inside the gate.");
+			}
+			break;
 		case ESliotarState::Shot: Status = TEXT("SLIOTAR IN FLIGHT"); Hint = TEXT("First bounce sets your range."); break;
 		case ESliotarState::Loose: Status = TEXT("LOOSE SLIOTAR"); Hint = TEXT("Run onto the ball, or reset with R / View."); break;
 		default: break;
 		}
-		Text(Status, Mint, StatusX + 14 * S, StatusY + 10 * S);
-		Text(Cue.IsEmpty() ? FString(Hint) : Cue, White, StatusX + 14 * S, StatusY + 37 * S);
+		const bool bWindup = bEnemyHasBall && Mode && Mode->IsClearanceComing();
+		if (bEnemyHasBall)
+		{
+			Status = bWindup ? TEXT("CLEARANCE COMING") : TEXT("RIVAL IN POSSESSION");
+			Hint = bWindup ? TEXT("Get in the lane and hold Q / LB.") : TEXT("Close down, then tackle or shoulder.");
+		}
+		else if (Player->IsGuarding())
+		{
+			Status = Player->HasSliotar() ? TEXT("SHIELDING") : TEXT("GUARDING");
+			Hint = TEXT("Release guard to move at full pace.");
+		}
+		const FLinearColor StatusColor = bEnemyHasBall ? Rival : Mint;
+		Text(Status, StatusColor, StatusX + 14 * S, StatusY + 10 * S);
+		Text(Cue.IsEmpty() || bWindup ? FString(Hint) : Cue, White, StatusX + 14 * S, StatusY + 37 * S);
 	}
 
 	FVector2D Screen;
@@ -156,15 +205,35 @@ void AHurlingHUD::DrawHUD()
 		DrawLine(Screen.X, Screen.Y, Screen.X + 5 * S, Screen.Y - 4 * S, Gold, 2 * S);
 	}
 
-	const int32 PassTarget = Player->GetPassTarget();
-	for (int32 Gate = 0; Gate < UE_ARRAY_COUNT(HurlingPractice::PassGates); ++Gate)
+	if (bContest)
 	{
-		if (Project(HurlingPractice::PassGates[Gate], Screen))
+		const AHurlingPlayer* Runner = Mode->GetTeammate(*Player);
+		const AHurlingPlayer* Target = Player->HasSliotar() ? Mode->FindReceiver(*Player, Player->GetDriveDirection()) : Ball->GetReceiver();
+		const AHurlingPlayer* Others[] = {Runner, Mode->GetVisitor()};
+		for (const AHurlingPlayer* Other : Others)
 		{
-			const bool bSelected = Gate == PassTarget;
-			DrawRect(bSelected ? Gold : Ink, Screen.X - 11 * S, Screen.Y - 11 * S, 22 * S, 22 * S);
-			Text(FString::Printf(TEXT("%c"), TEXT('A') + Gate), bSelected ? Ink.CopyWithNewOpacity(1.f) : White,
-				Screen.X - 5 * S, Screen.Y - 9 * S);
+			if (Other && Project(Other->GetActorLocation() + FVector(0, 0, 118), Screen))
+			{
+				const bool bTarget = Other == Target;
+				const FLinearColor Accent = Other->IsHome() ? bTarget ? Gold : Mint : Rival;
+				DrawRect(Ink, Screen.X - 27 * S, Screen.Y - 10 * S, 54 * S, 17 * S);
+				Text(Other->IsHome() ? bTarget ? TEXT("LINK") : TEXT("ALLY") : TEXT("RIVAL"),
+					Accent, Screen.X - 20 * S, Screen.Y - 10 * S);
+			}
+		}
+	}
+	else
+	{
+		const int32 PassTarget = Player->GetPassTarget();
+		for (int32 Gate = 0; Gate < UE_ARRAY_COUNT(HurlingPractice::PassGates); ++Gate)
+		{
+			if (Project(HurlingPractice::PassGates[Gate], Screen))
+			{
+				const bool bSelected = Gate == PassTarget;
+				DrawRect(bSelected ? Gold : Ink, Screen.X - 11 * S, Screen.Y - 11 * S, 22 * S, 22 * S);
+				Text(FString::Printf(TEXT("%c"), TEXT('A') + Gate), bSelected ? Ink.CopyWithNewOpacity(1.f) : White,
+					Screen.X - 5 * S, Screen.Y - 9 * S);
+			}
 		}
 	}
 }

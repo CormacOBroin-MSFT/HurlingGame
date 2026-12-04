@@ -27,7 +27,18 @@ namespace HurlingPractice
 
 	enum class EResult : uint8
 	{
-		Unresolved, Goal, Point, Wide, Short, OutOfBounds, Reset
+		Unresolved, Goal, Point, Wide, Short, OutOfBounds, Reset, Blocked
+	};
+
+	enum class EContact : uint8 { None, Poke, Shoulder };
+
+	struct FContest
+	{
+		int32 Links = 0;
+		int32 Tackles = 0;
+		int32 Blocks = 0;
+		int32 Nudges = 0;
+		int32 Shoulders = 0;
 	};
 
 	struct FShot

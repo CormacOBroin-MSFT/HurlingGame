@@ -4,6 +4,8 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "HurlingGame.h"
+#include "HurlingPlayer.h"
+#include "HurlingPracticeMode.h"
 #include "HurlingVisuals.h"
 #include "Kismet/GameplayStatics.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
@@ -54,7 +56,7 @@ void AHurlingSliotar::BeginPlay()
 	Mesh->OnComponentHit.AddDynamic(this, &AHurlingSliotar::OnBallHit);
 }
 
-void AHurlingSliotar::CarryAt(const FVector& Position)
+void AHurlingSliotar::GiveTo(AHurlingPlayer& Player)
 {
 	if (!IsInPossession())
 	{
@@ -64,14 +66,24 @@ void AHurlingSliotar::CarryAt(const FVector& Position)
 		}
 		Mesh->SetSimulatePhysics(false);
 		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		State = ESliotarState::Carried;
 	}
-	MoveWithPlayer(Position, false);
+	else if (Carrier.Get() != &Player)
+	{
+		Carrier->LoseSliotar();
+	}
+	Carrier = &Player;
+	Launcher.Reset();
+	PassReceiver.Reset();
+	Dispossessed.Reset();
+	bPracticeGatePass = false;
+	SpilledAt = -1.0;
+	MoveWithCarrier(Player, false);
 }
 
-void AHurlingSliotar::MoveWithPlayer(const FVector& Position, bool bSolo)
+void AHurlingSliotar::MoveWithCarrier(const AHurlingPlayer& Player, bool bSolo)
 {
-	check(IsInPossession());
+	check(Carrier.Get() == &Player);
+	const FVector Position = Player.CarryPosition();
 	if (bSolo && State == ESliotarState::Carried && HurleySound)
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, HurleySound, Position, .32f, 1.26f);
@@ -82,6 +94,8 @@ void AHurlingSliotar::MoveWithPlayer(const FVector& Position, bool bSolo)
 
 void AHurlingSliotar::Launch(ESliotarState NextState, const FVector& Velocity)
 {
+	Carrier.Reset();
+	PreviousBallLocation = GetActorLocation();
 	State = NextState;
 	Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	Mesh->SetSimulatePhysics(true);
@@ -90,11 +104,17 @@ void AHurlingSliotar::Launch(ESliotarState NextState, const FVector& Velocity)
 	Mesh->WakeAllRigidBodies();
 }
 
-void AHurlingSliotar::Pass(const FVector& Velocity)
+void AHurlingSliotar::Pass(const FVector& Velocity, AHurlingPlayer* Receiver, bool bCountPracticeGate)
 {
-	++LastPass.Attempts;
-	LastPass.bLanded = false;
-	LastPass.LandedGate = INDEX_NONE;
+	Launcher = Carrier;
+	PassReceiver = Receiver;
+	bPracticeGatePass = bCountPracticeGate;
+	if (bPracticeGatePass)
+	{
+		++LastPass.Attempts;
+		LastPass.bLanded = false;
+		LastPass.LandedGate = INDEX_NONE;
+	}
 	if (HurleySound)
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, HurleySound, GetActorLocation(), .64f, 1.03f);
@@ -104,6 +124,8 @@ void AHurlingSliotar::Pass(const FVector& Velocity)
 
 void AHurlingSliotar::Strike(const FVector& Velocity, float Power)
 {
+	Launcher = Carrier;
+	PassReceiver.Reset();
 	ShotOrigin = PreviousBallLocation = GetActorLocation();
 	const int32 Number = LastShot.Number + 1;
 	LastShot = {};
@@ -116,6 +138,44 @@ void AHurlingSliotar::Strike(const FVector& Velocity, float Power)
 	}
 	Launch(ESliotarState::Shot, Velocity);
 }
+
+void AHurlingSliotar::KnockLoose(const FVector& Position, const FVector& Velocity)
+{
+	Dispossessed = Carrier;
+	if (AHurlingPlayer* PreviousCarrier = Carrier.Get())
+	{
+		PreviousCarrier->LoseSliotar();
+	}
+	SpilledAt = GetWorld()->GetTimeSeconds();
+	PassReceiver.Reset();
+	if (State == ESliotarState::Shot && LastShot.Result == HurlingPractice::EResult::Unresolved)
+	{
+		LastShot.Result = HurlingPractice::EResult::Blocked;
+	}
+	if (HurleySound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, HurleySound, Position, .45f, 1.18f);
+	}
+	SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
+	Launch(ESliotarState::Loose, Velocity);
+}
+
+bool AHurlingSliotar::CanCollect(const AHurlingPlayer& Player) const
+{
+	const double Delay = Dispossessed.Get() == &Player ? .46 : .13;
+	return State == ESliotarState::Loose && GetWorld()->GetTimeSeconds() - SpilledAt >= Delay;
+}
+
+void AHurlingSliotar::ClearHistory()
+{
+	LastShot = {};
+	LastPass = {};
+	BestRange = 0.0;
+}
+
+AHurlingPlayer* AHurlingSliotar::GetCarrier() const { return Carrier.Get(); }
+AHurlingPlayer* AHurlingSliotar::GetLauncher() const { return Launcher.Get(); }
+AHurlingPlayer* AHurlingSliotar::GetReceiver() const { return PassReceiver.Get(); }
 
 void AHurlingSliotar::TrackCrossing(const FVector& Current)
 {
@@ -133,18 +193,30 @@ void AHurlingSliotar::TrackCrossing(const FVector& Current)
 void AHurlingSliotar::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (State == ESliotarState::Shot)
+	const FVector Current = GetActorLocation();
+	if (State == ESliotarState::Pass || State == ESliotarState::Shot)
 	{
-		const FVector Current = GetActorLocation();
-		TrackCrossing(Current);
-		if (Current.Z < -150.0 && LastShot.Result == HurlingPractice::EResult::Unresolved)
+		if (auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>())
 		{
-			LastShot.Result = HurlingPractice::EResult::OutOfBounds;
+			if (Mode->ContestFlight(PreviousBallLocation, Current))
+			{
+				return;
+			}
 		}
-	}
-	if ((State == ESliotarState::Shot || State == ESliotarState::Pass) && GetActorLocation().Z < -150.0)
-	{
-		State = ESliotarState::Loose;
+		if (State == ESliotarState::Shot)
+		{
+			TrackCrossing(Current);
+		}
+		PreviousBallLocation = Current;
+		if (Current.Z < -150.0)
+		{
+			if (State == ESliotarState::Shot && LastShot.Result == HurlingPractice::EResult::Unresolved)
+			{
+				LastShot.Result = HurlingPractice::EResult::OutOfBounds;
+			}
+			PassReceiver.Reset();
+			State = ESliotarState::Loose;
+		}
 	}
 }
 
@@ -185,16 +257,20 @@ void AHurlingSliotar::OnBallHit(UPrimitiveComponent*, AActor*, UPrimitiveCompone
 	}
 	else if (State == ESliotarState::Pass)
 	{
-		LastPass.bLanded = true;
-		for (int32 Gate = 0; Gate < UE_ARRAY_COUNT(PassGates); ++Gate)
+		if (bPracticeGatePass)
 		{
-			if (FVector::DistSquared2D(Hit.ImpactPoint, PassGates[Gate]) <= FMath::Square(GateRadius))
+			LastPass.bLanded = true;
+			for (int32 Gate = 0; Gate < UE_ARRAY_COUNT(PassGates); ++Gate)
 			{
-				LastPass.LandedGate = Gate;
-				++LastPass.OnTarget;
-				break;
+				if (FVector::DistSquared2D(Hit.ImpactPoint, PassGates[Gate]) <= FMath::Square(GateRadius))
+				{
+					LastPass.LandedGate = Gate;
+					++LastPass.OnTarget;
+					break;
+				}
 			}
 		}
+		PassReceiver.Reset();
 		State = ESliotarState::Loose;
 	}
 }

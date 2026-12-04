@@ -16,6 +16,7 @@ class AHurlingPitch final : public AActor
 
 public:
 	AHurlingPitch();
+	void ShowPassGates(bool bShow);
 
 private:
 	virtual void BeginPlay() override;
@@ -39,4 +40,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UAudioComponent> CrowdAudio;
+
+	UPROPERTY()
+	TObjectPtr<UInstancedStaticMeshComponent> PassGateMarkers;
+
+	bool bShowPassGates = true;
 };

@@ -26,6 +26,8 @@ namespace
 	constexpr float ContactTime = 0.17f;
 	constexpr float FollowThroughTime = 0.33f;
 	constexpr float StrikeDuration = 0.58f;
+	constexpr float ContestContactTime = .12f;
+	constexpr float ContestDuration = .56f;
 	constexpr double BladeReach = 76.0;
 	const FVector BaseCameraOffset(620, -100, -65);
 
@@ -64,8 +66,10 @@ AHurlingPlayer::AHurlingPlayer()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	GetCapsuleComponent()->InitCapsuleSize(28.f, static_cast<float>(HurlingPractice::CapsuleHalfHeight));
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
 	bUseControllerRotationYaw = false;
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	Movement->bRunPhysicsWithNoController = true;
 	Movement->bOrientRotationToMovement = true;
 	Movement->RotationRate = FRotator(0, 660, 0);
 	Movement->MaxWalkSpeed = RunSpeed;
@@ -146,10 +150,10 @@ void AHurlingPlayer::TintPlayer()
 		UE_LOG(LogHurlingGame, Error, TEXT("The Ashfield player kit material could not be loaded."));
 		return;
 	}
-	auto* Jersey = HurlingVisuals::Tint(BaseMaterial, this, FColor(33, 99, 123));
+	auto* Jersey = HurlingVisuals::Tint(BaseMaterial, this, IsHome() ? FColor(33, 99, 123) : FColor(154, 43, 35));
 	auto* Navy = HurlingVisuals::Tint(BaseMaterial, this, FColor(25, 34, 49));
 	auto* Skin = HurlingVisuals::Tint(BaseMaterial, this, FColor(189, 130, 107));
-	auto* Gold = HurlingVisuals::Tint(BaseMaterial, this, FColor(242, 170, 39));
+	auto* Gold = HurlingVisuals::Tint(BaseMaterial, this, IsHome() ? FColor(242, 170, 39) : FColor(236, 220, 184));
 	auto* Ash = HurlingVisuals::Tint(BaseMaterial, this, FColor(192, 149, 93));
 	auto* Linen = HurlingVisuals::Tint(BaseMaterial, this, FColor(227, 233, 223));
 	auto* Iris = HurlingVisuals::Tint(BaseMaterial, this, FColor(76, 58, 48));
@@ -159,7 +163,7 @@ void AHurlingPlayer::TintPlayer()
 	Steel->SetScalarParameterValue(TEXT("Roughness"), .44f);
 
 	UMaterialInterface* Face = Skin;
-	if (FPackageName::DoesPackageExist(TEXT("/Game/Ashfield/LocalLikeness/M_LocalFace")))
+	if (DrillRole == EHurlerRole::Captain && FPackageName::DoesPackageExist(TEXT("/Game/Ashfield/LocalLikeness/M_LocalFace")))
 	{
 		if (UMaterialInterface* Local = LoadObject<UMaterialInterface>(nullptr,
 			TEXT("/Game/Ashfield/LocalLikeness/M_LocalFace.M_LocalFace")))
@@ -218,9 +222,10 @@ void AHurlingPlayer::BeginPlay()
 {
 	Super::BeginPlay();
 	TintPlayer();
-	if (const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>())
+	PracticeMode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
+	if (PracticeMode)
 	{
-		Sliotar = Mode->GetSliotar();
+		Sliotar = PracticeMode->GetSliotar();
 	}
 	if (!Sliotar)
 	{
@@ -229,7 +234,6 @@ void AHurlingPlayer::BeginPlay()
 		return;
 	}
 	UpdatePose(0.f);
-	Sliotar->CarryAt(CarryPosition());
 }
 
 void AHurlingPlayer::SetupPlayerInputComponent(UInputComponent* Input)
@@ -237,17 +241,15 @@ void AHurlingPlayer::SetupPlayerInputComponent(UInputComponent* Input)
 	Super::SetupPlayerInputComponent(Input);
 	Input->BindAxis(TEXT("MoveUp"));
 	Input->BindAxis(TEXT("MoveRight"));
-	Input->BindAction(TEXT("Sprint"), IE_Pressed, this, &AHurlingPlayer::StartSprint);
-	Input->BindAction(TEXT("Sprint"), IE_Released, this, &AHurlingPlayer::EndSprint);
 	Input->BindAction(TEXT("Solo"), IE_Pressed, this, &AHurlingPlayer::Solo);
 	Input->BindAction(TEXT("Pass"), IE_Pressed, this, &AHurlingPlayer::Pass);
 	Input->BindAction(TEXT("Shoot"), IE_Pressed, this, &AHurlingPlayer::BeginShot);
 	Input->BindAction(TEXT("Shoot"), IE_Released, this, &AHurlingPlayer::EndShot);
 	Input->BindAction(TEXT("Scoop"), IE_Pressed, this, &AHurlingPlayer::Scoop);
-	Input->BindAction(TEXT("ResetPractice"), IE_Pressed, this, &AHurlingPlayer::ResetPractice);
+	Input->BindAction(TEXT("Shoulder"), IE_Pressed, this, &AHurlingPlayer::Shoulder);
 }
 
-void AHurlingPlayer::ApplyDriveInput(const FVector2D& RawStick, float RawSprint)
+void AHurlingPlayer::ApplyDriveInput(const FVector2D& RawStick, float RawSprint, bool bGuard, float DeltaSeconds)
 {
 	if (IsMoveInputIgnored())
 	{
@@ -256,25 +258,48 @@ void AHurlingPlayer::ApplyDriveInput(const FVector2D& RawStick, float RawSprint)
 
 	const FVector2D Keyboard(GetInputAxisValue(TEXT("MoveRight")), GetInputAxisValue(TEXT("MoveUp")));
 	const FVector2D Input = Keyboard.IsNearlyZero() ? ShapeStick(RawStick) : Keyboard.GetSafeNormal();
-	const float Sprint = bKeyboardSprint ? 1.f : FMath::Clamp((RawSprint - 0.09f) / 0.87f, 0.f, 1.f);
+	const float Sprint = FMath::Clamp((RawSprint - 0.09f) / 0.87f, 0.f, 1.f);
+	const FVector Direction = HurlingPractice::ScreenRight * Input.X + HurlingPractice::ScreenUp * Input.Y;
+	Move(Direction, static_cast<float>(Input.Size()), FMath::Lerp(RunSpeed, SprintSpeed, Sprint),
+		bGuard && PracticeMode && PracticeMode->IsContactDrill(), DeltaSeconds);
+}
+
+void AHurlingPlayer::GuideTo(const FVector& Destination, float Pace, bool bGuard, float DeltaSeconds)
+{
+	const FVector Direction = Planar(Destination - GetActorLocation());
+	const float Strength = static_cast<float>(FMath::Clamp((Direction.Size() - 24.0) / 130.0, 0.0, 1.0));
+	Move(Direction, Strength, RunSpeed * Pace, bGuard, DeltaSeconds);
+}
+
+void AHurlingPlayer::Move(const FVector& Direction, float Strength, float SpeedLimit, bool bGuard, float DeltaSeconds)
+{
+	bGuarding = bGuard;
+	const bool bBrace = IsGuarding();
 	const float Speed = static_cast<float>(GetVelocity().Size2D());
 	const float Momentum = FMath::Clamp((Speed - 120.f) / (SprintSpeed - 120.f), 0.f, 1.f);
 
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
-	Movement->MaxWalkSpeed = FMath::Lerp(RunSpeed, SprintSpeed, Sprint);
+	Movement->MaxWalkSpeed = bBrace ? FMath::Min(325.f, SpeedLimit) : SpeedLimit;
 	Movement->GroundFriction = FMath::Lerp(6.f, 3.1f, Momentum);
 	Movement->RotationRate.Yaw = FMath::Lerp(660.0, 310.0, Momentum);
-
-	const double Strength = Input.Size();
-	if (Strength >= 0.01)
+	Movement->bOrientRotationToMovement = !bBrace || HasSliotar();
+	if (!Movement->bOrientRotationToMovement && Sliotar)
 	{
-		DriveDirection = (HurlingPractice::ScreenRight * Input.X + HurlingPractice::ScreenUp * Input.Y) / Strength;
-		AddMovementInput(DriveDirection, static_cast<float>(Strength));
+		const FVector Threat = Planar(Sliotar->GetActorLocation() - GetActorLocation());
+		if (!Threat.IsNearlyZero(15.0))
+		{
+			FRotator Facing = GetActorRotation();
+			Facing.Yaw = FMath::FixedTurn(Facing.Yaw, Threat.Rotation().Yaw, 620.0 * DeltaSeconds);
+			SetActorRotation(Facing);
+		}
+	}
+
+	if (Strength >= .01f)
+	{
+		DriveDirection = Direction.GetSafeNormal2D();
+		AddMovementInput(DriveDirection, Strength * (RecoveryTime > 0.f ? .34f : 1.f));
 	}
 }
-
-void AHurlingPlayer::StartSprint() { bKeyboardSprint = true; }
-void AHurlingPlayer::EndSprint() { bKeyboardSprint = false; }
 
 void AHurlingPlayer::ShowCue(const TCHAR* Text)
 {
@@ -296,13 +321,66 @@ double AHurlingPlayer::SoloArc() const
 
 bool AHurlingPlayer::CanSwing() const
 {
-	return Sliotar && Sliotar->IsInPossession() && StrikeAge >= StrikeDuration && QueuedSwing == ESwing::None;
+	return HasSliotar() && StrikeAge >= StrikeDuration && QueuedSwing == ESwing::None
+		&& Contact == HurlingPractice::EContact::None && RecoveryTime <= 0.f;
+}
+
+bool AHurlingPlayer::HasSliotar() const
+{
+	return Sliotar && Sliotar->GetCarrier() == this;
+}
+
+bool AHurlingPlayer::IsGuarding() const
+{
+	return bGuarding && RecoveryTime <= 0.f && Contact == HurlingPractice::EContact::None
+		&& StrikeAge >= StrikeDuration && !IsChargingShot();
 }
 
 int32 AHurlingPlayer::GetPassTarget() const
 {
 	return CanSwing() && !IsChargingShot()
 		? HurlingPractice::FindPassGate(Sliotar->GetActorLocation(), DriveDirection) : INDEX_NONE;
+}
+
+void AHurlingPlayer::ClearToward(const FVector& Destination)
+{
+	if (CanSwing())
+	{
+		DriveDirection = (Destination - GetActorLocation()).GetSafeNormal2D();
+		QueuedSwing = ESwing::Clearance;
+	}
+}
+
+void AHurlingPlayer::LoseSliotar()
+{
+	ShotStartedAt.Reset();
+	QueuedSwing = Swing = ESwing::None;
+	bReleasePending = false;
+	StrikeAge = SoloAnimationAge = 1.f;
+}
+
+void AHurlingPlayer::ReceiveContact(const FVector& VelocityDelta, float Recovery)
+{
+	RecoveryTime = FMath::Max(RecoveryTime, Recovery);
+	GetCharacterMovement()->AddImpulse(VelocityDelta, true);
+	if (FootstepSound && VelocityDelta.SizeSquared2D() > FMath::Square(200.0))
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, FootstepSound, GetActorLocation(), .64f, .72f);
+	}
+}
+
+bool AHurlingPlayer::StartContact(HurlingPractice::EContact Action)
+{
+	if (!PracticeMode || !PracticeMode->IsContactDrill() || Contact != HurlingPractice::EContact::None
+		|| RecoveryTime > 0.f || StrikeAge < StrikeDuration || IsChargingShot() || QueuedSwing != ESwing::None)
+	{
+		return false;
+	}
+	Contact = Action;
+	ContactAge = 0.f;
+	ContactMomentum = Planar(GetVelocity());
+	bContactPending = true;
+	return true;
 }
 
 float AHurlingPlayer::GetShotPower() const
@@ -317,7 +395,7 @@ void AHurlingPlayer::Solo()
 	if (CanSwing() && !IsChargingShot() && Sliotar->GetState() == ESliotarState::Carried)
 	{
 		SoloAnimationAge = 0.f;
-		Sliotar->MoveWithPlayer(CarryPosition(), true);
+		Sliotar->MoveWithCarrier(*this, true);
 		PracticeCue.Reset();
 	}
 }
@@ -357,16 +435,27 @@ void AHurlingPlayer::PlayBall()
 	const FVector Origin = Sliotar->GetActorLocation();
 	if (Swing == ESwing::Pass)
 	{
-		const int32 Gate = FindPassGate(Origin, SwingDirection);
-		FVector Velocity = SwingDirection * 1390.0 + FVector(0, 0, 140);
-		if (Gate != INDEX_NONE)
+		if (PracticeMode && PracticeMode->IsContactDrill())
 		{
-			const FVector Delta = PassGates[Gate] - Origin;
-			const double FlightTime = FMath::Clamp(Delta.Size2D() / 1700.0, 0.35, 1.45);
-			Velocity = Delta / FlightTime;
-			Velocity.Z += BallRadius / FlightTime - 0.5 * GetWorld()->GetGravityZ() * FlightTime;
+			PracticeMode->LinkPass(*this, SwingDirection);
 		}
-		Sliotar->Pass(Velocity);
+		else
+		{
+			const int32 Gate = FindPassGate(Origin, SwingDirection);
+			FVector Velocity = SwingDirection * 1390.0 + FVector(0, 0, 140);
+			if (Gate != INDEX_NONE)
+			{
+				const FVector Delta = PassGates[Gate] - Origin;
+				const double FlightTime = FMath::Clamp(Delta.Size2D() / 1700.0, 0.35, 1.45);
+				Velocity = Delta / FlightTime;
+				Velocity.Z += BallRadius / FlightTime - 0.5 * GetWorld()->GetGravityZ() * FlightTime;
+			}
+			Sliotar->Pass(Velocity);
+		}
+	}
+	else if (Swing == ESwing::Clearance)
+	{
+		Sliotar->Pass(SwingDirection * 1630.0 + FVector(0, 0, 218), nullptr, false);
 	}
 	else
 	{
@@ -380,7 +469,7 @@ void AHurlingPlayer::PlayBall()
 
 bool AHurlingPlayer::TryCollect(double Reach, double Height)
 {
-	if (!Sliotar || Sliotar->GetState() != ESliotarState::Loose)
+	if (!Sliotar || !Sliotar->CanCollect(*this))
 	{
 		return false;
 	}
@@ -391,42 +480,54 @@ bool AHurlingPlayer::TryCollect(double Reach, double Height)
 	{
 		return false;
 	}
-	Sliotar->CarryAt(CarryPosition());
-	ShowCue(TEXT("Sliotar recovered."));
+	Sliotar->GiveTo(*this);
+	if (PracticeMode)
+	{
+		PracticeMode->OnCollection(*this);
+	}
 	return true;
 }
 
 void AHurlingPlayer::Scoop()
 {
-	if (Sliotar && Sliotar->GetState() == ESliotarState::Loose && !TryCollect(175.0, 55.0))
+	if (!Sliotar)
+	{
+		return;
+	}
+	if (const AHurlingPlayer* Carrier = Sliotar->GetCarrier(); Carrier && IsHome() != Carrier->IsHome())
+	{
+		StartContact(HurlingPractice::EContact::Poke);
+	}
+	else if (Sliotar->GetState() == ESliotarState::Loose && !TryCollect(175.0, 55.0))
 	{
 		ShowCue(TEXT("Get closer to scoop the sliotar."));
 	}
 }
 
-void AHurlingPlayer::ResetPractice()
+void AHurlingPlayer::Shoulder()
 {
-	if (!Sliotar)
-	{
-		return;
-	}
-	const FTransform Start = HurlingPractice::StartTransform();
+	StartContact(HurlingPractice::EContact::Shoulder);
+}
+
+bool AHurlingPlayer::ResetAt(const FTransform& Start)
+{
 	GetCharacterMovement()->StopMovementImmediately();
-	if (!TeleportTo(Start.GetLocation(), FRotator::ZeroRotator, false, true))
+	GetCharacterMovement()->ClearAccumulatedForces();
+	ConsumeMovementInputVector();
+	if (!TeleportTo(Start.GetLocation(), Start.Rotator(), false, true))
 	{
-		UE_LOG(LogHurlingGame, Warning, TEXT("Unable to move the player back to the practice mark."));
-		ShowCue(TEXT("Reset failed. Restart the practice session."));
-		return;
+		return false;
 	}
-	DriveDirection = HurlingPractice::ScreenRight;
-	ShotStartedAt.Reset();
-	QueuedSwing = Swing = ESwing::None;
-	bReleasePending = false;
-	StrikeAge = SoloAnimationAge = 1.f;
+	DriveDirection = Start.GetRotation().GetForwardVector();
+	LoseSliotar();
+	Contact = HurlingPractice::EContact::None;
+	bContactPending = bGuarding = false;
+	RecoveryTime = 0.f;
 	GaitBlend = SprintBlend = 0.f;
+	GaitDirection = FVector::ForwardVector;
+	PracticeCue.Reset();
 	UpdatePose(0.f);
-	Sliotar->CarryAt(CarryPosition());
-	ShowCue(TEXT("Back on the mark."));
+	return true;
 }
 
 void AHurlingPlayer::Tick(float DeltaSeconds)
@@ -445,6 +546,23 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 		bReleasePending = true;
 		PracticeCue.Reset();
 	}
+	RecoveryTime = FMath::Max(0.f, RecoveryTime - DeltaSeconds);
+	if (Contact != HurlingPractice::EContact::None)
+	{
+		ContactAge += DeltaSeconds;
+		if (bContactPending && ContactAge >= ContestContactTime)
+		{
+			bContactPending = false;
+			if (RecoveryTime <= 0.f)
+			{
+				PracticeMode->ResolveContact(*this, Contact, ContactMomentum);
+			}
+		}
+		if (ContactAge >= ContestDuration)
+		{
+			Contact = HurlingPractice::EContact::None;
+		}
+	}
 	StrikeAge = FMath::Min(1.f, StrikeAge + DeltaSeconds * (Swing == ESwing::Pass ? 1.65f : 1.15f));
 	SoloAnimationAge = FMath::Min(1.f, SoloAnimationAge + DeltaSeconds);
 	UpdatePose(DeltaSeconds);
@@ -453,9 +571,9 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 	{
 		return;
 	}
-	if (Sliotar->IsInPossession())
+	if (HasSliotar())
 	{
-		Sliotar->MoveWithPlayer(CarryPosition(), SoloAnimationAge < HurlingPractice::SoloDuration);
+		Sliotar->MoveWithCarrier(*this, SoloAnimationAge < HurlingPractice::SoloDuration);
 		if (bReleasePending && StrikeAge >= ContactTime)
 		{
 			bReleasePending = false;
@@ -471,7 +589,7 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 void AHurlingPlayer::UpdateCamera()
 {
 	FVector Lead = BaseCameraOffset;
-	if (Sliotar && !Sliotar->IsInPossession())
+	if (Sliotar && !HasSliotar())
 	{
 		const FVector Offset = Planar(Sliotar->GetActorLocation() - GetActorLocation());
 		Lead += (Offset * 0.26).GetClampedToMaxSize(750.0);
@@ -504,9 +622,13 @@ void AHurlingPlayer::UpdatePose(float DeltaSeconds)
 	}
 	const double StepAngle = GaitPhase * UE_TWO_PI;
 
+	const bool bBrace = IsGuarding();
+	const double ContestBlend = Contact != HurlingPractice::EContact::None
+		? Ease(ContactAge, ContestContactTime) * (1.0 - Ease(ContactAge - ContestContactTime, .28)) : 0.0;
 	const double Bob = GaitBlend * FMath::Abs(FMath::Sin(StepAngle)) * FMath::Lerp(1.7, 4.5, RunBlend);
-	const FVector Hips(0, 0, 96 + Bob);
-	const FVector Chest = Hips + FVector(0, 0, 40) + GaitDirection * (4 * RunBlend + 11 * SprintBlend);
+	const FVector Hips(0, 0, 96 + Bob - (bBrace ? 9 : 0));
+	const FVector Chest = Hips + FVector(0, 0, 40) + GaitDirection * (4 * RunBlend + 11 * SprintBlend)
+		+ FVector(18 * ContestBlend - 12 * FMath::Clamp(RecoveryTime / .25f, 0.f, 1.f), 0, -6 * ContestBlend);
 	Torso->SetRelativeLocation((Hips + Chest) * 0.5);
 	Torso->SetRelativeRotation(FQuat::FindBetweenNormals(FVector::UpVector, (Chest - Hips).GetSafeNormal()));
 	Torso->SetRelativeScale3D(FVector(0.30, 0.44, 0.52));
@@ -521,7 +643,7 @@ void AHurlingPlayer::UpdatePose(float DeltaSeconds)
 	FaceGuard->SetRelativeScale3D(FVector(0.213, 0.211, 0.195));
 
 	FVector LeftHand = FVector(43, -9, 101 + Bob) + FVector(-19, -16, -9) * SoloArc();
-	if (Sliotar && !Sliotar->IsInPossession())
+	if (Sliotar && !HasSliotar())
 	{
 		LeftHand = FVector(22, -30, 97 + Bob) + GaitDirection * (17 * RunBlend * FMath::Sin(StepAngle));
 	}
@@ -571,6 +693,21 @@ void AHurlingPlayer::UpdatePose(float DeltaSeconds)
 			: 1.0 - Ease(SoloAnimationAge - 0.12, HurlingPractice::SoloDuration - 0.12);
 		RightHand = FMath::Lerp(RightHand, FVector(-12, 45, 95), Tap);
 		HurleyDirection = FMath::Lerp(HurleyDirection, FVector(0.89, -0.23, 0.42), Tap);
+	}
+	else if (ContestBlend > 0.0)
+	{
+		const bool bPoke = Contact == HurlingPractice::EContact::Poke;
+		RightHand = FMath::Lerp(RightHand, bPoke ? FVector(57, 15, 103) : FVector(24, 21, 120), ContestBlend);
+		HurleyDirection = FMath::Lerp(HurleyDirection, bPoke ? FVector(.96, -.2, .08) : FVector(.34, -.62, .68), ContestBlend);
+	}
+	else if (bBrace)
+	{
+		RightHand = FVector(29, 27, 119);
+		HurleyDirection = FVector(.21, -.91, .35);
+		if (!HasSliotar())
+		{
+			LeftHand = FVector(43, -30, 138);
+		}
 	}
 
 	for (int32 Index = 0; Index < 2; ++Index)

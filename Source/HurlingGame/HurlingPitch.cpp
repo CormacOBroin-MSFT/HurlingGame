@@ -96,6 +96,15 @@ UInstancedStaticMeshComponent& AHurlingPitch::MakeBatch(FName Name, FColor Colou
 	return *Batch;
 }
 
+void AHurlingPitch::ShowPassGates(bool bShow)
+{
+	bShowPassGates = bShow;
+	if (PassGateMarkers)
+	{
+		PassGateMarkers->SetVisibility(bShow);
+	}
+}
+
 void AHurlingPitch::BeginPlay()
 {
 	Super::BeginPlay();
@@ -136,6 +145,8 @@ void AHurlingPitch::BeginPlay()
 	Box(Mark, FVector(MarkX, 72, 0.9), FVector(110, 9, 1));
 
 	auto& Gates = MakeBatch(TEXT("PassGates"), FColor(85, 204, 235));
+	PassGateMarkers = &Gates;
+	Gates.SetVisibility(bShowPassGates);
 	Gates.SetCastShadow(false);
 	constexpr int32 RingSegments = 16;
 	for (const FVector& Gate : PassGates)
