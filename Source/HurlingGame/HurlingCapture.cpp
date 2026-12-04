@@ -146,15 +146,26 @@ void UHurlingCaptureSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	}
 	else if (Scenario == TEXT("contact"))
 	{
-		// Menu cycles to the two-on-one drill, which starts the player with the sliotar.
-		Add(.3, EKeys::Gamepad_Special_Right, IE_Pressed);
-		Add(.35, EKeys::Gamepad_Special_Right, IE_Released);
 		Add(1.6, Right, IE_Axis, 1.f);
 		Add(1.6, Trigger, IE_Axis, .8f);
 		Add(3.6, EKeys::Gamepad_FaceButton_Top, IE_Pressed);
 		Add(3.65, EKeys::Gamepad_FaceButton_Top, IE_Released);
 		Add(4.6, EKeys::Gamepad_FaceButton_Left, IE_Pressed);
 		Add(4.65, EKeys::Gamepad_FaceButton_Left, IE_Released);
+	}
+	else if (Scenario == TEXT("match"))
+	{
+		Add(1.4, Up, IE_Axis, -.85f);
+		Add(1.4, Right, IE_Axis, .54f);
+		Add(3.10, EKeys::Gamepad_FaceButton_Left, IE_Pressed);
+		Add(3.19, EKeys::Gamepad_FaceButton_Left, IE_Released);
+		Add(3.3, Up, IE_Axis, 0.f);
+		Add(3.3, Right, IE_Axis, .8f);
+		Add(3.62, EKeys::Gamepad_RightShoulder, IE_Pressed);
+		Add(3.71, EKeys::Gamepad_RightShoulder, IE_Released);
+		Add(4.41, EKeys::Gamepad_FaceButton_Bottom, IE_Pressed);
+		Add(4.50, EKeys::Gamepad_FaceButton_Bottom, IE_Released);
+		Add(4.60, Right, IE_Axis, 0.f);
 	}
 	Script.Sort([](const FStep& A, const FStep& B) { return A.At < B.At; });
 	Ticker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UHurlingCaptureSubsystem::Tick));
@@ -221,15 +232,17 @@ bool UHurlingCaptureSubsystem::PlaceReviewPlayer()
 	const bool bTouchline = Scenario == TEXT("touchline");
 	const bool bPoint = Scenario == TEXT("point");
 	const bool bSave = Scenario == TEXT("save");
-	if (!bPoint && !bTouchline && !bSave && Scenario != TEXT("goal"))
-	{
-		return true;
-	}
 	auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
 	auto* Controller = GetWorld()->GetFirstPlayerController<AHurlingPracticeController>();
 	if (!Mode || !Mode->GetSliotar() || !Controller)
 	{
 		return false;
+	}
+	if (!bPoint && !bTouchline && !bSave && Scenario != TEXT("goal"))
+	{
+		Mode->SetDrill(*Controller, Scenario == TEXT("match") ? EPracticeDrill::Match
+			: Scenario == TEXT("contact") ? EPracticeDrill::Contact : EPracticeDrill::FirstTouch);
+		return true;
 	}
 	Mode->SetDrill(*Controller, bTouchline || bSave ? EPracticeDrill::Contact : EPracticeDrill::Solo);
 	auto* Player = Cast<AHurlingPlayer>(Controller->GetPawn());

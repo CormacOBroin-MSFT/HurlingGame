@@ -338,7 +338,7 @@ void AHurlingPlayer::SetupPlayerInputComponent(UInputComponent* Input)
 
 void AHurlingPlayer::ApplyDriveInput(const FVector2D& RawStick, float RawSprint, bool bGuard, float DeltaSeconds)
 {
-	if (IsMoveInputIgnored() || (PracticeMode && PracticeMode->IsRepFinished()))
+	if (IsMoveInputIgnored() || (PracticeMode && PracticeMode->IsPlayStopped()))
 	{
 		return;
 	}
@@ -378,7 +378,8 @@ void AHurlingPlayer::Move(const FVector& Direction, float Strength, float SpeedL
 		FVector Threat = Planar(Sliotar->GetActorLocation() - GetActorLocation());
 		if (IsKeeper())
 		{
-			Threat.X = FMath::Min(Threat.X, -220.0);
+			const double Facing = PracticeMode && PracticeMode->IsMatch() ? AttackEnd() : -1.0;
+			Threat.X = Facing * FMath::Max(Threat.X * Facing, 220.0);
 		}
 		if (!Threat.IsNearlyZero(15.0))
 		{
@@ -462,7 +463,7 @@ void AHurlingPlayer::SnapBallToHand()
 	if (Sliotar && HasSliotar())
 	{
 		Sliotar->MoveWithCarrier(*this, SoloAnimationAge < HurlingPractice::SoloDuration);
-		if (bReleasePending && StrikeAge >= ContactTime)
+		if (bReleasePending && StrikeAge >= ContactTime && (!PracticeMode || !PracticeMode->IsPlayStopped()))
 		{
 			bReleasePending = false;
 			PlayBall();
@@ -473,12 +474,41 @@ void AHurlingPlayer::SnapBallToHand()
 bool AHurlingPlayer::CanSwing() const
 {
 	return HasSliotar() && StrikeAge >= StrikeDuration && QueuedSwing == ESwing::None
-		&& Contact == HurlingPractice::EContact::None && RecoveryTime <= 0.f && (!PracticeMode || !PracticeMode->IsRepFinished());
+		&& Contact == HurlingPractice::EContact::None && RecoveryTime <= 0.f && (!PracticeMode || !PracticeMode->IsPlayStopped());
 }
 
 bool AHurlingPlayer::HasSliotar() const
 {
 	return Sliotar && Sliotar->GetCarrier() == this;
+}
+
+double AHurlingPlayer::AttackEnd() const
+{
+	return PracticeMode ? PracticeMode->AttackEnd(IsHome()) : 1.0;
+}
+
+bool AHurlingPlayer::TryAIPass(const FVector& Direction)
+{
+	if (!CanSwing() || !PracticeMode->FindReceiver(*this, Direction))
+	{
+		return false;
+	}
+	QueuedSwing = ESwing::Pass;
+	QueuedShotAim = Direction;
+	return true;
+}
+
+bool AHurlingPlayer::TryAIShot(const FVector& Direction, float Power, bool bGoal)
+{
+	if (!CanSwing())
+	{
+		return false;
+	}
+	ShotPower = Power;
+	bGoalAttempt = bGoal;
+	QueuedSwing = ESwing::Shot;
+	QueuedShotAim = Direction;
+	return true;
 }
 
 bool AHurlingPlayer::IsGuarding() const
@@ -560,7 +590,7 @@ void AHurlingPlayer::GatherSliotar()
 
 bool AHurlingPlayer::StartContact(HurlingPractice::EContact Action)
 {
-	if (!PracticeMode || !PracticeMode->IsContactDrill() || PracticeMode->IsRepFinished() || Contact != HurlingPractice::EContact::None
+	if (!PracticeMode || !PracticeMode->IsContactDrill() || PracticeMode->IsPlayStopped() || Contact != HurlingPractice::EContact::None
 		|| RecoveryTime > 0.f || StrikeAge < StrikeDuration || IsChargingShot() || QueuedSwing != ESwing::None)
 	{
 		return false;
@@ -647,7 +677,7 @@ void AHurlingPlayer::QueueReceivedShot(float Power, bool bGoal, const FVector& A
 		bGoalAttempt = bGoal;
 		QueuedSwing = ESwing::Shot;
 		QueuedShotAim = Aim.IsNearlyZero()
-			? (FVector(HurlingPractice::GoalLine, 0, 0) - GetActorLocation()).GetSafeNormal2D() : Aim;
+			? (FVector(AttackEnd() * HurlingPractice::GoalLine, 0, 0) - GetActorLocation()).GetSafeNormal2D() : Aim;
 		ShowCue(TEXT("First-touch strike."));
 	}
 }
@@ -682,14 +712,17 @@ void AHurlingPlayer::PlayBall()
 	}
 	else
 	{
-		const FVector Direction = AimAtPosts(Origin, SwingDirection);
+		const double Attack = AttackEnd();
+		const FVector Direction = AimAtPosts(Origin, SwingDirection, Attack);
 		const double Speed = FMath::Lerp(2260.0, 3180.0, ShotPower);
-		const bool bTowardPosts = Origin.X < GoalLine && Direction.X > .65;
+		const double ToLine = GoalLine - Origin.X * Attack;
+		const double Toward = Direction.X * Attack;
+		const bool bTowardPosts = ToLine > 0 && Toward > .65;
 		double Loft = FMath::DegreesToRadians(bGoalAttempt ? 9.0 : 20.0);
 		if (!bGoalAttempt && bTowardPosts)
 		{
 			// A point attempt needs extra loft at close range, not more speed.
-			const double Distance = (GoalLine - Origin.X) / Direction.X;
+			const double Distance = ToLine / Toward;
 			Loft = FMath::Clamp(FMath::Atan2(CrossbarHeight + 100.0 - Origin.Z, Distance), Loft,
 				FMath::DegreesToRadians(65.0));
 		}
@@ -698,7 +731,7 @@ void AHurlingPlayer::PlayBall()
 		if (bGoalAttempt && bTowardPosts)
 		{
 			// Aim through the lower half of the mouth without turning a long goal attempt into a lob.
-			const double Travel = FMath::Max(.12, (GoalLine - Origin.X) / (Direction.X * ForwardSpeed));
+			const double Travel = FMath::Max(.12, ToLine / (Toward * ForwardSpeed));
 			Lift = FMath::Clamp((115.0 - Origin.Z) / Travel - .5 * GetWorld()->GetGravityZ() * Travel,
 				-.21 * ForwardSpeed, .25 * ForwardSpeed);
 		}
@@ -709,7 +742,8 @@ void AHurlingPlayer::PlayBall()
 
 bool AHurlingPlayer::TryCollect(double Reach, double Height)
 {
-	if (!Sliotar || !Sliotar->CanCollect(*this) || (PracticeMode && PracticeMode->IsRepFinished()))
+	if (!Sliotar || !Sliotar->CanCollect(*this)
+		|| (PracticeMode && (PracticeMode->IsPlayStopped() || !PracticeMode->CanCollectMatchBall(*this))))
 	{
 		return false;
 	}
@@ -830,12 +864,16 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 	HitAge = FMath::Min(10.f, HitAge + DeltaSeconds);
 	ReactionAge = FMath::Min(10.f, ReactionAge + DeltaSeconds);
 	UpdateAnimation(DeltaSeconds);
-	UpdateCamera(DeltaSeconds);
-	if (!Sliotar || (PracticeMode && PracticeMode->IsRepFinished()))
+	if (IsPlayerControlled() || !PracticeMode || !PracticeMode->IsMatch())
+	{
+		UpdateCamera(DeltaSeconds);
+	}
+	if (!Sliotar || (PracticeMode && PracticeMode->IsPlayStopped()))
 	{
 		return;
 	}
-	if (!HasSliotar() && (!IsKeeper() || HurlingPractice::IsKeeperPickupArea(Sliotar->GetActorLocation())))
+	const double OwnEnd = PracticeMode && PracticeMode->IsMatch() ? -AttackEnd() : 1.0;
+	if (!HasSliotar() && (!IsKeeper() || HurlingPractice::IsKeeperPickupArea(Sliotar->GetActorLocation(), OwnEnd)))
 	{
 		TryCollect(90.0, 0.0);
 	}
@@ -846,6 +884,10 @@ void AHurlingPlayer::UpdateCamera(float DeltaSeconds)
 	using namespace HurlingPractice;
 	const UHurlingLookSettings& Look = *GetDefault<UHurlingLookSettings>();
 	FVector Lead = Look.FocusOffset;
+	if (PracticeMode && PracticeMode->IsMatch())
+	{
+		Lead.X *= AttackEnd();
+	}
 	float Distance = Look.BroadcastDistance;
 	float Fov = Look.BroadcastFov;
 	double Yaw = BroadcastYaw;
@@ -861,7 +903,7 @@ void AHurlingPlayer::UpdateCamera(float DeltaSeconds)
 			.GetClampedToMaxSize(bLiveShot ? 6600.0 : 1650.0);
 		if (bLiveShot)
 		{
-			Lead.X -= 220.0;
+			Lead.X -= 220.0 * FMath::Sign(Ball.X - GetActorLocation().X);
 			Lead.Z += FMath::Clamp(Offset.Z * .66, 0.0, 900.0);
 			const double End = FMath::Sign(Ball.X);
 			const double NearGoal = FMath::SmoothStep(GoalLine - 2850.0, GoalLine - 550.0, FMath::Abs(Ball.X));
@@ -869,7 +911,7 @@ void AHurlingPlayer::UpdateCamera(float DeltaSeconds)
 			const float Separation = FMath::Clamp((Offset.Size2D() - 850.0) / 3000.0, 0.0, 1.0);
 			const float Widen = FMath::Max(Separation, static_cast<float>(.63 * NearGoal));
 			Distance += 850.f * Widen;
-			Fov += FMath::Max(0.f, 46.f - Fov) * Widen;
+			Fov += 7.f * Widen;
 			// A slight sideline pan looks across the mouth instead of lining the uprights up edge-on.
 			Yaw += 15.0 * NearGoal * End;
 			Lead.X = FMath::Lerp(Lead.X, End * (GoalLine - 240.0) - GetActorLocation().X, .60 * NearGoal);

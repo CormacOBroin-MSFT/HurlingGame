@@ -1,0 +1,256 @@
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "HurlingMatch.h"
+
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "HurlingPlayer.h"
+#include "HurlingPracticeController.h"
+#include "HurlingPracticeMode.h"
+#include "HurlingSliotar.h"
+#include "InputKeyEventArgs.h"
+#include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlingMatchBoundaryTest, "Hurling.Match.Boundaries",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FHurlingMatchBoundaryTest::RunTest(const FString&)
+{
+	using namespace HurlingPractice;
+	using namespace HurlingMatch;
+	for (const double End : {-1.0, 1.0})
+	{
+		const auto Low = CrossBoundary(FVector(End * 7150, 140, 100), FVector(End * 7430, 135, 80));
+		TestTrue(TEXT("A low shot counts at either end"), Low && Low->End == End && Low->Score == EResult::Goal);
+		const auto High = CrossBoundary(FVector(End * 7150, -180, 400), FVector(End * 7430, -160, 340));
+		TestTrue(TEXT("A high shot counts as a point at either end"), High && High->End == End && High->Score == EResult::Point);
+		TestTrue(TEXT("Shot assistance faces the attacking end"),
+			FVector::DotProduct(AimAtPosts(FVector::ZeroVector, FVector(End, .1, 0).GetSafeNormal(), End), FVector(End, 0, 0)) > .99);
+	}
+	const auto Corner = CrossBoundary(FVector(7080, 4230, 120), FVector(7400, 4480, 130));
+	TestTrue(TEXT("The sideline wins when a single frame crosses both boundaries"), Corner && Corner->End == 0);
+	TestFalse(TEXT("A ball returning from behind the end line cannot score"), CrossBoundary(FVector(-7400, 0, 100), FVector(-7000, 0, 100)).IsSet());
+	return true;
+}
+
+namespace
+{
+	class FPlayMatch final : public IAutomationLatentCommand
+	{
+	public:
+		FPlayMatch(FAutomationTestBase& InTest, AHurlingPracticeMode& InMode, AHurlingPracticeController& InController)
+			: Test(InTest), Mode(&InMode), Controller(&InController),
+			Deadline(FPlatformTime::Seconds() + 2.0 * InMode.GetMatchTimeLeft() + 45.0)
+		{
+		}
+
+		bool Update() override
+		{
+			using namespace HurlingPractice;
+			using HurlingMatch::ERestart;
+			if (!Mode.IsValid() || !Controller.IsValid() || FPlatformTime::Seconds() > Deadline)
+			{
+				Test.AddError(FString::Printf(TEXT("15-a-side did not finish stage %d."), Phase));
+				return true;
+			}
+			const auto& Home = Mode->GetMatchTeam(true);
+			const auto& Away = Mode->GetMatchTeam(false);
+			AHurlingSliotar& Ball = *Mode->GetSliotar();
+			if (Phase == 0)
+			{
+				if (!Test.TestTrue(TEXT("Both match squads have 15 players"), Home.Num() == 15 && Away.Num() == 15))
+				{
+					return true;
+				}
+				TSet<const AHurlingPlayer*> Players;
+				for (const auto* Squad : {&Home, &Away})
+				{
+					for (int32 Index = 0; Index < Squad->Num(); ++Index)
+					{
+						const AHurlingPlayer* Player = (*Squad)[Index];
+						if (!Test.TestNotNull(TEXT("Every shirt has a live hurler"), Player))
+						{
+							return true;
+						}
+						Players.Add(Player);
+						Test.TestTrue(TEXT("Both ends have a keeper and each shirt has the right side and number"),
+							Player->IsHome() == (Squad == &Home) && Player->IsKeeper() == (Index == 0) && Player->GetShirtNumber() == Index + 1);
+					}
+				}
+				Test.TestEqual(TEXT("All 30 hurlers are distinct"), Players.Num(), 30);
+				Test.TestTrue(TEXT("A controlled midfielder starts in a formation facing the attack"),
+					Controller->GetPawn() == Home[7].Get() && Home[7]->GetActorLocation().X < 0 && Away[7]->GetActorLocation().X > 0);
+				OpeningClock = Mode->GetMatchTimeLeft();
+				++Phase;
+			}
+			else if (Phase == 1 && !Mode->IsPlayStopped())
+			{
+				Home[7]->ResetAt(FTransform(FVector(-1800, -1000, CapsuleHalfHeight + 2)));
+				Ball.PlaceLoose(FVector(Home[8]->GetActorLocation().X, Home[8]->GetActorLocation().Y + 260, BallRadius));
+				Tap(EKeys::Gamepad_LeftThumbstick);
+				CheckSwitchAt = Mode->GetWorld()->GetTimeSeconds() + .12;
+				++Phase;
+			}
+			else if (Phase == 2 && Mode->GetWorld()->GetTimeSeconds() >= CheckSwitchAt)
+			{
+				Test.TestTrue(TEXT("L3 switches to a nearer teammate while the ball is loose"),
+					Controller->GetPawn() != Home[7].Get());
+				Test.TestTrue(TEXT("The running match clock is counting down"), Mode->GetMatchTimeLeft() < OpeningClock);
+				// Send a physical sliotar through the open low corner without relying on the AI to create this exact lane.
+				Ball.GiveTo(*Home[10]);
+				Ball.SetActorLocation(FVector(GoalLine - 285, -206, 117), false, nullptr, ETeleportType::TeleportPhysics);
+				Ball.Strike(FVector(2700, 0, 160), .85f, true);
+				++Phase;
+			}
+			else if (Phase == 3 && Mode->GetMatchRestart() == ERestart::PuckOut)
+			{
+				Test.TestEqual(TEXT("The low shot is credited as one Ashfield goal"), Mode->GetMatchScore(true).Goals, 1);
+				Test.TestEqual(TEXT("One goal is worth three points"), Mode->GetMatchScore(true).Total(), 3);
+				Mode->ObserveMatchBall(FVector(GoalLine - 25, 0, 105), FVector(GoalLine + 25, 0, 105));
+				Test.TestEqual(TEXT("A dead-ball segment cannot duplicate the goal"), Mode->GetMatchScore(true).Goals, 1);
+				++Phase;
+			}
+			else if (Phase == 4 && !Mode->IsPlayStopped())
+			{
+				Test.TestTrue(TEXT("The away keeper takes possession for the puck-out"), Ball.GetCarrier() == Away[0]);
+				Ball.GiveTo(*Away[10]);
+				Ball.SetActorLocation(FVector(-GoalLine + 330, 90, 445), false, nullptr, ETeleportType::TeleportPhysics);
+				Ball.Strike(FVector(-2650, 0, 145), .9f, false);
+				++Phase;
+			}
+			else if (Phase == 5 && Mode->GetMatchRestart() == ERestart::PuckOut)
+			{
+				Test.TestEqual(TEXT("A high strike at the opposite end is a Rivals point"), Mode->GetMatchScore(false).Points, 1);
+				++Phase;
+			}
+			else if (Phase == 6 && !Mode->IsPlayStopped())
+			{
+				Test.TestTrue(TEXT("The home puck-out switches user control to the home keeper"),
+					Ball.GetCarrier() == Home[0] && Controller->GetPawn() == Home[0].Get());
+				Mode->ObserveMatchBall(FVector(600, Touchline - 30, 80), FVector(620, Touchline + 30, 82));
+				Test.TestTrue(TEXT("A sideline exit restarts play on the other side"), Mode->GetMatchRestart() == ERestart::Sideline);
+				++Phase;
+			}
+			else if (Phase == 7 && !Mode->IsPlayStopped())
+			{
+				Test.TestTrue(TEXT("The sideline cut went to the side that did not touch it last"),
+					Ball.GetCarrier() && !Ball.GetCarrier()->IsHome());
+				Mode->ObserveMatchBall(FVector(GoalLine - 22, 1850, 90), FVector(GoalLine + 42, 1850, 90));
+				Test.TestTrue(TEXT("A defensive touch over the end line awards the opposition a 65"),
+					Mode->GetMatchRestart() == ERestart::SixtyFive);
+				++Phase;
+			}
+			else if (Phase == 8 && !Mode->IsPlayStopped())
+			{
+				Test.TestTrue(TEXT("The 65 puts a home hurler in possession at the marked distance"),
+					Ball.GetCarrier() && Ball.GetCarrier()->IsHome()
+					&& FMath::Abs(Ball.GetCarrier()->GetActorLocation().X - (GoalLine - 6500)) < 45);
+				for (int32 Index = 1; Index < Away.Num(); ++Index)
+				{
+					Away[Index]->ResetAt(FTransform(FVector(-4500 + 230 * Index, 3670, CapsuleHalfHeight + 2)));
+				}
+				Home[10]->ResetAt(FTransform(FVector(1650, -2520, CapsuleHalfHeight + 2)));
+				Home[13]->ResetAt(FTransform(FVector(2860, -2520, CapsuleHalfHeight + 2)));
+				Ball.GiveTo(*Home[10]);
+				Controller->SelectHurler(*Home[10], false);
+				Tap(EKeys::Gamepad_FaceButton_Bottom);
+				++Phase;
+			}
+			else if (Phase == 9 && Ball.GetLauncher() == Home[10] && Ball.GetReceiver())
+			{
+				PassTarget = Ball.GetReceiver();
+				Test.TestTrue(TEXT("A targets an upfield teammate from the complete roster"),
+					PassTarget->IsHome() && PassTarget.Get() != Home[10].Get());
+				++Phase;
+			}
+			else if (Phase == 10 && PassTarget.IsValid() && Ball.GetCarrier() == PassTarget.Get())
+			{
+				Test.TestTrue(TEXT("Catching the pass hands over controller possession"), Controller->GetPawn() == PassTarget.Get());
+				Axis(1.f);
+				++Phase;
+			}
+			else if (Phase == 11 && Mode->GetMatchRestart() == ERestart::Free)
+			{
+				Axis(0.f);
+				Test.TestTrue(TEXT("Running without soloing awards an overcarrying free"),
+					FString(Mode->GetMatchMessage()).StartsWith(TEXT("Overcarrying")));
+				++Phase;
+			}
+			else if (Phase == 12 && Mode->GetMatchHalf() == 2)
+			{
+				Test.TestTrue(TEXT("At halftime the teams change ends and keep their scores"),
+					Mode->AttackEnd(true) == -1.0 && Home[0]->GetActorLocation().X > 6800
+					&& Away[0]->GetActorLocation().X < -6800 && Mode->GetMatchScore(true).Goals >= 1 && Mode->GetMatchScore(false).Points >= 1);
+				++Phase;
+			}
+			else if (Phase == 13 && Mode->GetMatchRestart() == ERestart::FullTime)
+			{
+				Test.TestTrue(TEXT("The second half ends with a stopped clock and result"), Mode->IsPlayStopped()
+					&& Mode->GetMatchTimeLeft() == 0.f && FString(Mode->GetMatchMessage()).StartsWith(TEXT("FULL-TIME")));
+				Mode->SetDrill(*Controller, EPracticeDrill::Solo);
+				int32 LivePlayers = 0;
+				for (TActorIterator<AHurlingPlayer> It(Mode->GetWorld()); It; ++It)
+				{
+					LivePlayers += IsValid(*It) ? 1 : 0;
+				}
+				Test.TestTrue(TEXT("Returning to solo removes all 29 other match players"),
+					!Mode->IsMatch() && Home.IsEmpty() && Away.IsEmpty() && LivePlayers == 1);
+				return true;
+			}
+			return false;
+		}
+
+	private:
+		void Tap(const FKey& Key)
+		{
+			for (EInputEvent Event : {IE_Pressed, IE_Released})
+			{
+				Controller->InputKey(FInputKeyEventArgs(nullptr, FInputDeviceId::CreateFromInternalId(0),
+					Key, Event, Event == IE_Pressed ? 1.f : 0.f, false, FPlatformTime::Cycles64()));
+			}
+		}
+
+		void Axis(float Value)
+		{
+			Controller->InputKey(FInputKeyEventArgs(nullptr, FInputDeviceId::CreateFromInternalId(0),
+				EKeys::Gamepad_LeftX, IE_Axis, Value, false, FPlatformTime::Cycles64()));
+		}
+
+		FAutomationTestBase& Test;
+		TWeakObjectPtr<AHurlingPracticeMode> Mode;
+		TWeakObjectPtr<AHurlingPracticeController> Controller;
+		double Deadline;
+		double CheckSwitchAt = 0.0;
+		float OpeningClock = 0.f;
+		int32 Phase = 0;
+		TWeakObjectPtr<AHurlingPlayer> PassTarget;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlingMatchLifecycleTest, "Hurling.Match.Lifecycle",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FHurlingMatchLifecycleTest::RunTest(const FString&)
+{
+	for (const FWorldContext& Context : GEngine->GetWorldContexts())
+	{
+		UWorld* World = Context.World();
+		if (!World || !World->IsGameWorld() || !World->HasBegunPlay())
+		{
+			continue;
+		}
+		auto* Mode = World->GetAuthGameMode<AHurlingPracticeMode>();
+		auto* Controller = World->GetFirstPlayerController<AHurlingPracticeController>();
+		if (Mode && Controller && Mode->GetSliotar())
+		{
+			Mode->SetDrill(*Controller, EPracticeDrill::Match);
+			ADD_LATENT_AUTOMATION_COMMAND(FPlayMatch(*this, *Mode, *Controller));
+			return true;
+		}
+	}
+	AddError(TEXT("Run this match test in the game's standalone client."));
+	return false;
+}
+
+#endif

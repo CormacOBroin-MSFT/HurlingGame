@@ -47,7 +47,7 @@ Use 4K master textures where a close camera can resolve the detail, not as a bla
 
 ## Broadcast look and review
 
-The default 34° horizontal lens sits on a 36.5 m spring arm at midfield. It follows play from the side, tracks the sliotar with lag rather than centring it on every frame, and widens to bring the goal into view. It lifts to clear the near terrace and briefly holds the goal end when either net catches a shot. Compare a carry, a turn near the touchline, `B` from the 45, and `LB+B` into the net.
+The default 49° horizontal lens sits on a 30.15 m spring arm with a 14.25° downward angle at midfield, midway between the original practice camera and the low gantry. It follows play from the side, tracks the sliotar with lag, and widens to bring the goal into view. It lifts to clear the near terrace and briefly holds the goal end after a score. Compare the midfield throw-in, a turn near the touchline, `B` from the 45, and `LB+B` into the net.
 
 `Config/DefaultGame.ini` holds this preset, daylight and turf values. The renderer uses DX12/SM6, Lumen, Virtual Shadow Maps and TSR. Exposure adaptation is disabled. A [CC0 overcast HDRI](Sources/Stadium.md) supplies diffuse and reflection fill; the atmosphere and volumetric clouds supply the visible sky. The TV grade uses the camera's colour controls rather than a baked LUT. See [runtime review commands](AshfieldRuntimeAnimation.md#headless-stills-and-scenarios) for repeatable Unreal viewport stills. Run `git lfs pull` after checkout to fetch the authored Unreal packages.
 

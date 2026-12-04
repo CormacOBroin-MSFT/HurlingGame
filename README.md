@@ -1,6 +1,6 @@
 # HurlingGame
 
-A Windows-first Unreal Engine C++ project for a hurling practice prototype.
+A Windows-first Unreal Engine C++ project for a playable hurling prototype.
 
 Run `git lfs pull` after checkout to fetch the authored pitch, venue, crowd and hurler art.
 
@@ -16,19 +16,27 @@ With Unreal Editor closed, run from the repository root in PowerShell:
 
 Open `HurlingGame.uproject` in Unreal Editor after building. To regenerate VS Code project files, use **Tools > Refresh Visual Studio Code Project** in the editor.
 
-## Playtest: Ashfield first-touch drill
+## Playtest: 15-a-side at Ashfield Park
 
-Press **Play** in Unreal Editor. The editor map is empty by design: C++ assembles the field, stands, posts, player and sliotar as play starts. The meshes, turf, and sounds under `Content\Ashfield` are tracked with the project. Blender is not required to play.
+Press **Play** in Unreal Editor to start a single-player match. You control one Ashfield hurler at a time; the other 29 players use AI. Both sides start with a keeper, three full backs, three half backs, two midfielders, three half forwards and three full forwards. **Menu** cycles to First Touch, Contact and Solo, then back to the match. **View** restarts the match.
+
+- Use **L3** to switch on defence. A teammate who catches your pass or gathers the ball takes over automatically. Aim the left stick at a teammate and press **A** to pass. Use **RB** to solo and reset the carry meter; pass or strike before it fills. **X** scoops or tackles; **LB** guards and **Y** shoulders.
+- **B** aims above the crossbar for a point. Hold **LB** through the release of **B** to strike for goal. Each goal is worth three points. Follow the match score, half, clock and attacking direction on the broadcast HUD.
+- Play starts with a throw-in, resumes with puck-outs after scores, and uses sideline cuts and 65s. There are two three-minute halves with ends swapped at halftime. `?HalfSeconds=120` in the map URL changes the half length. Restarts and the movement-based carry limit are simplified; official foul/referee rules, substitutions, multiplayer and advanced set pieces are not implemented.
+
+## Practice drills
+
+The editor map is empty by design: C++ assembles the field, stands, posts, players and sliotar as play starts. The meshes, turf, and sounds under `Content\Ashfield` are tracked with the project. Blender is not required to play.
 
 Ashfield defaults to DirectX 12 and Shader Model 6 on Windows, with software Lumen, Virtual Shadow Maps, TSR, and Nanite on the crowd and opaque stadium meshes. The first launch after changing rendering settings can take longer while Unreal builds shaders.
 
 See the [Ashfield production reference](Docs/AshfieldProduction.md) for measured adult sprint splits, UE distance targets, and the match-day asset build table.
 
-The default drill starts with a loose sliotar near the 45 m line. The 30-second clock starts when you move. Scoop with **X**, then carry into space or pass to the runner with **A**. Press and release **B** just before the catch to strike on the first touch, or keep holding it through the catch to continue charging. **LB** at release still selects a goal attempt. With the stick neutral, a queued shot aims toward the posts; move the stick to choose a direction.
+The First Touch drill starts with a loose sliotar near the 45 m line. The 30-second clock starts when you move. Scoop with **X**, then carry into space or pass to the runner with **A**. Press and release **B** just before the catch to strike on the first touch, or keep holding it through the catch to continue charging. **LB** at release still selects a goal attempt. With the stick neutral, a queued shot aims toward the posts; move the stick to choose a direction.
 
-Two defenders follow repeatable routes. If you lose possession, use **L3** to switch and challenge for the sliotar again. A score, clearance, ball out, or the clock ends the rep. **View** restarts it. **Menu** cycles through the first-touch drill, the original defence drill, and solo practice.
+Two defenders follow repeatable routes. If you lose possession, use **L3** to switch and challenge for the sliotar again. A score, clearance, ball out, or the clock ends the rep. **View** restarts it.
 
-The low sideline broadcast camera keeps right as the attacking direction. Move and aim in screen directions with the left stick; the last direction you moved is still your aim when you stop. First Touch uses a compact rep clock and score, a live radar, and contextual controller prompts. The other drills retain the shot lab. The existing keyboard bindings still work.
+In the drills, right is always the attacking direction. Move and aim in screen directions with the left stick; the last direction you moved is still your aim when you stop. First Touch uses a compact rep clock and score, a live radar, and contextual controller prompts. The other drills retain the shot lab. The existing keyboard bindings still work.
 
 A light push on the left stick walks; pushing it farther builds to a run. Squeeze RT to add sprint speed progressively. Ease off before a tight turn: at full sprint it takes a moment to change direction. Keyboard movement uses the same acceleration and braking, with Shift for full sprint.
 
@@ -59,7 +67,7 @@ Both ends have a net below the crossbar and a separate, taller ball-stop net beh
 
 Playtest the low broadcast camera by running across midfield, cutting toward the near touchline, then taking a point shot from the 45 with **B** and a low goal shot with **LB+B**. Watch whether the camera keeps the sliotar and both uprights readable without snapping away from play.
 
-The original defence drill still has a runner, three field defenders, and a keeper. Contact is tuned for the prototype, not an officiating model. Full teams, match rules and multiplayer are out of scope.
+The original defence drill still has a runner, three field defenders, and a keeper. Contact is tuned for the prototype, not an officiating model.
 
 ## Presentation assets
 

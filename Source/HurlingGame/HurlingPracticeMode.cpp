@@ -71,7 +71,10 @@ AHurlingPracticeMode::AHurlingPracticeMode()
 void AHurlingPracticeMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
-	Drill = UGameplayStatics::HasOption(Options, TEXT("SoloPractice")) ? EPracticeDrill::Solo : EPracticeDrill::FirstTouch;
+	Drill = UGameplayStatics::HasOption(Options, TEXT("SoloPractice")) ? EPracticeDrill::Solo
+		: UGameplayStatics::HasOption(Options, TEXT("FirstTouch")) ? EPracticeDrill::FirstTouch : EPracticeDrill::Match;
+	MatchHalfLength = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("HalfSeconds"),
+		static_cast<int32>(HurlingMatch::HalfSeconds)), 15, 2100);
 
 	FActorSpawnParameters Spawn;
 	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -85,7 +88,7 @@ void AHurlingPracticeMode::InitGame(const FString& MapName, const FString& Optio
 	}
 	if (Pitch)
 	{
-		Pitch->ShowPassGates(!IsContactDrill());
+		Pitch->ShowPracticeMarkers(!IsMatch(), !IsContactDrill());
 	}
 }
 
@@ -155,7 +158,7 @@ bool AHurlingPracticeMode::SpawnDrillPlayers()
 void AHurlingPracticeMode::CycleDrill(AHurlingPracticeController& Controller)
 {
 	SetDrill(Controller, Drill == EPracticeDrill::FirstTouch ? EPracticeDrill::Contact
-		: Drill == EPracticeDrill::Contact ? EPracticeDrill::Solo : EPracticeDrill::FirstTouch);
+		: Drill == EPracticeDrill::Contact ? EPracticeDrill::Solo : Drill == EPracticeDrill::Solo ? EPracticeDrill::Match : EPracticeDrill::FirstTouch);
 }
 
 void AHurlingPracticeMode::SetDrill(AHurlingPracticeController& Controller, EPracticeDrill NewDrill)
@@ -165,40 +168,45 @@ void AHurlingPracticeMode::SetDrill(AHurlingPracticeController& Controller, EPra
 		UE_LOG(LogHurlingGame, Error, TEXT("Cannot change Ashfield drills without the captain and sliotar."));
 		return;
 	}
+	if (Drill != NewDrill && (IsMatch() || NewDrill == EPracticeDrill::Match))
+	{
+		Controller.SelectHurler(*Captain, false);
+		DestroyOtherPlayers();
+	}
 	Drill = NewDrill;
+	Contest = {};
+	Sliotar->ClearHistory();
+	if (IsMatch())
+	{
+		if (SpawnMatchPlayers())
+		{
+			ResetMatch(Controller);
+			if (Pitch)
+			{
+				Pitch->ShowPracticeMarkers(false, false);
+			}
+			return;
+		}
+		Drill = EPracticeDrill::Solo;
+	}
 	if (IsContactDrill() && !SpawnDrillPlayers())
 	{
 		Drill = EPracticeDrill::Solo;
 	}
-	Contest = {};
-	ResetDrill(Controller, false);
-	Sliotar->ClearHistory();
 	if (!IsContactDrill())
 	{
-		for (AHurlingPlayer* Defender : Defenders)
-		{
-			if (IsValid(Defender))
-			{
-				Defender->Destroy();
-			}
-		}
-		Defenders.Reset();
-		for (AHurlingPlayer* Hurler : {Teammate.Get(), Keeper.Get()})
-		{
-			if (IsValid(Hurler))
-			{
-				Hurler->Destroy();
-			}
-		}
-		Teammate = Keeper = nullptr;
+		Controller.SelectHurler(*Captain, false);
+		DestroyOtherPlayers();
 	}
+	ResetDrill(Controller, false);
 	if (Pitch)
 	{
-		Pitch->ShowPassGates(!IsContactDrill());
+		Pitch->ShowPracticeMarkers(true, !IsContactDrill());
 	}
 	if (Drill != NewDrill)
 	{
-		NotifyPlayer(TEXT("Defence drill unavailable. Solo practice is active."));
+		NotifyPlayer(NewDrill == EPracticeDrill::Match ? TEXT("Match unavailable. Solo practice is active.")
+			: TEXT("Defence drill unavailable. Solo practice is active."));
 	}
 }
 
@@ -207,6 +215,14 @@ void AHurlingPracticeMode::ResetDrill(AHurlingPracticeController& Controller, bo
 	using namespace HurlingPractice;
 	if (!Captain || !Sliotar)
 	{
+		return;
+	}
+	if (IsMatch())
+	{
+		if (!bDefending)
+		{
+			ResetMatch(Controller);
+		}
 		return;
 	}
 	if (bDefending && !IsContactDrill())
@@ -259,7 +275,8 @@ void AHurlingPracticeMode::ResetDrill(AHurlingPracticeController& Controller, bo
 bool AHurlingPracticeMode::IsClearanceComing() const
 {
 	const AHurlingPlayer* Carrier = Sliotar ? Sliotar->GetCarrier() : nullptr;
-	return IsContactDrill() && Carrier && !Carrier->IsHome() && RivalCarryTime >= (IsFirstTouchDrill() ? 2.3f : ClearanceWarning);
+	return IsContactDrill() && !IsMatch() && Carrier && !Carrier->IsHome()
+		&& RivalCarryTime >= (IsFirstTouchDrill() ? 2.3f : ClearanceWarning);
 }
 
 AHurlingPlayer* AHurlingPracticeMode::GetTeammate(const AHurlingPlayer& Player) const
@@ -279,6 +296,34 @@ void AHurlingPracticeMode::OnScore()
 
 AHurlingPlayer* AHurlingPracticeMode::FindReceiver(const AHurlingPlayer& Passer, const FVector& Direction) const
 {
+	if (IsMatch())
+	{
+		AHurlingPlayer* Target = nullptr;
+		double Best = -1.e6;
+		for (AHurlingPlayer* Candidate : GetMatchTeam(Passer.IsHome()))
+		{
+			if (!IsValid(Candidate) || Candidate == &Passer)
+			{
+				continue;
+			}
+			const FVector Delta = Candidate->GetActorLocation() - Passer.GetActorLocation();
+			const double Distance = Delta.Size2D();
+			const double Alignment = FVector::DotProduct(Direction, Delta.GetSafeNormal2D());
+			if (Distance < 220 || Distance > 4200 || Alignment < .38)
+			{
+				continue;
+			}
+			const AHurlingPlayer* Marker = NearestMatchPlayer(!Passer.IsHome(), Candidate->GetActorLocation());
+			const double Room = Marker ? FVector::Dist2D(Candidate->GetActorLocation(), Marker->GetActorLocation()) : 900.0;
+			const double Score = Alignment * 2.5 - Distance / 4400.0 + FMath::Min(Room / 1600.0, .38);
+			if (Score > Best)
+			{
+				Best = Score;
+				Target = Candidate;
+			}
+		}
+		return Target;
+	}
 	AHurlingPlayer* Runner = GetTeammate(Passer);
 	if (!Runner)
 	{
@@ -314,6 +359,25 @@ void AHurlingPracticeMode::SwitchSupport(AHurlingPracticeController& Controller)
 {
 	if (AHurlingPlayer* Controlled = Cast<AHurlingPlayer>(Controller.GetPawn()))
 	{
+		if (IsMatch())
+		{
+			if (!IsPlayStopped() && (!Sliotar->GetCarrier() || !Sliotar->GetCarrier()->IsHome()))
+			{
+				const AHurlingPlayer* Skip = GetWorld()->GetTimeSeconds() - LastSwitchAt < .85 ? Controlled : nullptr;
+				const FVector Around = Sliotar->GetActorLocation();
+				AHurlingPlayer* Next = NearestMatchPlayer(true, Around, Skip);
+				if (Next == Controlled)
+				{
+					Next = NearestMatchPlayer(true, Around, Controlled);
+				}
+				if (Next)
+				{
+					LastSwitchAt = GetWorld()->GetTimeSeconds();
+					Controller.SelectHurler(*Next, true);
+				}
+			}
+			return;
+		}
 		if (AHurlingPlayer* Other = GetTeammate(*Controlled))
 		{
 			if (Sliotar->GetCarrier() && Sliotar->GetCarrier()->IsHome())
@@ -360,7 +424,7 @@ void AHurlingPracticeMode::OnCollection(AHurlingPlayer& Collector)
 
 void AHurlingPracticeMode::ResolveContact(AHurlingPlayer& Initiator, HurlingPractice::EContact Action, const FVector& Approach)
 {
-	if (IsRepFinished())
+	if (IsPlayStopped())
 	{
 		return;
 	}
@@ -369,7 +433,11 @@ void AHurlingPracticeMode::ResolveContact(AHurlingPlayer& Initiator, HurlingPrac
 	const bool bChallengingCarrier = Opponent && Opponent->IsHome() != Initiator.IsHome();
 	if (!bChallengingCarrier && Action == EContact::Shoulder && Initiator.HasSliotar())
 	{
-		if (Initiator.IsHome())
+		if (IsMatch())
+		{
+			Opponent = NearestMatchPlayer(!Initiator.IsHome(), Initiator.GetActorLocation(), nullptr, Initiator.GetActorForwardVector(), true);
+		}
+		else if (Initiator.IsHome())
 		{
 			Opponent = ClosestDefender(Initiator.GetActorLocation(), Initiator.GetActorForwardVector());
 		}
@@ -412,6 +480,7 @@ void AHurlingPracticeMode::ResolveContact(AHurlingPlayer& Initiator, HurlingPrac
 		bPoke ? .18f : bShoulder ? .29f : .16f);
 	if (bSpill)
 	{
+		Sliotar->MarkTouch(Initiator);
 		const FVector Sideways = FVector::CrossProduct(FVector::UpVector, Toward);
 		Sliotar->KnockLoose(Sliotar->GetActorLocation(), Toward * 350.0 + Sideways * 315.0 + FVector(0, 0, 85));
 	}
@@ -434,7 +503,7 @@ bool AHurlingPracticeMode::ContestFlight(const FVector& Previous, const FVector&
 {
 	using namespace HurlingPractice;
 	const AHurlingPlayer* Sender = Sliotar->GetLauncher();
-	if (!IsContactDrill() || IsRepFinished() || !Sender
+	if (!IsContactDrill() || IsPlayStopped() || !Sender
 		|| (Sliotar->GetState() == ESliotarState::Shot && Sliotar->GetLastShot().Result != EResult::Unresolved))
 	{
 		return false;
@@ -461,7 +530,17 @@ bool AHurlingPracticeMode::ContestFlight(const FVector& Previous, const FVector&
 			Blocker = Candidate;
 		}
 	};
-	if (Sender->IsHome())
+	if (IsMatch())
+	{
+		for (AHurlingPlayer* Candidate : GetMatchTeam(!Sender->IsHome()))
+		{
+			if (Candidate && !Candidate->IsKeeper())
+			{
+				CheckBlock(Candidate);
+			}
+		}
+	}
+	else if (Sender->IsHome())
 	{
 		for (AHurlingPlayer* Defender : Defenders)
 		{
@@ -473,18 +552,22 @@ bool AHurlingPracticeMode::ContestFlight(const FVector& Previous, const FVector&
 		CheckBlock(Captain);
 		CheckBlock(Teammate);
 	}
-	if (IsValid(Keeper) && Sender->IsHome() && Sliotar->GetState() == ESliotarState::Shot && Step.X > 0)
+	const auto& Opponents = GetMatchTeam(!Sender->IsHome());
+	AHurlingPlayer* ShotKeeper = IsMatch() ? (Opponents.IsEmpty() ? nullptr : Opponents[0].Get()) : (Sender->IsHome() ? Keeper.Get() : nullptr);
+	const double Attack = Sender->AttackEnd();
+	if (IsValid(ShotKeeper) && Sliotar->GetState() == ESliotarState::Shot && Step.X * Attack > 0)
 	{
-		const FVector Reach = Keeper->GetActorLocation() + FVector(-38, 0, 12);
+		const FVector Reach = ShotKeeper->GetActorLocation() + FVector(-38 * Attack, 0, 12);
 		const TOptional<double> Save = FlightEntry(Previous, Step, Reach, 102);
 		if (Save.IsSet() && (!First.IsSet() || *Save < *First))
 		{
 			const FVector Hit = Previous + Step * *Save;
-			if (Hit.X < GoalLine)
+			if (Hit.X * Attack < GoalLine)
 			{
-				const double Side = Hit.Y < Keeper->GetActorLocation().Y ? -1.0 : 1.0;
-				Keeper->ReactToSave(Hit, Side);
-				Sliotar->ParryShot(Hit, FVector(-510, Side * 570, 190));
+				const double Side = Hit.Y < ShotKeeper->GetActorLocation().Y ? -1.0 : 1.0;
+				ShotKeeper->ReactToSave(Hit, Side);
+				Sliotar->MarkTouch(*ShotKeeper);
+				Sliotar->ParryShot(Hit, FVector(-510 * Attack, Side * 570, 190));
 				NotifyPlayer(TEXT("Keeper saved it. Follow the rebound."));
 				return true;
 			}
@@ -492,6 +575,7 @@ bool AHurlingPracticeMode::ContestFlight(const FVector& Previous, const FVector&
 	}
 	if (Blocker)
 	{
+		Sliotar->MarkTouch(*Blocker);
 		const FVector Side = FVector::CrossProduct(FVector::UpVector, Inbound);
 		const FVector Hit = Previous + Step * *First;
 		Sliotar->KnockLoose(Hit, Inbound * 320.0 + Side * 530.0 + FVector(0, 0, 160));
@@ -507,10 +591,13 @@ bool AHurlingPracticeMode::ContestFlight(const FVector& Previous, const FVector&
 		Sliotar->GiveTo(*Receiver);
 		++Contest.Links;
 		OnCollection(*Receiver);
-		Receiver->ShowCue(TEXT("Pass received. You're the runner now."));
-		if (auto* PC = GetWorld()->GetFirstPlayerController<AHurlingPracticeController>())
+		if (Receiver->IsHome())
 		{
-			PC->CompleteReception(*Receiver);
+			Receiver->ShowCue(TEXT("Pass received. You're on the ball."));
+			if (auto* PC = GetWorld()->GetFirstPlayerController<AHurlingPracticeController>())
+			{
+				PC->CompleteReception(*Receiver);
+			}
 		}
 		return true;
 	}
@@ -742,6 +829,11 @@ bool AHurlingPracticeMode::TickFirstTouch(float DeltaSeconds, const AHurlingPlay
 void AHurlingPracticeMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (IsMatch())
+	{
+		TickMatch(DeltaSeconds);
+		return;
+	}
 	if (!IsContactDrill() || !IsValid(Teammate) || !IsValid(Keeper) || !Sliotar)
 	{
 		return;

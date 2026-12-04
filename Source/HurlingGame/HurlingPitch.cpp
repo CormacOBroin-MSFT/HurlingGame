@@ -142,12 +142,17 @@ UInstancedStaticMeshComponent& AHurlingPitch::MakeBatch(FName Name, FColor Colou
 	return *Batch;
 }
 
-void AHurlingPitch::ShowPassGates(bool bShow)
+void AHurlingPitch::ShowPracticeMarkers(bool bShowStart, bool bShowGates)
 {
-	bShowPassGates = bShow;
+	bShowPracticeStart = bShowStart;
+	bShowPassGates = bShowGates;
+	if (PracticeStartMarkers)
+	{
+		PracticeStartMarkers->SetVisibility(bShowStart);
+	}
 	if (PassGateMarkers)
 	{
-		PassGateMarkers->SetVisibility(bShow);
+		PassGateMarkers->SetVisibility(bShowGates);
 	}
 }
 
@@ -599,6 +604,8 @@ void AHurlingPitch::BeginPlay()
 	AcrossPitch(0);
 
 	auto& Mark = MakeBatch(TEXT("PracticeMark"), FColor(250, 186, 66));
+	PracticeStartMarkers = &Mark;
+	Mark.SetVisibility(bShowPracticeStart);
 	const double MarkX = StartTransform().GetLocation().X;
 	Box(Mark, FVector(MarkX, -72, 0.9), FVector(110, 9, 1));
 	Box(Mark, FVector(MarkX, 72, 0.9), FVector(110, 9, 1));

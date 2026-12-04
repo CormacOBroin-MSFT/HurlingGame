@@ -85,6 +85,7 @@ void AHurlingSliotar::GiveTo(AHurlingPlayer& Player)
 		Carrier->LoseSliotar();
 	}
 	Carrier = &Player;
+	MarkTouch(Player);
 	FlightTrail.Reset();
 	Launcher.Reset();
 	PassReceiver.Reset();
@@ -94,6 +95,7 @@ void AHurlingSliotar::GiveTo(AHurlingPlayer& Player)
 	NetContactAt.Reset();
 	SpilledAt = -1.0;
 	MoveWithCarrier(Player, false);
+	PreviousBallLocation = GetActorLocation();
 }
 
 void AHurlingSliotar::MoveWithCarrier(const AHurlingPlayer& Player, bool bSolo)
@@ -117,6 +119,7 @@ void AHurlingSliotar::PlaceLoose(const FVector& Position)
 	Launcher.Reset();
 	PassReceiver.Reset();
 	Dispossessed.Reset();
+	LastTouch.Reset();
 	SpilledAt = -1.0;
 	bPracticeGatePass = false;
 	SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
@@ -230,45 +233,72 @@ AHurlingPlayer* AHurlingSliotar::GetCarrier() const { return Carrier.Get(); }
 AHurlingPlayer* AHurlingSliotar::GetLauncher() const { return Launcher.Get(); }
 AHurlingPlayer* AHurlingSliotar::GetReceiver() const { return PassReceiver.Get(); }
 
+void AHurlingSliotar::MarkTouch(AHurlingPlayer& Player)
+{
+	LastTouch = &Player;
+}
+
+void AHurlingSliotar::AnnounceScore(bool bGoal, double End)
+{
+	if (State == ESliotarState::Shot && LastShot.Result == HurlingPractice::EResult::Unresolved)
+	{
+		LastShot.Result = bGoal ? HurlingPractice::EResult::Goal : HurlingPractice::EResult::Point;
+	}
+	if (ScoreSound)
+	{
+		UGameplayStatics::PlaySound2D(this, ScoreSound, bGoal ? .56f : .45f);
+	}
+	if (AHurlingPlayer* Striker = GetLauncher(); Striker && Striker->AttackEnd() == End)
+	{
+		Striker->CelebrateScore(bGoal);
+	}
+	if (auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>())
+	{
+		Mode->OnScore();
+		AHurlingPlayer* Keeper = Mode->GetKeeper();
+		if (Mode->IsMatch())
+		{
+			const auto& Defending = Mode->GetMatchTeam(Mode->AttackEnd(true) != End);
+			Keeper = Defending.IsEmpty() ? nullptr : Defending[0].Get();
+		}
+		if (bGoal && Keeper)
+		{
+			Keeper->Concede();
+		}
+	}
+}
+
 void AHurlingSliotar::TrackCrossing(const FVector& Current)
 {
 	if (LastShot.Result == HurlingPractice::EResult::Unresolved)
 	{
 		LastShot.Result = HurlingPractice::CrossedPosts(PreviousBallLocation, Current);
-		const bool bGoal = LastShot.Result == HurlingPractice::EResult::Goal;
-		if (bGoal || LastShot.Result == HurlingPractice::EResult::Point)
+		if (LastShot.Result == HurlingPractice::EResult::Goal || LastShot.Result == HurlingPractice::EResult::Point)
 		{
-			if (ScoreSound)
-			{
-				UGameplayStatics::PlaySound2D(this, ScoreSound, bGoal ? .56f : .45f);
-			}
-			if (AHurlingPlayer* Striker = GetLauncher())
-			{
-				Striker->CelebrateScore(bGoal);
-			}
-			if (auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>())
-			{
-				Mode->OnScore();
-				if (AHurlingPlayer* Keeper = bGoal ? Mode->GetKeeper() : nullptr)
-				{
-					Keeper->Concede();
-				}
-			}
+			AnnounceScore(LastShot.Result == HurlingPractice::EResult::Goal, 1.0);
 		}
 	}
 }
 
 bool AHurlingSliotar::ResolveFlight(const FVector& Current)
 {
-	if (State != ESliotarState::Shot && State != ESliotarState::Pass)
-	{
-		return false;
-	}
+	const bool bFlying = State == ESliotarState::Shot || State == ESliotarState::Pass;
 	if (auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>())
 	{
-		if (Mode->ContestFlight(PreviousBallLocation, Current))
+		const auto Exit = Mode->IsMatch() ? HurlingMatch::CrossBoundary(PreviousBallLocation, Current)
+			: TOptional<HurlingMatch::FExit>();
+		if (bFlying && Mode->ContestFlight(PreviousBallLocation, Exit ? Exit->At : Current))
 		{
 			return true;
+		}
+		if (Mode->IsMatch())
+		{
+			if (Exit)
+			{
+				Mode->ObserveMatchBall(PreviousBallLocation, Current);
+			}
+			PreviousBallLocation = Current;
+			return false;
 		}
 	}
 	if (State == ESliotarState::Shot)
@@ -354,7 +384,8 @@ void AHurlingSliotar::OnBallHit(UPrimitiveComponent*, AActor*, UPrimitiveCompone
 	{
 		return;
 	}
-	if (ResolveFlight(FVector(Hit.ImpactPoint.X, Hit.ImpactPoint.Y, BallRadius)))
+	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
+	if (ResolveFlight(Mode && Mode->IsMatch() ? GetActorLocation() : FVector(Hit.ImpactPoint.X, Hit.ImpactPoint.Y, BallRadius)))
 	{
 		return;
 	}

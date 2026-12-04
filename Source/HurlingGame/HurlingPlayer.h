@@ -13,7 +13,7 @@ class UMaterialInterface;
 class USoundBase;
 class USpringArmComponent;
 
-enum class EHurlerRole : uint8 { Captain, Support, Visitor, Keeper };
+enum class EHurlerRole : uint8 { Captain, Support, Visitor, Keeper, HomeKeeper };
 
 UCLASS()
 class AHurlingPlayer final : public ACharacter
@@ -25,8 +25,11 @@ public:
 	void ApplyDriveInput(const FVector2D& RawStick, float RawSprint, bool bGuard, float DeltaSeconds);
 	void GuideTo(const FVector& Destination, float Pace, bool bGuard, float DeltaSeconds);
 	void SetDrillRole(EHurlerRole InRole, int32 InShirtNumber) { DrillRole = InRole; ShirtNumber = InShirtNumber; }
-	bool IsHome() const { return DrillRole == EHurlerRole::Captain || DrillRole == EHurlerRole::Support; }
-	bool IsKeeper() const { return DrillRole == EHurlerRole::Keeper; }
+	bool IsHome() const { return DrillRole == EHurlerRole::Captain || DrillRole == EHurlerRole::Support || DrillRole == EHurlerRole::HomeKeeper; }
+	bool IsKeeper() const { return DrillRole == EHurlerRole::Keeper || DrillRole == EHurlerRole::HomeKeeper; }
+	double AttackEnd() const;
+	bool TryAIPass(const FVector& Direction);
+	bool TryAIShot(const FVector& Direction, float Power, bool bGoal);
 	int32 GetShirtNumber() const { return ShirtNumber; }
 	bool ResetAt(const FTransform& Start);
 	void ReactToSave(const FVector& ContactPoint, double ParrySide);

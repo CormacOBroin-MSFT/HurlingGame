@@ -36,7 +36,8 @@ void AHurlingPracticeController::PressShoot()
 	}
 	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
 	const auto* Ball = Hurler->GetSliotar();
-	if (Mode && Mode->IsFirstTouchDrill() && !Mode->IsRepFinished() && Ball && Ball->GetReceiver())
+	if (Mode && (Mode->IsFirstTouchDrill() || Mode->IsMatch()) && !Mode->IsPlayStopped()
+		&& Ball && Ball->GetReceiver() && Ball->GetReceiver()->IsHome())
 	{
 		IntendedReceiver = Ball->GetReceiver();
 		ReceiveChargeAt = GetWorld()->GetTimeSeconds();

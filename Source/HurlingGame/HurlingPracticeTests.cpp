@@ -439,9 +439,9 @@ namespace
 			const FVector FromPlayer = Location - Player.GetActorLocation();
 			Test.TestTrue(FString::Printf(TEXT("Midfield framing stays side-on from the low gantry (%s, pitch %.1f, FOV %.1f)"),
 				*FromPlayer.ToCompactString(), Rotation.Pitch, Lens ? Lens->FieldOfView : 0.f),
-				Lens && Lens->FieldOfView >= 25.f && Lens->FieldOfView <= 35.f
-				&& FMath::IsNearlyEqual(Rotation.Yaw, HurlingPractice::BroadcastYaw, 3.0) && Rotation.Pitch > -13 && Rotation.Pitch < -3
-				&& FromPlayer.Y > 3200 && FromPlayer.Z > 430 && FromPlayer.Z < 840);
+				Lens && Lens->FieldOfView >= 45.f && Lens->FieldOfView <= 53.f
+				&& FMath::IsNearlyEqual(Rotation.Yaw, HurlingPractice::BroadcastYaw, 3.0) && Rotation.Pitch > -18 && Rotation.Pitch < -10
+				&& FromPlayer.Y > 2450 && FromPlayer.Z > 640 && FromPlayer.Z < 1050);
 		}
 
 		void Send(const FKey& Key, EInputEvent Event, float AnalogValue = 0.f) const

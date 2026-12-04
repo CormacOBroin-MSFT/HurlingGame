@@ -22,7 +22,7 @@ class AHurlingPitch final : public AActor
 
 public:
 	AHurlingPitch();
-	void ShowPassGates(bool bShow);
+	void ShowPracticeMarkers(bool bShowStart, bool bShowGates);
 	void ReactToScore();
 
 private:
@@ -98,9 +98,13 @@ private:
 	TObjectPtr<UInstancedStaticMeshComponent> PassGateMarkers;
 
 	UPROPERTY()
+	TObjectPtr<UInstancedStaticMeshComponent> PracticeStartMarkers;
+
+	UPROPERTY()
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> SpectatorMaterials;
 
 	FTimerHandle CrowdReactionTimer;
 	int32 AuthoredParts = 0;
 	bool bShowPassGates = true;
+	bool bShowPracticeStart = true;
 };

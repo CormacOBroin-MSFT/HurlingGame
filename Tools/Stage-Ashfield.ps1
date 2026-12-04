@@ -8,6 +8,8 @@ param(
     [switch] $Test,
     [string] $Filter = 'Hurling.Practice',
     [int] $TestFps = 30,
+    # Optional shorter halves for the match lifecycle test.
+    [int] $MatchHalfSeconds = 0,
     # Content folders (for example Saved\StagePitch\Content) merged on top of the staged Content after -Sync, so work in
     # progress from another stage project can be tried in the game without touching the real project's Content.
     [string[]] $Overlay = @(),
@@ -49,7 +51,8 @@ if ($Test) {
     $project = Join-Path $Stage 'HurlingGame.uproject'
     $log = Join-Path $Stage 'Saved\Logs\StageTests.log'
     New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
-    & (Join-Path $Engine 'Engine\Binaries\Win64\UnrealEditor.exe') $project -game -NullRHI -Unattended -NoSound -NoSplash -NoGamepad `
+    $map = @(if ($MatchHalfSeconds -gt 0) { "/Engine/Maps/Entry?HalfSeconds=$MatchHalfSeconds" })
+    & (Join-Path $Engine 'Engine\Binaries\Win64\UnrealEditor.exe') $project @map -game -NullRHI -Unattended -NoSound -NoSplash -NoGamepad `
         -stdout -FullStdOutLogOutput "-ExecCmds=t.MaxFPS $TestFps,Automation RunTests $Filter" `
         '-TestExit=Automation Test Queue Empty' "-AbsLog=$log" | Out-Null
     $results = Select-String -Path $log -Pattern 'Test Completed\. Result=\{(\w+)\} Name=\{(\w+)\}'

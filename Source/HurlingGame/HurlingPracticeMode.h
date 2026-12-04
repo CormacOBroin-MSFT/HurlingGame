@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
-#include "HurlingPractice.h"
+#include "HurlingMatch.h"
 #include "HurlingPracticeMode.generated.h"
 
 class AHurlingPitch;
@@ -10,7 +10,7 @@ class AHurlingPlayer;
 class AHurlingPracticeController;
 class AHurlingSliotar;
 enum class EHurlerRole : uint8;
-enum class EPracticeDrill : uint8 { FirstTouch, Contact, Solo };
+enum class EPracticeDrill : uint8 { FirstTouch, Contact, Solo, Match };
 
 UCLASS()
 class AHurlingPracticeMode final : public AGameModeBase
@@ -24,7 +24,9 @@ public:
 	AHurlingSliotar* GetSliotar() const { return Sliotar; }
 	bool IsContactDrill() const { return Drill != EPracticeDrill::Solo; }
 	bool IsFirstTouchDrill() const { return Drill == EPracticeDrill::FirstTouch; }
+	bool IsMatch() const { return Drill == EPracticeDrill::Match; }
 	bool IsRepFinished() const { return RepResult != nullptr; }
+	bool IsPlayStopped() const { return IsRepFinished() || (IsMatch() && MatchRestart != HurlingMatch::ERestart::None); }
 	const TCHAR* GetRepResult() const { return RepResult; }
 	float GetRepTimeLeft() const { return RepTimeLeft; }
 	bool IsClearanceComing() const;
@@ -32,6 +34,16 @@ public:
 	AHurlingPlayer* GetTeammate(const AHurlingPlayer& Player) const;
 	const TArray<TObjectPtr<AHurlingPlayer>>& GetDefenders() const { return Defenders; }
 	AHurlingPlayer* GetKeeper() const;
+	double AttackEnd(bool bHome) const { return !IsMatch() || bHome == (MatchHalf == 1) ? 1.0 : -1.0; }
+	const TArray<TObjectPtr<AHurlingPlayer>>& GetMatchTeam(bool bHome) const { return bHome ? HomeTeam : AwayTeam; }
+	const HurlingMatch::FScore& GetMatchScore(bool bHome) const { return bHome ? HomeScore : AwayScore; }
+	int32 GetMatchHalf() const { return MatchHalf; }
+	float GetMatchTimeLeft() const { return MatchTimeLeft; }
+	HurlingMatch::ERestart GetMatchRestart() const { return MatchRestart; }
+	const TCHAR* GetMatchMessage() const { return MatchMessage; }
+	float GetCarryFraction() const;
+	bool CanCollectMatchBall(const AHurlingPlayer& Player) const;
+	void ObserveMatchBall(const FVector& Previous, const FVector& Current);
 	AHurlingPlayer* FindReceiver(const AHurlingPlayer& Passer, const FVector& Direction) const;
 
 	void SetDrill(AHurlingPracticeController& Controller, EPracticeDrill NewDrill);
@@ -55,6 +67,16 @@ private:
 	void TickDefenders(float DeltaSeconds);
 	bool TickFirstTouch(float DeltaSeconds, const AHurlingPlayer& Controlled);
 	void TickKeeper(float DeltaSeconds);
+	bool SpawnMatchPlayers();
+	void DestroyOtherPlayers();
+	void ResetMatch(AHurlingPracticeController& Controller);
+	void PlaceMatchFormation(AHurlingPracticeController& Controller);
+	void TickMatch(float DeltaSeconds);
+	void GuideMatchSide(bool bHome, const FVector& Ball, AHurlingPlayer* Carrier, float DeltaSeconds);
+	AHurlingPlayer* NearestMatchPlayer(bool bHome, const FVector& Position, const AHurlingPlayer* Skip = nullptr,
+		const FVector& Facing = FVector::ZeroVector, bool bIncludeKeeper = false) const;
+	void QueueMatchRestart(HurlingMatch::ERestart Restart, const FVector& Place, bool bHome, const TCHAR* Message, float Delay = 1.f);
+	void TakeMatchRestart(AHurlingPracticeController& Controller);
 
 	UPROPERTY()
 	TObjectPtr<AHurlingSliotar> Sliotar;
@@ -74,7 +96,31 @@ private:
 	UPROPERTY()
 	TObjectPtr<AHurlingPlayer> Keeper;
 
-	EPracticeDrill Drill = EPracticeDrill::FirstTouch;
+	UPROPERTY()
+	TArray<TObjectPtr<AHurlingPlayer>> HomeTeam;
+
+	UPROPERTY()
+	TArray<TObjectPtr<AHurlingPlayer>> AwayTeam;
+
+	HurlingMatch::FScore HomeScore;
+	HurlingMatch::FScore AwayScore;
+	HurlingMatch::ERestart MatchRestart = HurlingMatch::ERestart::None;
+	float MatchTimeLeft = HurlingMatch::HalfSeconds;
+	float MatchHalfLength = HurlingMatch::HalfSeconds;
+	int32 MatchHalf = 1;
+	float RestartTime = 0.f;
+	FVector RestartAt = FVector::ZeroVector;
+	bool bHomeRestarts = false;
+	const TCHAR* MatchMessage = TEXT("");
+	TWeakObjectPtr<AHurlingPlayer> LastMatchCarrier;
+	FVector PreviousCarryPosition = FVector::ZeroVector;
+	double CarryTravel = 0.0;
+	float DecisionTime = 0.f;
+	double LastSwitchAt = -10.0;
+	TWeakObjectPtr<AHurlingPlayer> HomeChaser;
+	TWeakObjectPtr<AHurlingPlayer> AwayChaser;
+
+	EPracticeDrill Drill = EPracticeDrill::Match;
 	bool bRepStarted = false;
 	float RepTimeLeft = 30.f;
 	const TCHAR* RepResult = nullptr;

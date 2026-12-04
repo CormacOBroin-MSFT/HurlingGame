@@ -87,9 +87,9 @@ namespace HurlingPractice
 			540.0 + 145.0 * FMath::Sin(Time * .47) + 60.0 * FMath::Sin(Time * 1.07), 0);
 	}
 
-	inline bool IsKeeperPickupArea(const FVector& Ball)
+	inline bool IsKeeperPickupArea(const FVector& Ball, double OwnEnd = 1.0)
 	{
-		return Ball.X >= GoalLine - 450.0 && Ball.X <= GoalLine - BallRadius
+		return Ball.X * OwnEnd >= GoalLine - 450.0 && Ball.X * OwnEnd <= GoalLine - BallRadius
 			&& FMath::Abs(Ball.Y) <= GoalHalfWidth - 35.0;
 	}
 
@@ -114,25 +114,25 @@ namespace HurlingPractice
 		return BestGate;
 	}
 
-	inline FVector AimAtPosts(const FVector& Origin, const FVector& Direction)
+	inline FVector AimAtPosts(const FVector& Origin, const FVector& Direction, double Attack = 1.0)
 	{
-		const FVector ToCentre = (FVector(GoalLine, 0, 0) - Origin).GetSafeNormal2D();
-		if (Origin.X >= GoalLine || FVector::DotProduct(ToCentre, Direction) < 0.86)
+		const FVector ToCentre = (FVector(Attack * GoalLine, 0, 0) - Origin).GetSafeNormal2D();
+		if (Origin.X * Attack >= GoalLine || FVector::DotProduct(ToCentre, Direction) < 0.86)
 		{
 			return Direction;
 		}
 		const double Side = FMath::Clamp(FVector::CrossProduct(ToCentre, Direction).Z * 2.0, -1.0, 1.0);
-		return (FVector(GoalLine, Side * GoalHalfWidth * 0.65, 0) - Origin).GetSafeNormal2D();
+		return (FVector(Attack * GoalLine, Attack * Side * GoalHalfWidth * 0.65, 0) - Origin).GetSafeNormal2D();
 	}
 
-	inline EResult CrossedPosts(const FVector& Previous, const FVector& Current)
+	inline EResult CrossedPosts(const FVector& Previous, const FVector& Current, double End = 1.0)
 	{
-		if (Previous.X >= GoalLine || Current.X < GoalLine)
+		if (Previous.X * End >= GoalLine || Current.X * End < GoalLine)
 		{
 			return EResult::Unresolved;
 		}
 
-		const double Alpha = (GoalLine - Previous.X) / (Current.X - Previous.X);
+		const double Alpha = (End * GoalLine - Previous.X) / (Current.X - Previous.X);
 		const FVector Crossing = FMath::Lerp(Previous, Current, Alpha);
 		if (FMath::Abs(Crossing.Y) >= GoalHalfWidth - BallRadius)
 		{

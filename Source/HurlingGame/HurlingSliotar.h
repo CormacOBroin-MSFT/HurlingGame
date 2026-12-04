@@ -41,6 +41,7 @@ public:
 	bool CanCollect(const AHurlingPlayer& Player) const;
 	FVector GetFlightVelocity() const;
 	bool HasRecentNetContact() const;
+	void AnnounceScore(bool bGoal, double End);
 	TConstArrayView<FTrailPoint> GetFlightTrail() const { return MakeArrayView(FlightTrail); }
 
 	ESliotarState GetState() const { return State; }
@@ -48,6 +49,8 @@ public:
 	AHurlingPlayer* GetCarrier() const;
 	AHurlingPlayer* GetLauncher() const;
 	AHurlingPlayer* GetReceiver() const;
+	const AHurlingPlayer* GetLastTouch() const { return LastTouch.Get(); }
+	void MarkTouch(AHurlingPlayer& Player);
 	const HurlingPractice::FShot& GetLastShot() const { return LastShot; }
 	const FVector& GetShotOrigin() const { return ShotOrigin; }
 	const HurlingPractice::FPass& GetLastPass() const { return LastPass; }
@@ -89,6 +92,7 @@ private:
 	TWeakObjectPtr<AHurlingPlayer> Dispossessed;
 	bool bPracticeGatePass = false;
 	bool bNetContactPending = false;
+	TWeakObjectPtr<AHurlingPlayer> LastTouch;
 	TOptional<double> NetContactAt;
 	HurlingPractice::FShot LastShot;
 	HurlingPractice::FPass LastPass;
