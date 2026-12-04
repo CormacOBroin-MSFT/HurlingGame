@@ -886,10 +886,27 @@ namespace
 			}
 			else if (Phase == 5 && Shot.Number == 2 && (Shot.bLanded || Shot.Result == EResult::Saved || Shot.Result == EResult::Blocked))
 			{
+				if (Shot.bLanded && !GoalLandedAt.IsSet())
+				{
+					GoalLandedAt = Now;
+				}
+				if (GoalLandedAt.IsSet() && Now - GoalLandedAt.GetValue() < .28)
+				{
+					return false;
+				}
 				Test.TestTrue(TEXT("A low shot into the open corner can beat the keeper and reach the goal net"),
 					Shot.Result == EResult::Goal && Shot.Net == EShotNet::Goal);
+				const UCameraComponent* Lens = Shooter->FindComponentByClass<UCameraComponent>();
+				FVector View;
+				FRotator Angle;
+				PC->GetPlayerViewPoint(View, Angle);
+				const FVector NearPost = Angle.UnrotateVector(FVector(GoalLine, PostOffset, 710) - View);
+				const double HalfWidth = Lens ? NearPost.X * FMath::Tan(FMath::DegreesToRadians(Lens->FieldOfView * .5f)) : 0;
+				Test.TestTrue(TEXT("A scored low shot holds the goal in frame after touching down"),
+					Ball->HasRecentNetContact() && NearPost.X > 0 && FMath::Abs(NearPost.Y) < HalfWidth);
 				SendInput(*PC, EKeys::Gamepad_LeftShoulder, IE_Released);
 				Mode->ResetDrill(*PC, false);
+				Test.TestFalse(TEXT("Reset clears the goal-end camera hold"), Ball->HasRecentNetContact());
 				StageFinish(*Mode, *Shooter, 0);
 				SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Pressed);
 				PhaseAt = Now;
@@ -942,6 +959,7 @@ namespace
 		const double Deadline = FPlatformTime::Seconds() + 17.0;
 		int32 Phase = 0;
 		double PhaseAt = 0.0;
+		TOptional<double> GoalLandedAt;
 	};
 }
 

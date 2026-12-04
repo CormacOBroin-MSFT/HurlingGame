@@ -91,6 +91,7 @@ void AHurlingSliotar::GiveTo(AHurlingPlayer& Player)
 	Dispossessed.Reset();
 	bPracticeGatePass = false;
 	bNetContactPending = false;
+	NetContactAt.Reset();
 	SpilledAt = -1.0;
 	MoveWithCarrier(Player, false);
 }
@@ -128,6 +129,7 @@ void AHurlingSliotar::Launch(ESliotarState NextState, const FVector& Velocity)
 	Carrier.Reset();
 	FlightTrail.Reset();
 	bNetContactPending = false;
+	NetContactAt.Reset();
 	PreviousBallLocation = GetActorLocation();
 	State = NextState;
 	Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
@@ -204,6 +206,11 @@ void AHurlingSliotar::ParryShot(const FVector& Position, const FVector& Velocity
 FVector AHurlingSliotar::GetFlightVelocity() const
 {
 	return Mesh->GetPhysicsLinearVelocity();
+}
+
+bool AHurlingSliotar::HasRecentNetContact() const
+{
+	return NetContactAt.IsSet() && GetWorld()->GetTimeSeconds() - NetContactAt.GetValue() < 1.1;
 }
 
 bool AHurlingSliotar::CanCollect(const AHurlingPlayer& Player) const
@@ -337,6 +344,7 @@ void AHurlingSliotar::OnBallHit(UPrimitiveComponent*, AActor*, UPrimitiveCompone
 		if (State == ESliotarState::Shot && LastShot.Net == EShotNet::None)
 		{
 			LastShot.Net = bGoalNet ? EShotNet::Goal : EShotNet::Backstop;
+			NetContactAt = Now;
 		}
 		bNetContactPending = true;
 		return;

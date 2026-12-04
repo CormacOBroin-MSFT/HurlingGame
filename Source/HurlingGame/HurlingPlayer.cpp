@@ -822,7 +822,7 @@ void AHurlingPlayer::UpdateCamera(float DeltaSeconds)
 	if (Sliotar && !HasSliotar())
 	{
 		const ESliotarState State = Sliotar->GetState();
-		bLiveShot = State == ESliotarState::Shot;
+		bLiveShot = State == ESliotarState::Shot || Sliotar->HasRecentNetContact();
 		const FVector Ball = Sliotar->GetActorLocation();
 		const FVector LookAhead = bLiveShot ? (Sliotar->GetFlightVelocity() * .16).GetClampedToMaxSize(480.0) : FVector::ZeroVector;
 		const FVector Offset = Ball + LookAhead - GetActorLocation();

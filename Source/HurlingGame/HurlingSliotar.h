@@ -40,6 +40,7 @@ public:
 	void ClearHistory();
 	bool CanCollect(const AHurlingPlayer& Player) const;
 	FVector GetFlightVelocity() const;
+	bool HasRecentNetContact() const;
 	TConstArrayView<FTrailPoint> GetFlightTrail() const { return MakeArrayView(FlightTrail); }
 
 	ESliotarState GetState() const { return State; }
@@ -87,6 +88,7 @@ private:
 	TWeakObjectPtr<AHurlingPlayer> Dispossessed;
 	bool bPracticeGatePass = false;
 	bool bNetContactPending = false;
+	TOptional<double> NetContactAt;
 	HurlingPractice::FShot LastShot;
 	HurlingPractice::FPass LastPass;
 	TArray<FTrailPoint, TInlineAllocator<24>> FlightTrail;
