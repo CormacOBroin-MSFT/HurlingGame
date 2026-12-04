@@ -5,10 +5,15 @@
 #include "HurlingPitch.generated.h"
 
 class UAudioComponent;
+class UDirectionalLightComponent;
+class UExponentialHeightFogComponent;
 class UInstancedStaticMeshComponent;
+class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class USkyLightComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
+class UVolumetricCloudComponent;
 
 UCLASS()
 class AHurlingPitch final : public AActor
@@ -21,14 +26,20 @@ public:
 
 private:
 	virtual void BeginPlay() override;
+	// Applies UHurlingLookSettings to the sun, sky, clouds, haze and the authored turf.
+	void ApplyLook();
 	UInstancedStaticMeshComponent& MakeBatch(FName Name, FColor Colour, bool bBlocksPlay = false,
 		UStaticMesh* Shape = nullptr, UMaterialInterface* Material = nullptr);
 	void BuildEndMarkings(UInstancedStaticMeshComponent& Lines, double End);
-	void BuildNets(UInstancedStaticMeshComponent& Fixtures, UInstancedStaticMeshComponent& GoalMesh,
-		UInstancedStaticMeshComponent& BackstopMesh, double End);
 	void AddNetCollision(const FVector& Centre, const FVector& Size, FName Tag);
 
-	// Authored venue kit: each returns true when the real asset replaced its procedural stand-in.
+	struct FGoalKit
+	{
+		bool bPosts = false;
+		bool bNet = false;
+		bool bBackstopNet = false;
+		bool bBackstopFrame = false;
+	};
 	struct FStadiumKit
 	{
 		bool bFarStand = false;
@@ -38,8 +49,26 @@ private:
 	};
 	UStaticMeshComponent* SpawnAuthored(const FString& Folder, const FString& Name, const FTransform& At = FTransform::Identity);
 	bool SpawnTurf();
-	bool SpawnGoals();
+	FGoalKit SpawnGoals();
 	FStadiumKit SpawnStadium();
+	void BuildNets(UInstancedStaticMeshComponent& Fixtures, UInstancedStaticMeshComponent& GoalMesh,
+		UInstancedStaticMeshComponent& BackstopMesh, UInstancedStaticMeshComponent& BackstopFrame,
+		const FGoalKit& GoalKit, double End);
+
+	UPROPERTY()
+	TObjectPtr<UDirectionalLightComponent> Sun;
+
+	UPROPERTY()
+	TObjectPtr<USkyLightComponent> SkyFill;
+
+	UPROPERTY()
+	TObjectPtr<UExponentialHeightFogComponent> Haze;
+
+	UPROPERTY()
+	TObjectPtr<UVolumetricCloudComponent> Clouds;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> TurfInstance;
 
 	UPROPERTY()
 	TObjectPtr<UStaticMesh> Cube;

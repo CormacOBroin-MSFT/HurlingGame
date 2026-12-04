@@ -11,10 +11,14 @@
 #include "Components/TextRenderComponent.h"
 #include "Components/VolumetricCloudComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/TextureCube.h"
+#include "HAL/IConsoleManager.h"
 #include "HurlingGame.h"
+#include "HurlingLookSettings.h"
 #include "HurlingPractice.h"
 #include "HurlingVenue.h"
 #include "HurlingVisuals.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -68,7 +72,7 @@ AHurlingPitch::AHurlingPitch()
 	Ground->SetCollisionProfileName(TEXT("BlockAll"));
 	Ground->ComponentTags.Add(GroundTag);
 
-	UDirectionalLightComponent* Sun = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("AfternoonSun"));
+	Sun = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("AfternoonSun"));
 	Sun->SetupAttachment(RootComponent);
 	Sun->SetMobility(EComponentMobility::Movable);
 	Sun->SetRelativeRotation(FRotator(-55, -65, 0));
@@ -83,18 +87,18 @@ AHurlingPitch::AHurlingPitch()
 	Atmosphere->SetupAttachment(RootComponent);
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> CloudMaterial(
 		TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst"));
-	UVolumetricCloudComponent* Clouds = CreateDefaultSubobject<UVolumetricCloudComponent>(TEXT("MatchDayClouds"));
+	Clouds = CreateDefaultSubobject<UVolumetricCloudComponent>(TEXT("MatchDayClouds"));
 	Clouds->SetupAttachment(RootComponent);
 	Clouds->SetMaterial(CloudMaterial.Object);
 
-	USkyLightComponent* Ambient = CreateDefaultSubobject<USkyLightComponent>(TEXT("SkyFill"));
-	Ambient->SetupAttachment(RootComponent);
-	Ambient->SetMobility(EComponentMobility::Movable);
-	Ambient->SetIntensity(1.05f);
-	Ambient->SetRealTimeCaptureEnabled(true);
+	SkyFill = CreateDefaultSubobject<USkyLightComponent>(TEXT("SkyFill"));
+	SkyFill->SetupAttachment(RootComponent);
+	SkyFill->SetMobility(EComponentMobility::Movable);
+	SkyFill->SetIntensity(1.05f);
+	SkyFill->SetRealTimeCaptureEnabled(true);
 
 	// A thin, slightly warm haze gives the far stand and the horizon real aerial perspective.
-	UExponentialHeightFogComponent* Haze = CreateDefaultSubobject<UExponentialHeightFogComponent>(TEXT("MatchDayHaze"));
+	Haze = CreateDefaultSubobject<UExponentialHeightFogComponent>(TEXT("MatchDayHaze"));
 	Haze->SetupAttachment(RootComponent);
 	Haze->SetFogDensity(.0022f);
 	Haze->SetFogHeightFalloff(.32f);
@@ -173,29 +177,78 @@ bool AHurlingPitch::SpawnTurf()
 	}
 	if (UMaterialInterface* Match = HurlingVenue::TryLoad<UMaterialInterface>(TEXT("Pitch/Turf"), TEXT("MI_PitchTurf_Match")))
 	{
-		Surface->SetMaterial(0, Match);
+		TurfInstance = UMaterialInstanceDynamic::Create(Match, this);
+		Surface->SetMaterial(0, TurfInstance);
 	}
 	return true;
 }
 
-bool AHurlingPitch::SpawnGoals()
+void AHurlingPitch::ApplyLook()
 {
-	// The goal furniture is authored for the +X end only; the -X end is the same set turned half way round.
-	bool bAny = false;
-	for (const double End : {1.0, -1.0})
+	const UHurlingLookSettings& Look = *GetDefault<UHurlingLookSettings>();
+	Sun->SetRelativeRotation(FRotator(-Look.SunElevation, Look.SunAzimuth, 0));
+	Sun->SetIntensity(Look.SunIntensity);
+	Sun->SetLightColor(Look.SunColor);
+	Sun->SetLightSourceAngle(Look.SunSourceAngle);
+	Sun->ContactShadowLength = Look.ContactShadowLength;
+	Sun->ContactShadowLengthInWS = 0;
+	Sun->MarkRenderStateDirty();
+	SkyFill->SetIntensity(Look.SkyLightIntensity);
+	if (UTextureCube* Overcast = Look.bUseOvercastCubemap
+		? HurlingVenue::TryLoad<UTextureCube>(TEXT("Stadium/Lighting"), TEXT("T_AshfieldOvercast")) : nullptr)
 	{
-		const FTransform At(FRotator(0, End > 0 ? 0 : 180, 0));
-		for (const TCHAR* Name : {TEXT("SM_GoalPosts"), TEXT("SM_GoalNet"), TEXT("SM_BackstopNet"), TEXT("SM_BackstopFrame")})
-		{
-			if (UStaticMeshComponent* Part = SpawnAuthored(TEXT("Pitch/Goals"), Name, At))
-			{
-				const bool bNetting = FCString::Strstr(Name, TEXT("Net")) != nullptr;
-				Part->SetCastShadow(!bNetting);
-				bAny = true;
-			}
-		}
+		SkyFill->SetRealTimeCaptureEnabled(false);
+		SkyFill->SourceType = SLS_SpecifiedCubemap;
+		SkyFill->SetCubemap(Overcast);
 	}
-	return bAny;
+	Haze->SetFogDensity(Look.HazeDensity);
+
+	// Cover thickens the cloud deck and greys it: a clear sky at 0, a low Irish overcast at 1.
+	if (UMaterialInterface* Deck = Clouds->GetMaterial())
+	{
+		UMaterialInstanceDynamic* Weather = UMaterialInstanceDynamic::Create(Deck, this);
+		Weather->SetScalarParameterValue(TEXT("Cloud_GlobalCoverage"), FMath::Lerp(-.45f, .55f, Look.CloudCover));
+		Weather->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"), FMath::Lerp(.008f, .03f, Look.CloudCover));
+		Weather->SetVectorParameterValue(TEXT("Cloud_AlbedoColor"),
+			FLinearColor::LerpUsingHSV(FLinearColor(.98f, .98f, .98f), FLinearColor(.62f, .66f, .72f), Look.CloudCover));
+		Clouds->SetMaterial(Weather);
+	}
+
+	if (TurfInstance)
+	{
+		TurfInstance->SetScalarParameterValue(TEXT("StripeContrast"), Look.StripeContrast);
+		TurfInstance->SetScalarParameterValue(TEXT("WearAmount"), Look.WearAmount);
+		TurfInstance->SetScalarParameterValue(TEXT("Patchiness"), Look.Patchiness);
+		TurfInstance->SetScalarParameterValue(TEXT("Dryness"), Look.Dryness);
+		TurfInstance->SetScalarParameterValue(TEXT("PaintWear"), Look.PaintWear);
+		TurfInstance->SetScalarParameterValue(TEXT("Sheen"), Look.TurfSheen);
+		TurfInstance->SetVectorParameterValue(TEXT("GrassTint"), Look.GrassTint);
+	}
+
+	if (IConsoleVariable* Sharpen = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Tonemapper.Sharpen")))
+	{
+		Sharpen->Set(Look.Sharpen, ECVF_SetByGameSetting);
+	}
+}
+
+AHurlingPitch::FGoalKit AHurlingPitch::SpawnGoals()
+{
+	const auto SpawnPair = [this](const TCHAR* Name, bool bCastShadow)
+	{
+		if (UStaticMeshComponent* PositiveEnd = SpawnAuthored(TEXT("Pitch/Goals"), Name))
+		{
+			// Meshes are authored in pitch coordinates at the +X end.
+			PositiveEnd->SetCastShadow(bCastShadow);
+			if (UStaticMeshComponent* NegativeEnd = SpawnAuthored(TEXT("Pitch/Goals"), Name, FTransform(FRotator(0, 180, 0))))
+			{
+				NegativeEnd->SetCastShadow(bCastShadow);
+			}
+			return true;
+		}
+		return false;
+	};
+	return {SpawnPair(TEXT("SM_GoalPosts"), true), SpawnPair(TEXT("SM_GoalNet"), false),
+		SpawnPair(TEXT("SM_BackstopNet"), false), SpawnPair(TEXT("SM_BackstopFrame"), true)};
 }
 
 // Spawns the meshes listed in the stadium layout (every mesh is authored in world space around the origin) and the
@@ -215,7 +268,7 @@ AHurlingPitch::FStadiumKit AHurlingPitch::SpawnStadium()
 		for (const auto& Group : (*Instances)->Values)
 		{
 			const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
-			if (!Group.Value->TryGetArray(List))
+			if (!Group.Key.StartsWith(TEXT("SM_")) || !Group.Value->TryGetArray(List))
 			{
 				continue;
 			}
@@ -252,9 +305,9 @@ AHurlingPitch::FStadiumKit AHurlingPitch::SpawnStadium()
 		}
 		HurlingVenue::ReadVector(**Entry, TEXT("location"), Location);
 		const double Yaw = (*Entry)->GetNumberField(TEXT("yaw_degrees"));
-		bool bSpawned = SpawnAuthored(TEXT("Stadium/Meshes"), Asset, FTransform(FRotator(0, Yaw, 0), Location)) != nullptr;
-		// The end terrace is authored for the +X end; the -X end is the same mesh turned half way round.
-		if (bSpawned && Asset.Contains(TEXT("EndTerrace")))
+		const bool bSpawned = SpawnAuthored(TEXT("Stadium/Meshes"), Asset, FTransform(FRotator(0, Yaw, 0), Location)) != nullptr;
+		// The terrace and its fence are both authored at the +X end.
+		if (bSpawned && (Asset == TEXT("SM_Stadium_EndTerrace") || Asset == TEXT("SM_Stadium_EndFence")))
 		{
 			SpawnAuthored(TEXT("Stadium/Meshes"), Asset,
 				FTransform(FRotator(0, Yaw + 180, 0), FVector(-Location.X, -Location.Y, Location.Z)));
@@ -313,7 +366,8 @@ void AHurlingPitch::AddNetCollision(const FVector& Centre, const FVector& Size, 
 }
 
 void AHurlingPitch::BuildNets(UInstancedStaticMeshComponent& Fixtures, UInstancedStaticMeshComponent& GoalMesh,
-	UInstancedStaticMeshComponent& BackstopMesh, double End)
+	UInstancedStaticMeshComponent& BackstopMesh, UInstancedStaticMeshComponent& BackstopFrame,
+	const FGoalKit& GoalKit, double End)
 {
 	using namespace HurlingPractice;
 	constexpr double GoalDepth = 200;
@@ -326,29 +380,44 @@ void AHurlingPitch::BuildNets(UInstancedStaticMeshComponent& Fixtures, UInstance
 	const FVector Depth(End * GoalDepth, 0, 0);
 	const FVector Across(0, Width, 0);
 	const FVector Up(0, 0, RoofZ);
-	MeshPanel(GoalMesh, FVector(Back, -PostOffset, 0), Across, Up, MeshSpacing, Cord);
-	MeshPanel(GoalMesh, FVector(Front, -PostOffset, RoofZ), Across, Depth, MeshSpacing, Cord);
+	if (!GoalKit.bNet)
+	{
+		MeshPanel(GoalMesh, FVector(Back, -PostOffset, 0), Across, Up, MeshSpacing, Cord);
+		MeshPanel(GoalMesh, FVector(Front, -PostOffset, RoofZ), Across, Depth, MeshSpacing, Cord);
+	}
 	AddNetCollision(FVector(Back, 0, RoofZ * .5), FVector(4, Width, RoofZ), GoalNetTag);
 	AddNetCollision(FVector((Front + Back) * .5, 0, RoofZ), FVector(GoalDepth, Width, 4), GoalNetTag);
 	for (double Edge : {-PostOffset, PostOffset})
 	{
-		MeshPanel(GoalMesh, FVector(Front, Edge, 0), Depth, Up, MeshSpacing, Cord);
+		if (!GoalKit.bNet)
+		{
+			MeshPanel(GoalMesh, FVector(Front, Edge, 0), Depth, Up, MeshSpacing, Cord);
+		}
 		AddNetCollision(FVector((Front + Back) * .5, Edge, RoofZ * .5), FVector(GoalDepth, 4, RoofZ), GoalNetTag);
-		Span(Fixtures, FVector(Front, Edge, RoofZ), FVector(Back, Edge, RoofZ), 5, 5);
-		Span(Fixtures, FVector(Back, Edge, 0), FVector(Back, Edge, RoofZ), 5, 5);
+		if (!GoalKit.bPosts)
+		{
+			Span(Fixtures, FVector(Front, Edge, RoofZ), FVector(Back, Edge, RoofZ), 5, 5);
+			Span(Fixtures, FVector(Back, Edge, 0), FVector(Back, Edge, RoofZ), 5, 5);
+		}
 	}
 
 	constexpr double StopHalfWidth = 1230;
 	constexpr double StopHeight = 905;
 	const double StopX = End * (GoalLine + 625);
-	MeshPanel(BackstopMesh, FVector(StopX, -StopHalfWidth, 0), FVector(0, StopHalfWidth * 2, 0),
-		FVector(0, 0, StopHeight), 39, 1.7);
-	AddNetCollision(FVector(StopX, 0, StopHeight * .5), FVector(4, StopHalfWidth * 2, StopHeight), BackstopTag);
-	for (double Edge : {-StopHalfWidth, StopHalfWidth})
+	if (!GoalKit.bBackstopNet)
 	{
-		Box(Fixtures, FVector(StopX, Edge, StopHeight * .5), FVector(13, 13, StopHeight));
+		MeshPanel(BackstopMesh, FVector(StopX, -StopHalfWidth, 0), FVector(0, StopHalfWidth * 2, 0),
+			FVector(0, 0, StopHeight), 39, 1.7);
 	}
-	Span(Fixtures, FVector(StopX, -StopHalfWidth, StopHeight), FVector(StopX, StopHalfWidth, StopHeight), 3, 3);
+	AddNetCollision(FVector(StopX, 0, StopHeight * .5), FVector(4, StopHalfWidth * 2, StopHeight), BackstopTag);
+	if (!GoalKit.bBackstopFrame)
+	{
+		for (double Edge : {-StopHalfWidth, StopHalfWidth})
+		{
+			Box(BackstopFrame, FVector(StopX, Edge, StopHeight * .5), FVector(13, 13, StopHeight));
+		}
+		Span(BackstopFrame, FVector(StopX, -StopHalfWidth, StopHeight), FVector(StopX, StopHalfWidth, StopHeight), 3, 3);
+	}
 }
 
 void AHurlingPitch::BeginPlay()
@@ -363,8 +432,9 @@ void AHurlingPitch::BeginPlay()
 	}
 
 	const bool bAuthoredTurf = SpawnTurf();
-	const bool bAuthoredGoals = SpawnGoals();
+	const FGoalKit GoalKit = SpawnGoals();
 	const FStadiumKit Stadium = SpawnStadium();
+	ApplyLook();
 
 	auto& Apron = MakeBatch(TEXT("Apron"), FColor(103, 113, 108));
 	Box(Apron, FVector(0, 0, -15), FVector(2 * (StandFrontX + ApronDepth), 2 * (StandFrontY + ApronDepth), 26));
@@ -419,13 +489,12 @@ void AHurlingPitch::BeginPlay()
 	auto& Fixtures = MakeBatch(TEXT("NetSupports"), FColor(192, 205, 194));
 	auto& GoalMesh = MakeBatch(TEXT("WhiteGoalNet"), FColor(233, 237, 223));
 	auto& BackstopMesh = MakeBatch(TEXT("BallStopNetting"), FColor(120, 139, 120));
+	auto& BackstopFrame = MakeBatch(TEXT("BallStopFrame"), FColor(87, 105, 96));
 	GoalMesh.SetCastShadow(false);
 	BackstopMesh.SetCastShadow(false);
-	// The posts, bars and net panels are collision proxies once the authored goals draw them.
-	for (UInstancedStaticMeshComponent* Proxy : {&Posts, &Bars, &Fixtures, &GoalMesh, &BackstopMesh})
-	{
-		Proxy->SetVisibility(!bAuthoredGoals);
-	}
+	// Authored posts are visual only; retain the separate gameplay collision.
+	Posts.SetVisibility(!GoalKit.bPosts);
+	Bars.SetVisibility(!GoalKit.bPosts);
 	auto& Wall = MakeBatch(TEXT("RetainingWalls"), FColor(33, 54, 60), true);
 	// The retaining walls keep the ball in play; the authored perimeter draws the real hoardings in front of them.
 	Wall.SetVisibility(!Stadium.bPerimeter);
@@ -446,6 +515,8 @@ void AHurlingPitch::BeginPlay()
 		{
 			auto& Spectators = MakeBatch(*FString::Printf(TEXT("Crowd_%d"), Index), Coats[Index],
 				false, SpectatorMesh, CrowdMaterial);
+			// The legacy tint shader is not authored for Nanite; the authored crowd has its own material.
+			Spectators.SetForceDisableNanite(true);
 			Spectators.SetMaterialByName(TEXT("SpectatorSkin"), HurlingVisuals::Tint(CrowdMaterial, &Spectators, Faces[Index]));
 			Spectators.SetMaterialByName(TEXT("Hair"), HurlingVisuals::Tint(CrowdMaterial, &Spectators, FColor(41, 31, 26)));
 			Spectators.SetMaterialByName(TEXT("Trousers"), HurlingVisuals::Tint(CrowdMaterial, &Spectators, FColor(38, 47, 54)));
@@ -490,7 +561,7 @@ void AHurlingPitch::BeginPlay()
 		}
 		Box(Bars, FVector(PostX, 0, CrossbarHeight + CrossbarThickness * .5),
 			FVector(Thickness, 2 * PostOffset, CrossbarThickness));
-		BuildNets(Fixtures, GoalMesh, BackstopMesh, Side);
+		BuildNets(Fixtures, GoalMesh, BackstopMesh, BackstopFrame, GoalKit, Side);
 
 		Box(Wall, FVector(0, Side * StandFrontY, 62), FVector(2 * StandFrontX, 32, 124));
 		Box(Wall, FVector(Side * StandFrontX, 0, 62), FVector(32, 2 * StandFrontY + 32, 124));

@@ -9,7 +9,11 @@
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
 #include "HurlingGame.h"
+#include "HurlingPlayer.h"
 #include "HurlingPractice.h"
+#include "HurlingPracticeController.h"
+#include "HurlingPracticeMode.h"
+#include "HurlingSliotar.h"
 #include "InputKeyEventArgs.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
@@ -53,7 +57,7 @@ void UHurlingCaptureSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	Value.ParseIntoArray(Parts, TEXT(";"));
 	if (Parts.Num() < 3)
 	{
-		UE_LOG(LogHurlingGame, Error, TEXT("-AshfieldCapture expects \"scenario;directory;seconds,seconds\"."));
+		UE_LOG(LogHurlingGame, Error, TEXT("-AshfieldCapture expects \"scenario;directory;seconds|seconds\"."));
 		return;
 	}
 	Scenario = Parts[0].ToLower();
@@ -105,6 +109,16 @@ void UHurlingCaptureSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	{
 		Add(.2, EKeys::Gamepad_LeftShoulder, IE_Pressed);
 		Add(1.0, Up, IE_Axis, .8f);
+	}
+	else if (Scenario == TEXT("point") || Scenario == TEXT("goal"))
+	{
+		if (Scenario == TEXT("goal"))
+		{
+			Add(.4, EKeys::Gamepad_LeftShoulder, IE_Pressed);
+			Add(1.4, EKeys::Gamepad_LeftShoulder, IE_Released);
+		}
+		Add(.5, EKeys::Gamepad_FaceButton_Right, IE_Pressed);
+		Add(1.25, EKeys::Gamepad_FaceButton_Right, IE_Released);
 	}
 	else if (Scenario == TEXT("pickup") || Scenario == TEXT("strike") || Scenario == TEXT("solo"))
 	{
@@ -168,6 +182,12 @@ bool UHurlingCaptureSubsystem::Tick(float DeltaSeconds)
 		IStreamingManager::Get().StreamAllResources(30.f);
 		bSettled = true;
 		UE_LOG(LogHurlingGame, Display, TEXT("Capture scene settled after %.1f s of compiling and streaming."), WaitedFor);
+		if (!PlaceReviewPlayer())
+		{
+			UE_LOG(LogHurlingGame, Error, TEXT("Could not set up the '%s' capture."), *Scenario);
+			FPlatformMisc::RequestExitWithStatus(false, 1);
+			return false;
+		}
 		return true;
 	}
 	Elapsed += DeltaSeconds;
@@ -180,7 +200,7 @@ bool UHurlingCaptureSubsystem::Tick(float DeltaSeconds)
 		Send(Script[NextStep].Key, Script[NextStep].Event, Script[NextStep].Value);
 		++NextStep;
 	}
-	while (Stills.IsValidIndex(NextStill) && Stills[NextStill] <= Elapsed)
+	if (Stills.IsValidIndex(NextStill) && Stills[NextStill] <= Elapsed && !FScreenshotRequest::IsScreenshotRequested())
 	{
 		const FString Path = FPaths::Combine(OutputDirectory, FString::Printf(TEXT("%s_%05.2f.png"), *Scenario, Stills[NextStill]));
 		FScreenshotRequest::RequestScreenshot(Path, false, false);
@@ -193,6 +213,32 @@ bool UHurlingCaptureSubsystem::Tick(float DeltaSeconds)
 		FPlatformMisc::RequestExit(false);
 		return false;
 	}
+	return true;
+}
+
+bool UHurlingCaptureSubsystem::PlaceReviewPlayer()
+{
+	using namespace HurlingPractice;
+	const bool bTouchline = Scenario == TEXT("touchline");
+	const bool bPoint = Scenario == TEXT("point");
+	if (!bPoint && !bTouchline && Scenario != TEXT("goal"))
+	{
+		return true;
+	}
+	auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
+	auto* Controller = GetWorld()->GetFirstPlayerController<AHurlingPracticeController>();
+	if (!Mode || !Mode->GetSliotar() || !Controller)
+	{
+		return false;
+	}
+	Mode->SetDrill(*Controller, bTouchline ? EPracticeDrill::Contact : EPracticeDrill::Solo);
+	auto* Player = Cast<AHurlingPlayer>(Controller->GetPawn());
+	const FVector Position(bPoint ? GoalLine - 4500 : StartX, bTouchline ? Touchline - 300 : 0, CapsuleHalfHeight + 2.0);
+	if (!Player || !Player->ResetAt(FTransform(Position)))
+	{
+		return false;
+	}
+	Mode->GetSliotar()->GiveTo(*Player);
 	return true;
 }
 

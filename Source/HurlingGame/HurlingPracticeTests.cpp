@@ -1,8 +1,11 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Camera/CameraComponent.h"
 #include "Engine/Engine.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HurlerAnim.h"
 #include "HurlingPlayer.h"
@@ -316,16 +319,30 @@ namespace
 					FVector View;
 					FRotator Angle;
 					PC->GetPlayerViewPoint(View, Angle);
-					const auto InFrame = [&View, &Angle](const FVector& Point)
+					const UCameraComponent* Lens = Player->FindComponentByClass<UCameraComponent>();
+					if (!Test.TestNotNull(TEXT("The broadcast camera supplies the current lens"), Lens))
+					{
+						return true;
+					}
+					const auto InFrame = [&View, &Angle, Lens](const FVector& Point)
 					{
 						const FVector Offset = Angle.UnrotateVector(Point - View);
-						const double HalfWidth = Offset.X * FMath::Tan(FMath::DegreesToRadians(BroadcastFov * .5));
+						const double HalfWidth = Offset.X * FMath::Tan(FMath::DegreesToRadians(Lens->FieldOfView * .5));
 						return Offset.X > 0 && FMath::Abs(Offset.Y) < HalfWidth * .90
-							&& FMath::Abs(Offset.Z) < HalfWidth * 9.0 / 16.0 * .90;
+							&& FMath::Abs(Offset.Z) < HalfWidth / Lens->AspectRatio * .90;
 					};
-					Test.TestTrue(TEXT("The camera follows the shot far from the player and frames ball and posts"),
-						View.X - Player->GetActorLocation().X > 2900 && InFrame(Ball->GetActorLocation())
-						&& InFrame(FVector(GoalLine, -PostOffset, 710)) && InFrame(FVector(GoalLine, PostOffset, 710)));
+					const FVector Aim = View + Angle.Vector() * (View.Y / -Angle.Vector().Y);
+					const bool bBallInFrame = InFrame(Ball->GetActorLocation());
+					const bool bPostsInFrame = InFrame(FVector(GoalLine, -PostOffset, 710))
+						&& InFrame(FVector(GoalLine, PostOffset, 710)) && InFrame(FVector(GoalLine, 0, 0));
+					Test.TestTrue(FString::Printf(TEXT("The camera follows the shot and frames ball and posts (lead %.0f cm, ball %d, posts %d)"),
+						Aim.X - Player->GetActorLocation().X, bBallInFrame, bPostsInFrame),
+						Aim.X - Player->GetActorLocation().X > 2900 && bBallInFrame && bPostsInFrame);
+					const FVector FarUpright = Angle.UnrotateVector(FVector(GoalLine, -PostOffset, 710) - View);
+					const FVector NearUpright = Angle.UnrotateVector(FVector(GoalLine, PostOffset, 710) - View);
+					Test.TestTrue(TEXT("The goal-end pan keeps the two uprights visibly apart"),
+						FMath::Abs(FarUpright.Y * NearUpright.X - NearUpright.Y * FarUpright.X)
+						> .018 * FarUpright.X * NearUpright.X);
 					++Phase;
 				}
 				break;
@@ -417,9 +434,13 @@ namespace
 			FVector Location;
 			FRotator Rotation;
 			PC.GetPlayerViewPoint(Location, Rotation);
-			Test.TestTrue(TEXT("Camera stays low and side-on through a midfield turn"),
-				FMath::IsNearlyEqual(Rotation.Yaw, -90.0, 3.0) && Rotation.Pitch > -27 && Rotation.Pitch < -16
-				&& Location.Z - Player.GetActorLocation().Z > 650 && Location.Z - Player.GetActorLocation().Z < 1250);
+			const UCameraComponent* Lens = Player.FindComponentByClass<UCameraComponent>();
+			const FVector FromPlayer = Location - Player.GetActorLocation();
+			Test.TestTrue(FString::Printf(TEXT("Midfield framing stays side-on from the low gantry (%s, pitch %.1f, FOV %.1f)"),
+				*FromPlayer.ToCompactString(), Rotation.Pitch, Lens ? Lens->FieldOfView : 0.f),
+				Lens && Lens->FieldOfView >= 25.f && Lens->FieldOfView <= 35.f
+				&& FMath::IsNearlyEqual(Rotation.Yaw, HurlingPractice::BroadcastYaw, 3.0) && Rotation.Pitch > -13 && Rotation.Pitch < -3
+				&& FromPlayer.Y > 3200 && FromPlayer.Z > 430 && FromPlayer.Z < 840);
 		}
 
 		void Send(const FKey& Key, EInputEvent Event, float AnalogValue = 0.f) const
@@ -1216,6 +1237,21 @@ namespace
 				{
 					Test.TestTrue(FString::Printf(TEXT("The skeleton exposes %s"), Socket), Body->DoesSocketExist(Socket));
 				}
+				TInlineComponentArray<UStaticMeshComponent*> Gear;
+				Player->GetComponents(Gear);
+				const auto HasGear = [&Gear, Body](FName Socket, FName Shape)
+				{
+					return Gear.ContainsByPredicate([Body, Socket, Shape](const UStaticMeshComponent* Part)
+					{
+						return Part->GetAttachParent() == Body && Part->GetAttachSocketName() == Socket
+							&& Part->IsVisible() && Part->GetStaticMesh() && Part->GetStaticMesh()->GetFName() == Shape;
+					});
+				};
+				Test.TestTrue(TEXT("The player holds a hurley in the animated grip"),
+					Body->GetMaterialIndex(TEXT("Hurley")) != INDEX_NONE || HasGear(TEXT("hurley_grip_r"), TEXT("SM_AshfieldHurley")));
+				Test.TestTrue(TEXT("The player wears a helmet with a face cage"),
+					(Body->GetMaterialIndex(TEXT("Helmet")) != INDEX_NONE && Body->GetMaterialIndex(TEXT("Cage")) != INDEX_NONE)
+					|| (HasGear(TEXT("head"), TEXT("SM_Helmet")) && HasGear(TEXT("head"), TEXT("SM_Grille"))));
 				const UHurlerAnimInstance* Anim = Cast<UHurlerAnimInstance>(Body->GetAnimInstance());
 				Test.TestNotNull(TEXT("The hurler runs the C++ animation instance"), Anim);
 				bClips = Anim && Anim->HasClips();

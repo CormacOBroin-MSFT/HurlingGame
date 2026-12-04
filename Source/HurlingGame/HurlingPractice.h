@@ -16,8 +16,6 @@ namespace HurlingPractice
 	inline constexpr double KeeperLine = GoalLine - 95.0;
 	inline constexpr double BallRadius = 9.0;
 	inline constexpr double CapsuleHalfHeight = 91.0;
-	inline constexpr float BroadcastFov = 64.f;
-	inline constexpr double BroadcastPitch = -21.0;
 	inline constexpr double BroadcastYaw = -90.0;
 	inline const FVector ScreenUp(0, -1, 0);
 	inline const FVector ScreenRight(1, 0, 0);

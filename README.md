@@ -2,6 +2,8 @@
 
 A Windows-first Unreal Engine C++ project for a hurling practice prototype.
 
+Run `git lfs pull` after checkout to fetch the authored pitch and stadium packages.
+
 ## Setup
 
 Use Epic's Unreal Engine 5.7.4 and Visual Studio 2022 Build Tools 17.14 with the C++ workload (MSVC 14.44), a Windows 11 SDK (10.0.22621.0 or newer), and the .NET Framework 4.8 SDK and targeting pack. VS Code is the project source editor; it does not replace the Microsoft compiler.
@@ -54,6 +56,8 @@ The broadcast camera keeps its side-on angle and pans toward a long strike, keep
 4. Toggle **Solo practice** to compare targets from the same mark. **B** aims above the bar; hold **LB** through the release of **B** to aim below it. Holding **B** longer adds power in either mode. Stick direction, wind and defenders still matter. Restarting a rep keeps its counters; toggling drills starts a fresh set.
 
 Both ends have a net below the crossbar and a separate, taller ball-stop net behind it. The 13 m-radius hurling arc is centred on the 20 m line and curves toward midfield at each end, as specified by [GAA Official Guide, Part 2, Rule 1.4](https://learning.gaa.ie/sites/default/files/2026-04/GAA%20Rule%20Book%20April%202026.pdf). The marks do not enforce penalty positioning in this drill.
+
+Playtest the low broadcast camera by running across midfield, cutting toward the near touchline, then taking a point shot from the 45 with **B** and a low goal shot with **LB+B**. Watch whether the camera keeps the sliotar and both uprights readable without snapping away from play.
 
 The original defence drill still has a runner, three field defenders, and a keeper. Contact is tuned for the prototype, not an officiating model. Full teams, match rules and multiplayer are out of scope.
 

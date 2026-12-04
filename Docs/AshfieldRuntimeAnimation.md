@@ -32,7 +32,8 @@ The carried sliotar follows the `ball_carry_l` socket. `USkeletalMeshComponent::
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Stage-Ashfield.ps1 -Sync -Build -Test
-powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Capture-Ashfield.ps1 -Scenario strike -Times '3.2|3.7|4.2'
+powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Capture-Ashfield.ps1 -Scenario point -Times '2.7|3.5|4.1'
+powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Capture-Ashfield.ps1 -Scenario goal -Times '2.0|2.8|3.4'
 ```
 
-`Stage-Ashfield.ps1` mirrors Source, Config and Content into `Saved/StageMain`, builds `HurlingGameEditor` there (so the editor open on the real project is never touched; `-NoHotReloadFromIDE` stops its Live Coding session from blocking the build) and runs the `Hurling.Practice` automation tests headless. Scenarios (`stand`, `walk`, `run`, `sprint`, `guard`, `pickup`, `strike`, `solo`, `contact`, `save`) inject controller input through `HurlingCapture`; stills are written to `Saved/StageMain/Saved/Shots`. Keep stills at least 0.3 s apart: Unreal handles one screenshot request at a time.
+`Stage-Ashfield.ps1` mirrors Source, Config and Content into `Saved/StageMain`, builds `HurlingGameEditor` there (so the editor open on the real project is never touched; `-NoHotReloadFromIDE` stops its Live Coding session from blocking the build) and runs the `Hurling.Practice` automation tests headless. Capture scenarios inject controller input through `HurlingCapture` and save stills to `Saved/StageMain/Saved/Shots`. Use `point` for a high shot from the 45, `goal` for a low shot from the practice mark, and `touchline` to check clearance above the near terrace. Keep stills at least 0.3 s apart. To compare a different lens without changing project settings, add `-Look 'BroadcastFov=32;BroadcastDistance=3900'` to the capture command.

@@ -8,6 +8,7 @@
 
 class AHurlingPracticeMode;
 class AHurlingSliotar;
+class UCameraComponent;
 class UMaterialInterface;
 class USoundBase;
 class USpringArmComponent;
@@ -76,8 +77,11 @@ private:
 	bool TryCollect(double Reach, double Height);
 	void PlayBall();
 	void UpdateCamera(float DeltaSeconds);
+	// Reads UHurlingLookSettings: the lens, the arm and the colour grade of this player's broadcast camera.
+	void ApplyLook();
 
 	void TintPlayer();
+	void EquipPrototypeGear();
 	void UpdateAnimation(float DeltaSeconds);
 	FActionChoice ChooseAction() const;
 	float StrikeClipTime(EHurlerClip Clip) const;
@@ -93,6 +97,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<USpringArmComponent> BroadcastArm;
+
+	UPROPERTY()
+	TObjectPtr<UCameraComponent> BroadcastCamera;
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> BaseMaterial;

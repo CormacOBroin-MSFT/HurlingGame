@@ -30,18 +30,26 @@ The current rows numerically integrate the speed-dependent acceleration in `Hurl
 
 The shot references set the visual target, not a licence to reuse their players, logos, footage or art. Make or source original, redistributable assets. Judge them in the low broadcast view and in a close shot, with the sliotar and hurleys still readable.
 
+Ashfield is a **hurling** ground. The broadcast treatment borrows from sports games, not their rules or equipment: a small leather sliotar, ash hurleys, helmet cages, and a white H-goal with separate nets for low goals and high ball stops.
+
 | Priority | Assets to craft | Texture and UE5 plan | Current delivery / quality bar |
 |---|---|---|---|
-| P0 | Pitch: mown surface, worn goalmouths, paint and sidelines | Native 4K turf albedo, normal and roughness; world-space variation, mipmaps. Use separate worn patches and keep paint sharp at distance. | **4K turf delivered.** Wear masks and uneven grass edge still to craft. No obvious tiling from broadcast height. |
+| P0 | Pitch: mown surface, worn goalmouths, paint and sidelines | Native 4K turf albedo, normal and roughness, with mown stripes, broad colour breakup, and analytic line paint. | Authored pitch material in the game. Keep wear soft and local to the goalmouths and centre; retain the hurling arc. |
 | P0 | Adult hurler base: varied silhouettes, hands, boots, socks, kit | Shared skeletal rig with skinned LODs. 4K hero kit and skin master sets; reuse material instances and lower mips for standard broadcast players. | Replace assembled prototype body. Require plausible proportions and readable kit colours, number and turn silhouette. |
 | P0 | Hurling locomotion and contact animation | Walk/run/sprint steps, plants, turn and stop; scoop, carry, solo, receive, handpass, low strike, point strike, block and shoulder. Blend on the common rig and author contact notifies. | Prototype actions exist. Plant foot stays grounded, and the hands, hurley and ball meet on pickup, catch and strike. |
 | P0 | Hurley, sliotar, helmet and cage | Shared 2K equipment atlas with wood grain, stitched leather, grip tape and roughness; 4K masters only for close-ups where useful. | Replace prototype props with match-scale meshes; keep ball tracking and correct impact points. |
-| P0 | Keeper and goal end | Keeper stance, set, reach, low save, dive, recovery and clearance; net, backstop and posts with simple gameplay collision separate from render mesh. | Existing keeper and playable nets remain. Add grounded save motion and credible net tension without changing scoring. |
-| P1 | Modular Irish club stand and perimeter | Nanite where geometry warrants it; shared 2K–4K concrete, roof and seat trim sheets, railings, tunnels and local lettering. | New match-day lighting and boards delivered. Build the terraces as a believable structure rather than repeated blocks. |
+| P0 | Keeper and goal end | White 7.1 m H-posts, 6.5 m opening, crossbar underside at 2.5 m, a sagging goal net below the bar and a separate 9.05 m ball-stop net behind it. | Authored goals at both ends. Render meshes do not drive collision: a low shot reaches the goal net, a point clears the bar, and a catchable point can reach the backstop. |
+| P1 | Modular Irish club stand and perimeter | Nanite for opaque geometry; shared 2K–4K concrete, roof and seat textures, railings and original signage. | Authored far stand, dugouts, boards and floodlights. Near/end terraces and their spectators are still being replaced. |
 | P1 | Crowd and flags | Shared outfit/face atlases, colour variants, dense visible seating, cheap distant silhouettes and short cheering motion. Nanite on the opaque instanced crowd mesh; don't assign a 4K map per spectator. | Instanced Nanite crowd delivered. Add age/body variation, grouped behaviour, flags, and movement without hurting frame pacing. |
 | P1 | Broadcast package and ambience | Original score bug, radar, named-player indicators; looped crowd beds, sparse reactions, strike sounds, boots and wind. Use UI vectors rather than 4K raster panels. | Compact drill HUD and field audio exist. Add layered match atmosphere and preserve readable controller prompts. |
 
 Use 4K master textures where a close camera can resolve the detail, not as a blanket setting. At full resolution with mipmaps, an approximate three-map 4K set is **43 MiB** of GPU texture data if albedo and packed masks use BC1 and normals use BC5. Actual formats and streaming residency vary. Check the texture pool, GPU frame time, shader compilation, and long-shot visibility in the real DX12 playtest before multiplying the asset count.
+
+## Broadcast look and review
+
+The default 34° horizontal lens sits on a 36.5 m spring arm at midfield. It follows play from the side, tracks the sliotar with lag rather than centring it on every frame, and widens during long flights to bring the goal into view. It lifts when the shot would otherwise cross the near terrace. Compare a carry, a turn near the touchline, `B` from the 45, and `LB+B` into the net.
+
+`Config/DefaultGame.ini` holds this preset, daylight and turf values. The renderer uses DX12/SM6, Lumen, Virtual Shadow Maps and TSR. Exposure adaptation is disabled. A [CC0 overcast HDRI](Sources/Stadium.md) supplies diffuse and reflection fill; the atmosphere and volumetric clouds supply the visible sky. The TV grade uses the camera's colour controls rather than a baked LUT. See [runtime review commands](AshfieldRuntimeAnimation.md#headless-stills-and-scenarios) for repeatable Unreal viewport stills. Run `git lfs pull` after checkout to fetch the authored pitch and stadium packages.
 
 ## What to build versus source
 
@@ -62,8 +70,8 @@ Use 4K master textures where a close camera can resolve the detail, not as a bla
 
 ### First authored assets
 
-[AshfieldHurlerRig.blend](../Art/AshfieldHurlerRig.blend) contains a 1.82 m generic body with a shared 54-bone deform rig, articulated fingers and a right-hand hurley attachment. The approximately 92 cm ash hurley has a shaped bas, separate grip material and lengthwise UVs. Scrub frames 1–48 to inspect the deformation test pose. This is a rig and gear proof: the colour zones are placeholders, there is no final cage or skinned kit, and the proof action is not a walk cycle or a hurling strike.
+[AshfieldHurlerRig.blend](../Art/AshfieldHurlerRig.blend) contains a 1.82 m generic body with a shared 59-bone deform rig, articulated fingers and a right-hand hurley attachment. The approximately 92 cm ash hurley has a shaped bas, separate grip material and lengthwise UVs. Scrub frames 1–48 to inspect the deformation test pose. The current game uses authored locomotion, a prototype helmet and cage, and the visible ash hurley mounted to the rig; the full hero kit is a separate delivery.
 
 The shared body uses the [pinned MakeHuman base mesh](https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data/3dobjs/base.obj) (CC0; SHA-256 `8e761e6624b8f54536409135d1636da63b32486a90d4897f84e121d144f6fb4c`). No portrait, private sculpt or external motion was used. The hurley geometry and proof pose are original.
 
-Rebuild with Blender 4.5: `blender --background --python-exit-code 1 --python .\Tools\BuildHurlerRig.py -- --base <base.obj> --out <staging-directory>`. This produces the editable `.blend` and separate skeletal and static FBX files. To reproduce the Unreal scale check, set `ASHFIELD_RIG_OUTPUT` to the staging directory and run `Tools\ValidateHurlerRig.py` with the Python commandlet options in the README, using a disposable UE 5.7 project without `/Game/RigReview` assets. The game still uses its current runtime mesh and animations.
+Rebuild with Blender 4.5 using the pinned male base and commands in [AshfieldPipeline](AshfieldPipeline.md). The build produces the editable `.blend` and separate skeletal and static FBX files. To reproduce the Unreal scale check, set `ASHFIELD_RIG_OUTPUT` to the staging directory and run `Tools\ValidateHurlerRig.py` in a disposable UE 5.7 project without `/Game/RigReview` assets.

@@ -1,10 +1,13 @@
 #include "HurlingPlayer.h"
 
+#include "AnimationRuntime.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/InputComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -13,8 +16,10 @@
 #include "Misc/PackageName.h"
 #include "HurlerMotionTable.h"
 #include "HurlingGame.h"
+#include "HurlingLookSettings.h"
 #include "HurlingPracticeMode.h"
 #include "HurlingSliotar.h"
+#include "HurlingVenue.h"
 #include "HurlingVisuals.h"
 #include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
@@ -23,7 +28,6 @@ namespace
 {
 	constexpr float RunSpeed = 560.f;
 	constexpr float SprintSpeed = 770.f;
-	constexpr float BroadcastDistance = 2380.f;
 	constexpr double StickDeadZone = 0.18;
 	constexpr float ContactTime = 0.17f;
 	constexpr float FollowThroughTime = 0.33f;
@@ -32,8 +36,8 @@ namespace
 	constexpr float ContestDuration = .56f;
 	constexpr float SavePoseDuration = .66f;
 	constexpr float RunStrikeSpeed = 260.f;
-	const FVector BaseCameraOffset(410, -120, 55);
 	const FName CarrySocket(TEXT("ball_carry_l"));
+	const FName GripSocket(TEXT("hurley_grip_r"));
 	const FName BasSocket(TEXT("hurley_bas_r"));
 
 	FVector2D ShapeStick(const FVector2D& RawStick)
@@ -81,32 +85,12 @@ AHurlingPlayer::AHurlingPlayer()
 	BroadcastArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("BroadcastCameraArm"));
 	BroadcastArm->SetupAttachment(GetCapsuleComponent());
 	BroadcastArm->SetAbsolute(false, true, false);
-	BroadcastArm->SetRelativeRotation(FRotator(HurlingPractice::BroadcastPitch, HurlingPractice::BroadcastYaw, 0));
-	BroadcastArm->TargetArmLength = BroadcastDistance;
-	BroadcastArm->TargetOffset = BaseCameraOffset;
 	BroadcastArm->bDoCollisionTest = false;
 	BroadcastArm->bEnableCameraLag = true;
-	BroadcastArm->CameraLagSpeed = 5.5f;
-	BroadcastArm->CameraLagMaxDistance = 380.f;
+	BroadcastArm->bUseCameraLagSubstepping = true;
 
-	UCameraComponent* Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("PracticeCamera"));
-	Camera->SetupAttachment(BroadcastArm, USpringArmComponent::SocketName);
-	Camera->SetFieldOfView(HurlingPractice::BroadcastFov);
-	// A restrained broadcast grade: gentle bloom and vignette, a touch more contrast and colour, no grain or fringing.
-	FPostProcessSettings& Grade = Camera->PostProcessSettings;
-	Grade.bOverride_BloomIntensity = true;
-	Grade.BloomIntensity = .32f;
-	Grade.bOverride_VignetteIntensity = true;
-	Grade.VignetteIntensity = .28f;
-	Grade.bOverride_ColorSaturation = true;
-	Grade.ColorSaturation = FVector4(1.07, 1.07, 1.07, 1.0);
-	Grade.bOverride_ColorContrast = true;
-	Grade.ColorContrast = FVector4(1.05, 1.05, 1.05, 1.0);
-	Grade.bOverride_FilmGrainIntensity = true;
-	Grade.FilmGrainIntensity = 0.f;
-	Grade.bOverride_SceneFringeIntensity = true;
-	Grade.SceneFringeIntensity = 0.f;
-
+	BroadcastCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("PracticeCamera"));
+	BroadcastCamera->SetupAttachment(BroadcastArm, USpringArmComponent::SocketName);
 	// The skeleton faces +Y in mesh space (see Docs/AshfieldPipeline.md), so the mesh turns -90 degrees to face the actor's +X.
 	USkeletalMeshComponent* Body = GetMesh();
 	Body->SetRelativeLocation(FVector(0, 0, -HurlingPractice::CapsuleHalfHeight));
@@ -199,10 +183,111 @@ void AHurlingPlayer::TintPlayer()
 	}
 }
 
+void AHurlingPlayer::EquipPrototypeGear()
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	const USkeletalMesh* BodyAsset = Body->GetSkeletalMeshAsset();
+	if (!BodyAsset || !BaseMaterial)
+	{
+		return;
+	}
+
+	const auto Attach = [this, Body](FName Name, UStaticMesh* Shape, FName Bone,
+		const FTransform& RestPose, const FTransform& BoneRestPose)
+	{
+		auto* Gear = NewObject<UStaticMeshComponent>(this, Name);
+		AddInstanceComponent(Gear);
+		Gear->SetupAttachment(Body, Bone);
+		Gear->SetStaticMesh(Shape);
+		Gear->SetRelativeTransform(RestPose.GetRelativeTransform(BoneRestPose));
+		Gear->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Gear->SetCanEverAffectNavigation(false);
+		Gear->RegisterComponent();
+		return Gear;
+	};
+	const FReferenceSkeleton& Skeleton = BodyAsset->GetRefSkeleton();
+	const int32 Grip = Skeleton.FindBoneIndex(GripSocket);
+	const int32 Bas = Skeleton.FindBoneIndex(BasSocket);
+	if (Body->GetMaterialIndex(TEXT("Hurley")) == INDEX_NONE && Grip != INDEX_NONE && Bas != INDEX_NONE)
+	{
+		if (UStaticMesh* Shape = HurlingVenue::TryLoad<UStaticMesh>(TEXT("Hurler"), TEXT("SM_AshfieldHurley")))
+		{
+			const FTransform GripRest = FAnimationRuntime::GetComponentSpaceTransformRefPose(Skeleton, Grip);
+			const FVector BasRest = FAnimationRuntime::GetComponentSpaceTransformRefPose(Skeleton, Bas).GetLocation();
+			// The static asset is grip-centred, with its long axis pointing toward the bas along local +Z.
+			const FQuat Orientation = FRotationMatrix::MakeFromZY(BasRest - GripRest.GetLocation(),
+				-FVector::ForwardVector).ToQuat();
+			auto* Hurley = Attach(TEXT("PracticeHurley"), Shape, GripSocket,
+				FTransform(Orientation, GripRest.GetLocation()), GripRest);
+			Hurley->SetMaterialByName(TEXT("Ash"), HurlingVisuals::Tint(BaseMaterial, Hurley, FColor(210, 178, 126)));
+			Hurley->SetMaterialByName(TEXT("Tape"), HurlingVisuals::Tint(BaseMaterial, Hurley, FColor(35, 38, 42)));
+		}
+		else
+		{
+			UE_LOG(LogHurlingGame, Warning, TEXT("The practice hurley mesh is missing."));
+		}
+	}
+
+	const FName HeadName(TEXT("head"));
+	const int32 Head = Skeleton.FindBoneIndex(HeadName);
+	if (Head == INDEX_NONE || Body->GetMaterialIndex(TEXT("Helmet")) != INDEX_NONE)
+	{
+		return;
+	}
+	const FTransform HeadRest = FAnimationRuntime::GetComponentSpaceTransformRefPose(Skeleton, Head);
+	// Match the old props' +X facing axis to the skeletal mesh's +Y before attaching to the animated head.
+	const FRotator Facing(0, 90, 0);
+	const FVector Centre = HeadRest.GetLocation();
+	if (UStaticMesh* Shape = HurlingVenue::TryLoad<UStaticMesh>(TEXT("Meshes"), TEXT("SM_Helmet")))
+	{
+		auto* Helmet = Attach(TEXT("PracticeHelmet"), Shape, HeadName,
+			FTransform(Facing, Centre + FVector(0, -3, 10), FVector(.225, .21, .142)), HeadRest);
+		Helmet->SetMaterialByName(TEXT("Helmet"), HurlingVisuals::Tint(BaseMaterial, Helmet,
+			SlotColour(TEXT("Helmet"), IsHome(), IsKeeper())));
+		Helmet->SetMaterialByName(TEXT("HelmetTrim"), HurlingVisuals::Tint(BaseMaterial, Helmet, FColor(33, 41, 52)));
+	}
+	if (UStaticMesh* Shape = HurlingVenue::TryLoad<UStaticMesh>(TEXT("Meshes"), TEXT("SM_Grille")))
+	{
+		auto* Cage = Attach(TEXT("PracticeCage"), Shape, HeadName,
+			FTransform(Facing, Centre + FVector(0, -2, 0), FVector(.213, .211, .195)), HeadRest);
+		Cage->SetMaterialByName(TEXT("Steel"), HurlingVisuals::Tint(BaseMaterial, Cage, FColor(137, 147, 151)));
+	}
+}
+
+void AHurlingPlayer::ApplyLook()
+{
+	const UHurlingLookSettings& Look = *GetDefault<UHurlingLookSettings>();
+	BroadcastCamera->SetFieldOfView(Look.BroadcastFov);
+	BroadcastArm->TargetArmLength = Look.BroadcastDistance;
+	BroadcastArm->TargetOffset = Look.FocusOffset;
+	BroadcastArm->SetRelativeRotation(FRotator(Look.BroadcastPitch, HurlingPractice::BroadcastYaw, 0));
+	BroadcastArm->CameraLagSpeed = Look.CameraLagSpeed;
+
+	// A restrained broadcast grade on a fixed exposure: gentle bloom and vignette, a touch more contrast and colour,
+	// no grain or fringing.
+	FPostProcessSettings& Grade = BroadcastCamera->PostProcessSettings;
+	Grade.bOverride_AutoExposureBias = true;
+	Grade.AutoExposureBias = Look.ExposureBias;
+	Grade.bOverride_BloomIntensity = true;
+	Grade.BloomIntensity = Look.Bloom;
+	Grade.bOverride_VignetteIntensity = true;
+	Grade.VignetteIntensity = Look.Vignette;
+	Grade.bOverride_ColorSaturation = true;
+	Grade.ColorSaturation = FVector4(Look.Saturation, Look.Saturation, Look.Saturation, 1.0);
+	Grade.bOverride_ColorContrast = true;
+	Grade.ColorContrast = FVector4(Look.Contrast, Look.Contrast, Look.Contrast, 1.0);
+	Grade.bOverride_FilmGrainIntensity = true;
+	Grade.FilmGrainIntensity = 0.f;
+	Grade.bOverride_SceneFringeIntensity = true;
+	Grade.SceneFringeIntensity = 0.f;
+}
+
 void AHurlingPlayer::BeginPlay()
 {
 	Super::BeginPlay();
+	ApplyLook();
 	TintPlayer();
+	EquipPrototypeGear();
 	USkeletalMeshComponent* Body = GetMesh();
 	// Evaluate the pose after this actor has set its animation inputs, and keep the carried sliotar glued to the
 	// freshly evaluated hand.
@@ -728,8 +813,11 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 void AHurlingPlayer::UpdateCamera(float DeltaSeconds)
 {
 	using namespace HurlingPractice;
-	FVector Lead = BaseCameraOffset;
-	float Distance = BroadcastDistance;
+	const UHurlingLookSettings& Look = *GetDefault<UHurlingLookSettings>();
+	FVector Lead = Look.FocusOffset;
+	float Distance = Look.BroadcastDistance;
+	float Fov = Look.BroadcastFov;
+	double Yaw = BroadcastYaw;
 	bool bLiveShot = false;
 	if (Sliotar && !HasSliotar())
 	{
@@ -738,30 +826,46 @@ void AHurlingPlayer::UpdateCamera(float DeltaSeconds)
 		const FVector Ball = Sliotar->GetActorLocation();
 		const FVector LookAhead = bLiveShot ? (Sliotar->GetFlightVelocity() * .16).GetClampedToMaxSize(480.0) : FVector::ZeroVector;
 		const FVector Offset = Ball + LookAhead - GetActorLocation();
-		Lead += (Planar(Offset) * (bLiveShot ? .82 : State == ESliotarState::Pass ? .56 : .36))
+		Lead += (Planar(Offset) * ((bLiveShot ? .86 : State == ESliotarState::Pass ? .56 : .36) * Look.BallFollow))
 			.GetClampedToMaxSize(bLiveShot ? 6600.0 : 1650.0);
 		if (bLiveShot)
 		{
-			Lead.X -= 480;
-			Lead.Z += FMath::Clamp(Offset.Z * .48, 0.0, 600.0);
-			Distance += static_cast<float>(FMath::Clamp((Offset.Size2D() - 850.0) * .40, 0.0, 2000.0));
+			Lead.X -= 220.0;
+			Lead.Z += FMath::Clamp(Offset.Z * .66, 0.0, 900.0);
+			const double End = FMath::Sign(Ball.X);
+			const double NearGoal = FMath::SmoothStep(GoalLine - 2850.0, GoalLine - 550.0, FMath::Abs(Ball.X));
+			// Leave room for the net and ball-stop even when a short shot reaches the goal quickly.
+			const float Separation = FMath::Clamp((Offset.Size2D() - 850.0) / 3000.0, 0.0, 1.0);
+			const float Widen = FMath::Max(Separation, static_cast<float>(.63 * NearGoal));
+			Distance += 850.f * Widen;
+			Fov += FMath::Max(0.f, 46.f - Fov) * Widen;
+			// A slight sideline pan looks across the mouth instead of lining the uprights up edge-on.
+			Yaw += 15.0 * NearGoal * End;
+			Lead.X = FMath::Lerp(Lead.X, End * (GoalLine - 240.0) - GetActorLocation().X, .60 * NearGoal);
 		}
 	}
 	FVector Focus = GetActorLocation() + Lead;
 	Focus.X = FMath::Clamp(Focus.X, -GoalLine - 380, GoalLine + 380);
 	Focus.Y = FMath::Clamp(Focus.Y, -Touchline, Touchline);
-	// Raise the near-side view above the stand roof while keeping screen directions fixed.
-	const double NearStand = FMath::Clamp((Focus.Y - 2000.0) / 1900.0, 0.0, 1.0);
-	const double Pitch = BroadcastPitch - 17.0 * NearStand - (bLiveShot ? 3.0 : 0.0);
+	// Start raising the gantry before it reaches the near terrace, not only once the player reaches the touchline.
+	const double LensY = Focus.Y + FMath::Max(Distance, BroadcastArm->TargetArmLength)
+		* FMath::Cos(FMath::DegreesToRadians(Look.BroadcastPitch)) * FMath::Cos(FMath::DegreesToRadians(Yaw - BroadcastYaw));
+	const double NearStand = FMath::SmoothStep(StandFrontY - 650.0, StandFrontY + 75.0, LensY);
+	const double DistanceToCanopy = StandFrontY + 195.0 - FMath::Max(Focus.Y, GetActorLocation().Y);
+	const double ClearancePitch = FMath::RadiansToDegrees(FMath::Atan2(650.0, FMath::Max(800.0, DistanceToCanopy)));
+	const double Raise = FMath::Clamp(ClearancePitch + Look.BroadcastPitch, 0.0, static_cast<double>(Look.NearStandRaise));
+	const double Pitch = Look.BroadcastPitch - Raise * NearStand;
 	FRotator Angle = BroadcastArm->GetRelativeRotation();
 	Angle.Pitch = FMath::FInterpTo(Angle.Pitch, Pitch, DeltaSeconds, 4.0);
+	Angle.Yaw = FMath::FInterpTo(Angle.Yaw, Yaw, DeltaSeconds, 4.0);
 	BroadcastArm->SetRelativeRotation(Angle);
-	BroadcastArm->CameraLagSpeed = bLiveShot ? 8.f : 5.5f;
+	BroadcastArm->CameraLagSpeed = Look.CameraLagSpeed * (bLiveShot ? 1.6f : 1.f);
 	BroadcastArm->CameraLagMaxDistance = bLiveShot ? 1100.f : 800.f;
 	const FVector TargetOffset = Focus - GetActorLocation();
 	BroadcastArm->TargetOffset = bLiveShot ? TargetOffset
 		: FMath::VInterpTo(BroadcastArm->TargetOffset, TargetOffset, DeltaSeconds, 4.5f);
 	BroadcastArm->TargetArmLength = FMath::FInterpTo(BroadcastArm->TargetArmLength, Distance, DeltaSeconds, 4.f);
+	BroadcastCamera->SetFieldOfView(FMath::FInterpTo(BroadcastCamera->FieldOfView, Fov, DeltaSeconds, 4.f));
 }
 
 namespace
