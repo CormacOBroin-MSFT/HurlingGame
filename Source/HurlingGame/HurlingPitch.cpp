@@ -303,7 +303,7 @@ void AHurlingPitch::BeginPlay()
 		}
 	}
 	FRandomStream Seating(2607);
-	const auto FillRow = [&Crowd, &Seating](FVector Centre, FVector Along, double Yaw)
+	const auto FillRow = [&Crowd, &Seating](FVector Centre, FVector Along, double Yaw, float Occupancy)
 	{
 		if (!Crowd[0])
 		{
@@ -311,7 +311,7 @@ void AHurlingPitch::BeginPlay()
 		}
 		for (int32 Seat = 0; Seat < 13; ++Seat)
 		{
-			if (Seating.FRand() > .54f)
+			if (Seating.FRand() > Occupancy)
 			{
 				continue;
 			}
@@ -347,7 +347,9 @@ void AHurlingPitch::BeginPlay()
 		Box(Fascia, FVector(0, Side * (StandFrontY - 17), 111), FVector(2 * StandFrontX, 4, 9));
 		Box(Fascia, FVector(Side * (StandFrontX - 17), 0, 111), FVector(4, 2 * StandFrontY, 9));
 
-		for (int32 Row = 0; Row < 8; ++Row)
+		const bool bBroadcastBackdrop = Side < 0;
+		const int32 SideRows = bBroadcastBackdrop ? 13 : 8;
+		for (int32 Row = 0; Row < SideRows; ++Row)
 		{
 			const double Height = 142 + Row * 43;
 			const double Depth = 100 + Row * 167;
@@ -357,24 +359,27 @@ void AHurlingPitch::BeginPlay()
 				const double Y = Side * (StandFrontY + Depth);
 				Box(Concrete, FVector(X, Y, Height * 0.5), FVector(2260, 166, Height));
 				Box(Seats, FVector(X, Y, Height + 12), FVector(2180, 71, 24));
-				FillRow(FVector(X, Y, Height - 14), FVector::ForwardVector, -90 * Side);
+				FillRow(FVector(X, Y, Height - 14), FVector::ForwardVector, -90 * Side, bBroadcastBackdrop ? .88f : .54f);
 			}
-			for (int32 Bay = 0; Bay < 4; ++Bay)
+			for (int32 Bay = 0; Row < 8 && Bay < 4; ++Bay)
 			{
 				const double X = Side * (StandFrontX + Depth);
 				const double Y = (Bay - 1.5) * 2350;
 				Box(Concrete, FVector(X, Y, Height * 0.5), FVector(166, 2210, Height));
 				Box(Seats, FVector(X, Y, Height + 12), FVector(71, 2130, 24));
-				FillRow(FVector(X, Y, Height - 14), FVector::RightVector, Side > 0 ? 180 : 0);
+				FillRow(FVector(X, Y, Height - 14), FVector::RightVector, Side > 0 ? 180 : 0, .54f);
 			}
 		}
 
-		const double RoofY = Side * (StandFrontY + 1000);
-		Box(Roof, FVector(0, RoofY, 690), FVector(9800, 1610, 45));
-		Box(Fascia, FVector(0, RoofY - Side * 815, 684), FVector(9800, 27, 24));
+		const double RoofY = Side * (StandFrontY + (bBroadcastBackdrop ? 1265 : 1000));
+		const double RoofHeight = bBroadcastBackdrop ? 1000 : 690;
+		const double RoofDepth = bBroadcastBackdrop ? 2100 : 1610;
+		Box(Roof, FVector(0, RoofY, RoofHeight), FVector(9800, RoofDepth, 45));
+		Box(Fascia, FVector(0, RoofY - Side * (RoofDepth * .5 + 10), RoofHeight - 6), FVector(9800, 27, 24));
 		for (double X : {-4780.0, -2390.0, 0.0, 2390.0, 4780.0})
 		{
-			Box(Roof, FVector(X, Side * (StandFrontY + 1610), 340), FVector(48, 48, 680));
+			Box(Roof, FVector(X, RoofY + Side * (RoofDepth * .5 - 195), (RoofHeight - 10) * .5),
+				FVector(48, 48, RoofHeight - 10));
 		}
 	}
 

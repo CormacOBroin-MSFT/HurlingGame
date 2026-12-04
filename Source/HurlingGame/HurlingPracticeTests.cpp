@@ -415,9 +415,9 @@ namespace
 			FVector Location;
 			FRotator Rotation;
 			PC.GetPlayerViewPoint(Location, Rotation);
-			Test.TestTrue(TEXT("Camera remains wide and side-on through a turn"),
-				FMath::IsNearlyEqual(Rotation.Yaw, -90.0, 3.0) && Rotation.Pitch < -30
-				&& Location.Z - Player.GetActorLocation().Z > 1600);
+			Test.TestTrue(TEXT("Camera stays low and side-on through a midfield turn"),
+				FMath::IsNearlyEqual(Rotation.Yaw, -90.0, 3.0) && Rotation.Pitch > -27 && Rotation.Pitch < -16
+				&& Location.Z - Player.GetActorLocation().Z > 650 && Location.Z - Player.GetActorLocation().Z < 1250);
 		}
 
 		void Send(const FKey& Key, EInputEvent Event, float AnalogValue = 0.f) const

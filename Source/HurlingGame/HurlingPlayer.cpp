@@ -22,7 +22,7 @@ namespace
 {
 	constexpr float RunSpeed = 560.f;
 	constexpr float SprintSpeed = 770.f;
-	constexpr float BroadcastDistance = 3430.f;
+	constexpr float BroadcastDistance = 2380.f;
 	constexpr double StickDeadZone = 0.18;
 	constexpr float WindupTime = 0.09f;
 	constexpr float ContactTime = 0.17f;
@@ -32,7 +32,7 @@ namespace
 	constexpr float ContestDuration = .56f;
 	constexpr float SavePoseDuration = .66f;
 	constexpr double BladeReach = 76.0;
-	const FVector BaseCameraOffset(620, -100, -65);
+	const FVector BaseCameraOffset(410, -120, 55);
 
 	FVector2D ShapeStick(const FVector2D& RawStick)
 	{
@@ -682,12 +682,18 @@ void AHurlingPlayer::UpdateCamera(float DeltaSeconds)
 		{
 			Lead.X -= 480;
 			Lead.Z += FMath::Clamp(Offset.Z * .48, 0.0, 600.0);
-			Distance += static_cast<float>(FMath::Clamp((Offset.Size2D() - 1150.0) * .27, 0.0, 1450.0));
+			Distance += static_cast<float>(FMath::Clamp((Offset.Size2D() - 850.0) * .40, 0.0, 2000.0));
 		}
 	}
 	FVector Focus = GetActorLocation() + Lead;
 	Focus.X = FMath::Clamp(Focus.X, -GoalLine - 380, GoalLine + 380);
 	Focus.Y = FMath::Clamp(Focus.Y, -Touchline, Touchline);
+	// Raise the near-side view above the stand roof while keeping screen directions fixed.
+	const double NearStand = FMath::Clamp((Focus.Y - 2000.0) / 1900.0, 0.0, 1.0);
+	const double Pitch = BroadcastPitch - 17.0 * NearStand - (bLiveShot ? 3.0 : 0.0);
+	FRotator Angle = BroadcastArm->GetRelativeRotation();
+	Angle.Pitch = FMath::FInterpTo(Angle.Pitch, Pitch, DeltaSeconds, 4.0);
+	BroadcastArm->SetRelativeRotation(Angle);
 	BroadcastArm->CameraLagSpeed = bLiveShot ? 8.f : 5.5f;
 	BroadcastArm->CameraLagMaxDistance = bLiveShot ? 1100.f : 800.f;
 	const FVector TargetOffset = Focus - GetActorLocation();

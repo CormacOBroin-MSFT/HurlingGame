@@ -22,7 +22,7 @@ The default drill starts with a loose sliotar near the 45 m line. The 30-second 
 
 Two defenders follow repeatable routes. If you lose possession, use **L3** to switch and challenge for the sliotar again. A score, clearance, ball out, or the clock ends the rep. **View** restarts it. **Menu** cycles through the first-touch drill, the original defence drill, and solo practice.
 
-The camera is side-on and the right-hand goal is your shooting target. Move and aim in screen directions with the left stick. The last direction you moved is still your aim when you stop. The HUD shows controller prompts only; the existing keyboard bindings still work.
+The low sideline broadcast camera keeps right as the attacking direction. Move and aim in screen directions with the left stick; the last direction you moved is still your aim when you stop. First Touch uses a compact rep clock and score, a live radar, and contextual controller prompts. The other drills retain the shot lab. The existing keyboard bindings still work.
 
 A light push on the left stick walks; pushing it farther builds to a run. Squeeze RT to add sprint speed progressively. Ease off before a tight turn: at full sprint it takes a moment to change direction. Keyboard movement uses the same acceleration and braking, with Shift for full sprint.
 
