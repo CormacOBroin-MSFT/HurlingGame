@@ -16,6 +16,7 @@ namespace HurlingPractice
 	inline constexpr double KeeperLine = GoalLine - 95.0;
 	inline constexpr double BallRadius = 9.0;
 	inline constexpr double CapsuleHalfHeight = 91.0;
+	inline constexpr float BroadcastFov = 64.f;
 	inline constexpr double BroadcastPitch = -43.0;
 	inline constexpr double BroadcastYaw = -90.0;
 	inline const FVector ScreenUp(0, -1, 0);
@@ -78,6 +79,13 @@ namespace HurlingPractice
 		const double Angle = Fraction * UE_PI;
 		return FVector(End * (GoalLine - TwentyMetreLine - PenaltyArcRadius * FMath::Sin(Angle)),
 			PenaltyArcRadius * FMath::Cos(Angle), 0);
+	}
+
+	// A prevailing crosswind with slow gusts, in world centimetres per second.
+	inline FVector WindAt(double Time)
+	{
+		return FVector(125.0 * FMath::Sin(Time * .29),
+			540.0 + 145.0 * FMath::Sin(Time * .47) + 60.0 * FMath::Sin(Time * 1.07), 0);
 	}
 
 	inline bool IsKeeperPickupArea(const FVector& Ball)

@@ -66,10 +66,20 @@ void AHurlingHUD::DrawHUD()
 
 	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
 	const bool bContest = Mode && Mode->IsContactDrill();
-	Panel(Margin, Margin, 331, 102, Mint);
+	Panel(Margin, Margin, 331, 128, Mint);
 	Text(bContest ? TEXT("ASHFIELD  /  CONTACT DRILL") : TEXT("ASHFIELD  /  BROADCAST DRILL"),
 		Gold, Margin + 16 * S, Margin + 11 * S);
 	Text(bContest ? TEXT("2-ON-3 + KEEPER") : TEXT("PASS & FINISH"), White, Margin + 16 * S, Margin + 33 * S, true);
+	const FVector Wind = HurlingPractice::WindAt(GetWorld()->GetTimeSeconds());
+	Text(FString::Printf(TEXT("WIND  %.1f m/s"), Wind.Size2D() / 100), Quiet, Margin + 16 * S, Margin + 100 * S);
+	const FVector2D Arrow = FVector2D(Wind.X, Wind.Y).GetSafeNormal() * (9 * S);
+	const FVector2D Wing(-Arrow.Y * .46, Arrow.X * .46);
+	const FVector2D ArrowCentre(Margin + 153 * S, Margin + 108 * S);
+	const FVector2D Tip = ArrowCentre + Arrow;
+	const FVector2D Tail = Tip - Arrow * .64;
+	DrawLine(ArrowCentre.X - Arrow.X, ArrowCentre.Y - Arrow.Y, Tip.X, Tip.Y, Gold, 2 * S);
+	DrawLine(Tail.X + Wing.X, Tail.Y + Wing.Y, Tip.X, Tip.Y, Gold, 2 * S);
+	DrawLine(Tail.X - Wing.X, Tail.Y - Wing.Y, Tip.X, Tip.Y, Gold, 2 * S);
 
 	constexpr float ControlsWidth = 443.f;
 	constexpr float StatusWidth = 374.f;

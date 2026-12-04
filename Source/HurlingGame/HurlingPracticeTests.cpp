@@ -282,6 +282,48 @@ namespace
 				if (AtMark(*Player, *Ball))
 				{
 					Test.TestTrue(TEXT("R preserves best bounce distance"), Ball->GetBestRange() > 25);
+					const FVector LongShotMark(GoalLine - 4500, 0, CapsuleHalfHeight + 2.0);
+					if (!Test.TestTrue(TEXT("Set up the long strike from the 45"), PC->GetPawn()->TeleportTo(LongShotMark, FRotator::ZeroRotator)))
+					{
+						return true;
+					}
+					PhaseAt = Now;
+					Send(EKeys::Gamepad_FaceButton_Right, IE_Pressed);
+					++Phase;
+				}
+				break;
+			case 16:
+				if (Now - PhaseAt >= .73)
+				{
+					Send(EKeys::Gamepad_FaceButton_Right, IE_Released);
+					++Phase;
+				}
+				break;
+			case 17:
+				if (Ball->GetLastShot().Number == 3 && Ball->GetActorLocation().X > GoalLine - 300)
+				{
+					Test.TestTrue(TEXT("The wind drifts an otherwise straight long shot"), Ball->GetActorLocation().Y > 13);
+					FVector View;
+					FRotator Angle;
+					PC->GetPlayerViewPoint(View, Angle);
+					const auto InFrame = [&View, &Angle](const FVector& Point)
+					{
+						const FVector Offset = Angle.UnrotateVector(Point - View);
+						const double HalfWidth = Offset.X * FMath::Tan(FMath::DegreesToRadians(BroadcastFov * .5));
+						return Offset.X > 0 && FMath::Abs(Offset.Y) < HalfWidth * .90
+							&& FMath::Abs(Offset.Z) < HalfWidth * 9.0 / 16.0 * .90;
+					};
+					Test.TestTrue(TEXT("The camera follows the shot far from the player and frames ball and posts"),
+						View.X - Player->GetActorLocation().X > 2900 && InFrame(Ball->GetActorLocation())
+						&& InFrame(FVector(GoalLine, -PostOffset, 710)) && InFrame(FVector(GoalLine, PostOffset, 710)));
+					++Phase;
+				}
+				break;
+			case 18:
+				if (Ball->GetLastShot().bLanded)
+				{
+					Test.TestTrue(TEXT("The long strike clears the bar"), Ball->GetLastShot().Result == EResult::Point);
+					Tap(EKeys::R);
 					return true;
 				}
 				break;

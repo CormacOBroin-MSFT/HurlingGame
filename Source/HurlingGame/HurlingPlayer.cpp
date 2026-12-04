@@ -21,6 +21,7 @@ namespace
 {
 	constexpr float RunSpeed = 560.f;
 	constexpr float SprintSpeed = 770.f;
+	constexpr float BroadcastDistance = 3430.f;
 	constexpr double StickDeadZone = 0.18;
 	constexpr float WindupTime = 0.09f;
 	constexpr float ContactTime = 0.17f;
@@ -86,7 +87,7 @@ AHurlingPlayer::AHurlingPlayer()
 	BroadcastArm->SetupAttachment(GetCapsuleComponent());
 	BroadcastArm->SetAbsolute(false, true, false);
 	BroadcastArm->SetRelativeRotation(FRotator(HurlingPractice::BroadcastPitch, HurlingPractice::BroadcastYaw, 0));
-	BroadcastArm->TargetArmLength = 3430.f;
+	BroadcastArm->TargetArmLength = BroadcastDistance;
 	BroadcastArm->TargetOffset = BaseCameraOffset;
 	BroadcastArm->bDoCollisionTest = false;
 	BroadcastArm->bEnableCameraLag = true;
@@ -95,7 +96,7 @@ AHurlingPlayer::AHurlingPlayer()
 
 	UCameraComponent* Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("PracticeCamera"));
 	Camera->SetupAttachment(BroadcastArm, USpringArmComponent::SocketName);
-	Camera->SetFieldOfView(64.f);
+	Camera->SetFieldOfView(HurlingPractice::BroadcastFov);
 
 	VisualRoot = CreateDefaultSubobject<USceneComponent>(TEXT("ProceduralRig"));
 	VisualRoot->SetupAttachment(GetCapsuleComponent());
@@ -281,9 +282,12 @@ void AHurlingPlayer::Move(const FVector& Direction, float Strength, float SpeedL
 	const float Momentum = FMath::Clamp((Speed - 120.f) / (SprintSpeed - 120.f), 0.f, 1.f);
 
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	const bool bPlayerDriven = IsPlayerControlled() && RecoveryTime <= 0.f && !bBrace;
 	Movement->MaxWalkSpeed = bBrace ? FMath::Min(IsKeeper() ? 445.f : 325.f, SpeedLimit) : SpeedLimit;
-	Movement->GroundFriction = FMath::Lerp(6.f, 3.1f, Momentum);
-	Movement->RotationRate.Yaw = FMath::Lerp(660.0, 310.0, Momentum);
+	Movement->MaxAcceleration = bPlayerDriven ? FMath::Lerp(2650.f, 1950.f, Momentum) : 1950.f;
+	Movement->BrakingDecelerationWalking = bPlayerDriven ? 1960.f : 1700.f;
+	Movement->GroundFriction = FMath::Lerp(bPlayerDriven ? 7.f : 6.f, 3.1f, Momentum);
+	Movement->RotationRate.Yaw = FMath::Lerp(bPlayerDriven ? 750.0 : 660.0, 310.0, Momentum);
 	Movement->bOrientRotationToMovement = !bBrace || HasSliotar();
 	if (!Movement->bOrientRotationToMovement && Sliotar)
 	{
@@ -584,7 +588,7 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 	StrikeAge = FMath::Min(1.f, StrikeAge + DeltaSeconds * (Swing == ESwing::Pass ? 1.65f : 1.15f));
 	SoloAnimationAge = FMath::Min(1.f, SoloAnimationAge + DeltaSeconds);
 	UpdatePose(DeltaSeconds);
-	UpdateCamera();
+	UpdateCamera(DeltaSeconds);
 	if (!Sliotar)
 	{
 		return;
@@ -604,15 +608,37 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 	}
 }
 
-void AHurlingPlayer::UpdateCamera()
+void AHurlingPlayer::UpdateCamera(float DeltaSeconds)
 {
+	using namespace HurlingPractice;
 	FVector Lead = BaseCameraOffset;
+	float Distance = BroadcastDistance;
+	bool bLiveShot = false;
 	if (Sliotar && !HasSliotar())
 	{
-		const FVector Offset = Planar(Sliotar->GetActorLocation() - GetActorLocation());
-		Lead += (Offset * 0.26).GetClampedToMaxSize(750.0);
+		const ESliotarState State = Sliotar->GetState();
+		bLiveShot = State == ESliotarState::Shot;
+		const FVector Ball = Sliotar->GetActorLocation();
+		const FVector LookAhead = bLiveShot ? (Sliotar->GetFlightVelocity() * .16).GetClampedToMaxSize(480.0) : FVector::ZeroVector;
+		const FVector Offset = Ball + LookAhead - GetActorLocation();
+		Lead += (Planar(Offset) * (bLiveShot ? .82 : State == ESliotarState::Pass ? .56 : .36))
+			.GetClampedToMaxSize(bLiveShot ? 6600.0 : 1650.0);
+		if (bLiveShot)
+		{
+			Lead.X -= 480;
+			Lead.Z += FMath::Clamp(Offset.Z * .48, 0.0, 600.0);
+			Distance += static_cast<float>(FMath::Clamp((Offset.Size2D() - 1150.0) * .27, 0.0, 1450.0));
+		}
 	}
-	BroadcastArm->TargetOffset = Lead;
+	FVector Focus = GetActorLocation() + Lead;
+	Focus.X = FMath::Clamp(Focus.X, -GoalLine - 380, GoalLine + 380);
+	Focus.Y = FMath::Clamp(Focus.Y, -Touchline, Touchline);
+	BroadcastArm->CameraLagSpeed = bLiveShot ? 8.f : 5.5f;
+	BroadcastArm->CameraLagMaxDistance = bLiveShot ? 1100.f : 800.f;
+	const FVector TargetOffset = Focus - GetActorLocation();
+	BroadcastArm->TargetOffset = bLiveShot ? TargetOffset
+		: FMath::VInterpTo(BroadcastArm->TargetOffset, TargetOffset, DeltaSeconds, 4.5f);
+	BroadcastArm->TargetArmLength = FMath::FInterpTo(BroadcastArm->TargetArmLength, Distance, DeltaSeconds, 4.f);
 }
 
 void AHurlingPlayer::UpdatePose(float DeltaSeconds)

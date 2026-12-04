@@ -71,7 +71,7 @@ private:
 	bool CanSwing() const;
 	bool TryCollect(double Reach, double Height);
 	void PlayBall();
-	void UpdateCamera();
+	void UpdateCamera(float DeltaSeconds);
 
 	UStaticMeshComponent* MakeMesh(FName Name, UStaticMesh* Shape);
 	void TintPlayer();

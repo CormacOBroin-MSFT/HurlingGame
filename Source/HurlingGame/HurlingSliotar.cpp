@@ -235,6 +235,12 @@ void AHurlingSliotar::Tick(float DeltaSeconds)
 		Mesh->SetPhysicsLinearVelocity(FVector(Slow.X, Slow.Y, FMath::Min(0.0, Slow.Z)));
 		Mesh->SetPhysicsAngularVelocityInRadians(Mesh->GetPhysicsAngularVelocityInRadians() * .15);
 	}
+	else if (State == ESliotarState::Pass
+		|| (State == ESliotarState::Shot && LastShot.Net == HurlingPractice::EShotNet::None))
+	{
+		const FVector WindAcceleration = HurlingPractice::WindAt(GetWorld()->GetTimeSeconds()) * .064;
+		Mesh->AddForce(WindAcceleration, NAME_None, true);
+	}
 	const FVector Current = GetActorLocation();
 	if (!ResolveFlight(Current) && Current.Z < -150.0 && (State == ESliotarState::Pass || State == ESliotarState::Shot))
 	{
