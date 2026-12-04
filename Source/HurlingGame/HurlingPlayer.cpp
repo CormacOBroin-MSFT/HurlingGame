@@ -28,7 +28,7 @@ namespace
 	constexpr float StrikeDuration = 0.58f;
 	constexpr float ContestContactTime = .12f;
 	constexpr float ContestDuration = .56f;
-	constexpr float SavePoseDuration = .38f;
+	constexpr float SavePoseDuration = .66f;
 	constexpr double BladeReach = 76.0;
 	const FVector BaseCameraOffset(620, -100, -65);
 
@@ -281,13 +281,17 @@ void AHurlingPlayer::Move(const FVector& Direction, float Strength, float SpeedL
 	const float Momentum = FMath::Clamp((Speed - 120.f) / (SprintSpeed - 120.f), 0.f, 1.f);
 
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
-	Movement->MaxWalkSpeed = bBrace ? FMath::Min(325.f, SpeedLimit) : SpeedLimit;
+	Movement->MaxWalkSpeed = bBrace ? FMath::Min(IsKeeper() ? 445.f : 325.f, SpeedLimit) : SpeedLimit;
 	Movement->GroundFriction = FMath::Lerp(6.f, 3.1f, Momentum);
 	Movement->RotationRate.Yaw = FMath::Lerp(660.0, 310.0, Momentum);
 	Movement->bOrientRotationToMovement = !bBrace || HasSliotar();
 	if (!Movement->bOrientRotationToMovement && Sliotar)
 	{
-		const FVector Threat = Planar(Sliotar->GetActorLocation() - GetActorLocation());
+		FVector Threat = Planar(Sliotar->GetActorLocation() - GetActorLocation());
+		if (IsKeeper())
+		{
+			Threat.X = FMath::Min(Threat.X, -220.0);
+		}
 		if (!Threat.IsNearlyZero(15.0))
 		{
 			FRotator Facing = GetActorRotation();
@@ -371,11 +375,15 @@ void AHurlingPlayer::ReceiveContact(const FVector& VelocityDelta, float Recovery
 	}
 }
 
-void AHurlingPlayer::ReactToSave(const FVector& ContactPoint)
+void AHurlingPlayer::ReactToSave(const FVector& ContactPoint, double ParrySide)
 {
-	const FVector Local = GetActorQuat().UnrotateVector(ContactPoint - GetActorLocation());
-	SaveSide = FMath::Clamp(Local.Y / 60.0, -1.0, 1.0);
+	SaveSide = GetActorQuat().UnrotateVector(FVector(0, ParrySide, 0)).Y < 0 ? -1.0 : 1.0;
+	SaveHeight = FMath::Clamp(ContactPoint.Z - GetActorLocation().Z - 30.0, -40.0, 48.0);
 	SaveTime = SavePoseDuration;
+	if (FMath::Abs(GetActorLocation().Y + ParrySide * 70) < HurlingPractice::GoalHalfWidth - 30)
+	{
+		GetCharacterMovement()->AddImpulse(FVector(0, ParrySide * 295.0, 0), true);
+	}
 }
 
 bool AHurlingPlayer::StartContact(HurlingPractice::EContact Action)
@@ -590,7 +598,7 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 			PlayBall();
 		}
 	}
-	else if (!IsKeeper())
+	else if (!IsKeeper() || HurlingPractice::IsKeeperPickupArea(Sliotar->GetActorLocation()))
 	{
 		TryCollect(90.0, 0.0);
 	}
@@ -636,11 +644,12 @@ void AHurlingPlayer::UpdatePose(float DeltaSeconds)
 	const double ContestBlend = Contact != HurlingPractice::EContact::None
 		? Ease(ContactAge, ContestContactTime) * (1.0 - Ease(ContactAge - ContestContactTime, .28)) : 0.0;
 	const double SaveReach = Ease(SaveTime, SavePoseDuration);
+	const bool bKeeperSet = IsKeeper() && bBrace;
 	const double Bob = GaitBlend * FMath::Abs(FMath::Sin(StepAngle)) * FMath::Lerp(1.7, 4.5, RunBlend);
-	const FVector Hips(0, 0, 96 + Bob - (bBrace ? 9 : 0));
+	const FVector Hips(0, 15 * SaveSide * SaveReach, 96 + Bob - (bKeeperSet ? 16 : bBrace ? 9 : 0) - 14 * SaveReach);
 	const FVector Chest = Hips + FVector(0, 0, 40) + GaitDirection * (4 * RunBlend + 11 * SprintBlend)
 		+ FVector(18 * ContestBlend - 12 * FMath::Clamp(RecoveryTime / .25f, 0.f, 1.f), 0, -6 * ContestBlend)
-		+ FVector(10, SaveSide * 24, -10) * SaveReach;
+		+ FVector(16, SaveSide * 39, -14) * SaveReach;
 	Torso->SetRelativeLocation((Hips + Chest) * 0.5);
 	Torso->SetRelativeRotation(FQuat::FindBetweenNormals(FVector::UpVector, (Chest - Hips).GetSafeNormal()));
 	Torso->SetRelativeScale3D(FVector(0.30, 0.44, 0.52));
@@ -723,8 +732,12 @@ void AHurlingPlayer::UpdatePose(float DeltaSeconds)
 	}
 	if (SaveReach > 0.0)
 	{
-		RightHand = FMath::Lerp(RightHand, FVector(46, SaveSide * 46 + 18, 123), SaveReach);
-		HurleyDirection = FMath::Lerp(HurleyDirection, FVector(.58, SaveSide, .47), SaveReach);
+		RightHand = FMath::Lerp(RightHand, FVector(51, SaveSide * 63 + 11, 112 + SaveHeight), SaveReach);
+		HurleyDirection = FMath::Lerp(HurleyDirection, FVector(.30, SaveSide, .30), SaveReach);
+		if (!HasSliotar())
+		{
+			LeftHand = FMath::Lerp(LeftHand, FVector(31, SaveSide * 51 - 10, 124 + SaveHeight), SaveReach);
+		}
 	}
 
 	for (int32 Index = 0; Index < 2; ++Index)
@@ -737,7 +750,9 @@ void AHurlingPlayer::UpdatePose(float DeltaSeconds)
 		const double Lift = FMath::Sin(UE_PI * SwingPhase) * (FMath::Lerp(8.0, 18.0, RunBlend) + 6 * SprintBlend) * GaitBlend;
 		const double Step = (bStance ? FMath::Lerp(HalfStride, -HalfStride, Phase / StanceFraction)
 			: FMath::Lerp(-HalfStride, HalfStride, Ease(SwingPhase, 1.0))) * GaitBlend;
-		const FVector Foot = FVector(3, 14 * Side, 10 + Lift) + GaitDirection * Step;
+		const double SetWidth = bKeeperSet ? 26.0 : 14.0;
+		const double Plant = FMath::Max(0.0, Side * SaveSide) * 44.0 * SaveReach;
+		const FVector Foot = FVector(3, Side * (SetWidth + Plant), 10 + Lift) + GaitDirection * Step;
 		const FVector Hip = Hips + FVector(0, 11 * Side, -3);
 		const FVector Knee = (Hip + Foot) * 0.5 + FVector(10 + 0.4 * Lift, 2 * Side, 0);
 		Segment(Limb.Thigh, Hip, Knee, 19);

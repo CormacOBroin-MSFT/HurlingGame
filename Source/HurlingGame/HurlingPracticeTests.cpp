@@ -475,16 +475,21 @@ namespace
 				return true;
 			}
 
-			AHurlingPlayer* Rival = Mode->GetVisitor();
+			const auto& Defenders = Mode->GetDefenders();
+			AHurlingPlayer* Rival = Defenders.IsEmpty() ? nullptr : Defenders[0].Get();
 			switch (Phase)
 			{
 			case EPhase::Start:
-				if (!Test.TestTrue(TEXT("2-on-1 starts in possession with distinct ally and rival"),
+				if (!Test.TestTrue(TEXT("The drill starts in possession with a distinct ally and three defenders"),
 					Mode->IsContactDrill() && Ball->GetCarrier() == Controlled && Rival && !Rival->IsHome()
-					&& Mode->GetTeammate(*Controlled) && Mode->GetTeammate(*Controlled) != Rival))
+					&& Mode->GetTeammate(*Controlled) && Mode->GetTeammate(*Controlled) != Rival
+					&& Defenders.Num() == 3 && Defenders[1] && Defenders[2]))
 				{
 					return true;
 				}
+				Test.TestTrue(TEXT("There is defensive cover on both sides of the central defender"),
+					Defenders[1]->GetActorLocation().Y < Rival->GetActorLocation().Y - 500
+					&& Defenders[2]->GetActorLocation().Y > Rival->GetActorLocation().Y + 500);
 				Captain = Controlled;
 				Runner = Mode->GetTeammate(*Controlled);
 				TapInput(*PC, EKeys::Tab);
@@ -619,7 +624,7 @@ namespace
 				if (!Mode->IsContactDrill())
 				{
 					Test.TestTrue(TEXT("Solo toggle restores the original hurler, no bots, and the ball"),
-						Controlled == Captain.Get() && Ball->GetCarrier() == Controlled && !Rival
+						Controlled == Captain.Get() && Ball->GetCarrier() == Controlled && Defenders.IsEmpty()
 						&& !Mode->GetTeammate(*Controlled) && !Mode->GetKeeper());
 					return true;
 				}
@@ -671,19 +676,20 @@ namespace
 			AHurlingPracticeController* PC = Controller.Get();
 			AHurlingPlayer* Shooter = PC ? Cast<AHurlingPlayer>(PC->GetPawn()) : nullptr;
 			auto* Mode = Shooter ? Shooter->GetWorld()->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
-			if (!Test.TestNotNull(TEXT("Goal end drill has a mode"), Mode) || !Mode->GetKeeper() || !Mode->GetVisitor())
+			if (!Test.TestNotNull(TEXT("Goal end drill has a mode"), Mode) || !Mode->GetKeeper() || Mode->GetDefenders().IsEmpty())
 			{
 				Test.AddError(TEXT("The keeper or field defender did not spawn."));
 				return true;
 			}
-			const AHurlingSliotar* Ball = Mode->GetSliotar();
+			AHurlingSliotar* Ball = Mode->GetSliotar();
 			const FShot& Shot = Ball->GetLastShot();
 			const double Now = Shooter->GetWorld()->GetTimeSeconds();
 			if (FPlatformTime::Seconds() > Deadline)
 			{
+				SendInput(*PC, EKeys::Gamepad_LeftY, IE_Axis, 0.f);
 				SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Released);
-				Test.AddError(FString::Printf(TEXT("Goal end shot %d did not finish (result %d, net %d)."),
-					Shot.Number, static_cast<int32>(Shot.Result), static_cast<int32>(Shot.Net)));
+				Test.AddError(FString::Printf(TEXT("Goal end stalled at phase %d (shot %d, result %d, net %d, ball state %d)."),
+					Phase, Shot.Number, static_cast<int32>(Shot.Result), static_cast<int32>(Shot.Net), static_cast<int32>(Ball->GetState())));
 				return true;
 			}
 			if (Phase == 0)
@@ -692,39 +698,84 @@ namespace
 				Test.TestTrue(TEXT("A distinct defending keeper starts in front of the goal"),
 					Keeper->IsKeeper() && !Keeper->IsHome() && Keeper->GetActorLocation().X < GoalLine
 					&& Keeper->GetActorLocation().X > GoalLine - 200);
+				PhaseAt = Now;
+				++Phase;
+			}
+			else if (Phase == 1)
+			{
+				if (Now - PhaseAt < 1.18)
+				{
+					SendInput(*PC, EKeys::Gamepad_LeftY, IE_Axis, -1.f);
+				}
+				else
+				{
+					SendInput(*PC, EKeys::Gamepad_LeftY, IE_Axis, 0.f);
+					PhaseAt = Now;
+					++Phase;
+				}
+			}
+			else if (Phase == 2 && Now - PhaseAt >= .36)
+			{
+				const FVector KeeperPosition = Mode->GetKeeper()->GetActorLocation();
+				Test.TestTrue(FString::Printf(TEXT("The keeper tracks a wide carry before the shot (Y %.0f cm)"), KeeperPosition.Y),
+					Shooter->GetActorLocation().Y > 470 && KeeperPosition.Y > 200 && KeeperPosition.Y < GoalHalfWidth);
+				const auto& Defenders = Mode->GetDefenders();
+				Test.TestTrue(TEXT("Pressure advances and cover stays spread as the attack moves wide"),
+					Defenders.Num() == 3 && Defenders[0]->GetActorLocation().X < StartX + 1080
+					&& Defenders[2]->GetActorLocation().Y - Defenders[1]->GetActorLocation().Y > 1350);
+				Mode->ResetDrill(*PC, false);
 				StageFinish(*Mode, *Shooter, 0);
 				TapInput(*PC, EKeys::Gamepad_FaceButton_Right);
 				++Phase;
 			}
-			else if (Phase == 1 && Shot.Number == 1 && Shot.Result != EResult::Unresolved)
+			else if (Phase == 3 && Shot.Number == 1 && Shot.Result != EResult::Unresolved)
 			{
 				Test.TestTrue(TEXT("A low shot down the middle is parried back before the goal line"),
 					Shot.Result == EResult::Saved && Ball->GetState() == ESliotarState::Loose
 					&& Ball->GetActorLocation().X < GoalLine && Ball->GetFlightVelocity().X < 0);
+				PhaseAt = Now;
+				++Phase;
+			}
+			else if (Phase == 4 && Now - PhaseAt >= .16)
+			{
+				Test.TestTrue(TEXT("A save includes a visible lateral lunge"), FMath::Abs(Mode->GetKeeper()->GetActorLocation().Y) > 20);
 				Mode->ResetDrill(*PC, false);
 				StageFinish(*Mode, *Shooter, 28);
 				TapInput(*PC, EKeys::Gamepad_FaceButton_Right);
 				++Phase;
 			}
-			else if (Phase == 2 && Shot.Number == 2 && (Shot.bLanded || Shot.Result == EResult::Saved || Shot.Result == EResult::Blocked))
+			else if (Phase == 5 && Shot.Number == 2 && (Shot.bLanded || Shot.Result == EResult::Saved || Shot.Result == EResult::Blocked))
 			{
 				Test.TestTrue(TEXT("A low shot into the open corner can beat the keeper and reach the goal net"),
 					Shot.Result == EResult::Goal && Shot.Net == EShotNet::Goal);
 				Mode->ResetDrill(*PC, false);
 				StageFinish(*Mode, *Shooter, 0);
 				SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Pressed);
-				ChargeStarted = Now;
+				PhaseAt = Now;
 				++Phase;
 			}
-			else if (Phase == 3 && Now - ChargeStarted >= .73)
+			else if (Phase == 6 && Now - PhaseAt >= .73)
 			{
 				SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Released);
 				++Phase;
 			}
-			else if (Phase == 4 && Shot.Number == 3 && (Shot.bLanded || Shot.Result == EResult::Saved || Shot.Result == EResult::Blocked))
+			else if (Phase == 7 && Shot.Number == 3 && (Shot.bLanded || Shot.Result == EResult::Saved || Shot.Result == EResult::Blocked))
 			{
 				Test.TestTrue(TEXT("The keeper does not stop a point and the backstop catches the strike"),
 					Shot.Result == EResult::Point && Shot.Net == EShotNet::Backstop);
+				Mode->ResetDrill(*PC, false);
+				Ball->KnockLoose(FVector(GoalLine - 240, 110, 30), FVector::ZeroVector);
+				++Phase;
+			}
+			else if (Phase == 8 && Ball->GetCarrier() == Mode->GetKeeper())
+			{
+				Test.TestTrue(TEXT("On a gather, the player retains control of the attacker"), PC->GetPawn() == Shooter);
+				++Phase;
+			}
+			else if (Phase == 9 && Ball->GetLauncher() == Mode->GetKeeper())
+			{
+				Test.TestTrue(TEXT("The keeper clears the gathered ball back upfield"),
+					Ball->GetState() == ESliotarState::Pass && Ball->GetFlightVelocity().X < -1000);
 				return true;
 			}
 			return false;
@@ -734,17 +785,22 @@ namespace
 		void StageFinish(AHurlingPracticeMode& Mode, AHurlingPlayer& Shooter, double AimYaw)
 		{
 			FTransform Mark = HurlingPractice::StartTransform();
-			const bool bDefenderClear = Mode.GetVisitor()->ResetAt(FTransform(Mark.GetLocation() + FVector(-1400, 1500, 0)));
+			bool bClearLane = true;
+			int32 Index = 0;
+			for (AHurlingPlayer* Defender : Mode.GetDefenders())
+			{
+				bClearLane &= Defender->ResetAt(FTransform(Mark.GetLocation() + FVector(-1400, 1200 + 500 * Index++, 0)));
+			}
 			Mark.SetRotation(FRotator(0, AimYaw, 0).Quaternion());
 			const bool bShooterReady = Shooter.ResetAt(Mark);
-			Test.TestTrue(TEXT("Stage the shooter with a clear lane to the keeper"), bDefenderClear && bShooterReady);
+			Test.TestTrue(TEXT("Stage the shooter with a clear lane to the keeper"), bClearLane && bShooterReady);
 		}
 
 		FAutomationTestBase& Test;
 		TWeakObjectPtr<AHurlingPracticeController> Controller;
-		const double Deadline = FPlatformTime::Seconds() + 10.0;
+		const double Deadline = FPlatformTime::Seconds() + 17.0;
 		int32 Phase = 0;
-		double ChargeStarted = 0.0;
+		double PhaseAt = 0.0;
 	};
 }
 

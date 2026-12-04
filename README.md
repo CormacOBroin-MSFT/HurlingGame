@@ -14,7 +14,7 @@ With Unreal Editor closed, run from the repository root in PowerShell:
 
 Open `HurlingGame.uproject` in Unreal Editor after building. To regenerate VS Code project files, use **Tools > Refresh Visual Studio Code Project** in the editor.
 
-## Playtest: Ashfield 2-on-1
+## Playtest: Ashfield defence drill
 
 Press **Play** in Unreal Editor. The editor map is empty by design: C++ assembles the field, stands, posts, player and sliotar as play starts. The meshes, turf, and sounds under `Content\Ashfield` are tracked with the project. Blender is not required to play.
 
@@ -35,16 +35,16 @@ A light push on the left stick walks; pushing it farther builds to a run. Squeez
 | Switch hurlers when off the ball | Tab | L3 (left stick click) |
 | Restart on attack | R | View |
 | Restart on defence | C | D-pad Up |
-| Toggle 2-on-1 / solo practice | M | Menu |
+| Toggle defence drill / solo practice | M | Menu |
 
-1. Aim toward the blue runner until **LINK** appears, then pass. The ball leads the runner, and control switches on the catch. The red defender can cut out a low ball; the purple keeper shuffles across the goal and parries low shots within reach. Try a low shot to the corner or hold **B** for a higher strike over the bar.
+1. Draw the closest red defender toward you, then look for a gap between the other two. Aim toward the blue runner until **LINK** appears and press **A**. Control switches on the catch. The purple keeper shifts to cover the angle, lunges at low shots, and gathers loose balls in front of goal. Try drawing the keeper across before shooting into the open corner, or hold **B** to send a point over the bar.
 2. Restart on defence to give the rival the sliotar. Close down and poke it loose, or hold guard in the lane when **CLEARANCE COMING** appears. A block deflects the ball; chase it down before the rival.
 3. Use shoulder while closing side-on at pace to knock the ball loose or make space as the carrier. At low speed or head-on it's a nudge: it moves the opponent but doesn't win the ball by itself.
 4. Toggle **Solo practice** to return to the blue pass gates and an unopposed shot from the mark. A tap produces a low shot, while a longer hold gives a faster, higher ball. The shot panel records the first bounce. Restarting a rep keeps its counters; toggling drills starts a fresh set.
 
 Both ends have a net below the crossbar and a separate, taller ball-stop net behind it. The 13 m-radius hurling arc is centred on the 20 m line and curves toward midfield at each end, as specified by [GAA Official Guide, Part 2, Rule 1.4](https://learning.gaa.ie/sites/default/files/2026-04/GAA%20Rule%20Book%20April%202026.pdf). The marks do not enforce penalty positioning in this drill.
 
-This is a single-player drill with a runner, a field defender, and a keeper. Contact is tuned for the prototype, not an officiating model. Full teams, match rules and multiplayer are out of scope.
+This is a single-player drill with a runner, three field defenders, and a keeper. Contact is tuned for the prototype, not an officiating model. Full teams, match rules and multiplayer are out of scope.
 
 ## Presentation assets
 

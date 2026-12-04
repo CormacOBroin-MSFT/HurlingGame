@@ -69,7 +69,7 @@ void AHurlingHUD::DrawHUD()
 	Panel(Margin, Margin, 331, 102, Mint);
 	Text(bContest ? TEXT("ASHFIELD  /  CONTACT DRILL") : TEXT("ASHFIELD  /  BROADCAST DRILL"),
 		Gold, Margin + 16 * S, Margin + 11 * S);
-	Text(bContest ? TEXT("2-ON-1 + KEEPER") : TEXT("PASS & FINISH"), White, Margin + 16 * S, Margin + 33 * S, true);
+	Text(bContest ? TEXT("2-ON-3 + KEEPER") : TEXT("PASS & FINISH"), White, Margin + 16 * S, Margin + 33 * S, true);
 
 	constexpr float ControlsWidth = 443.f;
 	constexpr float StatusWidth = 374.f;
@@ -80,7 +80,7 @@ void AHurlingHUD::DrawHUD()
 	Text(bContest ? TEXT("A  Pass     B  Shoot     X  Tackle / Scoop     Y  Shoulder")
 		: TEXT("A  Pass     B  Shoot     X  Scoop     View  Reset"), Quiet, Margin + 16 * S, ControlsY + 32 * S);
 	Text(bContest ? TEXT("LB  Guard     L3  Switch     D-pad Up  Defend")
-		: TEXT("Menu  2-on-1 contact drill"), Quiet, Margin + 16 * S, ControlsY + 54 * S);
+		: TEXT("Menu  Return to defence drill"), Quiet, Margin + 16 * S, ControlsY + 54 * S);
 	if (bContest)
 	{
 		Text(TEXT("View  Attack reset     Menu  Solo practice"), Quiet, Margin + 16 * S, ControlsY + 76 * S);
@@ -186,7 +186,8 @@ void AHurlingHUD::DrawHUD()
 		const bool bWindup = bEnemyHasBall && Mode && Mode->IsClearanceComing();
 		if (bEnemyHasBall)
 		{
-			Status = bWindup ? TEXT("CLEARANCE COMING") : TEXT("RIVAL IN POSSESSION");
+			Status = bWindup ? TEXT("CLEARANCE COMING")
+				: Carrier->IsKeeper() ? TEXT("KEEPER IN POSSESSION") : TEXT("RIVAL IN POSSESSION");
 			Hint = bWindup ? TEXT("Get in the lane and hold LB.") : TEXT("Close down, then tackle or shoulder.");
 		}
 		else if (Player->IsGuarding())
@@ -216,8 +217,7 @@ void AHurlingHUD::DrawHUD()
 	{
 		const AHurlingPlayer* Runner = Mode->GetTeammate(*Player);
 		const AHurlingPlayer* Target = Player->HasSliotar() ? Mode->FindReceiver(*Player, Player->GetDriveDirection()) : Ball->GetReceiver();
-		const AHurlingPlayer* Others[] = {Runner, Mode->GetVisitor(), Mode->GetKeeper()};
-		for (const AHurlingPlayer* Other : Others)
+		const auto DrawHurlerLabel = [&](const AHurlingPlayer* Other)
 		{
 			if (Other && Project(Other->GetActorLocation() + FVector(0, 0, 118), Screen))
 			{
@@ -229,7 +229,13 @@ void AHurlingHUD::DrawHUD()
 				Text(bKeeper ? TEXT("KEEPER") : Other->IsHome() ? bTarget ? TEXT("LINK") : TEXT("ALLY") : TEXT("RIVAL"),
 					Accent, Screen.X - (HalfWidth - 7) * S, Screen.Y - 10 * S);
 			}
+		};
+		DrawHurlerLabel(Runner);
+		for (const AHurlingPlayer* Defender : Mode->GetDefenders())
+		{
+			DrawHurlerLabel(Defender);
 		}
+		DrawHurlerLabel(Mode->GetKeeper());
 	}
 	else
 	{

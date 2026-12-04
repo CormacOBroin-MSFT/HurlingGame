@@ -80,6 +80,12 @@ namespace HurlingPractice
 			PenaltyArcRadius * FMath::Cos(Angle), 0);
 	}
 
+	inline bool IsKeeperPickupArea(const FVector& Ball)
+	{
+		return Ball.X >= GoalLine - 450.0 && Ball.X <= GoalLine - BallRadius
+			&& FMath::Abs(Ball.Y) <= GoalHalfWidth - 35.0;
+	}
+
 	inline int32 FindPassGate(const FVector& Origin, const FVector& Direction)
 	{
 		int32 BestGate = INDEX_NONE;

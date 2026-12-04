@@ -28,7 +28,7 @@ public:
 	bool IsHome() const { return DrillRole == EHurlerRole::Captain || DrillRole == EHurlerRole::Support; }
 	bool IsKeeper() const { return DrillRole == EHurlerRole::Keeper; }
 	bool ResetAt(const FTransform& Start);
-	void ReactToSave(const FVector& ContactPoint);
+	void ReactToSave(const FVector& ContactPoint, double ParrySide);
 	void ShowCue(const TCHAR* Text);
 	void ReceiveContact(const FVector& VelocityDelta, float Recovery);
 	bool StartContact(HurlingPractice::EContact Action);
@@ -128,6 +128,7 @@ private:
 	float RecoveryTime = 0.f;
 	float SaveTime = 0.f;
 	double SaveSide = 0.0;
+	double SaveHeight = 0.0;
 	bool bGuarding = false;
 	bool bContactPending = false;
 	bool bReleasePending = false;

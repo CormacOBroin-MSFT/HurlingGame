@@ -25,7 +25,7 @@ public:
 	bool IsClearanceComing() const;
 	const HurlingPractice::FContest& GetContest() const { return Contest; }
 	AHurlingPlayer* GetTeammate(const AHurlingPlayer& Player) const;
-	AHurlingPlayer* GetVisitor() const;
+	const TArray<TObjectPtr<AHurlingPlayer>>& GetDefenders() const { return Defenders; }
 	AHurlingPlayer* GetKeeper() const;
 	AHurlingPlayer* FindReceiver(const AHurlingPlayer& Passer, const FVector& Direction) const;
 
@@ -43,7 +43,9 @@ private:
 	AHurlingPlayer* SpawnHurler(const FTransform& Transform, EHurlerRole InRole);
 	void NotifyPlayer(const TCHAR* Cue) const;
 	void TickSupport(AHurlingPlayer& Runner, const AHurlingPlayer& Controlled, float DeltaSeconds);
-	void TickVisitor(float DeltaSeconds);
+	AHurlingPlayer* ClosestDefender(const FVector& Position, const FVector& Facing = FVector::ZeroVector,
+		const AHurlingPlayer* Preferred = nullptr) const;
+	void TickDefenders(float DeltaSeconds);
 	void TickKeeper(float DeltaSeconds);
 
 	UPROPERTY()
@@ -59,7 +61,7 @@ private:
 	TObjectPtr<AHurlingPlayer> Teammate;
 
 	UPROPERTY()
-	TObjectPtr<AHurlingPlayer> Visitor;
+	TArray<TObjectPtr<AHurlingPlayer>> Defenders;
 
 	UPROPERTY()
 	TObjectPtr<AHurlingPlayer> Keeper;
@@ -68,6 +70,9 @@ private:
 	bool bRepEngaged = false;
 	HurlingPractice::FContest Contest;
 	FVector PassRunTarget = FVector::ZeroVector;
-	float VisitorCarryTime = 0.f;
-	float VisitorPressureTime = 0.f;
+	TWeakObjectPtr<AHurlingPlayer> PressingDefender;
+	float RivalCarryTime = 0.f;
+	float PressureTime = 0.f;
+	float KeeperShotAge = 0.f;
+	double KeeperSetY = 0.0;
 };
