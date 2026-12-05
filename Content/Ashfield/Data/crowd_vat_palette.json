@@ -1,0 +1,403 @@
+{
+ "version": 1,
+ "units": "cm",
+ "mesh_forward_axis": "+Y in Unreal mesh space (Blender -Y); to face world yaw Y use instance yaw = Y - 90 degrees",
+ "origin": "seated meshes: hips on the seat surface (z = 0); standing meshes: ground contact between the feet",
+ "nanite": false,
+ "lod_count": 3,
+ "lod_screen_sizes": [
+  1.0,
+  0.22,
+  0.08
+ ],
+ "recommended_hism_settings": {
+  "cast_shadow_lower_tier": false,
+  "cast_shadow_upper_tiers": false,
+  "affect_distance_field_lighting": false,
+  "affect_dynamic_indirect_lighting": false,
+  "wpo_disable_distance_cm": 12000,
+  "cull_distance_start_cm": 22000,
+  "cull_distance_end_cm": 32000
+ },
+ "vat": {
+  "motion_texture": "/Game/Ashfield/Crowd/VAT/Textures/T_CrowdVAT_Motion",
+  "master_material": "/Game/Ashfield/Crowd/VAT/Materials/M_SpectatorVAT",
+  "mesh_folder": "Crowd/VAT/Meshes",
+  "frames": 64,
+  "rows": 16,
+  "clips": {
+   "seated_idle": {
+    "row_start": 0,
+    "rows": 4
+   },
+   "seated_clap": {
+    "row_start": 4,
+    "rows": 4
+   },
+   "standing_sway": {
+    "row_start": 8,
+    "rows": 4
+   },
+   "goal_wave": {
+    "row_start": 12,
+    "rows": 4
+   }
+  },
+  "vertex_color_channels": {
+   "R": "ambient_occlusion",
+   "G": "arm_weight",
+   "B": "torso_head_weight",
+   "A": "head_isolation_mask"
+  },
+  "uv1_channels": {
+   "U": "normalized_height_over_1_4_crown",
+   "V": "signed_lateral_side_in_ue_space"
+  }
+ },
+ "palette_texture": "/Game/Ashfield/Crowd/Textures/T_Spectator_Palette",
+ "runtime_material_parameters": {
+  "Excitement": "0 calm .. 1 score eruption / Mexican wave",
+  "WaveOriginX": "World X (cm) of the scoring goal end (+7250 or -7250) to stagger section wave",
+  "WaveElapsed": "Seconds since score (< 0 uses automatic rolling wave when Excitement > 0)",
+  "MotionScale": "Global VAT displacement scale (default 1.0)",
+  "IsStanding": "0.0 for seated meshes, 1.0 for standing terrace meshes (set per MI)"
+ },
+ "meshes": [
+  {
+   "name": "SM_SpectatorVAT_Seated_ManPuffer",
+   "source": "SM_Spectator_AdultMan_Relaxed_Puffer",
+   "body": "adult_man",
+   "pose": "seated_relaxed",
+   "kind": "seat",
+   "seated": true,
+   "weight": 1.0,
+   "triangles": 3598,
+   "lod_triangles": [
+    3598,
+    1349,
+    480
+   ],
+   "lod_screen_sizes": [
+    1.0,
+    0.22,
+    0.08
+   ],
+   "lod_files": [
+    "Meshes/SM_SpectatorVAT_Seated_ManPuffer_LOD0.fbx",
+    "Meshes/SM_SpectatorVAT_Seated_ManPuffer_LOD1.fbx",
+    "Meshes/SM_SpectatorVAT_Seated_ManPuffer_LOD2.fbx"
+   ],
+   "height_cm": 95.3,
+   "crown_cm": 95.3,
+   "size_cm": [
+    71.6,
+    79.3,
+    140.3
+   ],
+   "skin_range": [
+    0.0,
+    0.34
+   ],
+   "hair_range": [
+    0.0,
+    0.62
+   ],
+   "county_share": 0.12,
+   "material_instance": "MI_SpectatorVAT_Seated_Fair_Young_C12"
+  },
+  {
+   "name": "SM_SpectatorVAT_Seated_WomanParka",
+   "source": "SM_Spectator_AdultWoman_Relaxed_Parka",
+   "body": "adult_woman",
+   "pose": "seated_relaxed",
+   "kind": "seat",
+   "seated": true,
+   "weight": 1.0,
+   "triangles": 3600,
+   "lod_triangles": [
+    3600,
+    1350,
+    480
+   ],
+   "lod_screen_sizes": [
+    1.0,
+    0.22,
+    0.08
+   ],
+   "lod_files": [
+    "Meshes/SM_SpectatorVAT_Seated_WomanParka_LOD0.fbx",
+    "Meshes/SM_SpectatorVAT_Seated_WomanParka_LOD1.fbx",
+    "Meshes/SM_SpectatorVAT_Seated_WomanParka_LOD2.fbx"
+   ],
+   "height_cm": 94.4,
+   "crown_cm": 94.4,
+   "size_cm": [
+    57.3,
+    71.8,
+    139.4
+   ],
+   "skin_range": [
+    0.0,
+    0.34
+   ],
+   "hair_range": [
+    0.0,
+    0.62
+   ],
+   "county_share": 0.12,
+   "material_instance": "MI_SpectatorVAT_Seated_Fair_Young_C12"
+  },
+  {
+   "name": "SM_SpectatorVAT_Seated_WomanJersey",
+   "source": "SM_Spectator_AdultWoman_Clap_Jersey",
+   "body": "adult_woman_b",
+   "pose": "seated_clap",
+   "kind": "seat",
+   "seated": true,
+   "weight": 0.85,
+   "triangles": 3600,
+   "lod_triangles": [
+    3600,
+    1350,
+    480
+   ],
+   "lod_screen_sizes": [
+    1.0,
+    0.22,
+    0.08
+   ],
+   "lod_files": [
+    "Meshes/SM_SpectatorVAT_Seated_WomanJersey_LOD0.fbx",
+    "Meshes/SM_SpectatorVAT_Seated_WomanJersey_LOD1.fbx",
+    "Meshes/SM_SpectatorVAT_Seated_WomanJersey_LOD2.fbx"
+   ],
+   "height_cm": 92.2,
+   "crown_cm": 92.2,
+   "size_cm": [
+    48.2,
+    70.4,
+    137.2
+   ],
+   "skin_range": [
+    0.04,
+    0.46
+   ],
+   "hair_range": [
+    0.0,
+    0.62
+   ],
+   "county_share": 1.0,
+   "material_instance": "MI_SpectatorVAT_Seated_Tan_Young_C100"
+  },
+  {
+   "name": "SM_SpectatorVAT_Seated_OlderCoat",
+   "source": "SM_Spectator_OlderMan_Relaxed_Coat",
+   "body": "older_man",
+   "pose": "seated_relaxed",
+   "kind": "seat",
+   "seated": true,
+   "weight": 0.8,
+   "triangles": 3600,
+   "lod_triangles": [
+    3600,
+    1350,
+    479
+   ],
+   "lod_screen_sizes": [
+    1.0,
+    0.22,
+    0.08
+   ],
+   "lod_files": [
+    "Meshes/SM_SpectatorVAT_Seated_OlderCoat_LOD0.fbx",
+    "Meshes/SM_SpectatorVAT_Seated_OlderCoat_LOD1.fbx",
+    "Meshes/SM_SpectatorVAT_Seated_OlderCoat_LOD2.fbx"
+   ],
+   "height_cm": 91.1,
+   "crown_cm": 91.1,
+   "size_cm": [
+    62.0,
+    73.5,
+    135.7
+   ],
+   "skin_range": [
+    0.0,
+    0.34
+   ],
+   "hair_range": [
+    0.58,
+    0.92
+   ],
+   "county_share": 0.05,
+   "material_instance": "MI_SpectatorVAT_Seated_Fair_Older_C05"
+  },
+  {
+   "name": "SM_SpectatorVAT_Stand_OlderCoat",
+   "source": "SM_Spectator_OlderMan_Stand_Coat",
+   "body": "older_man",
+   "pose": "stand_relaxed",
+   "kind": "standing",
+   "seated": false,
+   "weight": 1.0,
+   "triangles": 3600,
+   "lod_triangles": [
+    3600,
+    1350,
+    480
+   ],
+   "lod_screen_sizes": [
+    1.0,
+    0.22,
+    0.08
+   ],
+   "lod_files": [
+    "Meshes/SM_SpectatorVAT_Stand_OlderCoat_LOD0.fbx",
+    "Meshes/SM_SpectatorVAT_Stand_OlderCoat_LOD1.fbx",
+    "Meshes/SM_SpectatorVAT_Stand_OlderCoat_LOD2.fbx"
+   ],
+   "height_cm": 174.4,
+   "crown_cm": 174.4,
+   "size_cm": [
+    54.9,
+    36.5,
+    174.4
+   ],
+   "skin_range": [
+    0.0,
+    0.34
+   ],
+   "hair_range": [
+    0.58,
+    0.92
+   ],
+   "county_share": 0.05,
+   "material_instance": "MI_SpectatorVAT_Stand_Fair_Older_C05"
+  },
+  {
+   "name": "SM_SpectatorVAT_Stand_WomanHoodie",
+   "source": "SM_Spectator_AdultWoman_Clap_Hoodie",
+   "body": "adult_woman_b",
+   "pose": "stand_clap",
+   "kind": "standing",
+   "seated": false,
+   "weight": 0.9,
+   "triangles": 3599,
+   "lod_triangles": [
+    3599,
+    1349,
+    480
+   ],
+   "lod_screen_sizes": [
+    1.0,
+    0.22,
+    0.08
+   ],
+   "lod_files": [
+    "Meshes/SM_SpectatorVAT_Stand_WomanHoodie_LOD0.fbx",
+    "Meshes/SM_SpectatorVAT_Stand_WomanHoodie_LOD1.fbx",
+    "Meshes/SM_SpectatorVAT_Stand_WomanHoodie_LOD2.fbx"
+   ],
+   "height_cm": 166.3,
+   "crown_cm": 166.3,
+   "size_cm": [
+    50.0,
+    45.4,
+    166.3
+   ],
+   "skin_range": [
+    0.2,
+    0.7
+   ],
+   "hair_range": [
+    0.0,
+    0.3
+   ],
+   "county_share": 0.2,
+   "material_instance": "MI_SpectatorVAT_Stand_Mixed_Dark_C20"
+  },
+  {
+   "name": "SM_SpectatorVAT_Stand_ManClap",
+   "source": "SM_Spectator_AdultMan_Clap_Tee",
+   "body": "adult_man_b",
+   "pose": "stand_clap",
+   "kind": "standing",
+   "seated": false,
+   "weight": 0.7,
+   "triangles": 3600,
+   "lod_triangles": [
+    3600,
+    1350,
+    480
+   ],
+   "lod_screen_sizes": [
+    1.0,
+    0.22,
+    0.08
+   ],
+   "lod_files": [
+    "Meshes/SM_SpectatorVAT_Stand_ManClap_LOD0.fbx",
+    "Meshes/SM_SpectatorVAT_Stand_ManClap_LOD1.fbx",
+    "Meshes/SM_SpectatorVAT_Stand_ManClap_LOD2.fbx"
+   ],
+   "height_cm": 186.1,
+   "crown_cm": 186.1,
+   "size_cm": [
+    64.5,
+    44.0,
+    186.1
+   ],
+   "skin_range": [
+    0.62,
+    1.0
+   ],
+   "hair_range": [
+    0.0,
+    0.3
+   ],
+   "county_share": 0.4,
+   "material_instance": "MI_SpectatorVAT_Stand_Deep_Dark_C40"
+  },
+  {
+   "name": "SM_SpectatorVAT_Stand_ManJersey",
+   "source": "SM_Spectator_AdultMan_ArmsUp_Jersey",
+   "body": "adult_man",
+   "pose": "stand_arms_up",
+   "kind": "standing",
+   "seated": false,
+   "weight": 0.25,
+   "triangles": 3599,
+   "lod_triangles": [
+    3599,
+    1350,
+    479
+   ],
+   "lod_screen_sizes": [
+    1.0,
+    0.22,
+    0.08
+   ],
+   "lod_files": [
+    "Meshes/SM_SpectatorVAT_Stand_ManJersey_LOD0.fbx",
+    "Meshes/SM_SpectatorVAT_Stand_ManJersey_LOD1.fbx",
+    "Meshes/SM_SpectatorVAT_Stand_ManJersey_LOD2.fbx"
+   ],
+   "height_cm": 210.7,
+   "crown_cm": 184.3,
+   "size_cm": [
+    98.8,
+    37.5,
+    210.7
+   ],
+   "skin_range": [
+    0.0,
+    0.34
+   ],
+   "hair_range": [
+    0.0,
+    0.62
+   ],
+   "county_share": 1.0,
+   "material_instance": "MI_SpectatorVAT_Stand_Fair_Young_C100"
+  }
+ ]
+}

@@ -29,7 +29,7 @@ import HurlerMotionClip as mc  # noqa: E402
 import HurlerMotionLib as lib  # noqa: E402
 
 FAMILY_MODULES = ("HurlerMotionGait", "HurlerMotionStance", "HurlerMotionStrike", "HurlerMotionPickup",
-                  "HurlerMotionContest", "HurlerMotionKeeper", "HurlerMotionFinish")
+                  "HurlerMotionContest", "HurlerMotionKeeper", "HurlerMotionFinish", "HurlerMotionAerial")
 REFERENCE_BONES = ("pelvis", "spine_03", "head", "hand_l", "hand_r", "foot_l", "foot_r", "ball_l", "ball_r", "calf_l",
                    "lowerarm_r", "hurley_grip_r", "hurley_bas_r", "ball_carry_l", "index_02_r", "thumb_02_l")
 
@@ -66,7 +66,7 @@ def collect(model, solver, names):
                 raise
             continue
         for fn in ("build_gait_clips", "build_stance_clips", "build_strike_clips", "build_pickup_clips",
-                   "build_contest_clips", "build_keeper_clips", "build_finish_clips"):
+                   "build_contest_clips", "build_keeper_clips", "build_finish_clips", "build_aerial_clips"):
             if hasattr(module, fn):
                 clips += getattr(module, fn)(model, solver, names)
     seen = set()

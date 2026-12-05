@@ -1,0 +1,277 @@
+{
+ "version": 1,
+ "units": "cm",
+ "convention": "Unreal world coordinates (X = +/-7250 goal lines, Y = -4250 far touchline, Z = 0 turf). facing_yaw_degrees is the Unreal world yaw the character looks toward (mesh rotation applies yaw - 90 for +Y-forward crowd meshes).",
+ "mesh_folder": "Crowd/VAT/Meshes",
+ "fallback_mesh_folder": "Crowd/Meshes",
+ "material_folder": "Crowd/VAT/Materials",
+ "props": {
+  "flag_pole": "SM_Sideline_FlagPole",
+  "flag_cloth": "SM_Sideline_FlagCloth",
+  "tripod": "SM_Sideline_Tripod",
+  "broadcast_camera": "SM_Sideline_BroadcastCamera",
+  "white_flag_material": "MI_UmpireFlag_White",
+  "green_flag_material": "MI_UmpireFlag_Green",
+  "prop_material": "M_SidelineProp"
+ },
+ "umpires": [
+  {
+   "id": "Umpire_PlusX_Far",
+   "location": [7340.0, -440.0, 0.0],
+   "facing_yaw_degrees": 172.0,
+   "scoring_end": 1.0,
+   "post_side": -1.0,
+   "mesh": "SM_SpectatorVAT_Stand_OlderCoat",
+   "fallback_mesh": "SM_Spectator_OlderMan_Stand_Coat",
+   "material": "MI_Sideline_Umpire"
+  },
+  {
+   "id": "Umpire_PlusX_Near",
+   "location": [7340.0, 440.0, 0.0],
+   "facing_yaw_degrees": 188.0,
+   "scoring_end": 1.0,
+   "post_side": 1.0,
+   "mesh": "SM_SpectatorVAT_Stand_OlderCoat",
+   "fallback_mesh": "SM_Spectator_OlderMan_Stand_Coat",
+   "material": "MI_Sideline_Umpire"
+  },
+  {
+   "id": "Umpire_MinusX_Far",
+   "location": [-7340.0, -440.0, 0.0],
+   "facing_yaw_degrees": 8.0,
+   "scoring_end": -1.0,
+   "post_side": -1.0,
+   "mesh": "SM_SpectatorVAT_Stand_OlderCoat",
+   "fallback_mesh": "SM_Spectator_OlderMan_Stand_Coat",
+   "material": "MI_Sideline_Umpire"
+  },
+  {
+   "id": "Umpire_MinusX_Near",
+   "location": [-7340.0, 440.0, 0.0],
+   "facing_yaw_degrees": -8.0,
+   "scoring_end": -1.0,
+   "post_side": 1.0,
+   "mesh": "SM_SpectatorVAT_Stand_OlderCoat",
+   "fallback_mesh": "SM_Spectator_OlderMan_Stand_Coat",
+   "material": "MI_Sideline_Umpire"
+  }
+ ],
+ "referee": {
+  "id": "MatchReferee",
+  "location": [0.0, -1450.0, 0.0],
+  "facing_yaw_degrees": 90.0,
+  "mesh": "SM_SpectatorVAT_Stand_ManClap",
+  "fallback_mesh": "SM_Spectator_AdultMan_Clap_Tee",
+  "material": "MI_Sideline_Referee",
+  "max_speed_cm_s": 470.0,
+  "lane_offset_y_cm": -1050.0,
+  "ball_lead_x_scale": 0.85,
+  "min_player_clearance_cm": 340.0,
+  "bounds_x": [-6200.0, 6200.0],
+  "bounds_y": [-3750.0, 3650.0]
+ },
+ "camera_operators": [
+  {
+   "id": "CamOp_FarLeft",
+   "operator_location": [-4600.0, -4948.0, 46.0],
+   "tripod_location": [-4600.0, -4868.0, 46.0],
+   "gimbal_height_cm": 138.0,
+   "facing_yaw_degrees": 90.0,
+   "mesh": "SM_SpectatorVAT_Stand_ManClap",
+   "fallback_mesh": "SM_Spectator_AdultMan_Clap_Tee",
+   "material": "MI_Sideline_CameraOp"
+  },
+  {
+   "id": "CamOp_FarRight",
+   "operator_location": [4600.0, -4948.0, 46.0],
+   "tripod_location": [4600.0, -4868.0, 46.0],
+   "gimbal_height_cm": 138.0,
+   "facing_yaw_degrees": 90.0,
+   "mesh": "SM_SpectatorVAT_Stand_ManClap",
+   "fallback_mesh": "SM_Spectator_AdultMan_Clap_Tee",
+   "material": "MI_Sideline_CameraOp"
+  },
+  {
+   "id": "CamOp_EndPlusX",
+   "operator_location": [8110.0, -1500.0, 46.0],
+   "tripod_location": [8030.0, -1500.0, 46.0],
+   "gimbal_height_cm": 138.0,
+   "facing_yaw_degrees": 170.0,
+   "mesh": "SM_SpectatorVAT_Stand_WomanHoodie",
+   "fallback_mesh": "SM_Spectator_AdultWoman_Clap_Hoodie",
+   "material": "MI_Sideline_CameraOp"
+  },
+  {
+   "id": "CamOp_EndMinusX",
+   "operator_location": [-8110.0, -1500.0, 46.0],
+   "tripod_location": [-8030.0, -1500.0, 46.0],
+   "gimbal_height_cm": 138.0,
+   "facing_yaw_degrees": 10.0,
+   "mesh": "SM_SpectatorVAT_Stand_WomanHoodie",
+   "fallback_mesh": "SM_Spectator_AdultWoman_Clap_Hoodie",
+   "material": "MI_Sideline_CameraOp"
+  }
+ ],
+ "characters": [
+  {
+   "id": "Manager_Home",
+   "role": "manager",
+   "team": "home",
+   "location": [-1120.0, -4840.0, 1.0],
+   "facing_yaw_degrees": 82.0,
+   "mesh": "SM_SpectatorVAT_Stand_OlderCoat",
+   "fallback_mesh": "SM_Spectator_OlderMan_Stand_Coat",
+   "material": "MI_Sideline_ManagerHome"
+  },
+  {
+   "id": "Coach_Home",
+   "role": "manager",
+   "team": "home",
+   "location": [-1340.0, -4868.0, 1.0],
+   "facing_yaw_degrees": 95.0,
+   "mesh": "SM_SpectatorVAT_Stand_WomanHoodie",
+   "fallback_mesh": "SM_Spectator_AdultWoman_Clap_Hoodie",
+   "material": "MI_Sideline_ManagerHome"
+  },
+  {
+   "id": "Sub_Home_1",
+   "role": "substitute",
+   "team": "home",
+   "location": [-1400.0, -5036.0, 53.5],
+   "facing_yaw_degrees": 90.0,
+   "mesh": "SM_SpectatorVAT_Seated_ManPuffer",
+   "fallback_mesh": "SM_Spectator_AdultMan_Relaxed_Puffer",
+   "material": "MI_Sideline_SubHomeBib"
+  },
+  {
+   "id": "Sub_Home_2",
+   "role": "substitute",
+   "team": "home",
+   "location": [-1280.0, -5036.0, 53.5],
+   "facing_yaw_degrees": 88.0,
+   "mesh": "SM_SpectatorVAT_Seated_WomanJersey",
+   "fallback_mesh": "SM_Spectator_AdultWoman_Clap_Jersey",
+   "material": "MI_Sideline_SubHomeBib"
+  },
+  {
+   "id": "Sub_Home_3",
+   "role": "substitute",
+   "team": "home",
+   "location": [-1160.0, -5036.0, 53.5],
+   "facing_yaw_degrees": 92.0,
+   "mesh": "SM_SpectatorVAT_Seated_ManPuffer",
+   "fallback_mesh": "SM_Spectator_AdultMan_Relaxed_Puffer",
+   "material": "MI_Sideline_SubHomeBib"
+  },
+  {
+   "id": "Sub_Home_4",
+   "role": "substitute",
+   "team": "home",
+   "location": [-1040.0, -5036.0, 53.5],
+   "facing_yaw_degrees": 87.0,
+   "mesh": "SM_SpectatorVAT_Seated_WomanParka",
+   "fallback_mesh": "SM_Spectator_AdultWoman_Relaxed_Parka",
+   "material": "MI_Sideline_SubHomeBib"
+  },
+  {
+   "id": "Sub_Home_Warmup",
+   "role": "substitute",
+   "team": "home",
+   "location": [-1620.0, -4920.0, 1.0],
+   "facing_yaw_degrees": 78.0,
+   "mesh": "SM_SpectatorVAT_Stand_ManClap",
+   "fallback_mesh": "SM_Spectator_AdultMan_Clap_Tee",
+   "material": "MI_Sideline_SubHomeBib"
+  },
+  {
+   "id": "Manager_Away",
+   "role": "manager",
+   "team": "away",
+   "location": [1120.0, -4840.0, 1.0],
+   "facing_yaw_degrees": 98.0,
+   "mesh": "SM_SpectatorVAT_Stand_OlderCoat",
+   "fallback_mesh": "SM_Spectator_OlderMan_Stand_Coat",
+   "material": "MI_Sideline_ManagerAway"
+  },
+  {
+   "id": "Coach_Away",
+   "role": "manager",
+   "team": "away",
+   "location": [1340.0, -4868.0, 1.0],
+   "facing_yaw_degrees": 85.0,
+   "mesh": "SM_SpectatorVAT_Stand_WomanHoodie",
+   "fallback_mesh": "SM_Spectator_AdultWoman_Clap_Hoodie",
+   "material": "MI_Sideline_ManagerAway"
+  },
+  {
+   "id": "Sub_Away_1",
+   "role": "substitute",
+   "team": "away",
+   "location": [1040.0, -5036.0, 53.5],
+   "facing_yaw_degrees": 93.0,
+   "mesh": "SM_SpectatorVAT_Seated_ManPuffer",
+   "fallback_mesh": "SM_Spectator_AdultMan_Relaxed_Puffer",
+   "material": "MI_Sideline_SubAwayBib"
+  },
+  {
+   "id": "Sub_Away_2",
+   "role": "substitute",
+   "team": "away",
+   "location": [1160.0, -5036.0, 53.5],
+   "facing_yaw_degrees": 89.0,
+   "mesh": "SM_SpectatorVAT_Seated_WomanJersey",
+   "fallback_mesh": "SM_Spectator_AdultWoman_Clap_Jersey",
+   "material": "MI_Sideline_SubAwayBib"
+  },
+  {
+   "id": "Sub_Away_3",
+   "role": "substitute",
+   "team": "away",
+   "location": [1280.0, -5036.0, 53.5],
+   "facing_yaw_degrees": 91.0,
+   "mesh": "SM_SpectatorVAT_Seated_ManPuffer",
+   "fallback_mesh": "SM_Spectator_AdultMan_Relaxed_Puffer",
+   "material": "MI_Sideline_SubAwayBib"
+  },
+  {
+   "id": "Sub_Away_4",
+   "role": "substitute",
+   "team": "away",
+   "location": [1400.0, -5036.0, 53.5],
+   "facing_yaw_degrees": 94.0,
+   "mesh": "SM_SpectatorVAT_Seated_WomanParka",
+   "fallback_mesh": "SM_Spectator_AdultWoman_Relaxed_Parka",
+   "material": "MI_Sideline_SubAwayBib"
+  },
+  {
+   "id": "Sub_Away_Warmup",
+   "role": "substitute",
+   "team": "away",
+   "location": [1620.0, -4920.0, 1.0],
+   "facing_yaw_degrees": 102.0,
+   "mesh": "SM_SpectatorVAT_Stand_ManClap",
+   "fallback_mesh": "SM_Spectator_AdultMan_Clap_Tee",
+   "material": "MI_Sideline_SubAwayBib"
+  },
+  {
+   "id": "Official_Fourth",
+   "role": "official",
+   "team": "neutral",
+   "location": [0.0, -5015.0, 46.5],
+   "facing_yaw_degrees": 90.0,
+   "mesh": "SM_SpectatorVAT_Seated_OlderCoat",
+   "fallback_mesh": "SM_Spectator_OlderMan_Relaxed_Coat",
+   "material": "MI_Sideline_Official"
+  },
+  {
+   "id": "Official_Linesman",
+   "role": "official",
+   "team": "neutral",
+   "location": [-170.0, -4910.0, 1.0],
+   "facing_yaw_degrees": 88.0,
+   "mesh": "SM_SpectatorVAT_Stand_OlderCoat",
+   "fallback_mesh": "SM_Spectator_OlderMan_Stand_Coat",
+   "material": "MI_Sideline_Official"
+  }
+ ]
+}

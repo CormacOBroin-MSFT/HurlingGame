@@ -1,0 +1,160 @@
+{
+  "schema_version": 1,
+  "skeleton": "/Game/Ashfield/Hurler/SK_AshfieldHurler_Skeleton",
+  "physics_asset": "/Game/Ashfield/Hurler/SK_AshfieldHurler_PhysicsAsset",
+  "material_slots": [
+    "SkinBody",
+    "SkinHead",
+    "Jersey",
+    "Shorts",
+    "Socks",
+    "Numbers",
+    "HurleyBand",
+    "HurleyGrip",
+    "Hurley",
+    "Cage",
+    "HelmetTrim",
+    "Helmet",
+    "BootSole",
+    "Boots",
+    "JerseyTrim",
+    "Teeth",
+    "Hair",
+    "Brows",
+    "Lashes",
+    "Eyes"
+  ],
+  "vertex_color_contract": {
+    "R": "mud_splatter_mask",
+    "G": "grass_stain_mask",
+    "B": "cavity_ao",
+    "A": "cloth_flutter_weight"
+  },
+  "recommended_runtime_params": {
+    "MudAmount": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.0
+    },
+    "GrassStainAmount": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.0
+    },
+    "ClothFlutterAmp": {
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.35
+    }
+  },
+  "archetypes": [
+    {
+      "index": 0,
+      "id": "01",
+      "asset_name": "SK_HurlerArchetype_01",
+      "asset_path": "/Game/Ashfield/Hurler/Archetypes/SK_HurlerArchetype_01",
+      "role_label": "Classic Athletic Midfielder",
+      "build_tag": "athletic_midfielder",
+      "build_scale": 1.0,
+      "head_style": "classic_athletic",
+      "hair_style": "short_textured_crop",
+      "facial_hair": "none",
+      "lod0_triangles": 164028,
+      "lod_count": 4,
+      "bounds_z_cm": [
+        0.0,
+        184.48
+      ]
+    },
+    {
+      "index": 1,
+      "id": "02",
+      "asset_name": "SK_HurlerArchetype_02",
+      "asset_path": "/Game/Ashfield/Hurler/Archetypes/SK_HurlerArchetype_02",
+      "role_label": "Stocky Powerful Full-Back",
+      "build_tag": "stocky_fullback",
+      "build_scale": 0.97,
+      "head_style": "strong_square_jaw",
+      "hair_style": "buzzcut",
+      "facial_hair": "short_beard",
+      "lod0_triangles": 169146,
+      "lod_count": 4,
+      "bounds_z_cm": [
+        0.0,
+        184.48
+      ]
+    },
+    {
+      "index": 2,
+      "id": "03",
+      "asset_name": "SK_HurlerArchetype_03",
+      "asset_path": "/Game/Ashfield/Hurler/Archetypes/SK_HurlerArchetype_03",
+      "role_label": "Lean Agile Corner-Forward",
+      "build_tag": "lean_corner_forward",
+      "build_scale": 0.99,
+      "head_style": "sharp_cheekbones",
+      "hair_style": "fuller_quiff",
+      "facial_hair": "none",
+      "lod0_triangles": 166000,
+      "lod_count": 4,
+      "bounds_z_cm": [
+        0.0,
+        184.65
+      ]
+    },
+    {
+      "index": 3,
+      "id": "04",
+      "asset_name": "SK_HurlerArchetype_04",
+      "asset_path": "/Game/Ashfield/Hurler/Archetypes/SK_HurlerArchetype_04",
+      "role_label": "Tall Athletic Half-Back",
+      "build_tag": "tall_halfback",
+      "build_scale": 1.03,
+      "head_style": "defined_brow_athletic",
+      "hair_style": "wavy_crop",
+      "facial_hair": "goatee_beard",
+      "lod0_triangles": 166720,
+      "lod_count": 4,
+      "bounds_z_cm": [
+        0.0,
+        184.5
+      ]
+    },
+    {
+      "index": 4,
+      "id": "05",
+      "asset_name": "SK_HurlerArchetype_05",
+      "asset_path": "/Game/Ashfield/Hurler/Archetypes/SK_HurlerArchetype_05",
+      "role_label": "Compact Energetic Wing-Forward",
+      "build_tag": "compact_wing_forward",
+      "build_scale": 0.96,
+      "head_style": "youthful_rounded",
+      "hair_style": "side_swept",
+      "facial_hair": "none",
+      "lod0_triangles": 165200,
+      "lod_count": 4,
+      "bounds_z_cm": [
+        0.0,
+        184.65
+      ]
+    },
+    {
+      "index": 5,
+      "id": "06",
+      "asset_name": "SK_HurlerArchetype_06",
+      "asset_path": "/Game/Ashfield/Hurler/Archetypes/SK_HurlerArchetype_06",
+      "role_label": "Veteran Goalkeeper / Centrefielder",
+      "build_tag": "veteran_broad",
+      "build_scale": 1.04,
+      "head_style": "veteran_pronounced",
+      "hair_style": "thick_close_crop",
+      "facial_hair": "full_trimmed_beard",
+      "lod0_triangles": 171002,
+      "lod_count": 4,
+      "bounds_z_cm": [
+        0.0,
+        184.5
+      ]
+    }
+  ]
+}
