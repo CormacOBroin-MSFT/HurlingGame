@@ -33,7 +33,7 @@ namespace
 	{
 		return Scenario == TEXT("point") || Scenario == TEXT("goal")
 			|| Scenario == TEXT("point-run") || Scenario == TEXT("goal-run")
-			|| Scenario == TEXT("point-tactical") || Scenario == TEXT("point-follow");
+			|| Scenario == TEXT("point-tactical") || Scenario == TEXT("point-follow") || Scenario == TEXT("point-upfield");
 	}
 }
 
@@ -99,6 +99,15 @@ void UHurlingCaptureSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		Script.Add({At, Key, Event, Amount});
 	};
 	const FKey Right = EKeys::Gamepad_LeftX, Up = EKeys::Gamepad_LeftY, Trigger = EKeys::Gamepad_RightTriggerAxis;
+	const bool bUpfield = Scenario.EndsWith(TEXT("-upfield"));
+	if (bUpfield)
+	{
+		for (double At : {.18, .30})
+		{
+			Add(At, EKeys::Gamepad_DPad_Left, IE_Pressed);
+			Add(At + .05, EKeys::Gamepad_DPad_Left, IE_Released);
+		}
+	}
 	if (Scenario == TEXT("walk"))
 	{
 		Add(.4, Right, IE_Axis, .45f);
@@ -184,19 +193,21 @@ void UHurlingCaptureSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		Add(.55, EKeys::Gamepad_FaceButton_Bottom, IE_Pressed);
 		Add(.72, EKeys::Gamepad_FaceButton_Bottom, IE_Released);
 	}
-	else if (Scenario == TEXT("match"))
+	else if (Scenario == TEXT("match") || Scenario == TEXT("match-upfield"))
 	{
-		Add(1.4, Up, IE_Axis, -.85f);
-		Add(1.4, Right, IE_Axis, .54f);
+		const FKey Forward = bUpfield ? Up : Right;
+		const FKey Across = bUpfield ? Right : Up;
+		Add(1.4, Across, IE_Axis, bUpfield ? .85f : -.85f);
+		Add(1.4, Forward, IE_Axis, .54f);
 		Add(3.10, EKeys::Gamepad_FaceButton_Left, IE_Pressed);
 		Add(3.19, EKeys::Gamepad_FaceButton_Left, IE_Released);
-		Add(3.3, Up, IE_Axis, 0.f);
-		Add(3.3, Right, IE_Axis, .8f);
+		Add(3.3, Across, IE_Axis, 0.f);
+		Add(3.3, Forward, IE_Axis, .8f);
 		Add(3.62, EKeys::Gamepad_RightShoulder, IE_Pressed);
 		Add(3.71, EKeys::Gamepad_RightShoulder, IE_Released);
 		Add(4.41, EKeys::Gamepad_FaceButton_Bottom, IE_Pressed);
 		Add(4.50, EKeys::Gamepad_FaceButton_Bottom, IE_Released);
-		Add(4.60, Right, IE_Axis, 0.f);
+		Add(4.60, Forward, IE_Axis, 0.f);
 	}
 	Script.Sort([](const FStep& A, const FStep& B) { return A.At < B.At; });
 	Ticker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UHurlingCaptureSubsystem::Tick));
@@ -280,7 +291,7 @@ bool UHurlingCaptureSubsystem::PlaceReviewPlayer()
 	}
 	if (!bStrike && !bTouchline && !bSave)
 	{
-		Mode->SetDrill(*Controller, Scenario == TEXT("match") ? EPracticeDrill::Match
+		Mode->SetDrill(*Controller, Scenario.StartsWith(TEXT("match")) ? EPracticeDrill::Match
 			: Scenario == TEXT("contact") || Scenario == TEXT("hand-pass") ? EPracticeDrill::Contact : EPracticeDrill::FirstTouch);
 		return true;
 	}

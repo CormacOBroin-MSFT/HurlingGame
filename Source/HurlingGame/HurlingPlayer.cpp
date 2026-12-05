@@ -70,6 +70,21 @@ namespace
 		// Tease the wind-up without scrubbing past the load step or the start of the toss.
 		return .35f * HurlerMotion::EventTime(Clip, TEXT("windup_peak"), .18f) * Ease(Power, 1.f);
 	}
+
+	double CameraAspect(const AHurlingPracticeController& Controller, const UCameraComponent& Lens)
+	{
+		int32 Width = 0, Height = 0;
+		Controller.GetViewportSize(Width, Height);
+		return Width > 0 && Height > 0 ? static_cast<double>(Width) / Height : Lens.AspectRatio;
+	}
+
+	float FitCameraPoint(const FVector& Point, const FVector& Focus, const FRotator& Angle, double Aspect, double TanHalfFov)
+	{
+		// Moving the lens back by the arm length adds that distance to every point's view-space depth.
+		const FVector Relative = Angle.UnrotateVector(Point - Focus);
+		const double Depth = FMath::Max(FMath::Abs(Relative.Y), FMath::Abs(Relative.Z) * Aspect) / TanHalfFov;
+		return static_cast<float>(Depth - Relative.X);
+	}
 }
 
 AHurlingPlayer::AHurlingPlayer()
@@ -348,6 +363,17 @@ void AHurlingPlayer::SetupPlayerInputComponent(UInputComponent* Input)
 	Input->BindAction(TEXT("Shoulder"), IE_Pressed, this, &AHurlingPlayer::Shoulder);
 }
 
+void AHurlingPlayer::PossessedBy(AController* NewController)
+{
+	Super::PossessedBy(NewController);
+	if (const auto* ViewController = Cast<AHurlingPracticeController>(NewController);
+		ViewController && ViewController->GetCameraView() == EHurlingCameraView::Upfield)
+	{
+		// Start possession blends from an upfield rig rather than turning the incoming rig mid-blend.
+		UpdateUpfieldCamera(1.f, *ViewController);
+	}
+}
+
 void AHurlingPlayer::ApplyDriveInput(const FVector2D& RawStick, float RawSprint, bool bGuard, float DeltaSeconds)
 {
 	if (IsMoveInputIgnored() || (PracticeMode && PracticeMode->IsPlayStopped()))
@@ -358,7 +384,9 @@ void AHurlingPlayer::ApplyDriveInput(const FVector2D& RawStick, float RawSprint,
 	const FVector2D Keyboard(GetInputAxisValue(TEXT("MoveRight")), GetInputAxisValue(TEXT("MoveUp")));
 	const FVector2D Input = Keyboard.IsNearlyZero() ? ShapeStick(RawStick) : Keyboard.GetSafeNormal();
 	const float Sprint = FMath::Clamp((RawSprint - 0.09f) / 0.87f, 0.f, 1.f);
-	const FVector Direction = HurlingPractice::ScreenRight * Input.X + HurlingPractice::ScreenUp * Input.Y;
+	const auto* ViewController = Cast<AHurlingPracticeController>(GetController());
+	const FVector Direction = ViewController ? ViewController->ScreenToField(Input, AttackEnd())
+		: HurlingPractice::ScreenRight * Input.X + HurlingPractice::ScreenUp * Input.Y;
 	Move(Direction, static_cast<float>(Input.Size()), FMath::Lerp(RunSpeed, SprintSpeed, Sprint),
 		bGuard && PracticeMode && PracticeMode->IsContactDrill(), DeltaSeconds);
 }
@@ -922,6 +950,11 @@ void AHurlingPlayer::UpdateCamera(float DeltaSeconds)
 	const UHurlingLookSettings& Look = *GetDefault<UHurlingLookSettings>();
 	const auto* ViewController = Cast<AHurlingPracticeController>(GetController());
 	const EHurlingCameraView CameraView = ViewController ? ViewController->GetCameraView() : EHurlingCameraView::Broadcast;
+	if (ViewController && CameraView == EHurlingCameraView::Upfield)
+	{
+		UpdateUpfieldCamera(DeltaSeconds, *ViewController);
+		return;
+	}
 	const bool bShotFollow = CameraView == EHurlingCameraView::ShotFollow;
 	const FVector Player = GetActorLocation();
 	const double Attack = PracticeMode && PracticeMode->IsMatch() ? AttackEnd() : 1.0;
@@ -1006,23 +1039,17 @@ void AHurlingPlayer::UpdateCamera(float DeltaSeconds)
 	const double DistanceToCanopy = StandFrontY + 195.0 - FMath::Max(Focus.Y, Player.Y);
 	const double ClearancePitch = FMath::RadiansToDegrees(FMath::Atan2(650.0, FMath::Max(800.0, DistanceToCanopy)));
 	const double Raise = FMath::Clamp(ClearancePitch + BasePitch, 0.0, static_cast<double>(Look.NearStandRaise));
-	FRotator Angle = BroadcastArm->GetRelativeRotation();
-	Angle.Pitch = FMath::FInterpTo(Angle.Pitch, BasePitch - Raise * NearStand, DeltaSeconds, 4.0);
-	Angle.Yaw = FMath::FInterpTo(Angle.Yaw, Yaw, DeltaSeconds, 4.0);
+	const FRotator Angle = FMath::RInterpTo(BroadcastArm->GetRelativeRotation(),
+		FRotator(BasePitch - Raise * NearStand, Yaw, 0), DeltaSeconds, 4.f);
 
 	const bool bFrameFlight = bShotFollow && bLiveShot;
 	if (bFrameFlight)
 	{
-		int32 Width = 0, Height = 0;
-		ViewController->GetViewportSize(Width, Height);
-		const double Aspect = Height > 0 && Width > 0 ? static_cast<double>(Width) / Height : BroadcastCamera->AspectRatio;
+		const double Aspect = CameraAspect(*ViewController, *BroadcastCamera);
 		const double HalfWidth = FMath::Tan(FMath::DegreesToRadians(.5 * FMath::Min(Fov, BroadcastCamera->FieldOfView))) * .79;
 		const auto Fit = [&](const FVector& Point)
 		{
-			// Frustum depths are measured from the focus; the spring arm adds Distance to every depth.
-			const FVector Relative = Angle.UnrotateVector(Point - Focus);
-			const double Depth = FMath::Max(FMath::Abs(Relative.Y), FMath::Abs(Relative.Z) * Aspect) / HalfWidth;
-			Distance = FMath::Max(Distance, static_cast<float>(Depth - Relative.X));
+			Distance = FMath::Max(Distance, FitCameraPoint(Point, Focus, Angle, Aspect, HalfWidth));
 		};
 		Fit(Ball);
 		if (PostsWeight > 0.0)
@@ -1042,6 +1069,72 @@ void AHurlingPlayer::UpdateCamera(float DeltaSeconds)
 		: FMath::VInterpTo(BroadcastArm->TargetOffset, TargetOffset, DeltaSeconds, 4.5f);
 	BroadcastArm->TargetArmLength = FMath::FInterpTo(BroadcastArm->TargetArmLength, Distance, DeltaSeconds, bFrameFlight ? 7.f : 4.f);
 	BroadcastCamera->SetFieldOfView(FMath::FInterpTo(BroadcastCamera->FieldOfView, Fov, DeltaSeconds, 4.f));
+}
+
+void AHurlingPlayer::UpdateUpfieldCamera(float DeltaSeconds, const AHurlingPracticeController& ViewController)
+{
+	using namespace HurlingPractice;
+	constexpr double PlayDolly = 1840.0;
+	constexpr double RearLimit = GoalLine + 510.0; // Stay pitch-side of the backstop behind the defending goal.
+	const double Attack = AttackEnd();
+	const FVector Upfield(Attack, 0, 0);
+	const FVector Player = GetActorLocation();
+	FVector Centre = Player;
+	FVector Ball = FVector::ZeroVector;
+	bool bFollowShot = false;
+	double GoalWeight = 0.0;
+	if (Sliotar && !HasSliotar())
+	{
+		Ball = Sliotar->GetActorLocation();
+		const ESliotarState State = Sliotar->GetState();
+		const double Travel = (Ball.X - Sliotar->GetShotOrigin().X) * Attack;
+		bFollowShot = (State == ESliotarState::Shot || Sliotar->HasRecentNetContact()) && Travel >= -120.0;
+		if (bFollowShot)
+		{
+			FVector Track = Ball + (Sliotar->GetFlightVelocity() * .11).GetClampedToMaxSize(430.0) - 190.0 * Upfield;
+			Track.Z = FMath::Max(Player.Z, Ball.Z - 70.0);
+			GoalWeight = FMath::SmoothStep(GoalLine - 3750.0, GoalLine - 2400.0, Ball.X * Attack);
+			Track = FMath::Lerp(Track, FVector((GoalLine - 850.0) * Attack, 0, 330), .58 * GoalWeight);
+			Centre = FMath::Lerp(Player, Track, FMath::SmoothStep(0.0, 1700.0, Travel));
+		}
+		else
+		{
+			Centre += (Planar(Ball - Player) * .35).GetClampedToMaxSize(State == ESliotarState::Pass ? 960.0 : 650.0);
+		}
+	}
+	Centre.X = Attack * FMath::Clamp(Centre.X * Attack, -GoalLine, GoalLine + 320.0);
+	Centre.Y = FMath::Clamp(Centre.Y, -Touchline + 300.0, Touchline - 300.0);
+	const double Dolly = FMath::Min(PlayDolly, Centre.X * Attack + RearLimit);
+	const double NearEnd = 1.0 - FMath::SmoothStep(510.0, PlayDolly, Dolly);
+	const FRotator DesiredAngle(-FMath::Lerp(13.5, 28.0, NearEnd), Attack > 0.0 ? 0.0 : 180.0, 0.0);
+	const float Fov = FMath::Lerp(59.f, 72.f, NearEnd);
+	const FVector Eye = Centre - Upfield * Dolly + FVector(0, 0, FMath::Max(250.0, .36 * Dolly));
+	float Distance = (Dolly + 630.0) / FMath::Cos(FMath::DegreesToRadians(DesiredAngle.Pitch));
+	const FVector Focus = Eye + DesiredAngle.Vector() * Distance;
+
+	if (bFollowShot)
+	{
+		const double Aspect = CameraAspect(ViewController, *BroadcastCamera);
+		const double Tangent = FMath::Tan(FMath::DegreesToRadians(.5 * FMath::Min(Fov, BroadcastCamera->FieldOfView))) * .78;
+		Distance = FMath::Max(Distance, FitCameraPoint(Ball, Focus, DesiredAngle, Aspect, Tangent));
+		for (double Side : {-PostOffset, PostOffset})
+		{
+			for (double Height : {0.0, PostHeight})
+			{
+				const FVector Post = FMath::Lerp(Ball, FVector(GoalLine * Attack, Side, Height), GoalWeight);
+				Distance = FMath::Max(Distance, FitCameraPoint(Post, Focus, DesiredAngle, Aspect, Tangent));
+			}
+		}
+	}
+	const UHurlingLookSettings& Look = *GetDefault<UHurlingLookSettings>();
+	const float Rate = bFollowShot ? 9.f : 5.f;
+	BroadcastArm->SetRelativeRotation(FMath::RInterpTo(BroadcastArm->GetRelativeRotation(), DesiredAngle, DeltaSeconds, 5.f));
+	BroadcastArm->TargetOffset = bFollowShot ? Focus - Player
+		: FMath::VInterpTo(BroadcastArm->TargetOffset, Focus - Player, DeltaSeconds, Rate);
+	BroadcastArm->TargetArmLength = FMath::FInterpTo(BroadcastArm->TargetArmLength, Distance, DeltaSeconds, Rate);
+	BroadcastArm->CameraLagSpeed = Look.CameraLagSpeed * (bFollowShot ? 2.8f : 1.3f);
+	BroadcastArm->CameraLagMaxDistance = bFollowShot ? 1100.f : 800.f;
+	BroadcastCamera->SetFieldOfView(FMath::FInterpTo(BroadcastCamera->FieldOfView, Fov, DeltaSeconds, Rate));
 }
 
 namespace

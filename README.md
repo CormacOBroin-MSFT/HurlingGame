@@ -22,7 +22,7 @@ Press **Play** in Unreal Editor to start a single-player match. You control one 
 
 - Use **L3** to switch on defence. A teammate who catches your pass or gathers the ball takes over automatically. Aim the left stick at a teammate and press **A**: nearby teammates get a one-handed hand pass; longer passes use a two-handed hurley strike. Use **RB** to solo and reset the carry meter; pass or strike before it fills. **X** scoops or tackles; **LB** guards and **Y** shoulders.
 - **B** aims above the crossbar for a point. Hold **LB** through the release of **B** to strike for goal. Each goal is worth three points. Follow the match score, half, clock and attacking direction on the broadcast HUD.
-- **D-pad left/right** cycles **Broadcast**, **Tactical**, and **Shot Follow**. Try Shot Follow for a long point: the camera pans with the sliotar and brings both uprights into view as it comes in. The selected angle stays active when you switch hurlers or drills.
+- **D-pad left/right** cycles **Broadcast**, **Tactical**, **Upfield**, and **Shot Follow**. From Broadcast, tap right twice for the behind-play Upfield view or left once for Shot Follow. The angle stays active when you switch hurlers or drills.
 - Play starts with a throw-in, resumes with puck-outs after scores, and uses sideline cuts and 65s. There are two three-minute halves with ends swapped at halftime. `?HalfSeconds=120` in the map URL changes the half length. Restarts and the movement-based carry limit are simplified; official foul/referee rules, substitutions, multiplayer and advanced set pieces are not implemented.
 
 ## Practice drills
@@ -37,11 +37,11 @@ The First Touch drill starts with a loose sliotar near the 45 m line. The 30-sec
 
 Two defenders follow repeatable routes. If you lose possession, use **L3** to switch and challenge for the sliotar again. A score, clearance, ball out, or the clock ends the rep. **View** restarts it.
 
-In the drills, right is always the attacking direction. Move and aim in screen directions with the left stick; the last direction you moved is still your aim when you stop. First Touch uses a compact rep clock and score, a live radar, and contextual controller prompts. The other drills retain the shot lab. The existing keyboard bindings still work.
+Move and aim with the left stick; the last direction you moved is still your aim when you stop. In the drills, attack to the right in the sideline views or push up in Upfield. First Touch uses a compact rep clock and score, a live radar, and contextual controller prompts. The other drills retain the shot lab. The existing keyboard bindings still work.
 
 A light push on the left stick walks; pushing it farther builds to a run. Squeeze RT to add sprint speed progressively. Ease off before a tight turn: at full sprint it takes a moment to change direction. Keyboard movement uses the same acceleration and braking, with Shift for full sprint.
 
-Broadcast keeps the low side-on gantry. Tactical pulls higher and wider to show team shape. Shot Follow looks diagonally upfield and follows flight more closely; the small gold marker and trail help you pick out a point attempt against the stands or sky. The left stick still moves and aims the same way in each view. Gusts drift airborne passes and shots, but do not move a carried or resting sliotar.
+Broadcast keeps the low side-on gantry. Tactical pulls higher and wider to show team shape. Upfield sits behind the play, with nearby hurlers larger in the frame and the far H-goal ahead; stick up always attacks upfield, including after halftime. Shot Follow pans diagonally with the ball and opens up the goal mouth for long points. Both flight views keep the small gold marker and trail readable against the stands or sky. Gusts drift airborne passes and shots, but do not move a carried or resting sliotar.
 
 | Action | Keyboard | Xbox-style controller |
 |---|---|---|

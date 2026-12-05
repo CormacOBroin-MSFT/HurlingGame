@@ -32,9 +32,17 @@ const TCHAR* AHurlingPracticeController::GetCameraViewName() const
 	switch (CameraView)
 	{
 	case EHurlingCameraView::Tactical: return TEXT("Tactical");
+	case EHurlingCameraView::Upfield: return TEXT("Upfield");
 	case EHurlingCameraView::ShotFollow: return TEXT("Shot Follow");
 	default: return TEXT("Broadcast");
 	}
+}
+
+FVector AHurlingPracticeController::ScreenToField(const FVector2D& Input, double AttackEnd) const
+{
+	const FVector Up = CameraView == EHurlingCameraView::Upfield
+		? FVector(AttackEnd, 0, 0) : HurlingPractice::ScreenUp;
+	return FVector::CrossProduct(FVector::UpVector, Up) * Input.X + Up * Input.Y;
 }
 
 void AHurlingPracticeController::ClearReception()
@@ -80,7 +88,7 @@ void AHurlingPracticeController::ReleaseShoot()
 			+ int32(IsInputKeyDown(EKeys::D)) - int32(IsInputKeyDown(EKeys::A));
 		const double Up = PlayerInput->GetRawKeyValue(EKeys::Gamepad_LeftY)
 			+ int32(IsInputKeyDown(EKeys::W)) - int32(IsInputKeyDown(EKeys::S));
-		ReceiveAim = FVector(Right, -Up, 0).GetSafeNormal(FMath::Square(.18));
+		ReceiveAim = ScreenToField(FVector2D(Right, Up), Hurler->AttackEnd()).GetSafeNormal(FMath::Square(.18));
 		return;
 	}
 	Hurler->EndShot();

@@ -47,6 +47,8 @@ void AHurlingHUD::DrawHUD()
 		return;
 	}
 
+	const auto* PracticeController = Cast<AHurlingPracticeController>(Controller);
+	const bool bUpfield = PracticeController && PracticeController->GetCameraView() == EHurlingCameraView::Upfield;
 	const float Width = Canvas->ClipX;
 	const float Height = Canvas->ClipY;
 	const float S = FMath::Clamp(Width / 1510.f, 0.60f, 2.f);
@@ -108,7 +110,8 @@ void AHurlingHUD::DrawHUD()
 		Text(FString::Printf(TEXT("ASH %d-%02d     RIV %d-%02d"), Home.Goals, Home.Points, Away.Goals, Away.Points),
 			White, Margin + 16 * S, Margin + 31 * S, true);
 		Text(FString::Printf(TEXT("H%d   %02d:%02d   Attack %s"), Mode->GetMatchHalf(), Remaining / 60, Remaining % 60,
-			Mode->AttackEnd(true) > 0 ? TEXT("right") : TEXT("left")), Quiet, Margin + 16 * S, Margin + 57 * S);
+			bUpfield ? TEXT("upfield") : Mode->AttackEnd(true) > 0 ? TEXT("right") : TEXT("left")),
+			Quiet, Margin + 16 * S, Margin + 57 * S);
 	}
 	else if (!bFirstTouch)
 	{
@@ -118,7 +121,9 @@ void AHurlingHUD::DrawHUD()
 	const FVector Wind = HurlingPractice::WindAt(GetWorld()->GetTimeSeconds());
 	const float WindY = Margin + (bMatch ? 78 : bFirstTouch ? 58 : 100) * S;
 	Text(FString::Printf(TEXT("WIND  %.1f m/s"), Wind.Size2D() / 100), Quiet, Margin + 16 * S, WindY);
-	const FVector2D Arrow = FVector2D(Wind.X, Wind.Y).GetSafeNormal() * (9 * S);
+	const double Attack = Player->AttackEnd();
+	const FVector2D WindOnScreen = bUpfield ? FVector2D(Attack * Wind.Y, -Attack * Wind.X) : FVector2D(Wind.X, Wind.Y);
+	const FVector2D Arrow = WindOnScreen.GetSafeNormal() * (9 * S);
 	const FVector2D Wing(-Arrow.Y * .46, Arrow.X * .46);
 	const FVector2D ArrowCentre(Margin + 153 * S, WindY + 8 * S);
 	const FVector2D Tip = ArrowCentre + Arrow;
@@ -137,7 +142,7 @@ void AHurlingHUD::DrawHUD()
 	Text(FString::Printf(TEXT("%02d  %s"), Number, bMatch ? Number == 1 ? TEXT("KEEPER") : Number <= 7 ? TEXT("BACK")
 		: Number <= 9 ? TEXT("MIDFIELD") : TEXT("FORWARD") : Number == 13 ? TEXT("RUNNER") : TEXT("CAPTAIN")),
 		White, Margin + 13 * S, IdentityY + 5 * S, true);
-	if (const auto* PracticeController = Cast<AHurlingPracticeController>(Controller))
+	if (PracticeController)
 	{
 		const float CameraX = Margin + 173 * S;
 		Panel(CameraX, IdentityY, ControlsWidth - 173, 28, Mint);
@@ -285,7 +290,7 @@ void AHurlingHUD::DrawHUD()
 		if (Shot.Number == 0)
 		{
 			Text(TEXT("SHOT LAB"), Gold, LabelX, Margin + 11 * S);
-			Text(TEXT("Aim right"), White, LabelX, Margin + 34 * S, true);
+			Text(bUpfield ? TEXT("Aim upfield") : TEXT("Aim right"), White, LabelX, Margin + 34 * S, true);
 			Text(TEXT("Below: goal. Above: point."), Quiet, LabelX, Margin + 87 * S);
 		}
 		else

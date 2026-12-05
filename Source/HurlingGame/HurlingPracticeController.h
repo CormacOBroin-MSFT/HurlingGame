@@ -5,7 +5,7 @@
 
 class AHurlingPlayer;
 
-enum class EHurlingCameraView : uint8 { Broadcast, Tactical, ShotFollow, Count };
+enum class EHurlingCameraView : uint8 { Broadcast, Tactical, Upfield, ShotFollow, Count };
 
 UCLASS()
 class AHurlingPracticeController final : public APlayerController
@@ -18,6 +18,7 @@ public:
 	void ClearReception();
 	EHurlingCameraView GetCameraView() const { return CameraView; }
 	const TCHAR* GetCameraViewName() const;
+	FVector ScreenToField(const FVector2D& Input, double AttackEnd) const;
 
 private:
 	enum class EDrillCommand : uint8 { None, Reset, Defend, Toggle, Switch };

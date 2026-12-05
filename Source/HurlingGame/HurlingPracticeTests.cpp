@@ -1583,7 +1583,8 @@ namespace
 			if (FPlatformTime::Seconds() > Deadline)
 			{
 				SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Released);
-				if (PC->GetCameraView() != EHurlingCameraView::Broadcast)
+				SendInput(*PC, EKeys::Gamepad_LeftY, IE_Axis, 0.f);
+				if (PC->GetCameraView() == EHurlingCameraView::Tactical || PC->GetCameraView() == EHurlingCameraView::ShotFollow)
 				{
 					TapInput(*PC, PC->GetCameraView() == EHurlingCameraView::Tactical
 						? EKeys::Gamepad_DPad_Left : EKeys::Gamepad_DPad_Right);
@@ -1604,23 +1605,16 @@ namespace
 			case 0:
 				BroadcastPitch = Angle.Pitch;
 				BroadcastFov = Lens->FieldOfView;
-				TapInput(*PC, EKeys::Gamepad_DPad_Right);
+				TapInput(*PC, EKeys::Gamepad_DPad_Left);
 				CheckAt = Now + .9;
 				break;
 			case 1:
-				Test.TestTrue(TEXT("D-pad Right opens a higher and wider Tactical view"),
-					PC->GetCameraView() == EHurlingCameraView::Tactical && Angle.Pitch < BroadcastPitch - 10.0
-					&& Lens->FieldOfView > BroadcastFov + 4.f);
-				TapInput(*PC, EKeys::Gamepad_DPad_Right);
-				CheckAt = Now + .9;
-				break;
-			case 2:
 				Test.TestTrue(TEXT("Shot Follow turns upfield without changing the controls"),
 					PC->GetCameraView() == EHurlingCameraView::ShotFollow && Angle.Yaw > BroadcastYaw + 18.0);
 				TapInput(*PC, EKeys::Gamepad_Special_Left);
 				CheckAt = Now + .15;
 				break;
-			case 3:
+			case 2:
 				Test.TestTrue(TEXT("A reset retains Shot Follow"), PC->GetCameraView() == EHurlingCameraView::ShotFollow);
 				if (!Test.TestTrue(TEXT("Stage a point attempt from 55 metres"),
 					Player->ResetAt(FTransform(FVector(GoalLine - 5500, 0, CapsuleHalfHeight + 2.0)))))
@@ -1631,10 +1625,10 @@ namespace
 				SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Pressed);
 				CheckAt = Now + .75;
 				break;
-			case 4:
+			case 3:
 				SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Released);
 				break;
-			case 5:
+			case 4:
 				if (!ObserveFlight(*Ball, View, Angle, *Lens, 1.0))
 				{
 					return false;
@@ -1648,23 +1642,85 @@ namespace
 				Ball->GiveTo(*Player);
 				CheckAt = Now + .9;
 				break;
-			case 6:
+			case 5:
 				Ball->SetActorLocation(FVector(350, 0, 100), false, nullptr, ETeleportType::TeleportPhysics);
 				Ball->Strike(FVector(-3650, 0, 1230), 1.f, false);
 				break;
-			case 7:
+			case 6:
 				if (!ObserveFlight(*Ball, View, Angle, *Lens, -1.0))
 				{
 					return false;
 				}
 				TapInput(*PC, EKeys::Gamepad_DPad_Left);
 				break;
+			case 7:
+				Test.TestTrue(TEXT("D-pad Left reverses from Shot Follow to Upfield"), PC->GetCameraView() == EHurlingCameraView::Upfield);
+				if (!Test.TestTrue(TEXT("Stage the behind-play view on the defensive 20"),
+					Player->ResetAt(FTransform(FVector(-GoalLine + 2000, -600, CapsuleHalfHeight + 2.0)))))
+				{
+					return true;
+				}
+				Ball->GiveTo(*Player);
+				CheckAt = Now + 1.15;
+				break;
 			case 8:
-				Test.TestTrue(TEXT("D-pad Left reverses from Shot Follow to Tactical"),
-					PC->GetCameraView() == EHurlingCameraView::Tactical);
+			{
+				const FVector Foot = Player->GetActorLocation() - FVector(0, 0, CapsuleHalfHeight);
+				const auto ScreenY = [&](const FVector& Point)
+				{
+					const FVector Relative = Angle.UnrotateVector(Point - View);
+					const double HalfHeight = Relative.X * FMath::Tan(FMath::DegreesToRadians(Lens->FieldOfView * .5)) / Lens->AspectRatio;
+					return .5 - .5 * Relative.Z / HalfHeight;
+				};
+				const double FootY = ScreenY(Foot);
+				const double Height = FootY - ScreenY(Foot + FVector(0, 0, 182));
+				Test.TestTrue(FString::Printf(TEXT("Upfield frames a large foreground hurler below centre (feet %.2f, height %.2f)"),
+					FootY, Height), FootY > .64 && FootY < .86 && Height > .11 && Height < .19);
+				Test.TestTrue(TEXT("Upfield looks down the pitch with both far uprights visible"),
+					Angle.Vector().X > .92 && View.X < Player->GetActorLocation().X - 1600
+					&& InCameraFrame(FVector(GoalLine, -PostOffset, PostHeight), View, Angle, *Lens)
+					&& InCameraFrame(FVector(GoalLine, PostOffset, PostHeight), View, Angle, *Lens));
+				Test.TestTrue(TEXT("The behind-play input basis follows the attacking end after halftime"),
+					PC->ScreenToField(FVector2D(0, 1), -1.0).Equals(-FVector::ForwardVector)
+					&& PC->ScreenToField(FVector2D(1, 0), -1.0).Equals(-FVector::RightVector));
+				SendInput(*PC, EKeys::Gamepad_LeftY, IE_Axis, .8f);
+				CheckAt = Now + .32;
+				break;
+			}
+			case 9:
+				Test.TestTrue(TEXT("Pushing the stick up runs and aims toward the far posts in Upfield"),
+					Player->GetVelocity().X > 290.0 && FMath::Abs(Player->GetVelocity().Y) < 30.0
+					&& Player->GetDriveDirection().X > .98);
+				SendInput(*PC, EKeys::Gamepad_LeftY, IE_Axis, 0.f);
+				if (!Test.TestTrue(TEXT("Stage an Upfield point from the 45"),
+					Player->ResetAt(FTransform(FVector(GoalLine - 4500, 0, CapsuleHalfHeight + 2.0)))))
+				{
+					return true;
+				}
+				Ball->GiveTo(*Player);
+				SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Pressed);
+				CheckAt = Now + .75;
+				break;
+			case 10:
+				SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Released);
+				break;
+			case 11:
+				if (!ObserveFlight(*Ball, View, Angle, *Lens, 1.0, TEXT("Upfield")))
+				{
+					return false;
+				}
+				Test.TestTrue(TEXT("The point clears the crossbar in Upfield"), Ball->GetLastShot().Result == EResult::Point);
+				TapInput(*PC, EKeys::Gamepad_Special_Left);
+				TapInput(*PC, EKeys::Gamepad_DPad_Left);
+				CheckAt = Now + 1.2;
+				break;
+			case 12:
+				Test.TestTrue(TEXT("D-pad Left returns from Upfield to a higher and wider Tactical view"),
+					PC->GetCameraView() == EHurlingCameraView::Tactical && Angle.Pitch < BroadcastPitch - 10.0
+					&& Lens->FieldOfView > BroadcastFov + 4.f);
 				TapInput(*PC, EKeys::Gamepad_DPad_Left);
 				break;
-			case 9:
+			case 13:
 				Test.TestTrue(TEXT("D-pad Left returns to Broadcast"), PC->GetCameraView() == EHurlingCameraView::Broadcast);
 				return true;
 			}
@@ -1673,7 +1729,8 @@ namespace
 		}
 
 	private:
-		bool ObserveFlight(const AHurlingSliotar& Ball, const FVector& View, const FRotator& Angle, const UCameraComponent& Lens, double End)
+		bool ObserveFlight(const AHurlingSliotar& Ball, const FVector& View, const FRotator& Angle, const UCameraComponent& Lens,
+			double End, const TCHAR* Camera = TEXT("Shot Follow"))
 		{
 			using namespace HurlingPractice;
 			const FVector At = Ball.GetActorLocation();
@@ -1698,18 +1755,18 @@ namespace
 			{
 				return false;
 			}
-			Test.TestTrue(FString::Printf(TEXT("Shot Follow keeps the %sward long flight in view (%d of %d frames missed)"),
-				End > 0.0 ? TEXT("right") : TEXT("left"), BallMisses, FlightSamples), FlightSamples >= 15 && BallMisses == 0);
-			Test.TestTrue(FString::Printf(TEXT("Shot Follow frames both full uprights on approach (%d samples, %d misses)"),
-				PostSamples, PostMisses), PostSamples >= 8 && PostMisses == 0);
-			Test.TestTrue(TEXT("The camera pans in the direction of the flight at the target end"), End * (Angle.Yaw - BroadcastYaw) > 24.0);
+			Test.TestTrue(FString::Printf(TEXT("%s keeps the %sward long flight in view (%d of %d frames missed)"),
+				Camera, End > 0.0 ? TEXT("right") : TEXT("left"), BallMisses, FlightSamples), FlightSamples >= 15 && BallMisses == 0);
+			Test.TestTrue(FString::Printf(TEXT("%s frames both full uprights on approach (%d samples, %d misses)"),
+				Camera, PostSamples, PostMisses), PostSamples >= 8 && PostMisses == 0);
+			Test.TestTrue(TEXT("The camera looks into the direction of the flight at the target end"), End * (Angle.Yaw - BroadcastYaw) > 24.0);
 			FlightSamples = BallMisses = PostSamples = PostMisses = 0;
 			return true;
 		}
 
 		FAutomationTestBase& Test;
 		TWeakObjectPtr<AHurlingPracticeController> Controller;
-		const double Deadline = FPlatformTime::Seconds() + 16.0;
+		const double Deadline = FPlatformTime::Seconds() + 23.0;
 		double CheckAt = 0.0;
 		double BroadcastPitch = 0.0;
 		float BroadcastFov = 0.f;
