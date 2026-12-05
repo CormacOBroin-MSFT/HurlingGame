@@ -59,7 +59,7 @@ if ($Test) {
     $project = Join-Path $Stage 'HurlingGame.uproject'
     $log = Join-Path $Stage 'Saved\Logs\StageTests.log'
     New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
-    $map = @(if ($MatchHalfSeconds -gt 0) { "/Engine/Maps/Entry?HalfSeconds=$MatchHalfSeconds" })
+    $map = @(if ($MatchHalfSeconds -gt 0) { "/Game/Ashfield/Maps/AshfieldPark?HalfSeconds=$MatchHalfSeconds" })
     & (Join-Path $Engine 'Engine\Binaries\Win64\UnrealEditor.exe') $project @map -game -NullRHI -Unattended -NoSound -NoSplash -NoGamepad `
         -stdout -FullStdOutLogOutput "-ExecCmds=t.MaxFPS $TestFps,Automation RunTests $Filter" `
         '-TestExit=Automation Test Queue Empty' "-AbsLog=$log" | Out-Null

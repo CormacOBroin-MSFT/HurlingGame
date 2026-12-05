@@ -14,7 +14,7 @@ $project = Join-Path $stage 'HurlingGame.uproject'
 if ($LASTEXITCODE -ne 0) { throw "Windows game build failed ($LASTEXITCODE)." }
 
 & (Join-Path $Engine 'Engine\Build\BatchFiles\RunUAT.bat') BuildCookRun "-project=$project" -platform=Win64 `
-    -clientconfig=Development -skipbuild -skipbuildeditor -cook '-map=/Engine/Maps/Entry' -stage -pak -iostore -archive "-archivedirectory=$out" `
+    -clientconfig=Development -skipbuild -skipbuildeditor -cook '-map=/Game/Ashfield/Maps/AshfieldPark' -stage -pak -iostore -archive "-archivedirectory=$out" `
     -NoP4 -unattended -utf8output
 if ($LASTEXITCODE -ne 0) { throw "Windows packaging failed ($LASTEXITCODE)." }
 

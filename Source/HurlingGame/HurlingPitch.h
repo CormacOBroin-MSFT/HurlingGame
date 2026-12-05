@@ -10,6 +10,7 @@ class UExponentialHeightFogComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class USkyAtmosphereComponent;
 class USkyLightComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
@@ -27,6 +28,8 @@ public:
 
 private:
 	virtual void BeginPlay() override;
+	// Adopts editable level lighting actors (AshfieldPark.umap) when present, removing fallback duplicates.
+	void BindLevelLighting();
 	// Applies UHurlingLookSettings to the sun, sky, clouds, haze and the authored turf.
 	void ApplyLook();
 	UInstancedStaticMeshComponent& MakeBatch(FName Name, FColor Colour, bool bBlocksPlay = false,
@@ -60,6 +63,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UDirectionalLightComponent> Sun;
+
+	UPROPERTY()
+	TObjectPtr<USkyAtmosphereComponent> Atmosphere;
 
 	UPROPERTY()
 	TObjectPtr<USkyLightComponent> SkyFill;

@@ -157,6 +157,9 @@ AHurlingPlayer::AHurlingPlayer()
 	Body->SetAnimationMode(EAnimationMode::AnimationBlueprint);
 	Body->SetAnimInstanceClass(UHurlerAnimInstance::StaticClass());
 	Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	Body->bCastCapsuleDirectShadow = true;
+	Body->bCastCapsuleIndirectShadow = true;
+	Body->CapsuleIndirectShadowMinVisibility = 0.18f;
 	Body->SetSkeletalMesh(HurlingVisuals::Find<USkeletalMesh>(TEXT("Hurler"), TEXT("SK_AshfieldHurler")));
 
 	BaseMaterial = HurlingVisuals::Find<UMaterialInterface>(TEXT("Hurler"), TEXT("M_HurlerTint"));
@@ -1231,16 +1234,21 @@ void AHurlingPlayer::UpdateCamera(float DeltaSeconds)
 	Fov = FMath::Clamp(Fov, 12.f, 100.f);
 	FVector Focus = Player + Lead;
 	Focus.X = FMath::Clamp(Focus.X, -GoalLine - 380, GoalLine + 380);
-	Focus.Y = FMath::Clamp(Focus.Y, -Touchline, Touchline);
-	// Start raising the gantry before it reaches the near terrace, not only once the player reaches the touchline.
+	Focus.Y = FMath::Clamp(Focus.Y, -Touchline, Touchline - 120.0);
+	// Near terrace canopy runs from Y = 5700 (Z = 585) back to Y = 6480 (Z = 675); keep both the lens
+	// and the sightline down to the player's boots well above the roof so the canopy can never block play.
+	const double RefY = FMath::Max(Focus.Y, Player.Y);
 	const double LensY = Focus.Y + FMath::Max(Distance, BroadcastArm->TargetArmLength)
 		* FMath::Cos(FMath::DegreesToRadians(BasePitch)) * FMath::Cos(FMath::DegreesToRadians(Yaw - BroadcastYaw));
-	const double NearStand = FMath::SmoothStep(StandFrontY - 650.0, StandFrontY + 75.0, LensY);
-	const double DistanceToCanopy = StandFrontY + 195.0 - FMath::Max(Focus.Y, Player.Y);
-	const double ClearancePitch = FMath::RadiansToDegrees(FMath::Atan2(650.0, FMath::Max(800.0, DistanceToCanopy)));
+	const double NearStand = FMath::SmoothStep(StandFrontY - 900.0, StandFrontY + 250.0, LensY);
+	const double FrontClear = FMath::RadiansToDegrees(FMath::Atan2(720.0, FMath::Max(550.0, 5680.0 - RefY)));
+	const double BackClear = FMath::RadiansToDegrees(FMath::Atan2(840.0, FMath::Max(800.0, 6480.0 - RefY)));
+	const double ClearancePitch = FMath::Max(FrontClear, BackClear);
 	const double Raise = FMath::Clamp(ClearancePitch + BasePitch, 0.0, static_cast<double>(Look.NearStandRaise));
+	const double DesiredPitch = BasePitch - Raise * NearStand;
+	const float PitchSpeed = DesiredPitch < BroadcastArm->GetRelativeRotation().Pitch ? 14.f : 4.5f;
 	const FRotator Angle = FMath::RInterpTo(BroadcastArm->GetRelativeRotation(),
-		FRotator(BasePitch - Raise * NearStand, Yaw, 0), DeltaSeconds, 4.f);
+		FRotator(DesiredPitch, Yaw, 0), DeltaSeconds, PitchSpeed);
 
 	const bool bTrackFlight = bLiveShot || bPuckOut;
 	const bool bFrameFlight = ViewController && ((bShotFollow && bLiveShot) || bPuckOut);

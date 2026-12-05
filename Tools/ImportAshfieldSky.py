@@ -7,8 +7,8 @@ from pathlib import Path
 import unreal
 
 
-SOURCE = Path(__file__).resolve().parents[1] / "Saved/Stadium/downloads/hdri/overcast_soil_puresky_2k.hdr"
-SHA256 = "5414e1ac0c35e451d28595b2a2cba05e2ca301fdeb755b0a469408443093dafc"
+SOURCE = Path(__file__).resolve().parents[1] / "Saved/Stadium/downloads/hdri/kloofendal_overcast_puresky_2k.hdr"
+SHA256 = "312b1b04b7f10057a4f1418abc59d1166c8933cc93fc72051502edaf8d6b2fcd"
 DESTINATION = "/Game/Ashfield/Stadium/Lighting"
 NAME = "T_AshfieldOvercast"
 

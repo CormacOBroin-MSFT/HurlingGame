@@ -1756,7 +1756,29 @@ namespace
 				break;
 			case 14:
 				Test.TestTrue(TEXT("D-pad Left returns to Broadcast"), PC->GetCameraView() == EHurlingCameraView::Broadcast);
+				if (!Test.TestTrue(TEXT("Move the player onto the near touchline in Broadcast"),
+					Player->ResetAt(FTransform(FVector(1500.0, Touchline - 150.0, CapsuleHalfHeight + 2.0)))))
+				{
+					return true;
+				}
+				Ball->GiveTo(*Player);
+				CheckAt = Now + 1.2;
+				break;
+			case 15:
+			{
+				const FVector Foot = Player->GetActorLocation() - FVector(0, 0, CapsuleHalfHeight);
+				const auto RayHeightAtY = [&](double TargetY)
+				{
+					const double T = (TargetY - Foot.Y) / FMath::Max(1.0, View.Y - Foot.Y);
+					return FMath::Lerp(Foot.Z, View.Z, T);
+				};
+				const bool bClearFront = View.Y < 5680.0 || RayHeightAtY(5680.0) > 610.0;
+				const bool bClearBack = View.Y < 6460.0 || RayHeightAtY(6460.0) > 700.0;
+				Test.TestTrue(FString::Printf(TEXT("Broadcast on the near touchline clears the terrace canopy (eye=%s, frontZ=%.0f, backZ=%.0f)"),
+					*View.ToCompactString(), RayHeightAtY(5680.0), RayHeightAtY(6460.0)),
+					InCameraFrame(Foot, View, Angle, *Lens) && bClearFront && bClearBack);
 				return true;
+			}
 			}
 			++Phase;
 			return false;

@@ -11,8 +11,12 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Components/VolumetricCloudComponent.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Engine/SkyLight.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/TextureCube.h"
+#include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "HurlingGame.h"
 #include "HurlingLookSettings.h"
@@ -85,7 +89,7 @@ AHurlingPitch::AHurlingPitch()
 	Sun->SetForwardShadingPriority(1);
 	Sun->DynamicShadowDistanceMovableLight = 17000.f;
 
-	USkyAtmosphereComponent* Atmosphere = CreateDefaultSubobject<USkyAtmosphereComponent>(TEXT("Atmosphere"));
+	Atmosphere = CreateDefaultSubobject<USkyAtmosphereComponent>(TEXT("Atmosphere"));
 	Atmosphere->SetupAttachment(RootComponent);
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> CloudMaterial(
 		TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst"));
@@ -96,26 +100,25 @@ AHurlingPitch::AHurlingPitch()
 	SkyFill = CreateDefaultSubobject<USkyLightComponent>(TEXT("SkyFill"));
 	SkyFill->SetupAttachment(RootComponent);
 	SkyFill->SetMobility(EComponentMobility::Movable);
-	SkyFill->SetIntensity(1.05f);
+	SkyFill->SetIntensity(1.15f);
 	SkyFill->SetRealTimeCaptureEnabled(true);
 
-	// A thin, slightly warm haze gives the far stand and the horizon real aerial perspective.
+	// Soft cool-silver aerial perspective that blends into the bright overcast horizon.
 	Haze = CreateDefaultSubobject<UExponentialHeightFogComponent>(TEXT("MatchDayHaze"));
 	Haze->SetupAttachment(RootComponent);
-	Haze->SetFogDensity(.0022f);
-	Haze->SetFogHeightFalloff(.32f);
-	Haze->SetFogInscatteringColor(FLinearColor(.58f, .68f, .82f));
-	Haze->SetStartDistance(2500.f);
-	Haze->SetFogMaxOpacity(.72f);
-	Haze->SetDirectionalInscatteringColor(FLinearColor(1.f, .86f, .68f));
-	Haze->SetDirectionalInscatteringExponent(18.f);
+	Haze->SetFogDensity(.00085f);
+	Haze->SetFogHeightFalloff(.28f);
+	Haze->SetFogInscatteringColor(FLinearColor(.74f, .80f, .86f));
+	Haze->SetStartDistance(3200.f);
+	Haze->SetFogMaxOpacity(.52f);
+	Haze->SetDirectionalInscatteringColor(FLinearColor(.95f, .94f, .90f));
+	Haze->SetDirectionalInscatteringExponent(16.f);
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Shape(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> RoundShape(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	Cube = Shape.Object;
 	Cylinder = RoundShape.Object;
 	BaseMaterial = HurlingVisuals::FindTintMaterial();
-	TurfMaterial = HurlingVisuals::Find<UMaterialInterface>(TEXT("Materials"), TEXT("M_MatchTurf4K"));
 	CrowdMaterial = HurlingVisuals::Find<UMaterialInterface>(TEXT("Materials"), TEXT("M_Kit"));
 	SpectatorMesh = HurlingVisuals::Find<UStaticMesh>(TEXT("Meshes"), TEXT("SM_MatchSpectator"));
 
@@ -190,35 +193,94 @@ bool AHurlingPitch::SpawnTurf()
 	return true;
 }
 
+void AHurlingPitch::BindLevelLighting()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+	{
+		if (auto* Comp = Cast<UDirectionalLightComponent>(It->GetLightComponent()))
+		{
+			if (Sun && Sun->GetOwner() == this) { Sun->DestroyComponent(); }
+			Sun = Comp;
+			break;
+		}
+	}
+	for (TActorIterator<ASkyAtmosphere> It(World); It; ++It)
+	{
+		if (Atmosphere && Atmosphere->GetOwner() == this) { Atmosphere->DestroyComponent(); }
+		Atmosphere = It->GetComponent();
+		break;
+	}
+	for (TActorIterator<AVolumetricCloud> It(World); It; ++It)
+	{
+		if (Clouds && Clouds->GetOwner() == this) { Clouds->DestroyComponent(); }
+		Clouds = It->FindComponentByClass<UVolumetricCloudComponent>();
+		break;
+	}
+	for (TActorIterator<ASkyLight> It(World); It; ++It)
+	{
+		if (SkyFill && SkyFill->GetOwner() == this) { SkyFill->DestroyComponent(); }
+		SkyFill = It->GetLightComponent();
+		break;
+	}
+	for (TActorIterator<AExponentialHeightFog> It(World); It; ++It)
+	{
+		if (Haze && Haze->GetOwner() == this) { Haze->DestroyComponent(); }
+		Haze = It->GetComponent();
+		break;
+	}
+}
+
 void AHurlingPitch::ApplyLook()
 {
 	const UHurlingLookSettings& Look = *GetDefault<UHurlingLookSettings>();
-	Sun->SetRelativeRotation(FRotator(-Look.SunElevation, Look.SunAzimuth, 0));
-	Sun->SetIntensity(Look.SunIntensity);
-	Sun->SetLightColor(Look.SunColor);
-	Sun->SetLightSourceAngle(Look.SunSourceAngle);
-	Sun->ContactShadowLength = Look.ContactShadowLength;
-	Sun->ContactShadowLengthInWS = 0;
-	Sun->MarkRenderStateDirty();
-	SkyFill->SetIntensity(Look.SkyLightIntensity);
-	if (UTextureCube* Overcast = Look.bUseOvercastCubemap
-		? HurlingVenue::TryLoad<UTextureCube>(TEXT("Stadium/Lighting"), TEXT("T_AshfieldOvercast")) : nullptr)
+	if (Sun)
 	{
-		SkyFill->SetRealTimeCaptureEnabled(false);
-		SkyFill->SourceType = SLS_SpecifiedCubemap;
-		SkyFill->SetCubemap(Overcast);
+		Sun->SetWorldRotation(FRotator(-Look.SunElevation, Look.SunAzimuth, 0));
+		Sun->SetIntensity(Look.SunIntensity);
+		Sun->SetLightColor(Look.SunColor);
+		Sun->SetLightSourceAngle(Look.SunSourceAngle);
+		Sun->ContactShadowLength = Look.ContactShadowLength;
+		Sun->ContactShadowLengthInWS = 0;
+		Sun->DynamicShadowDistanceMovableLight = 19000.f;
+		Sun->MarkRenderStateDirty();
 	}
-	Haze->SetFogDensity(Look.HazeDensity);
-
-	// Cover thickens the cloud deck and greys it: a clear sky at 0, a low Irish overcast at 1.
-	if (UMaterialInterface* Deck = Clouds->GetMaterial())
+	if (SkyFill)
 	{
-		UMaterialInstanceDynamic* Weather = UMaterialInstanceDynamic::Create(Deck, this);
-		Weather->SetScalarParameterValue(TEXT("Cloud_GlobalCoverage"), FMath::Lerp(-.45f, .55f, Look.CloudCover));
-		Weather->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"), FMath::Lerp(.008f, .03f, Look.CloudCover));
-		Weather->SetVectorParameterValue(TEXT("Cloud_AlbedoColor"),
-			FLinearColor::LerpUsingHSV(FLinearColor(.98f, .98f, .98f), FLinearColor(.62f, .66f, .72f), Look.CloudCover));
-		Clouds->SetMaterial(Weather);
+		SkyFill->SetIntensity(Look.SkyLightIntensity);
+		if (UTextureCube* Overcast = Look.bUseOvercastCubemap
+			? HurlingVenue::TryLoad<UTextureCube>(TEXT("Stadium/Lighting"), TEXT("T_AshfieldOvercast")) : nullptr)
+		{
+			SkyFill->SetRealTimeCaptureEnabled(false);
+			SkyFill->SourceType = SLS_SpecifiedCubemap;
+			SkyFill->SetCubemap(Overcast);
+		}
+		SkyFill->MarkRenderStateDirty();
+	}
+	if (Haze)
+	{
+		Haze->SetFogDensity(Look.HazeDensity);
+		Haze->SetFogInscatteringColor(FLinearColor(.74f, .80f, .86f));
+		Haze->SetStartDistance(3200.f);
+		Haze->SetFogMaxOpacity(.52f);
+	}
+
+	// Keep the overcast cloud deck pale and luminous like a bright Irish match afternoon, not a dark storm.
+	if (Clouds)
+	{
+		if (UMaterialInterface* Deck = Clouds->GetMaterial())
+		{
+			UMaterialInstanceDynamic* Weather = UMaterialInstanceDynamic::Create(Deck, this);
+			Weather->SetScalarParameterValue(TEXT("Cloud_GlobalCoverage"), FMath::Lerp(-.35f, .45f, Look.CloudCover));
+			Weather->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"), FMath::Lerp(.006f, .018f, Look.CloudCover));
+			Weather->SetVectorParameterValue(TEXT("Cloud_AlbedoColor"),
+				FLinearColor::LerpUsingHSV(FLinearColor(.98f, .98f, .99f), FLinearColor(.84f, .87f, .91f), Look.CloudCover));
+			Clouds->SetMaterial(Weather);
+		}
 	}
 
 	if (TurfInstance)
@@ -576,6 +638,7 @@ void AHurlingPitch::BeginPlay()
 	const FGoalKit GoalKit = SpawnGoals();
 	const FStadiumKit Stadium = SpawnStadium();
 	const bool bAuthoredCrowd = FillAuthoredCrowd(Stadium);
+	BindLevelLighting();
 	ApplyLook();
 
 	auto& Apron = MakeBatch(TEXT("Apron"), FColor(103, 113, 108));
@@ -653,7 +716,7 @@ void AHurlingPitch::BeginPlay()
 	const FColor Faces[] = {FColor(191, 131, 105), FColor(212, 165, 133), FColor(137, 83, 60),
 		FColor(166, 112, 82), FColor(214, 159, 111), FColor(105, 68, 51)};
 	UInstancedStaticMeshComponent* Crowd[UE_ARRAY_COUNT(Coats)] = {};
-	if (SpectatorMesh && CrowdMaterial)
+	if (!bAuthoredCrowd && SpectatorMesh && CrowdMaterial)
 	{
 		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Coats); ++Index)
 		{

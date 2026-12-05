@@ -1,3 +1,5 @@
+Content/Ashfield/Maps/*.umap filter=lfs diff=lfs merge=lfs -text
+Content/Ashfield/UI/**/*.uasset filter=lfs diff=lfs merge=lfs -text
 Content/Ashfield/Pitch/**/*.uasset filter=lfs diff=lfs merge=lfs -text
 Content/Ashfield/Stadium/**/*.uasset filter=lfs diff=lfs merge=lfs -text
 Content/Ashfield/Crowd/**/*.uasset filter=lfs diff=lfs merge=lfs -text

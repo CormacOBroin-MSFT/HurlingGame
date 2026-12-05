@@ -39,18 +39,26 @@ private:
 	void Send(const FKey& Key, EInputEvent Event, float Value) const;
 	bool PlaceReviewPlayer();
 	void ApplyReviewCamera();
+	void WriteBenchReport() const;
 
 	TArray<FStep> Script;
 	TArray<double> Stills;
 	TArray<double> ReviewCamera;
+	TArray<double> FrameMs;
+	TArray<double> GpuMs;
 	FString OutputDirectory;
 	FString Scenario;
+	FString BenchCsvPath;
 	FTSTicker::FDelegateHandle Ticker;
 	double Elapsed = 0.0;
 	double WaitedFor = 0.0;
+	double BenchDuration = 0.0;
+	double BenchStartWall = 0.0;
+	double LastFrameWall = 0.0;
 	int32 NextStep = 0;
 	int32 NextStill = 0;
 	double QuitAt = -1.0;
+	bool bBenchmark = false;
 	bool bReviewCameraApplied = false;
 	bool bSettled = false;
 };

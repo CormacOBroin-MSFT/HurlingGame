@@ -6,6 +6,7 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/PlatformMemory.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
 #include "HurlingGame.h"
@@ -19,6 +20,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "ContentStreaming.h"
+#include "RHI.h"
 #include "ShaderCompiler.h"
 #include "UnrealClient.h"
 
@@ -30,6 +32,11 @@ namespace
 	bool ReadSwitch(FString& Value)
 	{
 		return FParse::Value(FCommandLine::Get(), TEXT("AshfieldCapture="), Value);
+	}
+
+	bool ReadBench(FString& Value)
+	{
+		return FParse::Value(FCommandLine::Get(), TEXT("AshfieldBench="), Value);
 	}
 
 	bool IsShotReview(const FString& Scenario)
@@ -44,7 +51,7 @@ bool UHurlingCaptureSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
 	FString Value;
 	const UWorld* World = Cast<UWorld>(Outer);
-	return World && World->IsGameWorld() && ReadSwitch(Value);
+	return World && World->IsGameWorld() && (ReadSwitch(Value) || ReadBench(Value));
 }
 
 void UHurlingCaptureSubsystem::Send(const FKey& Key, EInputEvent Event, float Value) const
@@ -60,6 +67,39 @@ void UHurlingCaptureSubsystem::Send(const FKey& Key, EInputEvent Event, float Va
 void UHurlingCaptureSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
+	FString BenchValue;
+	if (ReadBench(BenchValue))
+	{
+		TArray<FString> Parts;
+		BenchValue.TrimQuotesInline();
+		BenchValue.ParseIntoArray(Parts, TEXT(";"));
+		if (Parts.Num() < 2)
+		{
+			UE_LOG(LogHurlingGame, Error, TEXT("-AshfieldBench expects \"seconds;csv_path[;upfield]\"."));
+			return;
+		}
+		bBenchmark = true;
+		BenchDuration = FMath::Max(2.0, FCString::Atod(*Parts[0]));
+		BenchCsvPath = Parts[1];
+		Scenario = Parts.Num() > 2 && Parts[2].Equals(TEXT("upfield"), ESearchCase::IgnoreCase)
+			? TEXT("match-upfield") : TEXT("match");
+		IFileManager::Get().MakeDirectory(*FPaths::GetPath(BenchCsvPath), true);
+		const auto Add = [this](double At, const FKey& Key, EInputEvent Event, float Amount = 0.f)
+		{
+			Script.Add({At, Key, Event, Amount});
+		};
+		if (Scenario == TEXT("match-upfield"))
+		{
+			for (double At : {.18, .30})
+			{
+				Add(At, EKeys::Gamepad_DPad_Left, IE_Pressed);
+				Add(At + .05, EKeys::Gamepad_DPad_Left, IE_Released);
+			}
+		}
+		Ticker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UHurlingCaptureSubsystem::Tick));
+		UE_LOG(LogHurlingGame, Display, TEXT("Real-time benchmark '%s' started for %.1f s -> %s"), *Scenario, BenchDuration, *BenchCsvPath);
+		return;
+	}
 	FString Value;
 	ReadSwitch(Value);
 	TArray<FString> Parts;
@@ -279,10 +319,38 @@ bool UHurlingCaptureSubsystem::Tick(float DeltaSeconds)
 			FPlatformMisc::RequestExitWithStatus(false, 1);
 			return false;
 		}
+		if (bBenchmark)
+		{
+			BenchStartWall = LastFrameWall = FPlatformTime::Seconds();
+		}
 		return true;
 	}
 	const double Previous = Elapsed;
 	Elapsed += DeltaSeconds;
+	if (bBenchmark)
+	{
+		const double NowWall = FPlatformTime::Seconds();
+		const double WallMs = (NowWall - LastFrameWall) * 1000.0;
+		LastFrameWall = NowWall;
+		// Skip the first 2.0 s warm-up so shader/streaming settle does not skew warm gameplay percentiles.
+		if (NowWall - BenchStartWall >= 2.0)
+		{
+			FrameMs.Add(WallMs);
+			GpuMs.Add(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));
+		}
+		while (Script.IsValidIndex(NextStep) && Script[NextStep].At <= Elapsed)
+		{
+			Send(Script[NextStep].Key, Script[NextStep].Event, Script[NextStep].Value);
+			++NextStep;
+		}
+		if (NowWall - BenchStartWall >= 2.0 + BenchDuration)
+		{
+			WriteBenchReport();
+			FPlatformMisc::RequestExit(false);
+			return false;
+		}
+		return true;
+	}
 	if (!bReviewCameraApplied && ReviewCamera.Num() >= 7 && Elapsed >= .15)
 	{
 		ApplyReviewCamera();
@@ -315,6 +383,15 @@ bool UHurlingCaptureSubsystem::Tick(float DeltaSeconds)
 	}
 	if (Stills.IsValidIndex(NextStill) && Stills[NextStill] <= Elapsed && !FScreenshotRequest::IsScreenshotRequested())
 	{
+		if (const APlayerController* PC = GetWorld()->GetFirstPlayerController())
+		{
+			FVector Eye = FVector::ZeroVector;
+			FRotator Angle = FRotator::ZeroRotator;
+			PC->GetPlayerViewPoint(Eye, Angle);
+			const FVector PawnAt = PC->GetPawn() ? PC->GetPawn()->GetActorLocation() : FVector::ZeroVector;
+			UE_LOG(LogHurlingGame, Display, TEXT("Capture view at %.2f s: eye=%s rot=%s pawn=%s"),
+				Stills[NextStill], *Eye.ToCompactString(), *Angle.ToCompactString(), *PawnAt.ToCompactString());
+		}
 		const FString Path = FPaths::Combine(OutputDirectory, FString::Printf(TEXT("%s_%05.2f.png"), *Scenario, Stills[NextStill]));
 		FScreenshotRequest::RequestScreenshot(Path, false, false);
 		UE_LOG(LogHurlingGame, Display, TEXT("Capture still requested: %s"), *Path);
@@ -408,6 +485,41 @@ void UHurlingCaptureSubsystem::ApplyReviewCamera()
 	Controller->SetViewTarget(Review);
 	UE_LOG(LogHurlingGame, Display, TEXT("Review camera at %s looking at %s; the player stands at %s."),
 		*Location.ToCompactString(), *Target.ToCompactString(), *Pawn->GetActorLocation().ToCompactString());
+}
+
+void UHurlingCaptureSubsystem::WriteBenchReport() const
+{
+	if (FrameMs.IsEmpty())
+	{
+		UE_LOG(LogHurlingGame, Warning, TEXT("Benchmark collected zero frames."));
+		return;
+	}
+	TArray<double> SortedFrame = FrameMs;
+	TArray<double> SortedGpu = GpuMs;
+	SortedFrame.Sort();
+	SortedGpu.Sort();
+	const auto Percentile = [](const TArray<double>& Data, double P)
+	{
+		const int32 Index = FMath::Clamp(FMath::CeilToInt(Data.Num() * P) - 1, 0, Data.Num() - 1);
+		return Data[Index];
+	};
+	double SumFrame = 0.0, SumGpu = 0.0;
+	for (double V : FrameMs) { SumFrame += V; }
+	for (double V : GpuMs) { SumGpu += V; }
+	const double AvgFrame = SumFrame / FrameMs.Num();
+	const double AvgGpu = SumGpu / GpuMs.Num();
+	const FPlatformMemoryStats Mem = FPlatformMemory::GetStats();
+	UE_LOG(LogHurlingGame, Display,
+		TEXT("AshfieldBench [%s] frames=%d avg=%.2f ms (%.1f fps) p95=%.2f ms p99=%.2f ms max=%.2f ms | gpuAvg=%.2f ms gpuP95=%.2f ms | ram=%.0f MB"),
+		*Scenario, FrameMs.Num(), AvgFrame, 1000.0 / FMath::Max(AvgFrame, 0.001),
+		Percentile(SortedFrame, 0.95), Percentile(SortedFrame, 0.99), SortedFrame.Last(),
+		AvgGpu, Percentile(SortedGpu, 0.95), static_cast<double>(Mem.UsedPhysical) / (1024.0 * 1024.0));
+	FString Csv = TEXT("frame,frame_ms,gpu_ms\n");
+	for (int32 I = 0; I < FrameMs.Num(); ++I)
+	{
+		Csv += FString::Printf(TEXT("%d,%.3f,%.3f\n"), I, FrameMs[I], GpuMs[I]);
+	}
+	FFileHelper::SaveStringToFile(Csv, *BenchCsvPath);
 }
 
 void UHurlingCaptureSubsystem::Deinitialize()
