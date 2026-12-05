@@ -11,20 +11,104 @@
 void AHurlingPracticeController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
-	InputComponent->BindAction(TEXT("ResetPractice"), IE_Pressed, this, &AHurlingPracticeController::QueueReset);
+	InputComponent->BindAction(TEXT("ResetPractice"), IE_Pressed, this, &AHurlingPracticeController::QueueReset).bExecuteWhenPaused = true;
 	InputComponent->BindAction(TEXT("DefendRep"), IE_Pressed, this, &AHurlingPracticeController::QueueDefend);
-	InputComponent->BindAction(TEXT("ToggleDrill"), IE_Pressed, this, &AHurlingPracticeController::QueueToggle);
+	InputComponent->BindAction(TEXT("ToggleDrill"), IE_Pressed, this, &AHurlingPracticeController::OpenMenu).bExecuteWhenPaused = true;
 	InputComponent->BindAction(TEXT("SwitchHurler"), IE_Pressed, this, &AHurlingPracticeController::QueueSwitch);
 	InputComponent->BindAction(TEXT("NextCameraView"), IE_Pressed, this, &AHurlingPracticeController::NextCameraView);
 	InputComponent->BindAction(TEXT("PreviousCameraView"), IE_Pressed, this, &AHurlingPracticeController::PreviousCameraView);
-	InputComponent->BindAction(TEXT("Shoot"), IE_Pressed, this, &AHurlingPracticeController::PressShoot);
+	InputComponent->BindAction(TEXT("NextSetupRow"), IE_Pressed, this, &AHurlingPracticeController::NextSetupRow);
+	InputComponent->BindAction(TEXT("Pass"), IE_Pressed, this, &AHurlingPracticeController::ConfirmOrPass).bExecuteWhenPaused = true;
+	InputComponent->BindAction(TEXT("Shoot"), IE_Pressed, this, &AHurlingPracticeController::PressShoot).bExecuteWhenPaused = true;
 	InputComponent->BindAction(TEXT("Shoot"), IE_Released, this, &AHurlingPracticeController::ReleaseShoot);
 }
 
 void AHurlingPracticeController::CycleCameraView(int32 Direction)
 {
+	if (auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>(); Mode && Mode->IsSetup())
+	{
+		Mode->AdjustMatchOption(SetupRow, Direction);
+		return;
+	}
 	constexpr int32 Count = static_cast<int32>(EHurlingCameraView::Count);
 	CameraView = static_cast<EHurlingCameraView>((static_cast<int32>(CameraView) + Direction + Count) % Count);
+}
+
+void AHurlingPracticeController::MoveSetupRow(int32 Direction)
+{
+	if (const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>(); Mode && Mode->IsSetup())
+	{
+		constexpr int32 Count = static_cast<int32>(HurlingMatch::ESetupRow::Count);
+		SetupRow = static_cast<HurlingMatch::ESetupRow>((static_cast<int32>(SetupRow) + Direction + Count) % Count);
+	}
+}
+
+void AHurlingPracticeController::QueueDefend()
+{
+	if (const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>(); Mode && Mode->IsSetup())
+	{
+		MoveSetupRow(-1);
+	}
+	else
+	{
+		Command = EDrillCommand::Defend;
+	}
+}
+
+void AHurlingPracticeController::QueueReset()
+{
+	if (IsPaused() && !SetPause(false))
+	{
+		return;
+	}
+	Command = EDrillCommand::Reset;
+}
+
+void AHurlingPracticeController::OpenMenu()
+{
+	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
+	if (Mode && Mode->IsMatch() && Mode->GetMatchRestart() != HurlingMatch::ERestart::FullTime)
+	{
+		if (!IsPaused())
+		{
+			ClearReception();
+			if (auto* Hurler = Cast<AHurlingPlayer>(GetPawn()))
+			{
+				Hurler->CancelShotCharge();
+			}
+		}
+		SetPause(!IsPaused());
+	}
+	else
+	{
+		Command = EDrillCommand::Toggle;
+	}
+}
+
+void AHurlingPracticeController::ConfirmOrPass()
+{
+	if (IsPaused())
+	{
+		SetPause(false);
+		return;
+	}
+	if (auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>())
+	{
+		if (Mode->IsSetup())
+		{
+			Command = EDrillCommand::StartMatch;
+			return;
+		}
+		if (Mode->IsMatch() && Mode->GetMatchRestart() == HurlingMatch::ERestart::FullTime)
+		{
+			QueueReset();
+			return;
+		}
+	}
+	if (auto* Hurler = Cast<AHurlingPlayer>(GetPawn()))
+	{
+		Hurler->Pass();
+	}
 }
 
 const TCHAR* AHurlingPracticeController::GetCameraViewName() const
@@ -55,12 +139,20 @@ void AHurlingPracticeController::ClearReception()
 void AHurlingPracticeController::PressShoot()
 {
 	ClearReception();
+	auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
+	if (Mode && Mode->IsMatch() && (IsPaused() || Mode->GetMatchRestart() == HurlingMatch::ERestart::FullTime))
+	{
+		if (!IsPaused() || SetPause(false))
+		{
+			Command = EDrillCommand::TeamSetup;
+		}
+		return;
+	}
 	AHurlingPlayer* Hurler = Cast<AHurlingPlayer>(GetPawn());
 	if (!Hurler)
 	{
 		return;
 	}
-	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
 	const auto* Ball = Hurler->GetSliotar();
 	if (Mode && (Mode->IsFirstTouchDrill() || Mode->IsMatch()) && !Mode->IsPlayStopped()
 		&& Ball && Ball->GetReceiver() && Ball->GetReceiver()->IsHome())
@@ -167,6 +259,8 @@ void AHurlingPracticeController::PostProcessInput(float DeltaTime, bool bGamePau
 			case EDrillCommand::Defend: Mode->ResetDrill(*this, true); break;
 			case EDrillCommand::Toggle: Mode->CycleDrill(*this); break;
 			case EDrillCommand::Switch: Mode->SwitchSupport(*this); break;
+			case EDrillCommand::StartMatch: Mode->StartSelectedMatch(*this); break;
+			case EDrillCommand::TeamSetup: Mode->SetDrill(*this, EPracticeDrill::Setup); break;
 			default: break;
 			}
 		}

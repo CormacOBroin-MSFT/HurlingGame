@@ -7,10 +7,47 @@ namespace HurlingMatch
 	inline constexpr int32 TeamSize = 15;
 	inline constexpr float HalfSeconds = 180.f;
 
+	enum class ESetupRow : uint8 { Home, Away, Length, Difficulty, Count };
+	enum class EDifficulty : uint8 { Club, Senior, Elite, Count };
+
+	struct FClub
+	{
+		const TCHAR* Name;
+		const TCHAR* Code;
+		FColor Jersey;
+		FColor Trim;
+	};
+
+	inline const FClub Clubs[] = {
+		{TEXT("Ashfield"), TEXT("ASH"), FColor(33, 99, 123), FColor(242, 170, 39)},
+		{TEXT("Kilross"), TEXT("KIL"), FColor(154, 43, 35), FColor(236, 220, 184)},
+		{TEXT("Glenavon"), TEXT("GLN"), FColor(218, 175, 43), FColor(41, 54, 80)},
+		{TEXT("Drumglass"), TEXT("DRM"), FColor(80, 46, 147), FColor(209, 195, 234)},
+	};
+
+	inline constexpr int32 HalfLengths[] = {60, 180, 300, 420, 2100};
+	inline const TCHAR* const DifficultyNames[] = {TEXT("Club"), TEXT("Senior"), TEXT("Elite")};
+	static_assert(UE_ARRAY_COUNT(DifficultyNames) == static_cast<int32>(EDifficulty::Count));
+
+	struct FOptions
+	{
+		int32 Home = 0;
+		int32 Away = 1;
+		int32 HalfLength = 1;
+		EDifficulty Difficulty = EDifficulty::Senior;
+
+		void Adjust(ESetupRow Row, int32 Direction);
+		int32 ClubIndex(bool bHome) const { return bHome ? Home : Away; }
+		const FClub& Club(bool bHome) const { return Clubs[ClubIndex(bHome)]; }
+	};
+
+	FString PlayerName(int32 Club, int32 ShirtNumber);
+
 	struct FScore
 	{
 		int32 Goals = 0;
 		int32 Points = 0;
+		int32 Attempts = 0;
 
 		int32 Total() const { return 3 * Goals + Points; }
 	};

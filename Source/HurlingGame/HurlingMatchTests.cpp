@@ -206,6 +206,15 @@ namespace
 			{
 				Test.TestTrue(TEXT("The second half ends with a stopped clock and result"), Mode->IsPlayStopped()
 					&& Mode->GetMatchTimeLeft() == 0.f && FString(Mode->GetMatchMessage()).StartsWith(TEXT("FULL-TIME")));
+				Tap(EKeys::Gamepad_FaceButton_Bottom);
+				++Phase;
+			}
+			else if (Phase == 15 && Mode->GetMatchHalf() == 1)
+			{
+				Test.TestTrue(TEXT("A rematches with both teams and fresh statistics"),
+					Home.Num() == HurlingMatch::TeamSize && Away.Num() == HurlingMatch::TeamSize
+					&& Mode->GetMatchScore(true).Total() == 0 && Mode->GetMatchScore(false).Total() == 0
+					&& Mode->GetMatchScore(true).Attempts == 0 && Mode->GetMatchScore(false).Attempts == 0);
 				Mode->SetDrill(*Controller, EPracticeDrill::Solo);
 				int32 LivePlayers = 0;
 				for (TActorIterator<AHurlingPlayer> It(Mode->GetWorld()); It; ++It)
@@ -268,6 +277,159 @@ bool FHurlingMatchLifecycleTest::RunTest(const FString&)
 		}
 	}
 	AddError(TEXT("Run this match test in the game's standalone client."));
+	return false;
+}
+
+namespace
+{
+	class FPlayMatchSetup : public IAutomationLatentCommand
+	{
+	public:
+		FPlayMatchSetup(FAutomationTestBase& InTest, AHurlingPracticeMode& InMode, AHurlingPracticeController& InController)
+			: Test(InTest), Mode(&InMode), Controller(&InController)
+		{
+		}
+
+		bool Update() override
+		{
+			using namespace HurlingMatch;
+			const double Now = FPlatformTime::Seconds();
+			if (!Mode.IsValid() || !Controller.IsValid() || Now > Deadline)
+			{
+				Test.AddError(FString::Printf(TEXT("Match setup did not finish (phase %d)."), Phase));
+				return true;
+			}
+			switch (Phase)
+			{
+			case 0:
+				Mode->SetDrill(*Controller, EPracticeDrill::Setup);
+				Tap(EKeys::Gamepad_DPad_Right);
+				break;
+			case 1:
+				Test.TestTrue(TEXT("Setup skips choosing the same club twice"), Mode->GetMatchOptions().Home == 2);
+				Tap(EKeys::Gamepad_DPad_Down);
+				Tap(EKeys::Gamepad_DPad_Right);
+				break;
+			case 2:
+				Test.TestTrue(TEXT("The opposition can be set independently"), Mode->GetMatchOptions().Away == 3);
+				Tap(EKeys::Gamepad_DPad_Down);
+				Tap(EKeys::Gamepad_DPad_Left);
+				break;
+			case 3:
+				Tap(EKeys::Gamepad_DPad_Down);
+				Tap(EKeys::Gamepad_DPad_Right);
+				break;
+			case 4:
+				Tap(EKeys::Gamepad_FaceButton_Bottom);
+				break;
+			case 5:
+				if (!Mode->IsMatch())
+				{
+					return false;
+				}
+				for (const bool bHome : {true, false})
+				{
+					const auto& Team = Mode->GetMatchTeam(bHome);
+					Test.TestEqual(TEXT("Each selected club fields 15 hurlers"), Team.Num(), TeamSize);
+					TSet<FString> Names;
+					for (const AHurlingPlayer* Player : Team)
+					{
+						if (Test.TestNotNull(TEXT("The selected squad has a live player"), Player))
+						{
+							Test.TestEqual(TEXT("The player wears the selected club"), Player->GetMatchClub(), bHome ? 2 : 3);
+							Names.Add(PlayerName(Player->GetMatchClub(), Player->GetShirtNumber()));
+						}
+					}
+					Test.TestEqual(TEXT("All fifteen players have distinct roster names"), Names.Num(), TeamSize);
+				}
+				Test.TestTrue(TEXT("The selected difficulty and half length reach the live match"),
+					Mode->GetMatchOptions().Difficulty == EDifficulty::Elite && FMath::IsNearlyEqual(Mode->GetMatchTimeLeft(), 60.f));
+				Tap(EKeys::Gamepad_Special_Right);
+				break;
+			case 6:
+				if (!Controller->IsPaused())
+				{
+					return false;
+				}
+				PausedAt = Mode->GetWorld()->GetTimeSeconds();
+				ResumeAt = Now + .22;
+				break;
+			case 7:
+				if (Now < ResumeAt)
+				{
+					return false;
+				}
+				Test.TestEqual(TEXT("Pause freezes the match world and the ball"), Mode->GetWorld()->GetTimeSeconds(), PausedAt);
+				Tap(EKeys::Gamepad_FaceButton_Bottom);
+				break;
+			case 8:
+				if (Controller->IsPaused())
+				{
+					return false;
+				}
+				Tap(EKeys::Gamepad_Special_Right);
+				break;
+			case 9:
+				if (!Controller->IsPaused())
+				{
+					return false;
+				}
+				Tap(EKeys::Gamepad_FaceButton_Right);
+				break;
+			case 10:
+				if (!Mode->IsSetup())
+				{
+					return false;
+				}
+				Test.TestTrue(TEXT("B returns from the paused match without a live squad or lost club choices"),
+					!Controller->IsPaused() && Mode->GetMatchTeam(true).IsEmpty()
+					&& Mode->GetMatchOptions().Home == 2 && Mode->GetMatchOptions().Away == 3);
+				return true;
+			}
+			++Phase;
+			return false;
+		}
+
+	private:
+		void Tap(const FKey& Key) const
+		{
+			for (EInputEvent Event : {IE_Pressed, IE_Released})
+			{
+				Controller->InputKey(FInputKeyEventArgs(nullptr, FInputDeviceId::CreateFromInternalId(0),
+					Key, Event, Event == IE_Pressed ? 1.f : 0.f, false, FPlatformTime::Cycles64()));
+			}
+		}
+
+		FAutomationTestBase& Test;
+		TWeakObjectPtr<AHurlingPracticeMode> Mode;
+		TWeakObjectPtr<AHurlingPracticeController> Controller;
+		const double Deadline = FPlatformTime::Seconds() + 10.0;
+		double PausedAt = 0.0, ResumeAt = 0.0;
+		int32 Phase = 0;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlingMatchSetupTest, "Hurling.Match.Setup",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FHurlingMatchSetupTest::RunTest(const FString&)
+{
+	for (const FWorldContext& Context : GEngine->GetWorldContexts())
+	{
+		UWorld* World = Context.World();
+		if (!World || !World->IsGameWorld() || !World->HasBegunPlay())
+		{
+			continue;
+		}
+		auto* Mode = World->GetAuthGameMode<AHurlingPracticeMode>();
+		auto* Controller = World->GetFirstPlayerController<AHurlingPracticeController>();
+		if (Mode && Controller && Mode->GetSliotar())
+		{
+			ADD_LATENT_AUTOMATION_COMMAND(FPlayMatchSetup(*this, *Mode, *Controller));
+			return true;
+		}
+	}
+	AddError(TEXT("Run this match setup test in the game's standalone client."));
 	return false;
 }
 

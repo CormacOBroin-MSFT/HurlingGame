@@ -68,6 +68,66 @@ void AHurlingHUD::DrawHUD()
 			&& Screen.X > 12 && Screen.X < Width - 12 && Screen.Y > 12 && Screen.Y < Height - 12;
 	};
 
+	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
+	const bool bMatch = Mode && Mode->IsMatch();
+	const bool bFullTime = bMatch && Mode->GetMatchRestart() == HurlingMatch::ERestart::FullTime;
+	if (Mode && PracticeController && (Mode->IsSetup() || Controller->IsPaused() || bFullTime))
+	{
+		using namespace HurlingMatch;
+		const FOptions& Options = Mode->GetMatchOptions();
+		const float X = (Width - 540.f * S) * .5f;
+		const float Y = (Height - 328.f * S) * .5f;
+		DrawRect(FLinearColor(.01f, .022f, .026f, .55f), 0, 0, Width, Height);
+		Panel(X, Y, 540, 328, Mint);
+		Text(TEXT("ASHFIELD PARK   /   LOCAL 15-A-SIDE"), Gold, X + 24 * S, Y + 18 * S);
+		if (Mode->IsSetup())
+		{
+			Text(TEXT("MATCH SETUP"), White, X + 24 * S, Y + 45 * S, true);
+			const TCHAR* Rows[] = {TEXT("Your club"), TEXT("Opposition"), TEXT("Half length"), TEXT("Difficulty")};
+			const FString Values[] = {Options.Club(true).Name, Options.Club(false).Name,
+				FString::Printf(TEXT("%d min"), HalfLengths[Options.HalfLength] / 60),
+				DifficultyNames[static_cast<int32>(Options.Difficulty)]};
+			for (int32 Index = 0; Index < UE_ARRAY_COUNT(Rows); ++Index)
+			{
+				const bool bSelected = Index == static_cast<int32>(PracticeController->GetSetupRow());
+				const float RowY = Y + (92 + 39 * Index) * S;
+				if (bSelected)
+				{
+					DrawRect(FLinearColor(.10f, .22f, .25f, .85f), X + 16 * S, RowY - 5 * S, 508 * S, 34 * S);
+				}
+				Text(Rows[Index], bSelected ? White : Quiet, X + 27 * S, RowY);
+				Text(Values[Index], White, X + 276 * S, RowY);
+				if (Index < 2)
+				{
+					const FClub& Club = Options.Club(Index == 0);
+					DrawRect(FLinearColor::FromSRGBColor(Club.Jersey), X + 240 * S, RowY + 2 * S, 21 * S, 17 * S);
+					DrawRect(FLinearColor::FromSRGBColor(Club.Trim), X + 240 * S, RowY + 16 * S, 21 * S, 3 * S);
+				}
+			}
+			Text(TEXT("D-pad Up/Down  Select     Left/Right  Change"), Quiet, X + 24 * S, Y + 257 * S);
+			Text(TEXT("A  Start match     Menu  Training drills"), Mint, X + 24 * S, Y + 287 * S);
+		}
+		else
+		{
+			const TCHAR* Headline = bFullTime ? Mode->GetMatchMessage() : TEXT("MATCH PAUSED");
+			Text(Headline, White, X + 24 * S, Y + 45 * S, true);
+			for (bool bHome : {true, false})
+			{
+				const FClub& Club = Options.Club(bHome);
+				const FScore& Score = Mode->GetMatchScore(bHome);
+				const float RowY = Y + (bHome ? 110 : 178) * S;
+				DrawRect(FLinearColor::FromSRGBColor(Club.Jersey), X + 24 * S, RowY, 8 * S, 38 * S);
+				Text(FString::Printf(TEXT("%s   %d-%02d"), Club.Name, Score.Goals, Score.Points),
+					White, X + 46 * S, RowY - 2 * S, true);
+				Text(FString::Printf(TEXT("%d total points  /  %d shots"), Score.Total(), Score.Attempts),
+					Quiet, X + 46 * S, RowY + 26 * S);
+			}
+			Text(bFullTime ? TEXT("A  Rematch     B  Team setup") : TEXT("A / Menu  Resume     View  Restart     B  Team setup"),
+				Mint, X + 24 * S, Y + 281 * S);
+		}
+		return;
+	}
+
 	const AHurlingSliotar* Ball = Player->GetSliotar();
 	if (Ball)
 	{
@@ -94,8 +154,6 @@ void AHurlingHUD::DrawHUD()
 		}
 	}
 
-	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
-	const bool bMatch = Mode && Mode->IsMatch();
 	const bool bContest = Mode && Mode->IsContactDrill();
 	const bool bFirstTouch = Mode && Mode->IsFirstTouchDrill();
 	Panel(Margin, Margin, bMatch ? 328 : bFirstTouch ? 225 : 331, bMatch ? 102 : bFirstTouch ? 82 : 128, Mint);
@@ -107,7 +165,9 @@ void AHurlingHUD::DrawHUD()
 		const auto& Home = Mode->GetMatchScore(true);
 		const auto& Away = Mode->GetMatchScore(false);
 		const int32 Remaining = FMath::CeilToInt(Mode->GetMatchTimeLeft());
-		Text(FString::Printf(TEXT("ASH %d-%02d     RIV %d-%02d"), Home.Goals, Home.Points, Away.Goals, Away.Points),
+		const auto& Options = Mode->GetMatchOptions();
+		Text(FString::Printf(TEXT("%s %d-%02d     %s %d-%02d"), Options.Club(true).Code, Home.Goals, Home.Points,
+			Options.Club(false).Code, Away.Goals, Away.Points),
 			White, Margin + 16 * S, Margin + 31 * S, true);
 		Text(FString::Printf(TEXT("H%d   %02d:%02d   Attack %s"), Mode->GetMatchHalf(), Remaining / 60, Remaining % 60,
 			bUpfield ? TEXT("upfield") : Mode->AttackEnd(true) > 0 ? TEXT("right") : TEXT("left")),
@@ -138,14 +198,16 @@ void AHurlingHUD::DrawHUD()
 	const float ControlsY = Height - Margin - ControlsHeight * S;
 	const float IdentityY = ControlsY - 30.f * S;
 	const int32 Number = Player->GetShirtNumber();
-	Panel(Margin, IdentityY, 165, 28, Gold);
-	Text(FString::Printf(TEXT("%02d  %s"), Number, bMatch ? Number == 1 ? TEXT("KEEPER") : Number <= 7 ? TEXT("BACK")
-		: Number <= 9 ? TEXT("MIDFIELD") : TEXT("FORWARD") : Number == 13 ? TEXT("RUNNER") : TEXT("CAPTAIN")),
+	const float IdentityWidth = bMatch ? 193.f : 165.f;
+	Panel(Margin, IdentityY, IdentityWidth, 28, Gold);
+	const FString Name = bMatch ? HurlingMatch::PlayerName(Player->GetMatchClub(), Number)
+		: Number == 13 ? TEXT("RUNNER") : TEXT("CAPTAIN");
+	Text(FString::Printf(TEXT("%02d  %s"), Number, *Name),
 		White, Margin + 13 * S, IdentityY + 5 * S, true);
 	if (PracticeController)
 	{
-		const float CameraX = Margin + 173 * S;
-		Panel(CameraX, IdentityY, ControlsWidth - 173, 28, Mint);
+		const float CameraX = Margin + (IdentityWidth + 8) * S;
+		Panel(CameraX, IdentityY, ControlsWidth - IdentityWidth - 8, 28, Mint);
 		Text(FString::Printf(TEXT("D-pad L/R  Camera: %s"), PracticeController->GetCameraViewName()),
 			White, CameraX + 13 * S, IdentityY + 6 * S);
 	}
@@ -155,7 +217,7 @@ void AHurlingHUD::DrawHUD()
 		Text(TEXT("Left stick Move   RT Sprint   RB Solo"), White, Margin + 16 * S, ControlsY + 10 * S);
 		Text(TEXT("A Pass   B Point   LB+B Goal"), Quiet, Margin + 16 * S, ControlsY + 32 * S);
 		Text(TEXT("X Scoop / Tackle   Y Shoulder   LB Guard"), Quiet, Margin + 16 * S, ControlsY + 54 * S);
-		Text(TEXT("L3 Switch   View Restart   Menu Drills"), Quiet, Margin + 16 * S, ControlsY + 76 * S);
+		Text(TEXT("L3 Switch   View Restart   Menu Pause"), Quiet, Margin + 16 * S, ControlsY + 76 * S);
 	}
 	else if (bFirstTouch)
 	{
@@ -171,7 +233,7 @@ void AHurlingHUD::DrawHUD()
 		Text(bContest ? TEXT("LB  Guard     L3  Switch     D-pad Up  Defend")
 			: TEXT("X  Scoop     View  Reset"), Quiet, Margin + 16 * S, ControlsY + 54 * S);
 		Text(bContest ? TEXT("X  Tackle / Scoop     Y  Shoulder")
-			: TEXT("Menu  15-a-side match"), Quiet, Margin + 16 * S, ControlsY + 76 * S);
+			: TEXT("Menu  Match setup"), Quiet, Margin + 16 * S, ControlsY + 76 * S);
 		if (bContest)
 		{
 			Text(TEXT("View  Attack reset     Menu  Solo practice"), Quiet, Margin + 16 * S, ControlsY + 98 * S);

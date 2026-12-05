@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GameFramework/PlayerController.h"
+#include "HurlingMatch.h"
 #include "HurlingPracticeController.generated.h"
 
 class AHurlingPlayer;
@@ -19,24 +20,29 @@ public:
 	EHurlingCameraView GetCameraView() const { return CameraView; }
 	const TCHAR* GetCameraViewName() const;
 	FVector ScreenToField(const FVector2D& Input, double AttackEnd) const;
+	HurlingMatch::ESetupRow GetSetupRow() const { return SetupRow; }
 
 private:
-	enum class EDrillCommand : uint8 { None, Reset, Defend, Toggle, Switch };
+	enum class EDrillCommand : uint8 { None, Reset, Defend, Toggle, Switch, StartMatch, TeamSetup };
 
 	virtual void SetupInputComponent() override;
 	virtual void PostProcessInput(float DeltaTime, bool bGamePaused) override;
 	void PressShoot();
 	void ReleaseShoot();
+	void ConfirmOrPass();
+	void MoveSetupRow(int32 Direction);
+	void NextSetupRow() { MoveSetupRow(1); }
 	void CycleCameraView(int32 Direction);
 	void NextCameraView() { CycleCameraView(1); }
 	void PreviousCameraView() { CycleCameraView(-1); }
-	void QueueReset() { Command = EDrillCommand::Reset; }
-	void QueueDefend() { Command = EDrillCommand::Defend; }
-	void QueueToggle() { Command = EDrillCommand::Toggle; }
+	void QueueReset();
+	void QueueDefend();
+	void OpenMenu();
 	void QueueSwitch() { Command = EDrillCommand::Switch; }
 
 	EDrillCommand Command = EDrillCommand::None;
 	EHurlingCameraView CameraView = EHurlingCameraView::Broadcast;
+	HurlingMatch::ESetupRow SetupRow = HurlingMatch::ESetupRow::Home;
 	TWeakObjectPtr<AHurlingPlayer> IntendedReceiver;
 	TOptional<double> ReceiveChargeAt;
 	TOptional<double> ReceiveReleasedAt;

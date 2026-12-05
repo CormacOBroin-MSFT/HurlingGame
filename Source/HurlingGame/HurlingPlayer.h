@@ -25,12 +25,15 @@ public:
 	void ApplyDriveInput(const FVector2D& RawStick, float RawSprint, bool bGuard, float DeltaSeconds);
 	void GuideTo(const FVector& Destination, float Pace, bool bGuard, float DeltaSeconds);
 	void SetDrillRole(EHurlerRole InRole, int32 InShirtNumber) { DrillRole = InRole; ShirtNumber = InShirtNumber; }
+	void SetMatchClub(int32 ClubIndex);
 	bool IsHome() const { return DrillRole == EHurlerRole::Captain || DrillRole == EHurlerRole::Support || DrillRole == EHurlerRole::HomeKeeper; }
 	bool IsKeeper() const { return DrillRole == EHurlerRole::Keeper || DrillRole == EHurlerRole::HomeKeeper; }
 	double AttackEnd() const;
 	bool TryAIPass(const FVector& Direction);
 	bool TryAIShot(const FVector& Direction, float Power, bool bGoal);
 	int32 GetShirtNumber() const { return ShirtNumber; }
+	int32 GetMatchClub() const { return MatchClub; }
+	void Pass();
 	bool ResetAt(const FTransform& Start);
 	void ReactToSave(const FVector& ContactPoint, double ParrySide);
 	void ShowCue(const TCHAR* Text);
@@ -46,6 +49,7 @@ public:
 	const FString& GetPracticeCue() const { return PracticeCue; }
 	int32 GetPassTarget() const;
 	bool IsChargingShot() const { return ShotStartedAt.IsSet(); }
+	void CancelShotCharge() { ShotStartedAt.Reset(); }
 	float GetShotPower() const;
 	bool IsGoalModifierHeld() const;
 	void BeginShot();
@@ -74,7 +78,6 @@ private:
 	virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
 
 	void Solo();
-	void Pass();
 	void Scoop();
 	void Shoulder();
 	void Move(const FVector& Direction, float Strength, float SpeedLimit, bool bGuard, float DeltaSeconds);
@@ -160,6 +163,7 @@ private:
 	ESwing Swing = ESwing::None;
 	EHurlerRole DrillRole = EHurlerRole::Captain;
 	int32 ShirtNumber = 11;
+	int32 MatchClub = INDEX_NONE;
 	HurlingPractice::EContact Contact = HurlingPractice::EContact::None;
 	float ContactAge = 0.f;
 	float RecoveryTime = 0.f;

@@ -72,7 +72,9 @@ void AHurlingPracticeMode::InitGame(const FString& MapName, const FString& Optio
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 	Drill = UGameplayStatics::HasOption(Options, TEXT("SoloPractice")) ? EPracticeDrill::Solo
-		: UGameplayStatics::HasOption(Options, TEXT("FirstTouch")) ? EPracticeDrill::FirstTouch : EPracticeDrill::Match;
+		: UGameplayStatics::HasOption(Options, TEXT("FirstTouch")) ? EPracticeDrill::FirstTouch
+		: UGameplayStatics::HasOption(Options, TEXT("QuickMatch")) || UGameplayStatics::HasOption(Options, TEXT("HalfSeconds"))
+			? EPracticeDrill::Match : EPracticeDrill::Setup;
 	MatchHalfLength = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("HalfSeconds"),
 		static_cast<int32>(HurlingMatch::HalfSeconds)), 15, 2100);
 
@@ -88,7 +90,7 @@ void AHurlingPracticeMode::InitGame(const FString& MapName, const FString& Optio
 	}
 	if (Pitch)
 	{
-		Pitch->ShowPracticeMarkers(!IsMatch(), !IsContactDrill());
+		Pitch->ShowPracticeMarkers(!IsMatch() && !IsSetup(), !IsContactDrill());
 	}
 }
 
@@ -158,7 +160,8 @@ bool AHurlingPracticeMode::SpawnDrillPlayers()
 void AHurlingPracticeMode::CycleDrill(AHurlingPracticeController& Controller)
 {
 	SetDrill(Controller, Drill == EPracticeDrill::FirstTouch ? EPracticeDrill::Contact
-		: Drill == EPracticeDrill::Contact ? EPracticeDrill::Solo : Drill == EPracticeDrill::Solo ? EPracticeDrill::Match : EPracticeDrill::FirstTouch);
+		: Drill == EPracticeDrill::Contact ? EPracticeDrill::Solo
+		: Drill == EPracticeDrill::Setup ? EPracticeDrill::FirstTouch : EPracticeDrill::Setup);
 }
 
 void AHurlingPracticeMode::SetDrill(AHurlingPracticeController& Controller, EPracticeDrill NewDrill)
@@ -176,6 +179,27 @@ void AHurlingPracticeMode::SetDrill(AHurlingPracticeController& Controller, EPra
 	Drill = NewDrill;
 	Contest = {};
 	Sliotar->ClearHistory();
+	if (!IsMatch())
+	{
+		Captain->SetMatchClub(INDEX_NONE);
+	}
+	if (IsSetup())
+	{
+		RepResult = nullptr;
+		Controller.SelectHurler(*Captain, false);
+		Controller.ClearReception();
+		DestroyOtherPlayers();
+		if (!Captain->ResetAt(HurlingPractice::StartTransform()))
+		{
+			UE_LOG(LogHurlingGame, Warning, TEXT("Could not place the captain for match setup."));
+		}
+		Sliotar->GiveTo(*Captain);
+		if (Pitch)
+		{
+			Pitch->ShowPracticeMarkers(false, false);
+		}
+		return;
+	}
 	if (IsMatch())
 	{
 		if (SpawnMatchPlayers())
@@ -213,7 +237,7 @@ void AHurlingPracticeMode::SetDrill(AHurlingPracticeController& Controller, EPra
 void AHurlingPracticeMode::ResetDrill(AHurlingPracticeController& Controller, bool bDefending)
 {
 	using namespace HurlingPractice;
-	if (!Captain || !Sliotar)
+	if (!Captain || !Sliotar || IsSetup())
 	{
 		return;
 	}

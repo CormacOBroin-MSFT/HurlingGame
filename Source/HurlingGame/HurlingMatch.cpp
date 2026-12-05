@@ -28,6 +28,69 @@ namespace
 	}
 }
 
+void HurlingMatch::FOptions::Adjust(ESetupRow Row, int32 Direction)
+{
+	const auto Wrap = [Direction](int32 Value, int32 Count) { return (Value + Direction + Count) % Count; };
+	switch (Row)
+	{
+	case ESetupRow::Home:
+	case ESetupRow::Away:
+	{
+		const bool bHome = Row == ESetupRow::Home;
+		int32& Selected = bHome ? Home : Away;
+		do
+		{
+			Selected = Wrap(Selected, UE_ARRAY_COUNT(Clubs));
+		} while (Selected == ClubIndex(!bHome));
+		break;
+	}
+	case ESetupRow::Length: HalfLength = Wrap(HalfLength, UE_ARRAY_COUNT(HalfLengths)); break;
+	case ESetupRow::Difficulty:
+		Difficulty = static_cast<EDifficulty>(Wrap(static_cast<int32>(Difficulty), static_cast<int32>(EDifficulty::Count)));
+		break;
+	default: break;
+	}
+}
+
+FString HurlingMatch::PlayerName(int32 Club, int32 ShirtNumber)
+{
+	static const TCHAR* const First[] = {TEXT("Aidan"), TEXT("Cian"), TEXT("Dara"), TEXT("Eoin"), TEXT("Finn"),
+		TEXT("Jack"), TEXT("Liam"), TEXT("Niall"), TEXT("Oisin"), TEXT("Ronan"), TEXT("Sean"), TEXT("Tom")};
+	static const TCHAR* const Last[] = {TEXT("Bell"), TEXT("Byrne"), TEXT("Cahill"), TEXT("Carroll"), TEXT("Casey"),
+		TEXT("Clancy"), TEXT("Crowley"), TEXT("Daly"), TEXT("Doyle"), TEXT("Dunne"), TEXT("Flynn"), TEXT("Hogan"),
+		TEXT("Kane"), TEXT("Kelly"), TEXT("Keogh"), TEXT("Moran"), TEXT("Nash"), TEXT("Quinn"), TEXT("Ryan"),
+		TEXT("Shaw"), TEXT("Smyth"), TEXT("Walsh"), TEXT("Ward"), TEXT("White")};
+	const int32 Index = FMath::Clamp(ShirtNumber, 1, TeamSize) - 1;
+	const int32 Team = FMath::Max(Club, 0);
+	return FString::Printf(TEXT("%s %s"), First[(Index + Team * 3) % UE_ARRAY_COUNT(First)],
+		Last[(Index + Team * 7) % UE_ARRAY_COUNT(Last)]);
+}
+
+void AHurlingPracticeMode::AdjustMatchOption(HurlingMatch::ESetupRow Row, int32 Direction)
+{
+	if (IsSetup() && (Direction == 1 || Direction == -1))
+	{
+		MatchOptions.Adjust(Row, Direction);
+	}
+}
+
+void AHurlingPracticeMode::StartSelectedMatch(AHurlingPracticeController& Controller)
+{
+	if (IsSetup())
+	{
+		MatchHalfLength = HurlingMatch::HalfLengths[MatchOptions.HalfLength];
+		SetDrill(Controller, EPracticeDrill::Match);
+	}
+}
+
+void AHurlingPracticeMode::RecordMatchShot(const AHurlingPlayer& Player)
+{
+	if (IsMatch() && !IsPlayStopped())
+	{
+		++(Player.IsHome() ? HomeScore : AwayScore).Attempts;
+	}
+}
+
 void AHurlingPracticeMode::DestroyOtherPlayers()
 {
 	for (const auto* Squad : {&HomeTeam, &AwayTeam, &Defenders})
@@ -75,6 +138,7 @@ bool AHurlingPracticeMode::SpawnMatchPlayers()
 				DestroyOtherPlayers();
 				return false;
 			}
+			Player->SetMatchClub(MatchOptions.ClubIndex(bHome));
 			Team.Add(Player);
 		}
 	}
@@ -113,13 +177,13 @@ void AHurlingPracticeMode::PlaceMatchFormation(AHurlingPracticeController& Contr
 	Controller.SelectHurler(*HomeTeam[7], false);
 }
 
-void AHurlingPracticeMode::QueueMatchRestart(ERestart Restart, const FVector& Place, bool bHome, const TCHAR* Message, float Delay)
+void AHurlingPracticeMode::QueueMatchRestart(ERestart Restart, const FVector& Place, bool bHome, FString Message, float Delay)
 {
 	MatchRestart = Restart;
 	RestartTime = Delay;
 	RestartAt = Place;
 	bHomeRestarts = bHome;
-	MatchMessage = Message;
+	MatchMessage = MoveTemp(Message);
 	LastMatchCarrier.Reset();
 	HomeChaser.Reset();
 	AwayChaser.Reset();
@@ -186,7 +250,7 @@ void AHurlingPracticeMode::TakeMatchRestart(AHurlingPracticeController& Controll
 			Controller.SelectHurler(*Next, true);
 		}
 	}
-	NotifyPlayer(MatchMessage);
+	NotifyPlayer(*MatchMessage);
 }
 
 bool AHurlingPracticeMode::CanCollectMatchBall(const AHurlingPlayer& Player) const
@@ -222,7 +286,7 @@ void AHurlingPracticeMode::ObserveMatchBall(const FVector& Previous, const FVect
 	{
 		const bool bRestartHome = !Touch || !Touch->IsHome();
 		QueueMatchRestart(ERestart::Sideline, Cross->At, bRestartHome,
-			bRestartHome ? TEXT("Ashfield sideline cut") : TEXT("Rivals sideline cut"));
+			FString::Printf(TEXT("%s sideline cut"), MatchOptions.Club(bRestartHome).Name));
 		return;
 	}
 	const bool bAttackHome = AttackEnd(true) == Cross->End;
@@ -236,19 +300,19 @@ void AHurlingPracticeMode::ObserveMatchBall(const FVector& Previous, const FVect
 		++(bGoal ? Score.Goals : Score.Points);
 		Sliotar->AnnounceScore(bGoal, Cross->End);
 		QueueMatchRestart(ERestart::PuckOut, FVector(Cross->End * (GoalLine - 320.0), 0, 0), !bAttackHome,
-			bAttackHome ? (bGoal ? TEXT("ASHFIELD GOAL - rivals puck-out") : TEXT("ASHFIELD POINT - rivals puck-out"))
-				: (bGoal ? TEXT("RIVALS GOAL - Ashfield puck-out") : TEXT("RIVALS POINT - Ashfield puck-out")), 1.65f);
+			FString::Printf(TEXT("%s %s - %s puck-out"), MatchOptions.Club(bAttackHome).Name,
+				bGoal ? TEXT("goal") : TEXT("point"), MatchOptions.Club(!bAttackHome).Name), 1.65f);
 	}
 	else if (Touch && Touch->IsHome() != bAttackHome)
 	{
 		QueueMatchRestart(ERestart::SixtyFive, FVector(Cross->End * (GoalLine - 6500.0), Cross->At.Y, 0), bAttackHome,
-			bAttackHome ? TEXT("Ashfield 65") : TEXT("Rivals 65"));
+			FString::Printf(TEXT("%s 65"), MatchOptions.Club(bAttackHome).Name));
 	}
 	else
 	{
 		QueueMatchRestart(ERestart::PuckOut, FVector(Cross->End * (GoalLine - 320.0), 0, 0), !bAttackHome,
 			bDirectAttackingHandPass && (Cross->Score == EResult::Goal || Cross->Score == EResult::Point) ? TEXT("No score from a hand pass")
-				: bAttackHome ? TEXT("Wide - rivals puck-out") : TEXT("Wide - Ashfield puck-out"));
+				: FString::Printf(TEXT("Wide - %s puck-out"), MatchOptions.Club(!bAttackHome).Name));
 	}
 }
 
@@ -272,8 +336,8 @@ void AHurlingPracticeMode::TickMatch(float DeltaSeconds)
 	{
 		QueueMatchRestart(MatchHalf == 1 ? ERestart::Halftime : ERestart::FullTime, FVector::ZeroVector, true,
 			MatchHalf == 1 ? TEXT("HALF-TIME - switching ends")
-			: HomeScore.Total() > AwayScore.Total() ? TEXT("FULL-TIME - Ashfield win")
-			: HomeScore.Total() < AwayScore.Total() ? TEXT("FULL-TIME - rivals win") : TEXT("FULL-TIME - draw"), 3.f);
+			: HomeScore.Total() == AwayScore.Total() ? TEXT("FULL-TIME - draw")
+			: FString::Printf(TEXT("FULL-TIME - %s win"), MatchOptions.Club(HomeScore.Total() > AwayScore.Total()).Name), 3.f);
 		return;
 	}
 	AHurlingPlayer* Carrier = Sliotar->GetCarrier();

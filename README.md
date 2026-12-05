@@ -18,12 +18,14 @@ Open `HurlingGame.uproject` in Unreal Editor after building. To regenerate VS Co
 
 ## Playtest: 15-a-side at Ashfield Park
 
-Press **Play** in Unreal Editor to start a single-player match. You control one Ashfield hurler at a time; the other 29 players use AI. Both sides start with a keeper, three full backs, three half backs, two midfielders, three half forwards and three full forwards. **Menu** cycles to First Touch, Contact and Solo, then back to the match. **View** restarts the match.
+Press **Play** in Unreal Editor to open **Match Setup**. Use **D-pad up/down** to highlight an option, **left/right** to change clubs, half length or difficulty, and **A** to start. You control one hurler at a time; the other 29 use AI. Both sides start with a keeper, three full backs, three half backs, two midfielders, three half forwards and three full forwards.
+
+**Menu** pauses a match; **A** resumes, **B** returns to team setup, and **View** restarts. At full-time, **A** plays a rematch. From team setup, **Menu** opens First Touch, Contact and Solo in succession, then returns to setup.
 
 - Use **L3** to switch on defence. A teammate who catches your pass or gathers the ball takes over automatically. Aim the left stick at a teammate and press **A**: nearby teammates get a one-handed hand pass; longer passes use a two-handed hurley strike. Use **RB** to solo and reset the carry meter; pass or strike before it fills. **X** scoops or tackles; **LB** guards and **Y** shoulders.
 - **B** aims above the crossbar for a point. Hold **LB** through the release of **B** to strike for goal. Each goal is worth three points. Follow the match score, half, clock and attacking direction on the broadcast HUD.
 - **D-pad left/right** cycles **Broadcast**, **Tactical**, **Upfield**, and **Shot Follow**. From Broadcast, tap right twice for the behind-play Upfield view or left once for Shot Follow. The angle stays active when you switch hurlers or drills.
-- Play starts with a throw-in, resumes with puck-outs after scores, and uses sideline cuts and 65s. There are two three-minute halves with ends swapped at halftime. `?HalfSeconds=120` in the map URL changes the half length. Restarts and the movement-based carry limit are simplified; official foul/referee rules, substitutions, multiplayer and advanced set pieces are not implemented.
+- Play starts with a throw-in, resumes with puck-outs after scores, and uses sideline cuts and 65s. Teams swap ends at halftime. `?QuickMatch` skips setup; `?HalfSeconds=120` starts a custom-length match directly. Substitutions and multiplayer are outside the local match.
 
 ## Practice drills
 

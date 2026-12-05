@@ -181,8 +181,15 @@ void AHurlingPlayer::TintPlayer()
 	}
 	const bool bHome = IsHome();
 	const bool bKeeper = IsKeeper();
-	const FLinearColor Primary = FLinearColor::FromSRGBColor(bKeeper ? FColor(78, 47, 150) : bHome ? FColor(33, 99, 123) : FColor(154, 43, 35));
-	const FLinearColor Secondary = FLinearColor::FromSRGBColor(bHome ? FColor(242, 170, 39) : FColor(236, 220, 184));
+	const HurlingMatch::FClub* Club = MatchClub != INDEX_NONE ? &HurlingMatch::Clubs[MatchClub] : nullptr;
+	FColor Jersey = Club ? Club->Jersey : bHome ? FColor(33, 99, 123) : FColor(154, 43, 35);
+	const FColor Accent = Club ? Club->Trim : bHome ? FColor(242, 170, 39) : FColor(236, 220, 184);
+	if (bKeeper)
+	{
+		Jersey = Club ? bHome ? FColor(28, 143, 125) : FColor(206, 116, 35) : FColor(78, 47, 150);
+	}
+	const FLinearColor Primary = FLinearColor::FromSRGBColor(Jersey);
+	const FLinearColor Secondary = FLinearColor::FromSRGBColor(Accent);
 	const FLinearColor Trim = FLinearColor::FromSRGBColor(FColor(25, 34, 49));
 	const FColor SkinTones[] = {FColor(189, 130, 107), FColor(212, 154, 127), FColor(161, 110, 82),
 		FColor(197, 138, 108), FColor(141, 93, 71), FColor(220, 167, 146)};
@@ -192,7 +199,9 @@ void AHurlingPlayer::TintPlayer()
 	{
 		const FName Slot = Slots[Index];
 		const FString SlotName = Slot.ToString();
-		const FColor Colour = SlotName.StartsWith(TEXT("Skin")) ? Skin : SlotColour(SlotName, bHome, bKeeper);
+		const FColor Colour = SlotName.StartsWith(TEXT("Skin")) ? Skin
+			: Club && (Slot == TEXT("Jersey") || Slot == TEXT("Socks")) ? Jersey
+			: Club && (SlotName.StartsWith(TEXT("JerseyTrim")) || Slot == TEXT("Helmet")) ? Accent : SlotColour(SlotName, bHome, bKeeper);
 		UMaterialInterface* Current = Body->GetMaterial(Index);
 		if (!Current || !Current->GetPathName().StartsWith(TEXT("/Game/Ashfield/Hurler/")))
 		{
@@ -224,6 +233,15 @@ void AHurlingPlayer::TintPlayer()
 			Dynamic->SetVectorParameterValue(TEXT("ShortsColor"), Trim);
 			Dynamic->SetVectorParameterValue(TEXT("SocksColor"), bHome ? Primary : Secondary);
 		}
+	}
+}
+
+void AHurlingPlayer::SetMatchClub(int32 ClubIndex)
+{
+	if (MatchClub != ClubIndex)
+	{
+		MatchClub = ClubIndex;
+		TintPlayer();
 	}
 }
 
@@ -358,7 +376,6 @@ void AHurlingPlayer::SetupPlayerInputComponent(UInputComponent* Input)
 	Input->BindAxis(TEXT("MoveUp"));
 	Input->BindAxis(TEXT("MoveRight"));
 	Input->BindAction(TEXT("Solo"), IE_Pressed, this, &AHurlingPlayer::Solo);
-	Input->BindAction(TEXT("Pass"), IE_Pressed, this, &AHurlingPlayer::Pass);
 	Input->BindAction(TEXT("Scoop"), IE_Pressed, this, &AHurlingPlayer::Scoop);
 	Input->BindAction(TEXT("Shoulder"), IE_Pressed, this, &AHurlingPlayer::Shoulder);
 }

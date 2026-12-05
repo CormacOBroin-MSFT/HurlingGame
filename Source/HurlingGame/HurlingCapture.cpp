@@ -108,7 +108,14 @@ void UHurlingCaptureSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 			Add(At + .05, EKeys::Gamepad_DPad_Left, IE_Released);
 		}
 	}
-	if (Scenario == TEXT("walk"))
+	if (Scenario == TEXT("match-teams"))
+	{
+		Add(.18, EKeys::Gamepad_DPad_Right, IE_Pressed);
+		Add(.25, EKeys::Gamepad_DPad_Right, IE_Released);
+		Add(.9, EKeys::Gamepad_FaceButton_Bottom, IE_Pressed);
+		Add(.96, EKeys::Gamepad_FaceButton_Bottom, IE_Released);
+	}
+	else if (Scenario == TEXT("walk"))
 	{
 		Add(.4, Right, IE_Axis, .45f);
 	}
@@ -291,7 +298,8 @@ bool UHurlingCaptureSubsystem::PlaceReviewPlayer()
 	}
 	if (!bStrike && !bTouchline && !bSave)
 	{
-		Mode->SetDrill(*Controller, Scenario.StartsWith(TEXT("match")) ? EPracticeDrill::Match
+		Mode->SetDrill(*Controller, Scenario == TEXT("match-setup") || Scenario == TEXT("match-teams") ? EPracticeDrill::Setup
+			: Scenario.StartsWith(TEXT("match")) ? EPracticeDrill::Match
 			: Scenario == TEXT("contact") || Scenario == TEXT("hand-pass") ? EPracticeDrill::Contact : EPracticeDrill::FirstTouch);
 		return true;
 	}

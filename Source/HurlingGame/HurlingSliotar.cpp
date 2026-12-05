@@ -165,6 +165,13 @@ void AHurlingSliotar::Pass(const FVector& Velocity, AHurlingPlayer* Receiver, bo
 void AHurlingSliotar::Strike(const FVector& Velocity, float Power, bool bGoalAttempt)
 {
 	Launcher = Carrier;
+	if (AHurlingPlayer* Shooter = Launcher.Get())
+	{
+		if (auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>())
+		{
+			Mode->RecordMatchShot(*Shooter);
+		}
+	}
 	PassReceiver.Reset();
 	ShotOrigin = PreviousBallLocation = GetActorLocation();
 	const int32 Number = LastShot.Number + 1;
