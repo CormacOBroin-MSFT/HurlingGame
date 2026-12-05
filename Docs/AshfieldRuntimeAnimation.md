@@ -21,7 +21,7 @@ The hurlers are skeletal meshes animated entirely from C++: there is no animatio
 
 ## How a hurler strikes from the hand
 
-The [GAA striking card](https://learning.gaa.ie/sites/default/files/2024-10/7.%20Hurling_Striking%20from%20the%20Hand.pdf) starts with a short toss from the cupped hand, with eyes on the sliotar. In [the lock grip](https://learning.gaa.ie/sites/default/files/Coach/Files/Grip%20and%20swing-skillcard_final.pdf), the dominant hand stays nearer the butt; the free hand closes beside it, toward the bas.
+The [GAA striking card](https://learning.gaa.ie/sites/default/files/2024-10/7.%20Hurling_Striking%20from%20the%20Hand.pdf) starts with a short toss from the cupped hand, with eyes on the sliotar. In [the lock grip](https://learning.gaa.ie/sites/default/files/Coach/Files/Grip%20and%20swing-skillcard_final.pdf), a right-handed player seats the right hand at the butt end of the handle; the left hand closes beside it, toward the bas. Ashfield keeps that full-length grip through the strike and follow-through. The scoop, solo, and hand pass retain their own grips.
 
 The supplied stills show the loaded pose: both hands are beside the striking shoulder, the elbows remain bent, the bas is up and outside, and the head turns toward the ball independently of the chest. They do not all show contact. In Ashfield, the lead boot takes the load, the hips start to open, then the shoulders and hands bring the bas around and down into the ball **outside the front of the hip**, rather than straight down from in front of the face. The hands continue across and the rear leg steps through. The lower goal drive changes the height and lean, not the basic swing direction.
 
@@ -37,7 +37,7 @@ The supplied stills show the loaded pose: both hands are beside the striking sho
 
 All four hurley actions have standing and running clips. Ground pulls, first-time aerial strikes and the opposite-side swing are different skills, not variations selected by these controls.
 
-The strict Blender bake checks the guide hand's position on the shaft, wrist bend, arm and shaft continuity, the shaft against a helmet envelope, both forearms and the shaft against a torso envelope, and boot drift through the plant. Use side and facing views as well: passing those checks is not a substitute for reviewing the full motion.
+The strict Blender bake checks both hands against the handle (including the butt cap), wrist bend, arm and shaft continuity, the shaft against a helmet envelope, both forearms and the shaft against a torso envelope, and boot drift through the plant. Use side and facing views as well: passing those checks is not a substitute for reviewing the full motion.
 
 The carried sliotar follows the `ball_carry_l` socket. `USkeletalMeshComponent::RegisterOnBoneTransformsFinalizedDelegate` snaps it to the freshly evaluated hand, so it never lags a frame behind.
 

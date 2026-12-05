@@ -96,6 +96,9 @@ def qa_flags(clip, m):
     if m.get("locked_grip_gap_cm", 0) > 4.0:
         flags.append(f"guide hand leaves the handle during the swing ({m['locked_grip_gap_cm']} cm)")
     if "bas_contact_err_cm" in m:
+        minimum, maximum = m["butt_to_right_fist_cm"]
+        if minimum < 3.5 or maximum > 6.5:
+            flags.append(f"dominant hand is not seated at the butt ({minimum}..{maximum} cm from cap to fist centre)")
         if m["bas_contact_err_cm"] > .5 or m["contact_forward_speed_cm_s"] < 1000:
             flags.append("the bas misses the authored forward contact")
         if abs(m["shaft_contact_elevation_deg"]) > 40:

@@ -2,6 +2,7 @@
 
 #include "Camera/CameraComponent.h"
 #include "Engine/Engine.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -1461,13 +1462,7 @@ namespace
 				{
 					bLaunched = bPass || bClear ? Ball->GetState() == ESliotarState::Pass && !Ball->WasHandPassed()
 						: Ball->GetLastShot().bGoalAttempt == bGoal;
-					const FVector Grip = Body.GetSocketLocation(TEXT("hurley_grip_r"));
-					const FVector Bas = Body.GetSocketLocation(TEXT("hurley_bas_r"));
-					const FVector Shaft = (Bas - Grip).GetSafeNormal();
-					const double GuideGap = FVector::Dist(Body.GetSocketLocation(TEXT("ball_carry_l")), Grip + Shaft * 10.0);
-					Test.TestTrue(FString::Printf(TEXT("%s locks the guide hand toward the bas (gap %.1f cm)"), *Name, GuideGap), GuideGap < 6.0);
-					Test.TestTrue(Name + TEXT(" sweeps out to the side rather than chopping straight down"),
-						FMath::Abs(Shaft.Z) < .64 && FVector::DotProduct(Shaft, Player->GetActorRightVector()) > .6);
+					CheckGrip(Body, *Player, Name);
 				}
 				if (Now - PhaseAt > .54)
 				{
@@ -1492,6 +1487,29 @@ namespace
 		}
 
 	private:
+		void CheckGrip(const USkeletalMeshComponent& Body, const AHurlingPlayer& Player, const FString& Name)
+		{
+			const FName GripBone(TEXT("hurley_grip_r")), HandBone(TEXT("hand_r"));
+			const FReferenceSkeleton& Skeleton = Body.GetSkeletalMeshAsset()->GetRefSkeleton();
+			const int32 MountIndex = Skeleton.FindBoneIndex(GripBone);
+			if (!Test.TestTrue(TEXT("The hurley mount is parented to the right hand"),
+				MountIndex != INDEX_NONE && Skeleton.GetParentIndex(MountIndex) == Skeleton.FindBoneIndex(HandBone)))
+			{
+				return;
+			}
+			const FVector Fist = Body.GetSocketTransform(HandBone).TransformPosition(Skeleton.GetRefBonePose()[MountIndex].GetTranslation());
+			const FVector Mount = Body.GetSocketLocation(GripBone);
+			const FVector Shaft = (Body.GetSocketLocation(TEXT("hurley_bas_r")) - Mount).GetSafeNormal();
+			const FVector Butt = Mount - Shaft * 22.0;
+			const double Overhang = FVector::DotProduct(Fist - Butt, Shaft);
+			Test.TestTrue(FString::Printf(TEXT("%s seats the right fist at the butt (%.1f cm cap to fist centre)"), *Name, Overhang),
+				Overhang > 3.5 && Overhang < 6.5 && FVector::Dist(Fist, Butt + Shaft * Overhang) < 1.0);
+			const double GuideGap = FVector::Dist(Body.GetSocketLocation(TEXT("ball_carry_l")), Fist + Shaft * 10.0);
+			Test.TestTrue(FString::Printf(TEXT("%s locks the guide hand toward the bas (gap %.1f cm)"), *Name, GuideGap), GuideGap < 6.0);
+			Test.TestTrue(Name + TEXT(" sweeps out to the side rather than chopping straight down"),
+				FMath::Abs(Shaft.Z) < .64 && FVector::DotProduct(Shaft, Player.GetActorRightVector()) > .6);
+		}
+
 		static constexpr EHurlerClip Clips[] = {EHurlerClip::StrikePointRun, EHurlerClip::StrikeGoalRun,
 			EHurlerClip::StrikePassRun, EHurlerClip::StrikeClearRun, EHurlerClip::StrikeGoalStand};
 

@@ -1,7 +1,8 @@
 """Strike clips: Strike_{Point,Goal,Pass,Clear}_{Stand,Run}.
 
-The free hand releases the sliotar during the coil and then closes on the handle toward the bas. The two hands
-load beside the dominant shoulder, sweep through an outside contact point and carry across to the other side.
+The right fist sits at the butt for the full-length strike. The free hand releases the sliotar during the coil and
+then closes beside it toward the bas. The two hands load beside the dominant shoulder, sweep through the ball and
+carry across to the other side.
 
 Footwork is keyed on the ground, then made in-place by subtracting the authored forward travel. Unreal replays that
 travel through CharacterMovement so the support boot can stay fixed on the turf as the hips move over it.
@@ -62,22 +63,22 @@ def scaled_body(yaw=1.0, pitch=1.0, pitch_c=0.0, head=1.0):
 # All targets are in the player's in-place space. For W/M/P/F the position is the grip; for contact it is the bas.
 # Shaft direction is (azimuth from forward toward the left, elevation off the ground), in degrees.
 KINDS = {
-    "Point": dict(timing=(11, 20, 31, 48), contact=((-51, -52, 105), (-73, -15)),
+    "Point": dict(timing=(11, 20, 31, 48), contact=((-66.7, -56.8, 100.6), (-73, -15)),
                   W=((-49, -5, 134), (-137, 65)), M=((-32, -19, 129), (-119, 40)),
                   P=((31, -39, 130), (18, 14)), F=((37, -33, 130), (74, 56)),
                   hold=(-24, -45, 112), body=scaled_body(),
                   footwork=dict(check=39, step=60, width=15, dip=12, brace=.47, drive=.69, exit_step=17)),
-    "Goal": dict(timing=(9, 17, 28, 43), contact=((-49, -53, 79), (-72, -28)),
+    "Goal": dict(timing=(9, 17, 28, 43), contact=((-63.28, -57.64, 71.02), (-72, -28)),
                  W=((-47, -9, 125), (-135, 57)), M=((-31, -22, 111), (-118, 32)),
                  P=((30, -40, 118), (13, 7)), F=((32, -35, 122), (58, 60)), hold=(-22, -43, 95),
                  body=scaled_body(yaw=0.8, pitch=1.5, pitch_c=14.0),
                  footwork=dict(check=31, step=52, width=19, dip=19, brace=.58, drive=.69, exit_step=11)),
-    "Pass": dict(timing=(9, 17, 27, 42), contact=((-48, -50, 100), (-73, -23)),
+    "Pass": dict(timing=(9, 17, 27, 42), contact=((-62.96, -54.58, 93.36), (-73, -23)),
                  W=((-42, -15, 124), (-112, 58)), M=((-29, -21, 117), (-111, 30)),
                  P=((32, -36, 127), (12, 14)), F=((32, -32, 123), (51, 46)), hold=(-17, -41, 108),
                  body=scaled_body(yaw=0.55, pitch=0.8), toss_lead=4,
                  footwork=dict(check=25, step=50, width=13, dip=8, brace=.41, drive=.67, exit_step=23)),
-    "Clear": dict(timing=(13, 22, 34, 51), contact=((-52, -55, 101), (-74, -18)),
+    "Clear": dict(timing=(13, 22, 34, 51), contact=((-67.54, -59.46, 95.75), (-74, -18)),
                   W=((-50, -1, 136), (-147, 63)), M=((-33, -16, 130), (-125, 42)),
                   P=((33, -39, 130), (24, 16)), F=((38, -33, 134), (80, 57)), hold=(-26, -47, 112),
                   body=scaled_body(yaw=1.3, pitch=1.2, pitch_c=4.0), toss_lead=7, guide_swivel_lead=1.8,
@@ -95,7 +96,7 @@ def swing_targets(kind, times, carry, chest):
     """Keep the bat off the face at load, then let the shaft whip around the hands rather than pitch end over end."""
     p, h, f = carry
     c, angles = kind["contact"]
-    contact_grip = np.asarray(c) - HURLEY_SWEET * shaft_axes(*angles)[0]
+    contact_grip = np.asarray(c) - (HURLEY_SWEET + lib.HURLEY_STRIKE_EXTENSION) * shaft_axes(*angles)[0]
     track, arc = lib.Track(), lib.Track()
     for i, key in ((3, "W"), (4, "M"), (5, "contact"), (6, "P"), (7, "F")):
         pos, orientation = kind[key]
@@ -239,7 +240,7 @@ def fit_two_handed_grip(clip, solver, arrays, right, handle, face, left, normal,
     for pose, roll in zip(poses, left_roll):
         pose["lh_grip_roll"] = roll
 
-    ix = solver.r.idx
+    model, ix = solver.r, solver.r.idx
     for frame, pose in enumerate(poses):
         if frame == contact:
             continue
@@ -249,7 +250,8 @@ def fit_two_handed_grip(clip, solver, arrays, right, handle, face, left, normal,
             if max(result.err["rh"], result.err["lh"]) <= .1:
                 break
             if result.err["rh"] > .1:
-                right[frame] += result.H[ix["hurley_grip_r"]] - right[frame]
+                fist = result.H[ix["hand_r"]] + result.W[ix["hand_r"]] @ model.hurley_o
+                right[frame] += fist - right[frame]
             if result.err["lh"] > .1:
                 delta = result.H[ix["ball_carry_l"]] - result.targets["left_ball"]
                 if lock >= .7:
@@ -296,7 +298,8 @@ def strike_clip(model, solver, name, kind_name, variant):
     clip.hand("lh", end, bp, bn, ba, "chest", "flat")
     # Keep the elbow on its authored side during the palm turn, then allow the grip to lead its swivel.
     release_to_lock = np.clip((np.arange(n + 1) - f_wp + kind.get("guide_swivel_lead", 0)) / 3, 0, 1)
-    clip.base(r_wrist_swivel=np.full(n + 1, math.radians(47)),
+    clip.base(hurley_extension=np.full(n + 1, lib.HURLEY_STRIKE_EXTENSION),
+              r_wrist_swivel=np.full(n + 1, math.radians(47)),
               l_wrist_swivel=math.radians(47) * release_to_lock**2 * (3 - 2 * release_to_lock))
     arr = clip.param_arrays(solver)
     xf = clip.chest_xforms(solver, arr)
@@ -346,11 +349,15 @@ def finish_strike(res, model, f_toss, f_c, travel, expected_contact):
     unlock = round(clip.events["unlock_grip"] * FPS)
     grip = np.array([s.H[ix["hurley_grip_r"]] for s in res.sols])
     axis = (bas - grip) / HURLEY_SWEET
-    guide_grip = grip + axis * lib.HURLEY_LEFT_GRIP
+    fist = np.array([s.H[ix["hand_r"]] + s.W[ix["hand_r"]] @ model.hurley_o for s in res.sols])
+    guide_grip = fist + axis * lib.HURLEY_LEFT_GRIP
     res.metrics["locked_grip_gap_cm"] = round(float(np.linalg.norm(palm[lock:unlock + 1] - guide_grip[lock:unlock + 1], axis=1).max()), 2)
+    butt = grip + axis * lib.HURLEY_BUTT
+    overhang = np.einsum("ij,ij->i", fist - butt, axis)
+    res.metrics["butt_to_right_fist_cm"] = [round(float(overhang.min()), 2), round(float(overhang.max()), 2)]
     head = ix["head"]
     cage = np.array([s.H[head] + s.W[head] @ model.R0[head].T @ np.array([0., -3., 9.]) for s in res.sols])
-    along = np.clip(np.sum((cage - grip) * axis, axis=1), -22., 69.8)
+    along = np.clip(np.sum((cage - grip) * axis, axis=1), lib.HURLEY_BUTT, lib.HURLEY_TIP)
     res.metrics["cage_axis_gap_cm"] = round(float(np.linalg.norm(cage - grip - along[:, None] * axis, axis=1).min()), 2)
 
     def max_turn(directions):
@@ -368,7 +375,7 @@ def finish_strike(res, model, f_toss, f_c, travel, expected_contact):
         basis = model.R0[chest] @ s.W[chest].T
         b = (basis @ (g - s.H[chest]) + model.head0[chest] - centre) / radii
         d = (basis @ h) / radii
-        gaps.append(np.linalg.norm(b + d * np.clip(-(b @ d) / (d @ d), -22., 69.8)))
+        gaps.append(np.linalg.norm(b + d * np.clip(-(b @ d) / (d @ d), lib.HURLEY_BUTT, lib.HURLEY_TIP)))
         for side in "rl":
             elbow, wrist = (s.H[ix[f"{bone}_{side}"]] for bone in ("lowerarm", "hand"))
             b = (basis @ (elbow - s.H[chest]) + model.head0[chest] - centre) / radii

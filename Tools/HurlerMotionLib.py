@@ -27,7 +27,10 @@ BALL_OFFSET = 3.6          # sliotar centre off the palm along the palm normal (
 GRIP_DEPTH = 2.2           # hurley axis off the palm centre along the palm normal
 SPINE_SHARE = (0.25, 0.35, 0.40)
 HURLEY_SWEET = 60.0
-HURLEY_LEFT_GRIP = 10.0     # guide hand toward the bas; dominant hand stays nearer the butt
+HURLEY_BUTT = -22.0        # prop coordinates relative to the short-grip mount
+HURLEY_TIP = 69.8
+HURLEY_STRIKE_EXTENSION = 17.0
+HURLEY_LEFT_GRIP = 10.0    # guide hand toward the bas from the dominant fist
 
 
 # ----------------------------------------------------------------------------------------------------- maths
@@ -457,7 +460,7 @@ class _State:
         self.H = np.zeros((n, 3))
         self.Q = np.tile(np.eye(3), (n, 1, 1))
         self.done = np.zeros(n, bool)
-        self.loc = np.zeros(3)
+        self.loc = np.zeros((n, 3))
 
     def parent_frame(self, b):
         p = self.r.parent[b]
@@ -471,7 +474,7 @@ class _State:
         wp, hp = self.parent_frame(b)
         self.Q[b] = self.r.Rel[b].T @ wp.T @ wb
         self.W[b] = wb
-        self.H[b] = hp + wp @ self.r.off[b]
+        self.H[b] = hp + wp @ (self.r.off[b] + self.r.Rel[b] @ self.loc[b])
         self.done[b] = True
 
     def place_local(self, b, q):
@@ -512,10 +515,10 @@ class Solver:
         pr = self._g(pose, "pelvis_r")
         dp = euler(*pr)
         b = ix["pelvis"]
-        st.place(b, dp @ r.R0[b])
         target = r.head0[b] + self._g(pose, "pelvis")
         wr, hr = st.parent_frame(b)
-        st.loc = r.Rel[b].T @ (wr.T @ (target - hr) - r.off[b])
+        st.loc[b] = r.Rel[b].T @ (wr.T @ (target - hr) - r.off[b])
+        st.place(b, dp @ r.R0[b])
         st.H[b] = target
         sp = self._g(pose, "spine")
         pd = dp
@@ -688,6 +691,8 @@ class Solver:
             if not arms_only:
                 self._fingers(st, pose, side)
 
+        # The prop can move along the right fist's axis without changing the skeleton or the carry/pickup clips.
+        st.loc[ix["hurley_grip_r"], 1] = pose.get("hurley_extension", 0.0)
         if arms_only:
             for name in ("ball_carry_l", "hurley_grip_r", "hurley_bas_r"):
                 st.place_local(ix[name], np.eye(3))

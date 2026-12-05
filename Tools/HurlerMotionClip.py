@@ -408,7 +408,7 @@ def prepare_rig(rig):
 
 
 def write_action(rig_model, rig, res, fake_user=True, controls=None):
-    """Create an action holding the rotation keys of the 59 bones (and pelvis location) for ``res``."""
+    """Create an action holding the rotations and the authored pelvis and hurley translations."""
     import bpy
     old = bpy.data.actions.get(res.name)
     if old is not None:
@@ -433,8 +433,9 @@ def write_action(rig_model, rig, res, fake_user=True, controls=None):
             continue
         for i in range(4):
             put(f'pose.bones["{name}"].rotation_quaternion', i, name, res.quats[:, b, i])
-    for i in range(3):
-        put('pose.bones["pelvis"].location', i, "pelvis", res.loc[:, i])
+    for name in ("pelvis", "hurley_grip_r"):
+        for i in range(3):
+            put(f'pose.bones["{name}"].location', i, name, res.loc[:, rig_model.idx[name], i])
     if controls:
         controls.write(action, res)
     return action

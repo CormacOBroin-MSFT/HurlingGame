@@ -171,14 +171,14 @@ static const FHurlerEventRow GHurlerEvents[] = {
 };
 
 static const FHurlerPointRow GHurlerPoints[] = {
-	{EHurlerClip::StrikePointStand, -51.00f, 52.00f, 105.00f},
-	{EHurlerClip::StrikePointRun, -51.00f, 52.00f, 105.00f},
-	{EHurlerClip::StrikeGoalStand, -49.00f, 53.00f, 79.00f},
-	{EHurlerClip::StrikeGoalRun, -49.00f, 53.00f, 79.00f},
-	{EHurlerClip::StrikePassStand, -48.00f, 50.00f, 100.00f},
-	{EHurlerClip::StrikePassRun, -48.00f, 50.00f, 100.00f},
-	{EHurlerClip::StrikeClearStand, -52.00f, 55.00f, 101.00f},
-	{EHurlerClip::StrikeClearRun, -52.00f, 55.00f, 101.00f},
+	{EHurlerClip::StrikePointStand, -66.70f, 56.80f, 100.60f},
+	{EHurlerClip::StrikePointRun, -66.70f, 56.80f, 100.60f},
+	{EHurlerClip::StrikeGoalStand, -63.28f, 57.64f, 71.02f},
+	{EHurlerClip::StrikeGoalRun, -63.28f, 57.64f, 71.02f},
+	{EHurlerClip::StrikePassStand, -62.96f, 54.58f, 93.36f},
+	{EHurlerClip::StrikePassRun, -62.96f, 54.58f, 93.36f},
+	{EHurlerClip::StrikeClearStand, -67.54f, 59.46f, 95.75f},
+	{EHurlerClip::StrikeClearRun, -67.54f, 59.46f, 95.75f},
 	{EHurlerClip::HandPass, 24.00f, 51.00f, 142.00f},
 	{EHurlerClip::None, 0.f, 0.f, 0.f},
 };
