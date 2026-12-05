@@ -32,8 +32,12 @@ bool FHurlingMatchBoundaryTest::RunTest(const FString&)
 	const auto Corner = CrossBoundary(FVector(7080, 4230, 120), FVector(7400, 4480, 130));
 	TestTrue(TEXT("The sideline wins when a single frame crosses both boundaries"), Corner && Corner->End == 0);
 	TestFalse(TEXT("A ball returning from behind the end line cannot score"), CrossBoundary(FVector(-7400, 0, 100), FVector(-7000, 0, 100)).IsSet());
+	FCarry Run;
+	TestTrue(TEXT("Carrying 11.3 m at sprint pace is legal"), Run.Advance(1130, 1.5f, true) == ECarryFoul::None);
+	TestTrue(TEXT("Running past the longer distance still awards a free"), Run.Advance(45, .06f, true) == ECarryFoul::Overcarry);
 	FCarry Hold;
-	TestTrue(TEXT("A player can overhold without moving"), Hold.Advance(0, HoldAllowance + .03f, true) == ECarryFoul::Overcarry);
+	TestTrue(TEXT("Holding for 2.1 s without moving is legal"), Hold.Advance(0, 2.1f, true) == ECarryFoul::None);
+	TestTrue(TEXT("A player can still overhold without moving"), Hold.Advance(0, .15f, true) == ECarryFoul::Overcarry);
 	FCarry Carry;
 	TestTrue(TEXT("A legal solo resets the carry budget but not the catch count"),
 		Carry.Advance(370, .55f, true) == ECarryFoul::None && Carry.Advance(300, .5f, false) == ECarryFoul::None
@@ -574,9 +578,9 @@ namespace
 				At = Now;
 				++Phase;
 			}
-			else if (Phase == 1 && Now - At > 1.9)
+			else if (Phase == 1 && Now - At > 2.85)
 			{
-				Test.TestTrue(TEXT("A sustained solo can travel farther than four steps without using the hand-carry meter"),
+				Test.TestTrue(TEXT("A sustained solo can exceed the hand-carry distance without using the meter"),
 					Ball.GetCarrier() == Player && Ball.GetState() == ESliotarState::Solo && !Mode->IsPlayStopped()
 					&& Mode->GetCarryFraction() < .01f && FVector::Dist2D(Start, Player->GetActorLocation()) > HurlingMatch::CarryAllowance);
 				SendMatchInput(*PC, EKeys::Gamepad_LeftX, IE_Axis);
@@ -673,10 +677,23 @@ namespace
 				At = Now;
 				++Phase;
 			}
-			else if (Phase == 2 && ((bFromSolo ? Now - At >= 1.1 : Mode->GetCarryFraction() >= .94f)
-				|| Mode->IsPlayStopped() || Now - At > 1.5))
+			else if (Phase == 2)
 			{
+				if (!bFromSolo)
+				{
+					if (const auto* Anim = Cast<UHurlerAnimInstance>(Player->GetMesh()->GetAnimInstance()))
+					{
+						const float GaitPhase = Anim->GetInput().GaitPhase;
+						// One gait cycle has two footfalls.
+						CarrySteps += 2.f * FMath::Fmod(1.f + GaitPhase - PreviousGaitPhase, 1.f);
+						PreviousGaitPhase = GaitPhase;
+					}
+				}
 				const float Carry = Mode->GetCarryFraction();
+				if (!Mode->IsPlayStopped() && (bFromSolo ? Now - At < 1.1 : Carry < .94f) && Now - At < 2.5)
+				{
+					return false;
+				}
 				const double Speed = Player->GetVelocity().Size2D();
 				if (!Test.TestTrue(FString::Printf(TEXT("Release RT at sprint pace, with legal possession (solo %d, speed %.1f, carry %.3f)"),
 					bFromSolo, Speed, Carry), Speed > 680 && Ball.GetCarrier() == Player && !Mode->IsPlayStopped()
@@ -684,6 +701,11 @@ namespace
 				{
 					ReleaseInput(*PC);
 					return true;
+				}
+				if (!bFromSolo)
+				{
+					Test.TestTrue(FString::Printf(TEXT("In-hand sprint stays legal for at least five steps (%.2f before the strike)"),
+						CarrySteps), CarrySteps >= 5.f);
 				}
 				SendMatchInput(*PC, EKeys::Gamepad_RightTriggerAxis, IE_Axis);
 				if (bFromSolo)
@@ -735,6 +757,7 @@ namespace
 		const double Deadline = FPlatformTime::Seconds() + 16.0;
 		FKey MoveAxis = EKeys::Gamepad_LeftX;
 		double At = 0.0;
+		float CarrySteps = 0.f, PreviousGaitPhase = 0.f;
 		int32 Phase = 0;
 		bool bSawCatch = false;
 	};
