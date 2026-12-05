@@ -15,7 +15,12 @@
 | [Plastic011](https://ambientcg.com/a/Plastic011) | ambientCG | `2K-JPG` | 14,353,850 | `ba27faabdea6500fdc7bbee218782ee0592e6deecf77198be713f3737de2d39c` | CC0 1.0 | moulded seat plastic micro-surface |
 | [Wood049](https://ambientcg.com/a/Wood049) | ambientCG | `2K-JPG` | 23,170,632 | `a9dd578788a1e05434d126f5cb66b15520f98f5108ac535790145905fc176c54` | CC0 1.0 | painted timber benches and posts |
 | [kloofendal_48d_partly_cloudy_puresky](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) | Poly Haven | `2k hdr` | 5,451,493 | `5244534e9cf5b606f2ff513aa00ddb161b0a4826ffd88a0d3bd03ac29247d198` | CC0 1.0 | daylight sky for hero renders |
-| [overcast_soil_puresky](https://polyhaven.com/a/overcast_soil_puresky) | Poly Haven | `2k hdr` | 4,568,000 | `5414e1ac0c35e451d28595b2a2cba05e2ca301fdeb755b0a469408443093dafc` | CC0 1.0 | overcast environment fill for Blender and the Unreal skylight |
+| [overcast_soil_puresky](https://polyhaven.com/a/overcast_soil_puresky) | Poly Haven | `2k hdr` | 4,568,000 | `5414e1ac0c35e451d28595b2a2cba05e2ca301fdeb755b0a469408443093dafc` | CC0 1.0 | earlier overcast environment reference |
+| [kloofendal_overcast_puresky](https://polyhaven.com/a/kloofendal_overcast_puresky) | Poly Haven | `2k hdr` | 4,335,717 | `312b1b04b7f10057a4f1418abc59d1166c8933cc93fc72051502edaf8d6b2fcd` | CC0 1.0 | active overcast Irish match-day skylight cubemap (`T_AshfieldOvercast`) |
+| [island_tree_01](https://polyhaven.com/a/island_tree_01) | Poly Haven | `1k fbx` | 48,053,548 | `d4e941f8b98a12b0b96d6d1e62260dd435570410b3a56485375d82f25e7d2e17` | CC0 1.0 | mature perimeter broadleaf tree variant A (`SM_Tree_Broadleaf_A`) |
+| [island_tree_02](https://polyhaven.com/a/island_tree_02) | Poly Haven | `1k fbx` | 32,256,636 | `0fb364a228a2b30f43b88a499df8afa282bb8d1f052de8a15a8692c6154d39d7` | CC0 1.0 | mature perimeter broadleaf tree variant B (`SM_Tree_Broadleaf_B`) |
+| [Fabric030](https://ambientcg.com/a/Fabric030) | ambientCG | `2K-JPG` | 38,032,768 | `7fc77fde6203911713a2fa41fa54f41f400c2670f7f7a3f4d57567dfdbf733e8` | CC0 1.0 | athletic jersey, shorts, and sock knit micro-surface (`T_HurlerCloth`) |
+| [Leather026](https://ambientcg.com/a/Leather026) | ambientCG | `2K-JPG` | 24,017,175 | `681d26d63912c849151266a087290a41c2fc5e95789c2cd6669f36c45d70efa6` | CC0 1.0 | boots and hurley grip leather micro-surface (`T_HurlerLeather`) |
 <!-- END LEDGER -->
 
 Rebuild the Unreal skylight cubemap with `Tools\ImportAshfieldSky.py` via `Tools\Invoke-UnrealPython.ps1`. It verifies the pinned HDR from `Saved\Stadium\downloads\hdri` before importing. The visible game sky is still Unreal atmosphere and volumetric clouds.

@@ -417,6 +417,10 @@ void AHurlingPitch::SpawnSurroundings()
 		Batch->SetStaticMesh(Mesh);
 		Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Batch->SetCanEverAffectNavigation(false);
+		// Distant perimeter trees sit 110-160 m outside the bowl; skip VSM shadow and Lumen SDF injection.
+		Batch->SetCastShadow(false);
+		Batch->bAffectDistanceFieldLighting = false;
+		Batch->bAffectDynamicIndirectLighting = false;
 		Batch->SetCullDistances(52000, 72000);
 		for (const TSharedPtr<FJsonValue>& Entry : *List)
 		{
@@ -482,6 +486,8 @@ bool AHurlingPitch::FillAuthoredCrowd(const FStadiumKit& Stadium)
 		Batch->SetStaticMesh(Shape);
 		Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Batch->SetCanEverAffectNavigation(false);
+		Batch->bAffectDistanceFieldLighting = false;
+		Batch->bAffectDynamicIndirectLighting = false;
 		Batch->SetWorldPositionOffsetDisableDistance(15500);
 		Batch->SetCullDistances(22000, 30000);
 		auto* Material = UMaterialInstanceDynamic::Create(Shape->GetMaterial(0), Batch);

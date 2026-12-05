@@ -40,7 +40,7 @@ Press **Play** in Unreal Editor to open **Match Setup**. Use **D-pad up/down** t
 
 ## Practice drills
 
-The editor map is empty by design: C++ assembles the field, stands, posts, players and sliotar as play starts. The meshes, turf, and sounds under `Content\Ashfield` are tracked with the project. Blender is not required to play.
+The default map is the editable Unreal level `/Game/Ashfield/Maps/AshfieldPark`, which hosts the daylight sun, overcast skylight, volumetric clouds, fog, and post-process volume while C++ spawns the two-tier stadium, perimeter trees, pitch, posts, crowd, hurlers, and sliotar at play start. The meshes, turf, audio, and UI assets under `Content\Ashfield` are tracked with the project. Blender is not required to play.
 
 Ashfield defaults to DirectX 12 and Shader Model 6 on Windows, with software Lumen, Virtual Shadow Maps, TSR, and Nanite on the crowd and opaque stadium meshes. The first launch after changing rendering settings can take longer while Unreal builds shaders.
 
