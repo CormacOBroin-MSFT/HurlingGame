@@ -1,17 +1,13 @@
 """Strike clips: Strike_{Point,Goal,Pass,Clear}_{Stand,Run}.
 
-Timeline (seconds, per kind): frame 0 is the carry pose (sliotar in the left palm at ``ball_carry_l``); the wind-up is a
-monotonic coil to ``windup_peak`` with the ball still in the left hand; at ``windup_peak`` (= ``toss_start``) the left
-hand tosses the ball a short arc toward the contact point and the right-hand swing runs through; at ``contact`` the
-hurley's sweet spot (``hurley_bas_r``) is at ``contact_point_cm`` at peak speed; ``follow_peak`` is the end of the
-follow-through and ``end`` a pose that blends into Idle_Free / Run_Free.
+The free hand releases the sliotar during the coil and then closes on the handle toward the bas. The two hands
+load beside the dominant shoulder, sweep through an outside contact point and carry across to the other side.
 
 Footwork is keyed on the ground, then made in-place by subtracting the authored forward travel. Unreal replays that
 travel through CharacterMovement so the support boot can stay fixed on the turf as the hips move over it.
 
-The swing is a piecewise-geodesic path through hurley frames W (wind-up) -> M (top) -> C (contact) -> P -> F
-(follow-through), driven by an angle profile that accelerates into the contact and decelerates through the follow-through.
-The hurley roll about its handle is chosen per frame for the most comfortable wrists.
+Strike frames key the handle position and shaft azimuth/elevation independently. The baked in-place asset and
+the Unreal motion table share the same contact and footwork events.
 """
 
 import math
@@ -21,90 +17,15 @@ import numpy as np
 import HurlerMotionLib as lib
 import HurlerMotionClip as mc
 import HurlerMotionGait as gait
-from HurlerMotionLib import FPS, GRAVITY, HURLEY_SWEET, orthonormal, rot_scale, unit
+from HurlerMotionLib import FPS, GRAVITY, HURLEY_SWEET, unit
 
 HOLD_FINGERS = gait.CARRY_FINGERS
 
 
-def O_of(h, f):
-    h, f = orthonormal(h, f)
-    return np.column_stack([np.cross(f, h), f, h])
-
-
-def hv(theta_deg, lean=0.0):
-    """Handle direction in the vertical plane: 0 = up, +90 = forward horizontal, +125 = 35 degrees below horizontal."""
-    t = math.radians(theta_deg)
-    h = np.array([lean, -math.sin(t), math.cos(t)])
-    return unit(h)
-
-
-def face_of(h):
-    """Bas face normal for a swing about the lateral axis: it faces back at the top and forward at contact."""
-    return unit([0.0, h[2], -h[1]])
-
-
-def catmull(points, lam):
-    n = len(points)
-    k = int(min(max(math.floor(lam), 0), n - 2))
-    s = lam - k
-    p0 = points[max(k - 1, 0)]
-    p1, p2 = points[k], points[k + 1]
-    p3 = points[min(k + 2, n - 1)]
-    m1 = 0.5 * (p2 - p0) if k > 0 else (p2 - p1)
-    m2 = 0.5 * (p3 - p1) if k + 2 < n else (p2 - p1)
-    s2, s3 = s * s, s * s * s
-    return (2 * s3 - 3 * s2 + 1) * p1 + (s3 - 2 * s2 + s) * m1 + (-2 * s3 + 3 * s2) * p2 + (s3 - s2) * m2
-
-
-def min_rotation(a, b):
-    """Smallest rotation taking unit vector a to unit vector b."""
-    a, b = unit(a), unit(b)
-    axis = np.cross(a, b)
-    s = float(np.linalg.norm(axis))
-    c = float(a @ b)
-    if s < 1e-9:
-        return np.eye(3) if c > 0 else lib.axis_angle(orthonormal(a, [1, 0, 0])[1], math.pi)
-    return lib.axis_angle(axis / s, math.atan2(s, c))
-
-
-def swing_path(frames, f_wp, f_c, f_f, p_exp, c_index=2, p_pos=1.5):
-    """frames: [(grip pos, handle dir, face dir or None)] in world space, starting with the wind-up frame; the frame at
-    ``c_index`` is the contact. A missing face direction is carried along with the smallest rotation of the handle.
-    The hurley orientation follows an angle profile (exponent ``p_exp`` into the contact, matched decay after) and the
-    grip travels the position keys on its own profile (exponent ``p_pos``), so the hands move at hand speeds while the
-    bas whips. Returns (at(t) -> (pos, h, f), angular speed at contact in rad/s)."""
-    Os, prev = [], None
-    for _, h, f in frames:
-        if f is None:
-            f = min_rotation(prev[:, 2], h) @ prev[:, 1]
-        O = O_of(h, f)
-        Os.append(O)
-        prev = O
-    pos = [np.asarray(p, float) for p, _, _ in frames]
-    angs = [lib.rot_axis_angle(Os[k].T @ Os[k + 1])[1] for k in range(len(Os) - 1)]
-    cum = np.concatenate([[0.0], np.cumsum(angs)])
-    phi_c, phi_f = cum[c_index], cum[-1]
-    t_wp, t_c, t_f = f_wp / FPS, f_c / FPS, f_f / FPS
-    omega = phi_c * p_exp / (t_c - t_wp)
-    q = omega * (t_f - t_c) / (phi_f - phi_c)
-    lam_c, lam_f = float(c_index), float(len(pos) - 1)
-    q_pos = p_pos * lam_c * (t_f - t_c) / ((t_c - t_wp) * (lam_f - lam_c))
-
-    def at(t):
-        if t <= t_c:
-            phi = phi_c * (max(t - t_wp, 0.0) / (t_c - t_wp)) ** p_exp
-            lam = lam_c * (max(t - t_wp, 0.0) / (t_c - t_wp)) ** p_pos
-        else:
-            u = min((t - t_c) / (t_f - t_c), 1.0)
-            phi = phi_c + (phi_f - phi_c) * (1 - (1 - u) ** q)
-            lam = lam_c + (lam_f - lam_c) * (1 - (1 - u) ** q_pos)
-        k = int(min(np.searchsorted(cum, phi, side="right") - 1, len(Os) - 2))
-        k = max(k, 0)
-        frac = (phi - cum[k]) / (cum[k + 1] - cum[k])
-        R = Os[k] @ rot_scale(Os[k].T @ Os[k + 1], frac)
-        return catmull(pos, lam), R[:, 2], R[:, 1]
-
-    return at, omega
+def shaft_axes(azimuth, elevation):
+    """Butt-to-bas direction and the face pointing along the lateral sweep (+azimuth)."""
+    az, el = np.radians([azimuth, elevation])
+    return np.array([np.sin(az) * np.cos(el), -np.cos(az) * np.cos(el), np.sin(el)]), np.array([np.cos(az), np.sin(az), 0.])
 
 
 # ------------------------------------------------------------------------------------------------ definitions
@@ -112,13 +33,15 @@ PHASES = ("carry", "w1", "w2", "wp", "mid", "c", "p", "f", "r", "end")
 
 # Point body keys per phase: pelvis rotation (pitch, roll, yaw), spine (pitch, roll, yaw), head (world).
 POINT_BODY = dict(
-    pelvis_r=[(2, -0.7, 1), (3, -2, -8), (4, -3, -16), (5, -4, -24), (5, -3, -8), (3, 0, 6), (3, 2, 22), (3, 3, 30), (2.5, 1, 14), (2, -0.7, 1)],
-    spine=[(2.5, 0.4, -1), (6, 1, -12), (9, 3, -22), (8, 5, -34), (9, 4, -12), (5, 0, 2), (6, -3, 22), (7, -5, 28), (5, -2, 10), (2.5, 0.4, -1)],
-    head=[(1, 0.5, 1), (6, 0, -10), (9, 0, -18), (10, 0, -22), (10, 0, -10), (8, 0, 0), (-2, 0, 10), (-6, 0, 20), (-2, 0, 8), (1, 0.5, 1)],
+    pelvis_r=[(2, -.7, 1), (3, -2, -8), (4, -3, -17), (5, -4, -19), (5, -3, -1), (3, 0, 14), (3, 2, 25), (3, 3, 30), (2.5, 1, 14), (2, -.7, 1)],
+    spine=[(2.5, .4, -1), (6, 1, -12), (9, 3, -24), (8, 5, -34), (9, 4, -32), (5, 0, -9), (6, -3, 17), (7, -5, 29), (5, -2, 10), (2.5, .4, -1)],
+    head=[(1, .5, 1), (6, 0, -10), (10, 1, -17), (14, 2, -19), (19, 2, -26), (24, 2, -38), (8, 0, -16), (0, 0, 3), (-2, 0, 8), (1, .5, 1)],
 )
 
-POLES = [(-0.45, 0.60, -0.65), (-0.6, 0.4, -0.6), (-0.7, 0.3, -0.5), (-0.9, 0.35, -0.1), (-0.8, 0.3, -0.3),
-         (-0.45, 0.35, -0.8), (-0.4, 0.4, -0.8), (-0.2, 0.5, -0.8), (-0.35, 0.55, -0.7), (-0.45, 0.60, -0.65)]
+RIGHT_POLES = ((-.45, .6, -.65), (-.8, .45, -.6), (-1, .2, -.5), (-1, .2, -.6), (-.85, .16, -.7),
+               (-.6, -.25, -.8), (-.3, .15, -.9), (-.25, .6, -.8), (-.35, .55, -.7), (-.45, .6, -.65))
+LEFT_POLES = ((.45, .6, -.65), (.65, .35, -.75), (.75, .3, -.9), (.6, .2, -.9), (.652, -.462, -.714),
+              (.586, -.616, -.646), (.5, .008, -.8), (.65, .35, -.8), (.5, .5, -.8), (.45, .6, -.65))
 
 
 def scaled_body(yaw=1.0, pitch=1.0, pitch_c=0.0, head=1.0):
@@ -136,32 +59,28 @@ def scaled_body(yaw=1.0, pitch=1.0, pitch_c=0.0, head=1.0):
     return out
 
 
-# W/M/C/P/F: handle angle theta (0 up, +90 forward, >90 down-forward). Grips of W, M, P and F are in chest space
-# (rest-aligned coordinates carried by the chest, so the arm geometry holds whatever the trunk does); the contact is
-# world space. Handles of P and F are chest-space vectors. Timing is in source frames.
+# All targets are in the player's in-place space. For W/M/P/F the position is the grip; for contact it is the bas.
+# Shaft direction is (azimuth from forward toward the left, elevation off the ground), in degrees.
 KINDS = {
-    "Point": dict(timing=(11, 20, 30, 48), contact=(-20, -72, 91), th=(-42, 22, 150),
-                  wind=(((-38, -18, 118), (0.0, -0.70, 0.70)), ((-45, -2, 142), (-0.10, 0.30, 0.95))),
-                  W=(-31, 12, 174), M=(-25, -20, 168), P=((-8, -42, 134), (0.30, -0.60, -0.74)),
-                  F=((8, -35, 132), (0.73, -0.65, -0.20)), hold=(-5, -45, 117), body=scaled_body(),
+    "Point": dict(timing=(11, 20, 31, 48), contact=((-51, -52, 105), (-73, -15)),
+                  W=((-49, -5, 134), (-137, 65)), M=((-32, -19, 129), (-119, 40)),
+                  P=((31, -39, 130), (18, 14)), F=((37, -33, 130), (74, 56)),
+                  hold=(-24, -45, 112), body=scaled_body(),
                   footwork=dict(check=39, step=60, width=15, dip=12, brace=.47, drive=.69, exit_step=17)),
-    "Goal": dict(timing=(9, 17, 26, 43), contact=(-19, -73, 73), th=(-38, 38, 171),
-                 wind=(((-36, -16, 112), (0.0, -0.7, 0.7)), ((-46, 0, 134), (-0.12, 0.45, 0.9))),
-                 W=(-36, 14, 160), M=(-28, -28, 151), P=((-8, -46, 111), (0.25, -0.72, -0.63)),
-                 F=((10, -38, 106), (0.76, -0.63, -0.18)), hold=(-9, -44, 101),
+    "Goal": dict(timing=(9, 17, 28, 43), contact=((-49, -53, 79), (-72, -28)),
+                 W=((-47, -9, 125), (-135, 57)), M=((-31, -22, 111), (-118, 32)),
+                 P=((30, -40, 118), (13, 7)), F=((32, -35, 122), (58, 60)), hold=(-22, -43, 95),
                  body=scaled_body(yaw=0.8, pitch=1.5, pitch_c=14.0),
                  footwork=dict(check=31, step=52, width=19, dip=19, brace=.58, drive=.69, exit_step=11)),
-    "Pass": dict(timing=(7, 15, 23, 39), contact=(-18, -67, 86), th=(5, 60, 162),
-                 wind=(((-36, -12, 118), (0.0, -0.65, 0.76)), ((-42, 0, 136), (-0.02, -0.35, 0.94))),
-                 W=(-40, 3, 151), M=(-33, -17, 143), P=((-12, -43, 119), (0.20, -0.78, -0.58)),
-                 F=((2, -39, 111), (0.54, -0.80, -0.26)), hold=(-7, -41, 108),
-                 body=scaled_body(yaw=0.45, pitch=0.8),
+    "Pass": dict(timing=(9, 17, 27, 42), contact=((-48, -50, 100), (-73, -23)),
+                 W=((-42, -15, 124), (-112, 58)), M=((-29, -21, 117), (-111, 30)),
+                 P=((32, -36, 127), (12, 14)), F=((32, -32, 123), (51, 46)), hold=(-17, -41, 108),
+                 body=scaled_body(yaw=0.55, pitch=0.8), toss_lead=4,
                  footwork=dict(check=25, step=50, width=13, dip=8, brace=.41, drive=.67, exit_step=23)),
-    "Clear": dict(timing=(13, 22, 33, 51), contact=(-22, -74, 92), th=(-56, 25, 146),
-                  wind=(((-40, -18, 120), (0.0, -0.70, 0.70)), ((-48, 2, 146), (-0.12, 0.45, 0.9))),
-                  W=(-34, 14, 172), M=(-26, -22, 166), P=((-8, -44, 130), (0.30, -0.60, -0.74)),
-                  F=((13, -34, 129), (0.81, -0.52, -0.26)), hold=(-9, -46, 119),
-                  body=scaled_body(yaw=1.3, pitch=1.2, pitch_c=4.0),
+    "Clear": dict(timing=(13, 22, 34, 51), contact=((-52, -55, 101), (-74, -18)),
+                  W=((-50, -1, 136), (-147, 63)), M=((-33, -16, 130), (-125, 42)),
+                  P=((33, -39, 130), (24, 16)), F=((38, -33, 134), (80, 57)), hold=(-26, -47, 112),
+                  body=scaled_body(yaw=1.3, pitch=1.2, pitch_c=4.0), toss_lead=7, guide_swivel_lead=1.8,
                   footwork=dict(check=45, step=65, width=17, dip=15, brace=.49, drive=.71, exit_step=18)),
 }
 
@@ -172,44 +91,36 @@ def phase_times(kind):
                                     tc, tc + .5 * (tf - tc), tf, tf + .6 * (end - tf), end)]
 
 
-def _frames_of(kind, wind_frame, xf, times):
-    """World-space swing frames [W, M, C, P, F]: W as supplied, M/P/F carried by the chest at their phase times, C at
-    the world contact point."""
-    th_w, th_m, th_c = kind["th"]
-    cpos = np.asarray(kind["contact"], float)
-    hc = hv(th_c, -0.04)
-    C = (cpos - HURLEY_SWEET * hc, hc, face_of(hc))
-
-    def at_phase(i, pos, vec):
-        A, t0 = xf[int(round(times[i] * FPS))]
-        return A @ np.asarray(pos, float) + t0, A @ unit(vec)
-
-    hm = hv(th_m, -0.05)
-    pm, _ = at_phase(4, kind["M"], (0, 0, 1))
-    pp, hp = at_phase(6, *kind["P"])
-    pf, hf = at_phase(7, *kind["F"])
-    return [wind_frame, (pm, hm, face_of(hm)), C, (pp, hp, None), (pf, hf, None)]
-
-
-def solve_p(frames, f_wp, f_c, f_f, target_cm_s, c_index=2):
-    """Angle-profile exponent that puts the sweet spot at ``target_cm_s`` at the contact instant."""
-    eps = 0.15 / FPS
-    t_c = f_c / FPS
-    lo, hi = 1.0, 4.0
-    for _ in range(18):
-        mid = 0.5 * (lo + hi)
-        at, _ = swing_path(frames, f_wp, f_c, f_f, mid, c_index)
-        a, b = at(t_c - eps), at(t_c + eps)
-        v = np.linalg.norm((a[0] + HURLEY_SWEET * a[1]) - (b[0] + HURLEY_SWEET * b[1])) / (2 * eps)
-        lo, hi = (mid, hi) if v < target_cm_s else (lo, mid)
-    return 0.5 * (lo + hi)
+def swing_targets(kind, times, carry, chest):
+    """Keep the bat off the face at load, then let the shaft whip around the hands rather than pitch end over end."""
+    p, h, f = carry
+    c, angles = kind["contact"]
+    contact_grip = np.asarray(c) - HURLEY_SWEET * shaft_axes(*angles)[0]
+    track, arc = lib.Track(), lib.Track()
+    for i, key in ((3, "W"), (4, "M"), (5, "contact"), (6, "P"), (7, "F")):
+        pos, orientation = kind[key]
+        track.key(times[i], contact_grip if i == 5 else pos)
+        arc.key(times[i], orientation)
+    az, el = angles
+    arc.key(times[5] - 2 / FPS, (az - 32, el + 12))
+    arc.key(times[5] + 2 / FPS, (az + 38, el + 1))
+    samples = np.arange(len(chest)) / FPS
+    positions = track.sample(samples)
+    handles, faces = (np.array(a) for a in zip(*(shaft_axes(*row) for row in arc.sample(samples))))
+    for i, (t, (A, t0)) in enumerate(zip(samples, chest)):
+        if t < times[3] or t > times[7]:
+            u = min(1.0, t / times[3], (times[-1] - t) / (times[-1] - times[7]))
+            blend = u * u * (3 - 2 * u)
+            positions[i] = (1 - blend) * (A @ p + t0) + blend * positions[i]
+            handles[i] = unit((1 - blend) * (A @ h) + blend * handles[i])
+            faces[i] = lib.orthonormal(handles[i], (1 - blend) * (A @ f) + blend * faces[i])[1]
+    return positions, handles, faces
 
 
-def reachable_hold(model, solver, clip, hold, n_vec, a_vec, f_wp, carry, margin=6.0):
-    """Pull the ball's hold position at windup_peak toward the left shoulder until the left hand reaches it with some
-    give in the elbow (the hold is authored in world space, the reach depends on how far the trunk has coiled)."""
+def reachable_hold(model, solver, clip, hold, n_vec, a_vec, f_toss, carry, margin=6.0):
+    """Keep the release point within the ball hand's reach as the trunk coils."""
     arr = clip.param_arrays(solver)
-    pose = dict(clip.pose_at(arr, f_wp))
+    pose = dict(clip.pose_at(arr, f_toss))
     A, t0 = solver.chest_xform(pose)
     cp, ch, cf = carry
     pose.update(rh_pos=A @ cp + t0, rh_h=A @ ch, rh_f=A @ cf, lh_n=n_vec, lh_a=a_vec)
@@ -286,59 +197,68 @@ def strike_footwork(clip, model, kind, times, run):
     return travel
 
 
-def fit_two_handed_grip(clip, model, solver):
-    arrays = clip.param_arrays(solver)
-    chest = clip.chest_xforms(solver, arrays)
-    right, handle, face = clip.frames["rh"].resolve(clip.n, chest)
-    left, normal, direction = clip.frames["lh"].resolve(clip.n, chest)
-    rolls = np.zeros(clip.n + 1)
-    for frame in range(clip.n + 1):
-        pose = clip.pose_at(arrays, frame)
-        pose.update(rh_pos=right[frame], rh_h=handle[frame], rh_f=face[frame],
-                    lh_pos=left[frame], lh_n=normal[frame], lh_a=direction[frame])
+def fit_rolls(poses, solver, side, contact):
+    """Choose one continuous roll track, not an independent wrist solution that can flip between frames."""
+    rolls = np.arange(-180, 180, 12, dtype=float)
+    step = (rolls[:, None] - rolls[None, :] + 180) % 360 - 180
+    transition = np.where(np.abs(step) <= 36, 1.8 * step**2, np.inf)
+    history = []
+    cost = np.zeros(len(rolls))
+    for frame, pose in enumerate(poses):
+        test = pose.copy()
+        scores = []
+        for roll in rolls:
+            if side == "r":
+                test["rh_f"] = mc.roll_face(pose["rh_h"], pose["rh_f"], roll)
+            else:
+                test["lh_grip_roll"] = roll
+            result = solver.solve(test, arms_only=True)
+            bend = mc.wrist_bend(solver.r, result, side)
+            reach = result.err[f"{side}h"]
+            elbow = mc.joint_flex(solver.r, result, f"upperarm_{side}", f"lowerarm_{side}")
+            scores.append(bend**2 + 100 * reach**2 + 5 * max(elbow - 130, 0)**2 + .045 * roll**2)
+        if side == "r" and frame == contact:
+            scores = np.where(np.abs(rolls) <= 36, scores, np.inf)
+        choice = np.argmin(cost[:, None] + transition, axis=0)
+        cost = np.asarray(scores) + cost[choice] + transition[choice, np.arange(len(rolls))]
+        history.append(choice)
+    at = int(cost.argmin())
+    track = np.zeros(len(poses))
+    for frame in reversed(range(len(poses))):
+        track[frame] = rolls[at]
+        at = history[frame][at]
+    return track
+
+
+def fit_two_handed_grip(clip, solver, arrays, right, handle, face, left, normal, direction, contact):
+    poses = [dict(clip.pose_at(arrays, i), rh_pos=right[i], rh_h=handle[i], rh_f=face[i],
+                  lh_pos=left[i], lh_n=normal[i], lh_a=direction[i]) for i in range(clip.n + 1)]
+    for pose, roll in zip(poses, fit_rolls(poses, solver, "r", contact)):
+        pose["rh_f"] = mc.roll_face(pose["rh_h"], pose["rh_f"], roll)
+    left_roll = fit_rolls(poses, solver, "l", contact)
+    for pose, roll in zip(poses, left_roll):
+        pose["lh_grip_roll"] = roll
+
+    ix = solver.r.idx
+    for frame, pose in enumerate(poses):
+        if frame == contact:
+            continue
         lock = float(pose["lh_handle"])
-        if lock > .12:
-            def cost(roll):
-                result = solver.solve({**pose, "lh_grip_roll": roll})
-                bend = mc.wrist_bend(model, result, "l")
-                return bend**2 + 70 * result.err.get("lh", 0)**2 + .26 * (roll - rolls[frame - 1])**2 + .025 * roll**2
-
-            rolls[frame] = min(range(-160, 161, 10), key=cost)
-    rolls[1:-1] = .2 * rolls[:-2] + .6 * rolls[1:-1] + .2 * rolls[2:]
-    clip.base(lh_grip_roll=rolls)
-
-    for frame in range(clip.n + 1):
-        pose = clip.pose_at(arrays, frame)
-        pose.update(rh_h=handle[frame], rh_f=face[frame], lh_n=normal[frame], lh_a=direction[frame], lh_grip_roll=rolls[frame])
-        for attempt in range(40):
-            pose.update(rh_pos=right[frame], lh_pos=left[frame])
-            result = solver.solve(pose)
-            right_error = result.err.get("rh", 0)
-            left_error = result.err.get("lh", 0)
-            elbow_limit = 146.0 if attempt < 12 else 148.0
-            right_fold = mc.joint_flex(model, result, "upperarm_r", "lowerarm_r") - elbow_limit
-            left_fold = mc.joint_flex(model, result, "upperarm_l", "lowerarm_l") - elbow_limit
-            if max(right_error, left_error) < .12 and max(right_fold, left_fold) <= 0.0:
+        for _ in range(16):
+            result = solver.solve(pose, arms_only=True)
+            if max(result.err["rh"], result.err["lh"]) <= .1:
                 break
-            if right_error >= .12:
-                right[frame] += .9 * (result.H[model.idx["hurley_grip_r"]] - right[frame])
-            elif right_fold > 0.0:
-                arm = result.H[model.idx["hand_r"]] - result.H[model.idx["upperarm_r"]]
-                right[frame] += min(.6 * right_fold, 4.0) * unit(arm)
-            if left_error >= .12 or left_fold > 0.0:
-                if left_error >= .12:
-                    delta = result.H[model.idx["ball_carry_l"]] - result.targets["left_ball"]
-                else:
-                    arm = result.H[model.idx["hand_l"]] - result.H[model.idx["upperarm_l"]]
-                    delta = min(.6 * left_fold, 4.0) * unit(arm)
-                lock = float(pose["lh_handle"])
-                if lock >= .75:
-                    right[frame] += .9 * delta
-                else:
-                    left[frame] += .9 * delta / (1.0 - lock)
-    for name in ("rh", "lh"):
-        clip.frames[name].keys.clear()
-    clip.hand_frames("rh", right, handle, face, space="world")
+            if result.err["rh"] > .1:
+                right[frame] += result.H[ix["hurley_grip_r"]] - right[frame]
+            if result.err["lh"] > .1:
+                delta = result.H[ix["ball_carry_l"]] - result.targets["left_ball"]
+                if lock >= .7:
+                    right[frame] += delta / lock
+                elif pose["lh_ik"] >= .2:
+                    left[frame] += delta / ((1 - lock) * pose["lh_ik"])
+    clip.base(lh_grip_roll=left_roll)
+    clip.frames["lh"].keys.clear()
+    clip.hand_frames("rh", right, handle, [pose["rh_f"] for pose in poses], space="world")
     clip.hand_frames("lh", left, normal, direction, space="world")
 
 
@@ -351,133 +271,111 @@ def strike_clip(model, solver, name, kind_name, variant):
                    notes=f"{kind_name} strike from the hand ({variant.lower()}): gather, plant, two-hand strike and step out.")
     times = phase_times(kind)
     travel = strike_footwork(clip, model, kind, times, run)
-    poles = [np.array(p) for p in POLES]
+    f_toss = f_wp - kind.get("toss_lead", 5)
+    toss = f_toss / FPS
     for i, t in enumerate(times):
-        clip.key(t, ease="flat" if PHASES[i] in ("carry", "wp", "f", "end") else "auto", rpole_c=poles[i])
-    t_rel = (f_f + 6) / FPS
-    lock_at = (f_wp + max(2, round(.45 * (f_c - f_wp)))) / FPS
-    release_at = (f_f + 3) / FPS
-    for t, pole in ((0.0, (0.45, 0.6, -0.65)), (wp, (0.5, 0.5, -0.6)), (tc, (0.6, 0.4, -0.5)), (tf, (0.6, 0.5, -0.5)),
-                    (end, (0.45, 0.6, -0.65))):
-        clip.key(t, ease="flat" if t in (0.0, wp, end) else "auto", lpole_c=pole)
-    # ---- left hand: ball in the palm until windup_peak, then it follows the toss, opens and relaxes
+        clip.key(t, rpole_c=RIGHT_POLES[i], lpole_c=LEFT_POLES[i])
+    for i, reach in ((0, 0), (5, 6), (6, 12), (7, 5), (9, 0)):
+        clip.key(times[i], clav_l=(0., reach))
+    lock_at = (f_wp + 1) / FPS
+    release_at = tf
+    # The guide hand releases before the load, reaches back to the handle and stays there through the sweep.
     bp, bn, ba = gait.CARRY_BALL
-    carry_p, carry_h, carry_f = model.hurley_carry(flex=6, abd=-33, elb=-8, tilt=18)
-    t_open = (f_wp + 1) / FPS
-    clip.key(0.0, ease="flat", lh_ik=1.0, fing_l_style=1.0, fing_l=HOLD_FINGERS)
-    clip.key(wp, ease="flat", lh_handle=0.0, lh_ik=1.0, fing_l_style=1.0, fing_l=HOLD_FINGERS)
-    clip.key(t_open, lh_ik=1.0, fing_l_style=2.0, fing_l=(1, 1, 1, 1, 1))
-    for t in (lock_at, tc, release_at):
+    carry = model.hurley_carry(flex=6, abd=-33, elb=-8, tilt=18)
+    clip.key(0.0, ease="flat", lh_ik=1.0, fing_l_style=1.0, fing_l=HOLD_FINGERS, lh_handle=0.0)
+    clip.key(toss, ease="flat", lh_handle=0.0, lh_ik=1.0, fing_l_style=1.0, fing_l=HOLD_FINGERS)
+    clip.key((f_toss + 1) / FPS, fing_l_style=2.0, fing_l=(1,) * 5)
+    for t in (lock_at, release_at):
         clip.key(t, ease="flat", lh_handle=1.0, lh_ik=1.0, fing_l_style=0.0, fing_l=(1.,) * 5)
-    clip.key(end, ease="flat", lh_handle=0.0)
-    clip.key(t_rel, lh_ik=1.0, fing_l_style=2.0, fing_l=(1, 1, 1, 1, 1))
-    clip.key(end, ease="flat", lh_ik=0.0, fing_l_style=0.0, fing_l=(0.15,) * 5)
-    hold_n, hold_a = unit([0.05, 0.08, 1.0]), unit([-0.25, -1.0, 0.05])
-    hold = reachable_hold(model, solver, clip, kind["hold"], hold_n, hold_a, f_wp, (carry_p, carry_h, carry_f))
-    clip.meta["hold_cm"] = [round(float(v), 1) for v in hold]
+    clip.key(end, ease="flat", lh_ik=0.0, lh_handle=0.0, fing_l_style=0.0, fing_l=(0.15,) * 5)
+    hold_n, hold_a = unit([-.1, .05, 1.]), unit([-.85, -.48, .1])
+    hold = reachable_hold(model, solver, clip, kind["hold"], hold_n, hold_a, f_toss, carry)
     clip.hand("lh", 0.0, bp, bn, ba, "chest", "flat")
-    clip.hand("lh", wp, hold, hold_n, hold_a, "world", "flat")
-    clip.hand("lh", tc, (26.0, -18.0, 118.0), unit([0.20, 0.25, -1.0]), unit([0.30, -0.90, -0.20]), "chest")
-    clip.hand("lh", t_rel, bp, bn, ba, "chest")
+    clip.hand("lh", toss, hold, hold_n, hold_a, "world", "flat")
+    clip.hand("lh", lock_at, hold, hold_n, hold_a, "world", "flat")
     clip.hand("lh", end, bp, bn, ba, "chest", "flat")
+    # Keep the elbow on its authored side during the palm turn, then allow the grip to lead its swivel.
+    release_to_lock = np.clip((np.arange(n + 1) - f_wp + kind.get("guide_swivel_lead", 0)) / 3, 0, 1)
+    clip.base(r_wrist_swivel=np.full(n + 1, math.radians(47)),
+              l_wrist_swivel=math.radians(47) * release_to_lock**2 * (3 - 2 * release_to_lock))
     arr = clip.param_arrays(solver)
     xf = clip.chest_xforms(solver, arr)
-    lp, l1, l2 = clip.frames["lh"].resolve(n, xf)
-    arr["lh_pos"], arr["lh_n"], arr["lh_a"] = lp, l1, l2
-    # ---- right hand keys
-    A_w, t0_w = xf[f_wp]
-    w_h = hv(kind["th"][0], -0.05)                 # the handle at windup_peak is authored in world space like M and C
-    wind = [(0.0, carry_p, carry_h, carry_f)]
-    wind.append((times[1], np.asarray(kind["wind"][0][0], float), unit(kind["wind"][0][1]), face_of(unit(kind["wind"][0][1]))))
-    wind.append((times[2], np.asarray(kind["wind"][1][0], float), unit(kind["wind"][1][1]), face_of(unit(kind["wind"][1][1]))))
-    wind.append((wp, np.asarray(kind["W"], float), A_w.T @ w_h, A_w.T @ face_of(w_h)))
-    for t, p, h, fa in wind:
-        fr = int(round(t * FPS))
-        A, t0 = xf[fr]
-        if fr > 0:
-            pose = dict(clip.pose_at(arr, fr))
-            pose.update(lh_pos=lp[fr], lh_n=l1[fr], lh_a=l2[fr])
-            if fr == f_wp:                         # the peak pose may tilt and roll the hurley for a comfortable wrist
-                tx, ty, dr, bend = mc.best_orient(solver, pose, A @ p + t0, A @ unit(h), A @ unit(fa), tilt_span=36, roll_span=120)
-                h_w, f_w = mc.orient_variant(A @ unit(h), A @ unit(fa), tx, ty, dr)
-                h, fa = A.T @ h_w, A.T @ f_w
-            else:
-                dr, bend = mc.best_roll(solver, pose, A @ p + t0, A @ unit(h), A @ unit(fa), span=120)
-                fa = A.T @ mc.roll_face(A @ unit(h), A @ unit(fa), dr)
-        clip.hand("rh", t, p, h, fa, "chest", "flat" if fr in (0, f_wp) else "auto")
-        last_h_chest, last_face_chest = h, fa
-    A, t0 = xf[f_wp]
-    W_world = (A @ np.asarray(kind["W"], float) + t0, A @ unit(last_h_chest), A @ unit(last_face_chest))
-    frames = _frames_of(kind, W_world, xf, times)
-    p_exp = solve_p(frames, f_wp, f_c, f_f, kind.get("speed", 2750.0))
-    at, omega = swing_path(frames, f_wp, f_c, f_f, p_exp, c_index=2)
-    path = {f: at(f / FPS) for f in range(f_wp, f_f + 1)}
-    clip.meta["swing_exponent"] = round(float(p_exp), 2)
-    swing = []
-    for f in range(f_wp + 1, f_f + 1):
-        p, h, fa = path[f]
-        if f == f_c:
-            dr = 0
-        else:
-            pose = dict(clip.pose_at(arr, f))
-            pose.update(lh_pos=lp[f], lh_n=l1[f], lh_a=l2[f])
-            dr, bend = mc.best_roll(solver, pose, p, h, fa, span=70)
-        swing.append([f, p, h, fa, dr])
-    drs = np.array([s[4] for s in swing], float)
-    for _ in range(2):                            # smooth the roll sequence, keeping the contact frame as authored
-        sm = drs.copy()
-        sm[1:-1] = 0.25 * drs[:-2] + 0.5 * drs[1:-1] + 0.25 * drs[2:]
-        sm[f_c - f_wp - 1] = 0.0
-        drs = sm
-    for (f, p, h, fa, _), dr in zip(swing, drs):
-        clip.hand("rh", f / FPS, p, h, mc.roll_face(h, fa, dr), "world", "flat" if f == f_f else "auto")
-    # return: follow-through frame -> relaxed carry (a direct blend; the orientation relief keeps the wrist comfortable)
-    clip.hand("rh", end, carry_p, carry_h, carry_f, "chest", "flat")
-    mc.relax_hand(solver, clip, arr, xf, "r", 1, f_wp - 1)
-    mc.relax_hand(solver, clip, arr, xf, "r", f_c + 2, n - 1)
-    mc.limit_elbow(solver, clip, arr, xf, emax=kind.get("elbow_max", 130.0), protect=(f_c,), taper=3, f0=0, f1=n)
+    fit_two_handed_grip(clip, solver, arr, *swing_targets(kind, times, carry, xf),
+                        *clip.frames["lh"].resolve(n, xf), f_c)
     clip.event("lock_grip", lock_at).event("unlock_grip", release_at)
-    fit_two_handed_grip(clip, model, solver)
-    # ---- events
-    clip.event("windup_start", 0.0).event("windup_peak", wp).event("toss_start", wp)
+    clip.event("windup_start", 0.0).event("windup_peak", wp).event("toss_start", toss)
     clip.event("contact", tc).event("follow_peak", tf).event("end", end)
-    clip.meta["omega_rad_s"] = round(float(omega), 1)
-    clip.post.append(lambda res: finish_strike(res, model, f_wp, f_c, travel))
+    clip.post.append(lambda res: finish_strike(res, model, f_toss, f_c, travel, kind["contact"][0]))
     return clip
 
 
-def finish_strike(res, model, f_wp, f_c, travel):
+def finish_strike(res, model, f_toss, f_c, travel, expected_contact):
     """Contact point, ball path and strike metrics from the solved pose."""
     ix = model.idx
     clip = res.clip
     bas = np.array([s.H[ix["hurley_bas_r"]] for s in res.sols])
     palm = np.array([s.H[ix["ball_carry_l"]] for s in res.sols])
     clip.contact_point = bas[f_c].copy()
-    vel = np.linalg.norm(np.diff(bas, axis=0), axis=1) * FPS
+    bas_world = bas.copy()
+    bas_world[:, 1] -= travel
+    velocity = np.diff(bas_world, axis=0) * FPS
+    vel = np.linalg.norm(velocity, axis=1)
     res.metrics["contact_speed_cm_s"] = round(float(vel[f_c - 1:f_c + 1].max()), 0)
     res.metrics["peak_speed_frame"] = int(vel.argmax())
+    res.metrics["bas_contact_err_cm"] = round(float(np.linalg.norm(bas[f_c] - expected_contact)), 2)
+    res.metrics["shaft_contact_elevation_deg"] = round(math.degrees(math.asin(res.sols[f_c].targets["hurley_O"][2, 2])), 1)
+    res.metrics["contact_forward_speed_cm_s"] = round(float(-velocity[f_c - 1:f_c + 1, 1].mean()), 0)
     n = clip.n
     ball = np.zeros((n + 1, 3))
-    ball[: f_wp + 1] = palm[: f_wp + 1]
-    T = (f_c - f_wp) / FPS
+    ball[: f_toss + 1] = palm[: f_toss + 1]
+    T = (f_c - f_toss) / FPS
     up = np.array([0, 0, 1.0])
-    v0 = (bas[f_c] - palm[f_wp] + 0.5 * GRAVITY * T * T * up) / T
-    for f in range(f_wp + 1, f_c + 1):
-        t = (f - f_wp) / FPS
-        ball[f] = palm[f_wp] + v0 * t - 0.5 * GRAVITY * up * t * t
+    ball_from = palm[f_toss] - np.array([0.0, travel[f_toss], 0.0])
+    v0 = (bas_world[f_c] - ball_from + 0.5 * GRAVITY * T * T * up) / T
+    for f in range(f_toss + 1, f_c + 1):
+        t = (f - f_toss) / FPS
+        ball[f] = ball_from + v0 * t - 0.5 * GRAVITY * up * t * t + np.array([0.0, travel[f], 0.0])
     fdir = res.sols[f_c].targets["hurley_O"][:, 1]
     for f in range(f_c + 1, n + 1):
         t = (f - f_c) / FPS
         ball[f] = bas[f_c] + fdir * 2800.0 * t - 0.5 * GRAVITY * up * t * t
     clip.ball = ball
-    res.metrics["toss_cm"] = [round(float(x), 1) for x in (bas[f_c] - palm[f_wp])]
-    res.metrics["ball_hand_err_cm"] = round(float(np.max([np.linalg.norm(res.sols[f].H[ix["ball_carry_l"]] - palm[f]) for f in range(f_wp)])), 2)
+    clip.meta["toss_point_cm"] = palm[f_toss].round(2).tolist()
+    res.metrics["toss_cm"] = (bas_world[f_c] - ball_from).round(1).tolist()
     lock = round(clip.events["lock_grip"] * FPS)
     unlock = round(clip.events["unlock_grip"] * FPS)
     grip = np.array([s.H[ix["hurley_grip_r"]] for s in res.sols])
     axis = (bas - grip) / HURLEY_SWEET
-    lower_grip = grip + axis * lib.HURLEY_LEFT_GRIP
-    res.metrics["locked_grip_gap_cm"] = round(float(np.linalg.norm(palm[lock:unlock + 1] - lower_grip[lock:unlock + 1], axis=1).max()), 2)
+    guide_grip = grip + axis * lib.HURLEY_LEFT_GRIP
+    res.metrics["locked_grip_gap_cm"] = round(float(np.linalg.norm(palm[lock:unlock + 1] - guide_grip[lock:unlock + 1], axis=1).max()), 2)
+    head = ix["head"]
+    cage = np.array([s.H[head] + s.W[head] @ model.R0[head].T @ np.array([0., -3., 9.]) for s in res.sols])
+    along = np.clip(np.sum((cage - grip) * axis, axis=1), -22., 69.8)
+    res.metrics["cage_axis_gap_cm"] = round(float(np.linalg.norm(cage - grip - along[:, None] * axis, axis=1).min()), 2)
+
+    def max_turn(directions):
+        dots = np.sum(directions[:-1] * directions[1:], axis=1)
+        return round(float(np.degrees(np.arccos(np.clip(dots, -1, 1))).max()), 1)
+
+    res.metrics["max_shaft_turn_deg"] = max_turn(axis)
+    res.metrics["max_arm_turn_deg"] = max(max_turn(np.array([s.W[ix[b]][:, 1] for s in res.sols]))
+                                          for b in ("upperarm_l", "lowerarm_l", "upperarm_r", "lowerarm_r"))
+    # Measure the shaft against a conservative rib-cage envelope in the moving chest frame.
+    chest = ix["spine_03"]
+    centre, radii = np.array([0, 0, 125]), np.array([17, 9.5, 23])
+    gaps, arm_gaps = [], []
+    for s, g, h in zip(res.sols, grip, axis):
+        basis = model.R0[chest] @ s.W[chest].T
+        b = (basis @ (g - s.H[chest]) + model.head0[chest] - centre) / radii
+        d = (basis @ h) / radii
+        gaps.append(np.linalg.norm(b + d * np.clip(-(b @ d) / (d @ d), -22., 69.8)))
+        for side in "rl":
+            elbow, wrist = (s.H[ix[f"{bone}_{side}"]] for bone in ("lowerarm", "hand"))
+            b = (basis @ (elbow - s.H[chest]) + model.head0[chest] - centre) / radii
+            d = (basis @ (wrist - elbow)) / radii
+            arm_gaps.append(np.linalg.norm(b + d * np.clip(-(b @ d) / (d @ d), 0., 1.)))
+    res.metrics["shaft_torso_gap_ratio"] = round(float(min(gaps)), 2)
+    res.metrics["forearm_torso_gap_ratio"] = round(float(min(arm_gaps)), 2)
     soles = [[mc.sole_points(model, sol, side) for sol in res.sols] for side in ("l", "r")]
     res.metrics["support_clearance_cm"] = round(max(min(p[2] for side in soles for p in side[f].values())
                                                     for f in range(n + 1)), 2)

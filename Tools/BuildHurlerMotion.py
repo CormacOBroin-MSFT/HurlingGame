@@ -94,7 +94,24 @@ def qa_flags(clip, m):
     if m.get("support_clearance_cm", 0) > 1.5:
         flags.append(f"both boots leave the turf during strike ({m['support_clearance_cm']} cm)")
     if m.get("locked_grip_gap_cm", 0) > 4.0:
-        flags.append(f"lower hand leaves the handle during the swing ({m['locked_grip_gap_cm']} cm)")
+        flags.append(f"guide hand leaves the handle during the swing ({m['locked_grip_gap_cm']} cm)")
+    if "bas_contact_err_cm" in m:
+        if m["bas_contact_err_cm"] > .5 or m["contact_forward_speed_cm_s"] < 1000:
+            flags.append("the bas misses the authored forward contact")
+        if abs(m["shaft_contact_elevation_deg"]) > 40:
+            flags.append("the shaft turns into a vertical chop at contact")
+        if max(m["wrist_bend_max"]) > 70:
+            flags.append(f"strike wrist folds beyond 70 degrees ({m['wrist_bend_max']})")
+        if m["cage_axis_gap_cm"] < 15:
+            flags.append(f"hurley sweeps inside the helmet/cage envelope ({m['cage_axis_gap_cm']} cm)")
+        if m["max_shaft_turn_deg"] > 33:
+            flags.append(f"hurley direction snaps between frames ({m['max_shaft_turn_deg']} degrees)")
+        if m["max_arm_turn_deg"] > 42:
+            flags.append(f"arm direction snaps between frames ({m['max_arm_turn_deg']} degrees)")
+        if m["shaft_torso_gap_ratio"] < 1:
+            flags.append(f"hurley intersects the rib-cage envelope ({m['shaft_torso_gap_ratio']})")
+        if m["forearm_torso_gap_ratio"] < 1:
+            flags.append(f"forearm intersects the rib-cage envelope ({m['forearm_torso_gap_ratio']})")
     if m["knee_flex"][1] > 150 or m["elbow_flex"][1] > 150:
         flags.append("joint flexion beyond 150 degrees")
     if m["knee_flex"][0] < 0 or m["elbow_flex"][0] < 0:
@@ -123,7 +140,8 @@ def reference_entry(model, res):
     n = res.n
     frames = sorted({0, n // 3, (2 * n) // 3, n} | {
         round(res.clip.events[name] * lib.FPS)
-        for name in ("rear_plant", "lead_plant", "contact", "lead_release") if name in res.clip.events
+        for name in ("rear_plant", "lead_plant", "toss_start", "lock_grip", "contact", "follow_peak", "lead_release")
+        if name in res.clip.events
     })
     out = {}
     for f in frames:

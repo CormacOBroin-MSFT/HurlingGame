@@ -441,7 +441,8 @@ FVector AHurlingPlayer::CarryPosition() const
 		{
 			return bHandPassSwing ? Hand : SocketWorld(BasSocket);
 		}
-		const FVector ContactWorld = MeshTransform.TransformPosition(HurlerMotion::ContactPoint(SwingClip, FVector(-20, 70, 100)));
+		const FVector ContactPoint = HurlerMotion::ContactPoint(SwingClip, FVector(-20, 70, 100));
+		const FVector ContactWorld = MeshTransform.TransformPosition(ContactPoint);
 		const FVector From = MeshTransform.TransformPosition(TossStartLocal);
 		float Alpha = FMath::Clamp(StrikeAge / StrikeContactAt, 0.f, 1.f);
 		const float TossAt = HurlerMotion::EventTime(SwingClip, TEXT("toss_start"), -1.f);
@@ -454,6 +455,22 @@ FVector AHurlingPlayer::CarryPosition() const
 			}
 			const float ContactAt = HurlerMotion::EventTime(SwingClip, TEXT("contact"), TossAt + .15f);
 			Alpha = FMath::Clamp((Time - TossAt) / FMath::Max(ContactAt - TossAt, .01f), 0.f, 1.f);
+			if (StrikeTravelEndAt > 0.f)
+			{
+				const TOptional<FVector> TossPoint = HurlerMotion::TossPoint(SwingClip);
+				if (TossPoint.IsSet())
+				{
+					const auto Keys = HurlerMotion::StrikeTravel(SwingClip);
+					const float TossTravel = HurlerMotion::TravelDistance(Keys, TossAt);
+					const float HitTravel = HurlerMotion::TravelDistance(Keys, ContactAt);
+					FVector Local = FMath::Lerp(*TossPoint, ContactPoint, Alpha);
+					// Subtract the travel already played so the toss does not move with the capsule.
+					Local.Y += FMath::Lerp(TossTravel, HitTravel, Alpha) - HurlerMotion::TravelDistance(Keys, Time);
+					const float FlightTime = (ContactAt - TossAt) / StrikeRate;
+					Local.Z -= 0.5 * GetWorld()->GetGravityZ() * FMath::Square(FlightTime) * Alpha * (1.f - Alpha);
+					return MeshTransform.TransformPosition(Local);
+				}
+			}
 		}
 		const float Rise = 4.f * Alpha * (1.f - Alpha);
 		return FMath::Lerp(From, ContactWorld, Alpha * Alpha * (3.f - 2.f * Alpha)) + FVector(0, 0, 14.f * Rise);
@@ -1298,7 +1315,10 @@ void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 	// Look at the sliotar when it is loose or in the air nearby, otherwise ahead along the run.
 	FVector LookTarget = GetActorLocation() + GetActorForwardVector() * 700.0 + FVector(0, 0, 150);
 	bool bLookAtBall = false;
-	if (Sliotar && !bCarry && FVector::DistSquared2D(Sliotar->GetActorLocation(), GetActorLocation()) < FMath::Square(3200.0))
+	const bool bTossedForStrike = bReleasePending && !bHandPassSwing
+		&& StrikeAge > HurlerMotion::EventTime(SwingClip, TEXT("toss_start"), StrikeContactAt);
+	if (Sliotar && (!bCarry || bTossedForStrike)
+		&& FVector::DistSquared2D(Sliotar->GetActorLocation(), GetActorLocation()) < FMath::Square(3200.0))
 	{
 		LookTarget = Sliotar->GetActorLocation();
 		bLookAtBall = true;

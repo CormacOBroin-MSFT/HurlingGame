@@ -13,6 +13,9 @@ namespace HurlerMotion
 	// Where the hurley's sweet spot meets the sliotar at a strike's contact frame, in skeletal-mesh space (cm).
 	FVector ContactPoint(EHurlerClip Clip, const FVector& Default);
 
+	// Where the hand releases the sliotar on a hurley strike, in skeletal-mesh space (cm).
+	TOptional<FVector> TossPoint(EHurlerClip Clip);
+
 	// Ground speed (cm/s) a locomotion loop advertises; 0 for other clips.
 	float LoopSpeed(EHurlerClip Clip);
 

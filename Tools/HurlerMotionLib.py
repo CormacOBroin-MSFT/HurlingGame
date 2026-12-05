@@ -27,7 +27,7 @@ BALL_OFFSET = 3.6          # sliotar centre off the palm along the palm normal (
 GRIP_DEPTH = 2.2           # hurley axis off the palm centre along the palm normal
 SPINE_SHARE = (0.25, 0.35, 0.40)
 HURLEY_SWEET = 60.0
-HURLEY_LEFT_GRIP = -10.0
+HURLEY_LEFT_GRIP = 10.0     # guide hand toward the bas; dominant hand stays nearer the butt
 
 
 # ----------------------------------------------------------------------------------------------------- maths
@@ -567,17 +567,27 @@ class Solver:
             handle_pos, o_t = rh["grip"], rh["O"]
             zl = float(self._g(pose, "lh_grip_z"))
             mirror = np.array([-1.0, 1.0, 1.0])
-            grip_roll = axis_angle(o_t[:, 2], math.radians(float(self._g(pose, "lh_grip_roll"))))
-            tn = grip_roll @ o_t @ (mirror * r.palm_in_hurley["n"])
+            shaft = o_t[:, 2]
+            grip_roll = axis_angle(shaft, math.radians(float(self._g(pose, "lh_grip_roll"))))
             ta = grip_roll @ o_t @ (mirror * r.palm_in_hurley["a"])
+            # The guide palm sits diagonally on the handle rather than copying the dominant hammer grip.
+            cant = axis_angle(np.cross(ta, shaft), math.radians(14))
+            ta = cant @ ta
+            tn = cant @ grip_roll @ o_t @ (mirror * r.palm_in_hurley["n"])
             centre = handle_pos + o_t[:, 2] * zl - tn * GRIP_DEPTH
             hpos = centre + tn * BALL_OFFSET
             pos = pos * (1 - w) + hpos * w
-            n2, a2 = orthonormal(n * (1 - w) + tn * w, a * (1 - w) + ta * w)
-            n, a = n2, a2
+            if w < 1.0:
+                # Blend rigid palm frames: separately mixing their axes can collapse at half lock.
+                src = np.column_stack([np.cross(a, n), a, n])
+                dst = np.column_stack([np.cross(ta, tn), ta, tn])
+                palm = rot_slerp(src, dst, w)
+                n, a = palm[:, 2], palm[:, 1]
+            else:
+                n, a = tn, ta
         return pos, n, a
 
-    def solve(self, pose):
+    def solve(self, pose, *, arms_only=False):
         r, ix = self.r, self.r.idx
         st = _State(r)
         p3 = self._body(st, pose)
@@ -658,6 +668,14 @@ class Solver:
                     w_hand = rot_slerp(fk[3], w_hand_ik, ik_w)
                     if "lpole" not in pose and ik_w < 1:
                         pole = unit(pole_fk) * (1 - ik_w) + unit(pole) * ik_w
+                swivel = pose.get(f"{side}_wrist_swivel", 0.0)
+                if swivel > 0.0:
+                    # Preserve the authored elbow side; allow only a bounded swivel to meet the wrist.
+                    axis = unit(wrist - shoulder)
+                    reference = unit(pole - axis * (pole @ axis))
+                    want = axis * (w_hand[:, 1] @ axis) - w_hand[:, 1]
+                    turn = float(reference @ np.cross(unit(want), axis))
+                    pole = axis_angle(axis, turn * swivel) @ reference
                 t, f, hinge, _, reached = two_bone(shoulder, wrist, pole, r.l_upper, r.l_fore)
                 w_up = frame_from(t, hinge, r.s_local[f"upperarm_{side}"])
                 st.place(up, w_up)
@@ -667,12 +685,16 @@ class Solver:
                 st.place(lo, w_lo0 @ axis_angle([0.0, 1.0, 0.0], 0.5 * tw))
                 st.place(hd, w_hand)
                 err["rh" if side == "r" else "lh"] = float(np.linalg.norm(reached - wrist))
-            self._fingers(st, pose, side)
+            if not arms_only:
+                self._fingers(st, pose, side)
 
-        # legs
-        for side in "lr":
-            err[f"{side}f"] = self._leg(st, pose, side, pel_yaw)
-        st.finish()
+        if arms_only:
+            for name in ("ball_carry_l", "hurley_grip_r", "hurley_bas_r"):
+                st.place_local(ix[name], np.eye(3))
+        else:
+            for side in "lr":
+                err[f"{side}f"] = self._leg(st, pose, side, pel_yaw)
+            st.finish()
         sol = Solution()
         sol.Q, sol.W, sol.H, sol.loc, sol.err, sol.targets = st.Q, st.W, st.H, st.loc, err, targets
         return sol

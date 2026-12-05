@@ -34,6 +34,18 @@ FVector HurlerMotion::ContactPoint(EHurlerClip Clip, const FVector& Default)
 	return Default;
 }
 
+TOptional<FVector> HurlerMotion::TossPoint(EHurlerClip Clip)
+{
+	for (const FHurlerPointRow& Row : GHurlerTosses)
+	{
+		if (Row.Clip == Clip && Clip != EHurlerClip::None)
+		{
+			return FVector(Row.X, Row.Y, Row.Z);
+		}
+	}
+	return {};
+}
+
 float HurlerMotion::LoopSpeed(EHurlerClip Clip)
 {
 	for (const FHurlerSpeedRow& Row : GHurlerSpeeds)

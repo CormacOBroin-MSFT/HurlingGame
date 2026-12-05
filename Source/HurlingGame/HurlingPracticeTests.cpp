@@ -1345,11 +1345,6 @@ namespace
 					const double Pace = Player->GetVelocity().Size2D();
 					Test.TestTrue(FString::Printf(TEXT("The running point strike braces without stopping (lead %.1f cm, speed %.1f cm/s)"),
 						Step, Pace), Step > 30.0 && Pace > 100.0 && Pace < 410.0);
-					const FVector Grip = Body->GetSocketLocation(TEXT("hurley_grip_r"));
-					const FVector Handle = (Body->GetSocketLocation(Bas) - Grip).GetSafeNormal();
-					const double LockGap = FVector::Dist(Body->GetSocketLocation(Hand), Grip - Handle * 10.0);
-					Test.TestTrue(FString::Printf(TEXT("The lower hand closes on the handle by impact (gap %.1f cm)"), LockGap),
-						LockGap < 11.0);
 					SendInput(*PC, EKeys::Gamepad_LeftX, IE_Axis, 0.f);
 					SendInput(*PC, EKeys::Gamepad_RightTriggerAxis, IE_Axis, 0.f);
 					return true;
@@ -1438,6 +1433,17 @@ namespace
 				const FHurlerPoseInput& Pose = Anim->GetInput();
 				const float Plant = HurlerMotion::EventTime(Clip, TEXT("lead_plant"), -1.f);
 				const float Release = HurlerMotion::EventTime(Clip, TEXT("lead_release"), -1.f);
+				const float Toss = HurlerMotion::EventTime(Clip, TEXT("toss_start"), -1.f);
+				const float Impact = HurlerMotion::EventTime(Clip, TEXT("contact"), -1.f);
+				if (Pose.Action == Clip && Player->HasSliotar() && Pose.ActionTime > Toss && Pose.ActionTime < Impact)
+				{
+					const FVector Position = Ball->GetActorLocation();
+					if (TossSamples++ == 0)
+					{
+						TossOrigin = Position;
+					}
+					TossTravel = FVector::DotProduct(Position - TossOrigin, Player->GetActorForwardVector());
+				}
 				if (Pose.Action == Clip && Pose.ActionTime >= Plant && Pose.ActionTime <= Release
 					&& Pose.ActionWeight * Pose.ActionLower > .98f)
 				{
@@ -1451,18 +1457,27 @@ namespace
 					Travel = FMath::Max(Travel, FVector::Dist2D(PlantActor, Player->GetActorLocation()));
 					HeightChange = FMath::Max(HeightChange, FMath::Abs(Player->GetActorLocation().Z - StartingHeight));
 				}
-				if (Pose.Action == Clip && Ball->GetLauncher() == Player && !Player->HasSliotar())
+				if (!bLaunched && Pose.Action == Clip && Ball->GetLauncher() == Player && !Player->HasSliotar())
 				{
-					bLaunched |= bPass || bClear ? Ball->GetState() == ESliotarState::Pass && !Ball->WasHandPassed()
+					bLaunched = bPass || bClear ? Ball->GetState() == ESliotarState::Pass && !Ball->WasHandPassed()
 						: Ball->GetLastShot().bGoalAttempt == bGoal;
+					const FVector Grip = Body.GetSocketLocation(TEXT("hurley_grip_r"));
+					const FVector Bas = Body.GetSocketLocation(TEXT("hurley_bas_r"));
+					const FVector Shaft = (Bas - Grip).GetSafeNormal();
+					const double GuideGap = FVector::Dist(Body.GetSocketLocation(TEXT("ball_carry_l")), Grip + Shaft * 10.0);
+					Test.TestTrue(FString::Printf(TEXT("%s locks the guide hand toward the bas (gap %.1f cm)"), *Name, GuideGap), GuideGap < 6.0);
+					Test.TestTrue(Name + TEXT(" sweeps out to the side rather than chopping straight down"),
+						FMath::Abs(Shaft.Z) < .64 && FVector::DotProduct(Shaft, Player->GetActorRightVector()) > .6);
 				}
 				if (Now - PhaseAt > .54)
 				{
 					Test.TestTrue(Name + TEXT(" reaches contact and releases the requested stroke"), bLaunched);
+					Test.TestTrue(Name + TEXT(" tosses the ball forwards before impact"), TossSamples >= 2 && TossTravel > 7.0);
 					Test.TestTrue(FString::Printf(TEXT("%s moves through a fixed lead boot (samples %d, drift %.2f cm, travel %.2f cm)"),
 						*Name, Samples, Drift, Travel), Samples >= 3 && Drift < 4.0 && Travel > (bMoving ? 10.0 : 4.0));
 					Test.TestTrue(Name + TEXT(" does not lift the capsule off the turf"), HeightChange < 4.0);
-					Samples = 0;
+					Samples = TossSamples = 0;
+					TossTravel = 0.0;
 					Drift = Travel = HeightChange = 0.0;
 					bLaunched = false;
 					Phase = 0;
@@ -1485,9 +1500,11 @@ namespace
 		const double Deadline = FPlatformTime::Seconds() + 14.0;
 		FVector PlantLocation = FVector::ZeroVector;
 		FVector PlantActor = FVector::ZeroVector;
+		FVector TossOrigin = FVector::ZeroVector;
 		double PhaseAt = 0.0, StartingHeight = 0.0;
 		double Drift = 0.0, Travel = 0.0, HeightChange = 0.0;
-		int32 Phase = 0, Samples = 0;
+		double TossTravel = 0.0;
+		int32 Phase = 0, Samples = 0, TossSamples = 0;
 		uint32 Rep = 0;
 		bool bLaunched = false;
 	};
