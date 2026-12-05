@@ -8,6 +8,12 @@
 #include "HurlingPracticeMode.h"
 #include "HurlingSliotar.h"
 
+namespace
+{
+	constexpr double GuardHoldTime = .22;
+	constexpr double SwitchStickDeadZone = .32;
+}
+
 void AHurlingPracticeController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
@@ -15,12 +21,83 @@ void AHurlingPracticeController::SetupInputComponent()
 	InputComponent->BindAction(TEXT("DefendRep"), IE_Pressed, this, &AHurlingPracticeController::QueueDefend);
 	InputComponent->BindAction(TEXT("ToggleDrill"), IE_Pressed, this, &AHurlingPracticeController::OpenMenu).bExecuteWhenPaused = true;
 	InputComponent->BindAction(TEXT("SwitchHurler"), IE_Pressed, this, &AHurlingPracticeController::QueueSwitch);
+	InputComponent->BindAction(TEXT("SwitchOrGuard"), IE_Pressed, this, &AHurlingPracticeController::PressSwitchBumper);
+	InputComponent->BindAction(TEXT("SwitchOrGuard"), IE_Released, this, &AHurlingPracticeController::ReleaseSwitchBumper);
+	InputComponent->BindAction(TEXT("SelectSwitchTarget"), IE_Pressed, this, &AHurlingPracticeController::ToggleSwitchSelection);
 	InputComponent->BindAction(TEXT("NextCameraView"), IE_Pressed, this, &AHurlingPracticeController::NextCameraView);
 	InputComponent->BindAction(TEXT("PreviousCameraView"), IE_Pressed, this, &AHurlingPracticeController::PreviousCameraView);
 	InputComponent->BindAction(TEXT("NextSetupRow"), IE_Pressed, this, &AHurlingPracticeController::NextSetupRow);
 	InputComponent->BindAction(TEXT("Pass"), IE_Pressed, this, &AHurlingPracticeController::ConfirmOrPass).bExecuteWhenPaused = true;
 	InputComponent->BindAction(TEXT("Shoot"), IE_Pressed, this, &AHurlingPracticeController::PressShoot).bExecuteWhenPaused = true;
 	InputComponent->BindAction(TEXT("Shoot"), IE_Released, this, &AHurlingPracticeController::ReleaseShoot);
+}
+
+void AHurlingPracticeController::PressSwitchBumper()
+{
+	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
+	auto* Hurler = Cast<AHurlingPlayer>(GetPawn());
+	if (Mode && Hurler && Mode->CanSwitchHurler(*Hurler) && !ReceiveChargeAt)
+	{
+		SwitchPressHurler = Hurler;
+		SwitchPressAt = GetWorld()->GetTimeSeconds();
+	}
+}
+
+void AHurlingPracticeController::ReleaseSwitchBumper()
+{
+	if (SwitchPressAt && SwitchPressHurler.Get() == GetPawn()
+		&& GetWorld()->GetTimeSeconds() - *SwitchPressAt < GuardHoldTime)
+	{
+		QueueSwitch();
+	}
+	SwitchPressAt.Reset();
+	SwitchPressHurler.Reset();
+}
+
+const AHurlingPlayer* AHurlingPracticeController::GetSwitchPreview() const
+{
+	return SwitchPreview.Get();
+}
+
+void AHurlingPracticeController::ToggleSwitchSelection()
+{
+	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
+	const auto* Hurler = Cast<AHurlingPlayer>(GetPawn());
+	bSelectingSwitchTarget = !bSelectingSwitchTarget && Mode && Mode->IsMatch() && Hurler && Mode->CanSwitchHurler(*Hurler);
+	SwitchPreview.Reset();
+}
+
+void AHurlingPracticeController::UpdateSwitchSelection()
+{
+	if (!bSelectingSwitchTarget)
+	{
+		return;
+	}
+	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
+	const auto* Hurler = Cast<AHurlingPlayer>(GetPawn());
+	if (!Mode || !Mode->IsMatch() || !Hurler || !Mode->CanSwitchHurler(*Hurler))
+	{
+		ClearSwitchSelection();
+		return;
+	}
+	const FVector2D Stick(PlayerInput->GetRawKeyValue(EKeys::Gamepad_RightX), PlayerInput->GetRawKeyValue(EKeys::Gamepad_RightY));
+	if (Stick.SizeSquared() >= FMath::Square(SwitchStickDeadZone))
+	{
+		FVector Eye;
+		FRotator Angle;
+		GetPlayerViewPoint(Eye, Angle);
+		const FVector Up = FRotator(0, Angle.Yaw, 0).Vector();
+		const FVector Right = FVector::CrossProduct(FVector::UpVector, Up);
+		SwitchPreview = Mode->FindSwitchTarget(*Hurler, (Right * Stick.X + Up * Stick.Y).GetSafeNormal2D());
+	}
+}
+
+void AHurlingPracticeController::ClearSwitchSelection()
+{
+	bSelectingSwitchTarget = false;
+	SwitchPreview.Reset();
+	SwitchPressHurler.Reset();
+	SwitchPressAt.Reset();
 }
 
 void AHurlingPracticeController::CycleCameraView(int32 Direction)
@@ -72,6 +149,7 @@ void AHurlingPracticeController::OpenMenu()
 		if (!IsPaused())
 		{
 			ClearReception();
+			ClearSwitchSelection();
 			if (auto* Hurler = Cast<AHurlingPlayer>(GetPawn()))
 			{
 				Hurler->CancelShotCharge();
@@ -139,6 +217,7 @@ void AHurlingPracticeController::ClearReception()
 void AHurlingPracticeController::PressShoot()
 {
 	ClearReception();
+	ClearSwitchSelection();
 	auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
 	if (Mode && Mode->IsMatch() && (IsPaused() || Mode->GetMatchRestart() == HurlingMatch::ERestart::FullTime))
 	{
@@ -225,6 +304,7 @@ void AHurlingPracticeController::SelectHurler(AHurlingPlayer& Hurler, bool bBlen
 	{
 		return;
 	}
+	ClearSwitchSelection();
 	// Pawn::Restart stops movement during possession; a receiver should keep their stride.
 	Movement->Velocity = IncomingVelocity;
 	Movement->UpdateComponentVelocity();
@@ -247,10 +327,13 @@ void AHurlingPracticeController::PostProcessInput(float DeltaTime, bool bGamePau
 		return;
 	}
 
+	UpdateSwitchSelection();
 	if (Command != EDrillCommand::None)
 	{
 		const EDrillCommand Pending = Command;
 		Command = EDrillCommand::None;
+		AHurlingPlayer* Preferred = SwitchPreview.Get();
+		ClearSwitchSelection();
 		if (auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>())
 		{
 			switch (Pending)
@@ -258,7 +341,7 @@ void AHurlingPracticeController::PostProcessInput(float DeltaTime, bool bGamePau
 			case EDrillCommand::Reset: Mode->ResetDrill(*this, false); break;
 			case EDrillCommand::Defend: Mode->ResetDrill(*this, true); break;
 			case EDrillCommand::Toggle: Mode->CycleDrill(*this); break;
-			case EDrillCommand::Switch: Mode->SwitchSupport(*this); break;
+			case EDrillCommand::Switch: Mode->SwitchSupport(*this, Preferred); break;
 			case EDrillCommand::StartMatch: Mode->StartSelectedMatch(*this); break;
 			case EDrillCommand::TeamSetup: Mode->SetDrill(*this, EPracticeDrill::Setup); break;
 			default: break;
@@ -280,6 +363,7 @@ void AHurlingPracticeController::PostProcessInput(float DeltaTime, bool bGamePau
 	// Read both raw axes together so Unreal's per-axis dead zones don't snap diagonals.
 	const FVector2D Stick(PlayerInput->GetRawKeyValue(EKeys::Gamepad_LeftX), PlayerInput->GetRawKeyValue(EKeys::Gamepad_LeftY));
 	const float Sprint = PlayerInput->IsPressed(EKeys::LeftShift) ? 1.f : PlayerInput->GetRawKeyValue(EKeys::Gamepad_RightTriggerAxis);
-	const bool bGuard = PlayerInput->IsPressed(EKeys::Q) || PlayerInput->IsPressed(EKeys::Gamepad_LeftShoulder);
+	const bool bGuard = PlayerInput->IsPressed(EKeys::Q) || (PlayerInput->IsPressed(EKeys::Gamepad_LeftShoulder)
+		&& (!SwitchPressAt || GetWorld()->GetTimeSeconds() - *SwitchPressAt >= GuardHoldTime));
 	Hurler->ApplyDriveInput(Stick, Sprint, bGuard, DeltaTime);
 }

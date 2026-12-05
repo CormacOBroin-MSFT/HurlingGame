@@ -142,6 +142,7 @@ namespace
 				Send(EKeys::Gamepad_LeftY, IE_Axis, 0.f);
 				Send(EKeys::Gamepad_FaceButton_Right, IE_Released);
 				Send(EKeys::Gamepad_LeftShoulder, IE_Released);
+				Send(EKeys::Gamepad_RightShoulder, IE_Released);
 				Test.AddError(FString::Printf(TEXT("Practice did not advance past phase %d."), Phase));
 				return true;
 			}
@@ -164,27 +165,45 @@ namespace
 					Test.TestTrue(TEXT("Right sprints downfield in screen direction"),
 						Player->GetActorLocation().X > Start.X + 150 && FMath::Abs(Player->GetActorLocation().Y - Start.Y) < 20);
 					Test.TestTrue(TEXT("Sprint exceeds the run pace"), Player->GetVelocity().Size2D() > 700);
-					CarryZ = Ball->GetActorLocation().Z;
-					Tap(EKeys::SpaceBar);
+					Send(EKeys::Gamepad_RightShoulder, IE_Pressed);
+					PhaseAt = Now;
 					++Phase;
 				}
 				break;
 			case 2:
-				if (Ball->GetState() == ESliotarState::Solo && Ball->GetActorLocation().Z > CarryZ + 40)
+				if (Now - PhaseAt >= .34)
 				{
+					Test.TestTrue(TEXT("Holding RB loads the sliotar onto the bas"), Ball->GetState() == ESliotarState::Solo);
 					Send(EKeys::D, IE_Released);
 					Send(EKeys::W, IE_Pressed);
+					PhaseAt = Now;
 					++Phase;
 				}
 				break;
 			case 3:
-				if (Ball->GetState() == ESliotarState::Carried)
+				if (!bReleasedSolo && Now - PhaseAt >= 1.15)
+				{
+					const USkeletalMeshComponent* Body = Player->GetMesh();
+					const FVector Bas = Body->GetSocketLocation(TEXT("hurley_bas_r"));
+					const FVector Shaft = (Bas - Body->GetSocketLocation(TEXT("hurley_grip_r"))).GetSafeNormal();
+					const FVector Palm = Body->GetSocketLocation(TEXT("middle_01_r")) - Body->GetSocketLocation(TEXT("hand_r"));
+					const FVector Face = FVector::VectorPlaneProject(Palm, Shaft).GetSafeNormal();
+					const FVector Offset = Ball->GetActorLocation() - Bas;
+					Test.TestTrue(FString::Printf(TEXT("Held solo keeps the ball above the flat face through the turn (face Z %.2f, offset %s)"),
+						Face.Z, *Offset.ToCompactString()),
+						Ball->GetState() == ESliotarState::Solo && Ball->GetCarrier() == Player && FMath::Abs(Face.Z) > .90
+						&& Offset.Z > 8.0 && FMath::IsNearlyEqual(Offset.Size(), BallRadius + 1.5, 1.0));
+					Test.TestTrue(TEXT("The hurler can still run and steer with the ball on the bas"),
+						Player->GetActorLocation().Y < Start.Y - 400.0);
+					Send(EKeys::Gamepad_RightShoulder, IE_Released);
+					bReleasedSolo = true;
+				}
+				if (bReleasedSolo && Ball->GetState() == ESliotarState::Carried)
 				{
 					Send(EKeys::W, IE_Released);
 					Send(EKeys::LeftShift, IE_Released);
-					Test.TestTrue(TEXT("Turning upfield during the solo keeps possession"),
-						Player->GetActorLocation().Y < Start.Y - 100
-						&& FVector::Dist2D(Player->GetActorLocation(), Ball->GetActorLocation()) < 100);
+					Test.TestTrue(TEXT("Releasing RB brings the sliotar back to the same hurler's hand"),
+						Ball->GetCarrier() == Player && Ball->GetActorLocation().Equals(Player->GetMesh()->GetSocketLocation(TEXT("ball_carry_l")), 2.0));
 					CheckCamera(*PC, *Player);
 					Tap(EKeys::R);
 					++Phase;
@@ -464,7 +483,7 @@ namespace
 		int32 Phase = 0;
 		FVector Start = FVector::ZeroVector;
 		double PhaseAt = 0;
-		double CarryZ = 0;
+		bool bReleasedSolo = false;
 	};
 
 	class FCheckAnalogMotion : public IAutomationLatentCommand

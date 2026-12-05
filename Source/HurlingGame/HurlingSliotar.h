@@ -32,7 +32,7 @@ public:
 
 	void GiveTo(AHurlingPlayer& Player);
 	void PlaceLoose(const FVector& Position);
-	void MoveWithCarrier(const AHurlingPlayer& Player, bool bSolo);
+	void MoveWithCarrier(const AHurlingPlayer& Player, bool bSolo, bool bBasContact = false);
 	void Pass(const FVector& Velocity, AHurlingPlayer* Receiver = nullptr, bool bCountPracticeGate = true, bool bHandPass = false);
 	void Strike(const FVector& Velocity, float Power, bool bGoalAttempt);
 	void KnockLoose(const FVector& Position, const FVector& Velocity);
@@ -54,6 +54,7 @@ public:
 	void MarkTouch(AHurlingPlayer& Player);
 	const HurlingPractice::FShot& GetLastShot() const { return LastShot; }
 	const FVector& GetShotOrigin() const { return ShotOrigin; }
+	const TOptional<FVector>& GetPuckOutFlightOrigin() const { return PuckOutFlightOrigin; }
 	const HurlingPractice::FPass& GetLastPass() const { return LastPass; }
 	double GetBestRange() const { return BestRange; }
 
@@ -100,6 +101,7 @@ private:
 	HurlingPractice::FPass LastPass;
 	TArray<FTrailPoint, TInlineAllocator<24>> FlightTrail;
 	FVector ShotOrigin = FVector::ZeroVector;
+	TOptional<FVector> PuckOutFlightOrigin;
 	FVector PreviousBallLocation = FVector::ZeroVector;
 	double BestRange = 0.0;
 	double LastImpactAudio = -1.0;

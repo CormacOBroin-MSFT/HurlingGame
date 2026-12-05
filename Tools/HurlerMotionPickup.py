@@ -1,10 +1,10 @@
-"""Original single-cycle solo and lift poses for the Ashfield hurler."""
+"""Solo-run and lift poses for the Ashfield hurler."""
 
 import numpy as np
 
 import HurlerMotionClip as motion
 import HurlerMotionGait as gait
-from HurlerMotionLib import FPS, unit
+from HurlerMotionLib import FPS, HURLEY_LEFT_GRIP, unit
 
 
 def fit_hands(model, solver, clip, elbow_limit=None):
@@ -41,25 +41,39 @@ def fit_hands(model, solver, clip, elbow_limit=None):
 
 
 def build_solo(model, solver):
-    base = gait.gait_clip(model, solver, "solo_base", gait.GAITS["Run"], True)
-    clip = motion.Clip("Solo_Run", 33, "solo", carry=True, notes="Open the left hand, tap the sliotar with the bas, then regather.")
-    clip.base(**{key: values[:clip.n + 1] for key, values in base.arrays.items()})
-    position, normal, direction = gait.CARRY_BALL
-    position = np.array(position)
-    for frame, flex, tilt, hand, fingers, hinge in (
-        (0, 6, 18, (0, 0, 0), .8, 0),
-        (4, 8, 30, (0, -8, -8), .15, -3),
-        (8, 20, -8, (-5, -12, -20), .02, -10),
-        (16, 11, -23, (1, -8, 5), .09, -3),
-        (29, 6, 18, (0, 0, 6), .65, 0),
-        (33, 6, 18, (0, 0, 0), .8, 0),
+    clip = motion.Clip("Solo_Run", 36, "solo", carry=True,
+                       notes="Place the sliotar on a flat bas, sustain that frame over locomotion, and lift it back to the palm.")
+    carry = model.hurley_carry(flex=8, abd=-33, elb=-8, tilt=18)
+    palm, normal, fingers = gait.CARRY_BALL
+    up = np.array([0., 0., 1.])
+    level = unit([.36, -.93, .02])
+    ready = (np.array([-12., -22., 103.]), level, -up)
+    lifted = (np.array([-12., -22., 106.]), unit([.40, -.90, .19]), -up)
+    lf = model.foot_target("l", 14., -4., yaw=6.)
+    rf = model.foot_target("r", -14., 6., yaw=-7.)
+    release, balance, catch = 5, 14, 29
+    for frame, hurley, hand, lock, curl, finger_style, look in (
+        (0, carry, palm, 0., .55, 1., 2.),
+        (release, ready, np.array([1., -48., 125.]), 0., .15, 2., 12.),
+        (balance, ready, np.array([-12., -42., 105.]), 1., .88, 0., 16.),
+        (20, lifted, np.array([3., -41., 123.]), 0., .12, 1., 12.),
+        (catch, carry, palm + [0, -4, 4], 0., .55, 1., 5.),
+        (36, carry, palm, 0., .55, 1., 2.),
     ):
         t = frame / FPS
-        clip.hand("rh", t, *model.hurley_carry(flex=flex, abd=-32, elb=-8, tilt=tilt), space="chest")
-        clip.hand("lh", t, position + hand, normal, direction, space="chest")
-        clip.key(t, lh_ik=1.0, fing_l_style=1.0, fing_l=(fingers,) * 5)
-        clip.add(t, head=(hinge, 0, 0))
-    clip.event("release", 2 / FPS).event("tap", 8 / FPS).event("catch", 31 / FPS)
+        clip.hand("rh", t, *hurley, space="world" if frame in (release, balance, 20) else "chest")
+        clip.hand("lh", t, hand, normal, fingers, space="world" if frame in (release, balance, 20) else "chest")
+        clip.key(t, pelvis=(0, 0, -7.), spine=(5., 0, 0), head=(look, 0, 0), lf=lf, rf=rf,
+                 rpole_c=(-.80, .5, -.30), r_wrist_swivel=np.radians(42.), lpole_c=(.65, .25, -.9), lh_ik=1., lh_handle=lock,
+                 lh_grip_z=HURLEY_LEFT_GRIP + 2., lh_grip_roll=-24., fing_l_style=finger_style, fing_l=(curl,) * 5)
+    clip.event("release", release / FPS).event("balance", balance / FPS).event("catch", catch / FPS).event("end", clip.duration)
+
+    def check_balance(result):
+        solved = result.sols[balance]
+        result.metrics["solo_bas_up"] = round(abs(float(solved.targets["hurley_O"][2, 1])), 3)
+        result.metrics["solo_wrist_deg"] = round(max(motion.wrist_bend(model, solved, side) for side in "rl"), 1)
+
+    clip.post.append(check_balance)
     return fit_hands(model, solver, clip)
 
 

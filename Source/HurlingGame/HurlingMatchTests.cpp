@@ -101,13 +101,13 @@ namespace
 			{
 				Home[7]->ResetAt(FTransform(FVector(-1800, -1000, CapsuleHalfHeight + 2)));
 				Ball.PlaceLoose(FVector(Home[8]->GetActorLocation().X, Home[8]->GetActorLocation().Y + 260, BallRadius));
-				Tap(EKeys::Gamepad_LeftThumbstick);
+				Tap(EKeys::Gamepad_LeftShoulder);
 				CheckSwitchAt = Mode->GetWorld()->GetTimeSeconds() + .12;
 				++Phase;
 			}
 			else if (Phase == 2 && Mode->GetWorld()->GetTimeSeconds() >= CheckSwitchAt)
 			{
-				Test.TestTrue(TEXT("L3 switches to a nearer teammate while the ball is loose"),
+				Test.TestTrue(TEXT("Tapping LB switches to a nearer teammate while the ball is loose"),
 					Controller->GetPawn() != Home[7].Get());
 				Test.TestTrue(TEXT("The running match clock is counting down"), Mode->GetMatchTimeLeft() < OpeningClock);
 				// Send a physical sliotar through the open low corner without relying on the AI to create this exact lane.
@@ -496,6 +496,261 @@ bool FHurlingMatchSetupTest::RunTest(const FString&)
 		}
 	}
 	AddError(TEXT("Run this match setup test in the game's standalone client."));
+	return false;
+}
+
+namespace
+{
+	void SendMatchInput(APlayerController& Controller, const FKey& Key, EInputEvent Event, float Axis = 0.f)
+	{
+		const float Amount = Event == IE_Axis ? Axis : Event == IE_Pressed ? 1.f : 0.f;
+		Controller.InputKey(FInputKeyEventArgs(nullptr, FInputDeviceId::CreateFromInternalId(0),
+			Key, Event, Amount, false, FPlatformTime::Cycles64()));
+	}
+
+	void TapMatchInput(APlayerController& Controller, const FKey& Key)
+	{
+		SendMatchInput(Controller, Key, IE_Pressed);
+		SendMatchInput(Controller, Key, IE_Released);
+	}
+
+	AHurlingPracticeController* PrepareMatchTest()
+	{
+		for (const FWorldContext& Context : GEngine->GetWorldContexts())
+		{
+			UWorld* World = Context.World();
+			if (World && World->IsGameWorld() && World->HasBegunPlay())
+			{
+				auto* Mode = World->GetAuthGameMode<AHurlingPracticeMode>();
+				auto* Controller = World->GetFirstPlayerController<AHurlingPracticeController>();
+				if (Mode && Controller && Mode->GetSliotar())
+				{
+					Mode->SetDrill(*Controller, EPracticeDrill::Match);
+					return Controller;
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	class FCheckMatchSolo final : public IAutomationLatentCommand
+	{
+	public:
+		FCheckMatchSolo(FAutomationTestBase& InTest, AHurlingPracticeController& InController)
+			: Test(InTest), Controller(&InController)
+		{
+		}
+
+		bool Update() override
+		{
+			using namespace HurlingPractice;
+			auto* PC = Controller.Get();
+			auto* Mode = PC ? PC->GetWorld()->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
+			auto* Player = PC ? Cast<AHurlingPlayer>(PC->GetPawn()) : nullptr;
+			if (!Mode || !Player || FPlatformTime::Seconds() > Deadline)
+			{
+				if (PC)
+				{
+					SendMatchInput(*PC, EKeys::Gamepad_RightShoulder, IE_Released);
+					SendMatchInput(*PC, EKeys::Gamepad_LeftX, IE_Axis);
+				}
+				Test.AddError(FString::Printf(TEXT("Solo carry timed out (phase %d)."), Phase));
+				return true;
+			}
+			const double Now = PC->GetWorld()->GetTimeSeconds();
+			AHurlingSliotar& Ball = *Mode->GetSliotar();
+			if (Phase == 0 && !Mode->IsPlayStopped())
+			{
+				int32 Index = 0;
+				for (AHurlingPlayer* Opponent : Mode->GetMatchTeam(false))
+				{
+					Opponent->ResetAt(FTransform(FVector(1300 + 200 * Index++, 3350, CapsuleHalfHeight + 2.0)));
+				}
+				Player->ResetAt(FTransform(FVector(-4200, -1800, CapsuleHalfHeight + 2.0)));
+				Start = Player->GetActorLocation();
+				Ball.GiveTo(*Player);
+				SendMatchInput(*PC, EKeys::Gamepad_LeftX, IE_Axis, .92f);
+				SendMatchInput(*PC, EKeys::Gamepad_RightShoulder, IE_Pressed);
+				At = Now;
+				++Phase;
+			}
+			else if (Phase == 1 && Now - At > 1.9)
+			{
+				Test.TestTrue(TEXT("A sustained solo can travel farther than four steps without using the hand-carry meter"),
+					Ball.GetCarrier() == Player && Ball.GetState() == ESliotarState::Solo && !Mode->IsPlayStopped()
+					&& Mode->GetCarryFraction() < .01f && FVector::Dist2D(Start, Player->GetActorLocation()) > HurlingMatch::CarryAllowance);
+				SendMatchInput(*PC, EKeys::Gamepad_LeftX, IE_Axis);
+				SendMatchInput(*PC, EKeys::Gamepad_RightShoulder, IE_Released);
+				At = Now;
+				++Phase;
+			}
+			else if (Phase == 2 && Now - At > .46)
+			{
+				Test.TestTrue(TEXT("The first recatch is legal and starts a fresh hand-carry budget"),
+					Ball.GetCarrier() == Player && Ball.GetState() == ESliotarState::Carried && !Mode->IsPlayStopped()
+					&& Mode->GetCarryFraction() > .02f && Mode->GetCarryFraction() < .4f);
+				SendMatchInput(*PC, EKeys::Gamepad_RightShoulder, IE_Pressed);
+				At = Now;
+				++Phase;
+			}
+			else if (Phase == 3 && Now - At > 1.65)
+			{
+				Test.TestTrue(TEXT("Time balancing on a second solo does not register a third catch"),
+					Ball.GetState() == ESliotarState::Solo && Ball.GetCarrier() == Player && !Mode->IsPlayStopped());
+				SendMatchInput(*PC, EKeys::Gamepad_RightShoulder, IE_Released);
+				++Phase;
+			}
+			else if (Phase == 4 && Mode->IsPlayStopped())
+			{
+				Test.TestTrue(TEXT("The third catch awards a free only after the sliotar gets back to the hand"),
+					Ball.GetState() == ESliotarState::Carried && Mode->GetMatchRestart() == HurlingMatch::ERestart::Free
+					&& FString(Mode->GetMatchMessage()).StartsWith(TEXT("Third catch")));
+				return true;
+			}
+			return false;
+		}
+
+	private:
+		FAutomationTestBase& Test;
+		TWeakObjectPtr<AHurlingPracticeController> Controller;
+		const double Deadline = FPlatformTime::Seconds() + 13.0;
+		FVector Start;
+		double At = 0.0;
+		int32 Phase = 0;
+	};
+
+	class FCheckPuckOutControl final : public IAutomationLatentCommand
+	{
+	public:
+		FCheckPuckOutControl(FAutomationTestBase& InTest, AHurlingPracticeController& InController)
+			: Test(InTest), Controller(&InController)
+		{
+		}
+
+		bool Update() override
+		{
+			using namespace HurlingPractice;
+			auto* PC = Controller.Get();
+			auto* Mode = PC ? PC->GetWorld()->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
+			auto* Player = PC ? Cast<AHurlingPlayer>(PC->GetPawn()) : nullptr;
+			if (!Mode || !Player || FPlatformTime::Seconds() > Deadline)
+			{
+				Test.AddError(FString::Printf(TEXT("Puck-out control timed out (phase %d)."), Phase));
+				return true;
+			}
+			const auto& Home = Mode->GetMatchTeam(true);
+			AHurlingSliotar& Ball = *Mode->GetSliotar();
+			const double Now = PC->GetWorld()->GetTimeSeconds();
+			if (Phase == 0 && !Mode->IsPlayStopped())
+			{
+				Ball.PlaceLoose(FVector(0, 0, BallRadius));
+				Mode->ObserveMatchBall(FVector(-GoalLine + 30, 0, 490), FVector(-GoalLine - 30, 0, 470));
+				++Phase;
+			}
+			else if (Phase == 1 && Mode->GetReadySetPiece() == HurlingMatch::ERestart::PuckOut)
+			{
+				if (!Test.TestTrue(TEXT("A home puck-out hands control to the keeper"), Player == Home[0]))
+				{
+					return true;
+				}
+				int32 Index = 0;
+				for (AHurlingPlayer* Opponent : Mode->GetMatchTeam(false))
+				{
+					Opponent->ResetAt(FTransform(FVector(-4800 + 320 * Index++, -3500, CapsuleHalfHeight + 2.0)));
+				}
+				for (int32 I = 1; I < Home.Num(); ++I)
+				{
+					Home[I]->ResetAt(FTransform(FVector(-4900 + 240 * I, 3250, CapsuleHalfHeight + 2.0)));
+				}
+				Origin = Ball.GetActorLocation();
+				Home[4]->ResetAt(FTransform(FVector(Origin.X + 1770, 0, CapsuleHalfHeight + 2.0)));
+				Home[10]->ResetAt(FTransform(FVector(Origin.X + 4200, 0, CapsuleHalfHeight + 2.0)));
+				Ball.Pass(FVector(2590, 0, 710), nullptr, false);
+				At = Now;
+				++Phase;
+			}
+			else if (Phase == 2 && Now - At > .94)
+			{
+				FVector Eye;
+				FRotator Angle;
+				PC->GetPlayerViewPoint(Eye, Angle);
+				const FVector InView = Angle.UnrotateVector(Ball.GetActorLocation() - Eye);
+				Test.TestTrue(TEXT("The camera travels with the airborne puck-out past the 13 m restriction"),
+					Player == Home[0] && Ball.GetPuckOutFlightOrigin().IsSet() && Ball.GetActorLocation().X > Origin.X + 2150
+					&& Eye.X > Origin.X + 1700 && InView.X > 0 && FMath::Abs(InView.Y) < InView.X * .21);
+				Test.TestTrue(TEXT("The closest hurler to the landing area wins over the player near the keeper"),
+					Mode->FindSwitchTarget(*Player) == Home[10]);
+				SendMatchInput(*PC, EKeys::Gamepad_RightX, IE_Axis, -.95f);
+				TapMatchInput(*PC, EKeys::Gamepad_LeftShoulder);
+				++Phase;
+			}
+			else if (Phase == 3)
+			{
+				Test.TestTrue(TEXT("LB uses the nearest landing target when R3 is not active"), Player == Home[10]);
+				PC->SelectHurler(*Home[10], false);
+				Home[10]->ResetAt(FTransform(FVector(0, 0, CapsuleHalfHeight + 2.0)));
+				Home[12]->ResetAt(FTransform(FVector(0, -750, CapsuleHalfHeight + 2.0)));
+				Home[4]->ResetAt(FTransform(FVector(1200, 0, CapsuleHalfHeight + 2.0)));
+				auto* Carrier = Mode->GetMatchTeam(false)[10].Get();
+				Carrier->ResetAt(FTransform(FVector(1720, 0, CapsuleHalfHeight + 2.0)));
+				Ball.GiveTo(*Carrier);
+				SendMatchInput(*PC, EKeys::Gamepad_RightX, IE_Axis);
+				SendMatchInput(*PC, EKeys::Gamepad_RightY, IE_Axis, 1.f);
+				TapMatchInput(*PC, EKeys::Gamepad_RightThumbstick);
+				++Phase;
+			}
+			else if (Phase == 4)
+			{
+				Test.TestTrue(TEXT("R3 and the right stick highlight the hurler in the chosen screen direction"),
+					PC->IsSelectingSwitchTarget() && PC->GetSwitchPreview() == Home[12] && Mode->FindSwitchTarget(*Player) != Home[12]);
+				SendMatchInput(*PC, EKeys::Gamepad_RightY, IE_Axis);
+				TapMatchInput(*PC, EKeys::Gamepad_LeftShoulder);
+				++Phase;
+			}
+			else if (Phase == 5)
+			{
+				Test.TestTrue(TEXT("LB confirms the highlighted hurler even after the stick recentres"),
+					Player == Home[12] && !PC->IsSelectingSwitchTarget());
+				return true;
+			}
+			return false;
+		}
+
+	private:
+		FAutomationTestBase& Test;
+		TWeakObjectPtr<AHurlingPracticeController> Controller;
+		const double Deadline = FPlatformTime::Seconds() + 13.0;
+		FVector Origin;
+		double At = 0.0;
+		int32 Phase = 0;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlingMatchSoloCarryTest, "Hurling.Match.SoloCarry",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FHurlingMatchSoloCarryTest::RunTest(const FString&)
+{
+	if (auto* PC = PrepareMatchTest())
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FCheckMatchSolo(*this, *PC));
+		return true;
+	}
+	AddError(TEXT("Run this match test in the game's standalone client."));
+	return false;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlingMatchPuckOutControlTest, "Hurling.Match.PuckOutControl",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FHurlingMatchPuckOutControlTest::RunTest(const FString&)
+{
+	if (auto* PC = PrepareMatchTest())
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FCheckPuckOutControl(*this, *PC));
+		return true;
+	}
+	AddError(TEXT("Run this match test in the game's standalone client."));
 	return false;
 }
 

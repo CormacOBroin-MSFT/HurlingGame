@@ -10,7 +10,7 @@ To build a Windows playtest that runs without the editor:
 powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Package-Ashfield.ps1
 ```
 
-Open `Saved\WindowsPlaytest\HurlingGame.exe`. The packaged game uses the same controller controls as editor Play.
+Open `Saved\WindowsPlaytest\HurlingGame.exe` for playtesting. It is the refreshed standalone build; older editor staging folders are not updated by packaging.
 
 ## Setup
 
@@ -30,12 +30,13 @@ Press **Play** in Unreal Editor to open **Match Setup**. Use **D-pad up/down** t
 
 **Menu** pauses a match; **A** resumes, **B** returns to team setup, and **View** restarts. At full-time, **A** plays a rematch. From team setup, **Menu** opens First Touch, Contact and Solo in succession, then returns to setup.
 
-- Use **L3** to switch on defence. A teammate who catches your pass or gathers the ball takes over automatically. Aim the left stick at a teammate and press **A**: nearby teammates get a one-handed hand pass; longer passes use a two-handed hurley strike. Use **RB** to solo and reset the carry meter; pass or strike before it fills. **X** scoops or tackles; **LB** guards and **Y** shoulders.
+- Off the ball, tap **LB** to switch to the nearest available hurler to the sliotar (or to its expected landing area on a puck-out). To choose someone else, click **R3**, aim with the right stick, and tap **LB** to take over the highlighted hurler. You can release the right stick before switching. A teammate who catches your pass or gathers the ball still takes over automatically.
+- Aim the left stick at a teammate and press **A**: nearby teammates get a one-handed hand pass; longer passes use a two-handed hurley strike. **Hold RB** to run with the sliotar balanced on the bas; **release RB** to catch, then pass or strike. **X** scoops or tackles; **hold LB** to guard and **Y** to shoulder.
 - **B** aims above the crossbar for a point. Hold **LB** through the release of **B** to strike for goal. Each goal is worth three points. Follow the match score, half, clock and attacking direction on the broadcast HUD.
 - **D-pad left/right** cycles **Broadcast**, **Tactical**, **Upfield**, and **Shot Follow**. From Broadcast, tap right twice for the behind-play Upfield view or left once for Shot Follow. The angle stays active when you switch hurlers or drills.
 - Play starts with a throw-in, resumes with puck-outs after scores, and uses sideline cuts and 65s. Teams swap ends at halftime. `?QuickMatch` skips setup; `?HalfSeconds=120` starts a custom-length match directly. Substitutions and multiplayer are outside the local match.
-- During a restart, aim without leaving the mark. **A** pucks the ball into play, **B** goes for a point, and **LB+B** drives low. On a penalty, **B** drives low on its own. If you leave a restart unattended, the taker plays it automatically. Puck-outs come from the hand; sideline cuts, frees, 65s, and penalties use a planted ground strike.
-- The carry meter covers both travel and time in hand. A solo resets the meter but not the catch count: play the ball away before a third catch. A strong charge from the front or back gives away a free, or a penalty if committed by a defender in their own large rectangle. Keep shoulder challenges side-on.
+- During a restart, aim without leaving the mark. **A** pucks the ball into play, **B** goes for a point, and **LB+B** drives low. On a penalty, **B** drives low on its own. If you leave a restart unattended, the taker plays it automatically. The camera follows a puck-out from the hand until the ball is recovered or play restarts. Sideline cuts, frees, 65s, and penalties use a planted ground strike.
+- The carry meter covers travel and time in hand. Leaving the hand for a solo resets the meter; staying on the hurley does not add a catch. Play the ball away before taking a third catch. A strong charge from the front or back gives away a free, or a penalty if committed by a defender in their own large rectangle. Keep shoulder challenges side-on.
 
 ## Practice drills
 
@@ -47,7 +48,7 @@ See the [Ashfield production reference](Docs/AshfieldProduction.md) for measured
 
 The First Touch drill starts with a loose sliotar near the 45 m line. The 30-second clock starts when you move. Scoop with **X**, then carry into space or pass to the runner with **A**. Press and release **B** just before the catch to strike on the first touch, or keep holding it through the catch to continue charging. **LB** at release still selects a goal attempt. With the stick neutral, a queued shot aims toward the posts; move the stick to choose a direction.
 
-Two defenders follow repeatable routes. If you lose possession, use **L3** to switch and challenge for the sliotar again. A score, clearance, ball out, or the clock ends the rep. **View** restarts it.
+Two defenders follow repeatable routes. If you lose possession, tap **LB** to switch and challenge for the sliotar again. A score, clearance, ball out, or the clock ends the rep. **View** restarts it.
 
 Move and aim with the left stick; the last direction you moved is still your aim when you stop. In the drills, attack to the right in the sideline views or push up in Upfield. First Touch uses a compact rep clock and score, a live radar, and contextual controller prompts. The other drills retain the shot lab. The existing keyboard bindings still work.
 
@@ -59,14 +60,15 @@ Broadcast keeps the low side-on gantry. Tactical pulls higher and wider to show 
 |---|---|---|
 | Move and aim | WASD | Left stick |
 | Sprint | Shift | RT (pressure-sensitive) |
-| Solo on the run | Space | RB |
+| Balance the sliotar on the run | Hold Space; release to catch | Hold RB; release to catch |
 | Pass to the marked runner | J | A |
 | Aim for a point | K | B |
 | Aim low for a goal | Q + K | LB (L1) + B |
 | Poke tackle / scoop a loose sliotar | E | X |
 | Shoulder / nudge | F | Y |
 | Hold to guard, jockey or shield | Q | LB |
-| Switch hurlers when off the ball | Tab | L3 (left stick click) |
+| Switch hurlers when off the ball | Tab | Tap LB (L3 also works) |
+| Choose a switch target in a match | — | R3, aim right stick, tap LB |
 | Restart on attack | R | View |
 | Restart on defence | C | D-pad Up |
 | Cycle drills | M | Menu |

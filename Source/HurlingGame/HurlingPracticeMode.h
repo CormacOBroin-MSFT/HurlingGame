@@ -59,7 +59,9 @@ public:
 	void RecordMatchShot(const AHurlingPlayer& Player);
 	void CycleDrill(AHurlingPracticeController& Controller);
 	void ResetDrill(AHurlingPracticeController& Controller, bool bDefending);
-	void SwitchSupport(AHurlingPracticeController& Controller);
+	bool CanSwitchHurler(const AHurlingPlayer& Current) const;
+	AHurlingPlayer* FindSwitchTarget(const AHurlingPlayer& Current, const FVector& Aim = FVector::ZeroVector) const;
+	void SwitchSupport(AHurlingPracticeController& Controller, AHurlingPlayer* Preferred);
 	void LinkPass(AHurlingPlayer& Passer, AHurlingPlayer* Runner, const FVector& Direction, bool bHandPass);
 	void ResolveContact(AHurlingPlayer& Initiator, HurlingPractice::EContact Action, const FVector& Approach);
 	bool ContestFlight(const FVector& Previous, const FVector& Current);
@@ -83,6 +85,7 @@ private:
 	void PlaceMatchFormation(AHurlingPracticeController& Controller);
 	void TickMatch(float DeltaSeconds);
 	void GuideMatchSide(bool bHome, const FVector& Ball, AHurlingPlayer* Carrier, float DeltaSeconds);
+	FVector PuckOutContestPoint() const;
 	AHurlingPlayer* NearestMatchPlayer(bool bHome, const FVector& Position, const AHurlingPlayer* Skip = nullptr,
 		const FVector& Facing = FVector::ZeroVector, bool bIncludeKeeper = false) const;
 	void QueueMatchRestart(HurlingMatch::ERestart Restart, const FVector& Place, bool bHome, FString Message, float Delay = 1.f);
@@ -134,7 +137,6 @@ private:
 	FVector PreviousCarryPosition = FVector::ZeroVector;
 	HurlingMatch::FCarry MatchCarry;
 	float DecisionTime = 0.f;
-	double LastSwitchAt = -10.0;
 	TWeakObjectPtr<AHurlingPlayer> HomeChaser;
 	TWeakObjectPtr<AHurlingPlayer> AwayChaser;
 

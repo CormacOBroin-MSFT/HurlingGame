@@ -20,6 +20,8 @@ public:
 	EHurlingCameraView GetCameraView() const { return CameraView; }
 	const TCHAR* GetCameraViewName() const;
 	FVector ScreenToField(const FVector2D& Input, double AttackEnd) const;
+	bool IsSelectingSwitchTarget() const { return bSelectingSwitchTarget; }
+	const AHurlingPlayer* GetSwitchPreview() const;
 	HurlingMatch::ESetupRow GetSetupRow() const { return SetupRow; }
 
 private:
@@ -39,11 +41,20 @@ private:
 	void QueueDefend();
 	void OpenMenu();
 	void QueueSwitch() { Command = EDrillCommand::Switch; }
+	void PressSwitchBumper();
+	void ReleaseSwitchBumper();
+	void ToggleSwitchSelection();
+	void UpdateSwitchSelection();
+	void ClearSwitchSelection();
 
 	EDrillCommand Command = EDrillCommand::None;
 	EHurlingCameraView CameraView = EHurlingCameraView::Broadcast;
 	HurlingMatch::ESetupRow SetupRow = HurlingMatch::ESetupRow::Home;
 	TWeakObjectPtr<AHurlingPlayer> IntendedReceiver;
+	TWeakObjectPtr<AHurlingPlayer> SwitchPressHurler;
+	TWeakObjectPtr<AHurlingPlayer> SwitchPreview;
+	TOptional<double> SwitchPressAt;
+	bool bSelectingSwitchTarget = false;
 	TOptional<double> ReceiveChargeAt;
 	TOptional<double> ReceiveReleasedAt;
 	FVector ReceiveAim = FVector::ZeroVector;

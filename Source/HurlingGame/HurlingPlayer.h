@@ -80,7 +80,11 @@ private:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
 
-	void Solo();
+	void BeginSoloInput();
+	void ReleaseSoloInput() { bSoloHeld = false; }
+	void AdvanceSolo(float DeltaSeconds);
+	void ResetSolo();
+	FVector SoloBasPosition() const;
 	void Scoop();
 	void Shoulder();
 	void Move(const FVector& Direction, float Strength, float SpeedLimit, bool bGuard, float DeltaSeconds);
@@ -151,8 +155,7 @@ private:
 	uint16 StrikeTravelId = 0;
 	bool bStrikeRun = false;
 	FVector TossStartLocal = FVector::ZeroVector;
-	FVector TapLocal = FVector::ZeroVector;
-	bool bTapCaptured = false;
+	FVector SoloFaceInGrip = FVector::ZeroVector;
 	float ScoopAge = 10.f;
 	FVector ScoopOrigin = FVector::ZeroVector;
 	bool bScoopRun = false;
@@ -161,7 +164,10 @@ private:
 	EHurlerClip ReactionClip = EHurlerClip::None;
 	float ReactionAge = 10.f;
 
-	float SoloAnimationAge = 1.0f;
+	TOptional<float> SoloAge;
+	float AISoloHoldRemaining = 0.f;
+	bool bSoloHeld = false;
+	bool bSoloBasContact = false;
 	float StrikeAge = 0.f;
 	ESwing QueuedSwing = ESwing::None;
 	ESwing Swing = ESwing::None;

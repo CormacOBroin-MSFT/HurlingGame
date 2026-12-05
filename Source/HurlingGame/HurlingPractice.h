@@ -23,7 +23,6 @@ namespace HurlingPractice
 	inline constexpr double StartX = GoalLine - 2400.0;
 	inline constexpr double StandFrontX = GoalLine + 850.0;
 	inline constexpr double StandFrontY = Touchline + 850.0;
-	inline constexpr float SoloDuration = 0.54f;
 	inline constexpr float ChargeDuration = 0.65f;
 	inline constexpr double GateRadius = 150.0;
 	inline const FVector PassGates[] = {{StartX + 650, -1050, 0}, {StartX + 650, 1050, 0}};

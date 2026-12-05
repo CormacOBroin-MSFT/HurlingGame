@@ -151,7 +151,6 @@ void AHurlingPracticeMode::ResetMatch(AHurlingPracticeController& Controller)
 	HomeScore = AwayScore = {};
 	MatchHalf = 1;
 	MatchTimeLeft = MatchHalfLength;
-	LastSwitchAt = -10.0;
 	Contest = {};
 	RepResult = nullptr;
 	Sliotar->ClearHistory();
@@ -368,6 +367,28 @@ bool AHurlingPracticeMode::CanPlayPuckOut(const AHurlingPlayer& Player, const FV
 		|| FVector::DistSquared2D(At, *PuckOutOrigin) >= FMath::Square(PuckOutDistance);
 }
 
+FVector AHurlingPracticeMode::PuckOutContestPoint() const
+{
+	const FVector At = Sliotar->GetActorLocation();
+	if (Sliotar->GetState() == ESliotarState::Loose)
+	{
+		return At;
+	}
+	if (Sliotar->GetReceiver())
+	{
+		return PassRunTarget;
+	}
+	const double Gravity = -GetWorld()->GetGravityZ();
+	if (Gravity <= UE_SMALL_NUMBER)
+	{
+		return At;
+	}
+	const FVector Velocity = Sliotar->GetFlightVelocity();
+	const double Height = FMath::Max(0.0, At.Z - BallRadius);
+	const double Landing = (Velocity.Z + FMath::Sqrt(FMath::Square(Velocity.Z) + 2.0 * Gravity * Height)) / Gravity;
+	return InsidePitch(At + Velocity * FMath::Clamp(Landing, 0.0, 2.5));
+}
+
 void AHurlingPracticeMode::AwardMatchFoul(const AHurlingPlayer& Offender, const FVector& At, const TCHAR* Reason, bool bAggressive)
 {
 	const double Attack = -Offender.AttackEnd();
@@ -562,7 +583,8 @@ void AHurlingPracticeMode::GuideMatchSide(bool bHome, const FVector& Ball, AHurl
 	const auto* Receiver = Sliotar->GetReceiver();
 	const FVector BallVelocity = Sliotar->GetFlightVelocity();
 	const double Horizon = Ball.Z > 120 ? .55 : .18;
-	const FVector Pursuit = Carrier ? Carrier->GetActorLocation() + Carrier->GetVelocity() * .15
+	const FVector Pursuit = Sliotar->GetPuckOutFlightOrigin() ? PuckOutContestPoint()
+		: Carrier ? Carrier->GetActorLocation() + Carrier->GetVelocity() * .15
 		: Ball + (BallVelocity * Horizon).GetClampedToMaxSize2D(1450);
 	auto& Chaser = bHome ? HomeChaser : AwayChaser;
 	AHurlingPlayer* Nearest = bAttacking ? nullptr : NearestMatchPlayer(bHome, Pursuit);

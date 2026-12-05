@@ -95,6 +95,8 @@ def qa_flags(clip, m):
         flags.append(f"both boots leave the turf during strike ({m['support_clearance_cm']} cm)")
     if m.get("locked_grip_gap_cm", 0) > 4.0:
         flags.append(f"guide hand leaves the handle during the swing ({m['locked_grip_gap_cm']} cm)")
+    if "solo_bas_up" in m and (m["solo_bas_up"] < .97 or m["solo_wrist_deg"] > 70):
+        flags.append("solo balance needs a flat bas and reachable wrists")
     if "bas_contact_err_cm" in m:
         minimum, maximum = m["butt_to_right_fist_cm"]
         if minimum < 3.5 or maximum > 6.5:
@@ -146,7 +148,7 @@ def reference_entry(model, res):
     n = res.n
     frames = sorted({0, n // 3, (2 * n) // 3, n} | {
         round(res.clip.events[name] * lib.FPS)
-        for name in ("rear_plant", "lead_plant", "toss_start", "lock_grip", "contact", "follow_peak", "lead_release")
+        for name in ("rear_plant", "lead_plant", "toss_start", "lock_grip", "contact", "follow_peak", "lead_release", "balance")
         if name in res.clip.events
     })
     out = {}

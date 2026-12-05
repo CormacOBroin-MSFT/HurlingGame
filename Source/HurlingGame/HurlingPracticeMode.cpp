@@ -384,39 +384,62 @@ void AHurlingPracticeMode::LinkPass(AHurlingPlayer& Passer, AHurlingPlayer* Runn
 	Passer.ShowCue(bHandPass ? TEXT("Hand pass into your teammate's run.") : TEXT("Hurley pass into your teammate's run."));
 }
 
-void AHurlingPracticeMode::SwitchSupport(AHurlingPracticeController& Controller)
+bool AHurlingPracticeMode::CanSwitchHurler(const AHurlingPlayer& Current) const
 {
-	if (AHurlingPlayer* Controlled = Cast<AHurlingPlayer>(Controller.GetPawn()))
+	return IsContactDrill() && !IsPlayStopped() && Sliotar && GetReadySetPiece() == HurlingMatch::ERestart::None
+		&& Current.IsHome() && !Current.HasSliotar() && (IsMatch() || GetTeammate(Current));
+}
+
+AHurlingPlayer* AHurlingPracticeMode::FindSwitchTarget(const AHurlingPlayer& Current, const FVector& Aim) const
+{
+	if (!CanSwitchHurler(Current))
 	{
-		if (IsMatch())
+		return nullptr;
+	}
+	if (!IsMatch())
+	{
+		return GetTeammate(Current);
+	}
+	const bool bPuckOut = Sliotar->GetPuckOutFlightOrigin().IsSet();
+	const FVector ContestAt = bPuckOut ? PuckOutContestPoint() : Sliotar->GetActorLocation();
+	if (Aim.IsNearlyZero())
+	{
+		return NearestMatchPlayer(true, ContestAt, &Current, FVector::ZeroVector, true);
+	}
+
+	const FVector Origin = bPuckOut ? ContestAt : Current.GetActorLocation();
+	double Best = -1.e6;
+	AHurlingPlayer* Target = nullptr;
+	for (AHurlingPlayer* Candidate : HomeTeam)
+	{
+		if (!IsValid(Candidate) || Candidate == &Current)
 		{
-			if (!IsPlayStopped() && (!Sliotar->GetCarrier() || !Sliotar->GetCarrier()->IsHome()))
-			{
-				const AHurlingPlayer* Skip = GetWorld()->GetTimeSeconds() - LastSwitchAt < .85 ? Controlled : nullptr;
-				const FVector Around = Sliotar->GetActorLocation();
-				AHurlingPlayer* Next = NearestMatchPlayer(true, Around, Skip);
-				if (Next == Controlled)
-				{
-					Next = NearestMatchPlayer(true, Around, Controlled);
-				}
-				if (Next)
-				{
-					LastSwitchAt = GetWorld()->GetTimeSeconds();
-					Controller.SelectHurler(*Next, true);
-				}
-			}
-			return;
+			continue;
 		}
-		if (AHurlingPlayer* Other = GetTeammate(*Controlled))
+		const FVector Delta = Candidate->GetActorLocation() - Origin;
+		const double Fit = FVector::DotProduct(Aim, Delta.GetSafeNormal2D());
+		if (Fit >= .55)
 		{
-			if (Sliotar->GetCarrier() && Sliotar->GetCarrier()->IsHome())
+			const double Score = Fit * 2.0 - Delta.Size2D() / 3600.0;
+			if (Score > Best)
 			{
-				Controlled->ShowCue(TEXT("Pass to switch while your side has the ball."));
+				Best = Score;
+				Target = Candidate;
 			}
-			else
-			{
-				Controller.SelectHurler(*Other, true);
-			}
+		}
+	}
+	return Target;
+}
+
+void AHurlingPracticeMode::SwitchSupport(AHurlingPracticeController& Controller, AHurlingPlayer* Preferred)
+{
+	if (const auto* Controlled = Cast<AHurlingPlayer>(Controller.GetPawn()); Controlled && CanSwitchHurler(*Controlled))
+	{
+		AHurlingPlayer* Next = IsMatch() && IsValid(Preferred) && Preferred != Controlled && HomeTeam.Contains(Preferred)
+			? Preferred : FindSwitchTarget(*Controlled);
+		if (Next)
+		{
+			Controller.SelectHurler(*Next, true);
 		}
 	}
 }

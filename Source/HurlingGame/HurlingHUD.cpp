@@ -214,23 +214,23 @@ void AHurlingHUD::DrawHUD()
 	Panel(Margin, ControlsY, ControlsWidth, ControlsHeight, Mint);
 	if (bMatch)
 	{
-		Text(TEXT("Left stick Move   RT Sprint   RB Solo"), White, Margin + 16 * S, ControlsY + 10 * S);
+		Text(TEXT("Left stick Move   RT Sprint   Hold RB Solo"), White, Margin + 16 * S, ControlsY + 10 * S);
 		Text(TEXT("A Pass   B Point   LB+B Goal"), Quiet, Margin + 16 * S, ControlsY + 32 * S);
-		Text(TEXT("X Scoop / Tackle   Y Shoulder   LB Guard"), Quiet, Margin + 16 * S, ControlsY + 54 * S);
-		Text(TEXT("L3 Switch   View Restart   Menu Pause"), Quiet, Margin + 16 * S, ControlsY + 76 * S);
+		Text(TEXT("X Tackle / Scoop   Y Shoulder   View Reset   Menu Pause"), Quiet, Margin + 16 * S, ControlsY + 54 * S);
+		Text(TEXT("Tap LB Switch   Hold LB Guard   R3 Pick target"), Quiet, Margin + 16 * S, ControlsY + 76 * S);
 	}
 	else if (bFirstTouch)
 	{
 		const bool bAttack = Player->HasSliotar() || (Ball && Ball->GetReceiver());
-		Text(bAttack ? TEXT("A Pass   B Point   LB + B Goal") : TEXT("X Scoop / Tackle   LB Guard   L3 Switch"),
+		Text(bAttack ? TEXT("A Pass   B Point   LB+B Goal   Hold RB Solo") : TEXT("X Scoop / Tackle   Tap LB Switch   Hold LB Guard"),
 			White, Margin + 16 * S, ControlsY + 10 * S);
 		Text(TEXT("View Reset   Menu Change drill"), Quiet, Margin + 16 * S, ControlsY + 37 * S);
 	}
 	else
 	{
-		Text(TEXT("Left stick  Move     RT  Sprint     RB  Solo"), White, Margin + 16 * S, ControlsY + 10 * S);
+		Text(TEXT("Left stick Move   RT Sprint   Hold RB Solo"), White, Margin + 16 * S, ControlsY + 10 * S);
 		Text(TEXT("A  Pass     B  Point shot     LB + B  Goal shot"), Quiet, Margin + 16 * S, ControlsY + 32 * S);
-		Text(bContest ? TEXT("LB  Guard     L3  Switch     D-pad Up  Defend")
+		Text(bContest ? TEXT("Tap LB Switch   Hold LB Guard   D-pad Up Defend")
 			: TEXT("X  Scoop     View  Reset"), Quiet, Margin + 16 * S, ControlsY + 54 * S);
 		Text(bContest ? TEXT("X  Tackle / Scoop     Y  Shoulder")
 			: TEXT("Menu  Match setup"), Quiet, Margin + 16 * S, ControlsY + 76 * S);
@@ -419,7 +419,7 @@ void AHurlingHUD::DrawHUD()
 		const TCHAR* Hint = TEXT("B aims high. Hold LB to aim low.");
 		switch (State)
 		{
-		case ESliotarState::Solo: Status = TEXT("SOLO"); Hint = TEXT("Keep moving, pass, or shoot."); break;
+		case ESliotarState::Solo: Status = TEXT("SOLO RUN"); Hint = TEXT("Hold RB to balance. Release to catch."); break;
 		case ESliotarState::Pass:
 			if (Ball->WasHandPassed())
 			{
@@ -447,7 +447,7 @@ void AHurlingHUD::DrawHUD()
 		const bool bWindup = bEnemyHasBall && Mode && Mode->IsClearanceComing();
 		if (bEnemyHasBall)
 		{
-			Status = bWindup ? TEXT("CLEARANCE COMING")
+			Status = State == ESliotarState::Solo ? TEXT("RIVAL SOLO RUN") : bWindup ? TEXT("CLEARANCE COMING")
 				: Carrier->IsKeeper() ? TEXT("KEEPER IN POSSESSION") : TEXT("RIVAL IN POSSESSION");
 			Hint = bWindup ? TEXT("Get in the lane and hold LB.") : TEXT("Close down, then tackle or shoulder.");
 		}
@@ -460,7 +460,7 @@ void AHurlingHUD::DrawHUD()
 		const float Carry = bMatchCarry ? Mode->GetCarryFraction() : 0.f;
 		const FLinearColor StatusColor = bEnemyHasBall ? Rival : Carry > .72f ? Gold : Mint;
 		Text(Status, StatusColor, StatusX + 14 * S, StatusY + 10 * S);
-		Text(Carry > .65f ? FString(TEXT("RB Solo, pass or strike before the limit.")) : Cue.IsEmpty() || bWindup ? FString(Hint) : Cue,
+		Text(Carry > .65f ? FString(TEXT("Hold RB to solo, or play the ball away.")) : Cue.IsEmpty() || bWindup ? FString(Hint) : Cue,
 			White, StatusX + 14 * S, StatusY + 37 * S);
 		if (bMatchCarry)
 		{
@@ -471,6 +471,23 @@ void AHurlingHUD::DrawHUD()
 	}
 
 	FVector2D Screen;
+	if (bMatch && PracticeController && PracticeController->IsSelectingSwitchTarget())
+	{
+		const AHurlingPlayer* Candidate = PracticeController->GetSwitchPreview();
+		const float SelectY = StatusY - 61.f * S;
+		Panel(StatusX, SelectY, StatusWidth, 55.f, Mint);
+		const FString Label = Candidate
+			? FString::Printf(TEXT("SWITCH TO %02d   %s"), Candidate->GetShirtNumber(),
+				*HurlingMatch::PlayerName(Candidate->GetMatchClub(), Candidate->GetShirtNumber()))
+			: FString(TEXT("CHOOSE A HURLER"));
+		Text(Label, White, StatusX + 14 * S, SelectY + 8 * S);
+		Text(TEXT("Right stick Aim   Tap LB Switch   R3 Cancel"), Quiet, StatusX + 14 * S, SelectY + 30 * S);
+		if (Candidate && Project(Candidate->GetActorLocation() + FVector(0, 0, 130), Screen))
+		{
+			DrawLine(Screen.X - 7 * S, Screen.Y - 4 * S, Screen.X, Screen.Y + 3 * S, Mint, 3 * S);
+			DrawLine(Screen.X, Screen.Y + 3 * S, Screen.X + 7 * S, Screen.Y - 4 * S, Mint, 3 * S);
+		}
+	}
 	if (Project(Player->GetActorLocation() + FVector(0, 0, 114), Screen))
 	{
 		DrawLine(Screen.X - 7 * S, Screen.Y - 5 * S, Screen.X + 7 * S, Screen.Y - 5 * S, Mint, 2 * S);

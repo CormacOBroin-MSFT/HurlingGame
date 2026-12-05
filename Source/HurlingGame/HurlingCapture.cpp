@@ -24,6 +24,9 @@
 
 namespace
 {
+	constexpr double PuckOutReviewScoreAt = 2.45;
+	constexpr double PuckOutReviewTakeAt = PuckOutReviewScoreAt + 2.0;
+
 	bool ReadSwitch(FString& Value)
 	{
 		return FParse::Value(FCommandLine::Get(), TEXT("AshfieldCapture="), Value);
@@ -108,7 +111,25 @@ void UHurlingCaptureSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 			Add(At + .05, EKeys::Gamepad_DPad_Left, IE_Released);
 		}
 	}
-	if (Scenario == TEXT("match-teams"))
+	if (Scenario == TEXT("solo-balance"))
+	{
+		Add(.35, Right, IE_Axis, .54f);
+		Add(.53, EKeys::Gamepad_RightShoulder, IE_Pressed);
+		Add(2.85, EKeys::Gamepad_RightShoulder, IE_Released);
+		Add(3.21, Right, IE_Axis, 0.f);
+	}
+	else if (Scenario == TEXT("puckout-upfield"))
+	{
+		Add(PuckOutReviewTakeAt, EKeys::Gamepad_FaceButton_Bottom, IE_Pressed);
+		Add(PuckOutReviewTakeAt + .06, EKeys::Gamepad_FaceButton_Bottom, IE_Released);
+		Add(PuckOutReviewTakeAt + .38, EKeys::Gamepad_RightThumbstick, IE_Pressed);
+		Add(PuckOutReviewTakeAt + .43, EKeys::Gamepad_RightThumbstick, IE_Released);
+		Add(PuckOutReviewTakeAt + .48, EKeys::Gamepad_RightX, IE_Axis, .95f);
+		Add(PuckOutReviewTakeAt + .61, EKeys::Gamepad_RightX, IE_Axis, 0.f);
+		Add(PuckOutReviewTakeAt + .70, EKeys::Gamepad_LeftShoulder, IE_Pressed);
+		Add(PuckOutReviewTakeAt + .76, EKeys::Gamepad_LeftShoulder, IE_Released);
+	}
+	else if (Scenario == TEXT("match-teams"))
 	{
 		Add(.18, EKeys::Gamepad_DPad_Right, IE_Pressed);
 		Add(.25, EKeys::Gamepad_DPad_Right, IE_Released);
@@ -268,6 +289,19 @@ bool UHurlingCaptureSubsystem::Tick(float DeltaSeconds)
 			Player->ClearToward(Player->GetActorLocation() + Player->GetActorForwardVector() * 3000.0);
 		}
 	}
+	if (Scenario == TEXT("puckout-upfield") && Previous < PuckOutReviewScoreAt && Elapsed >= PuckOutReviewScoreAt)
+	{
+		auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
+		if (!Mode || Mode->IsPlayStopped())
+		{
+			UE_LOG(LogHurlingGame, Error, TEXT("Cannot begin the puck-out capture before the throw-in."));
+			FPlatformMisc::RequestExitWithStatus(false, 1);
+			return false;
+		}
+		using namespace HurlingPractice;
+		Mode->GetSliotar()->PlaceLoose(FVector(-GoalLine + 30.0, 0, 510));
+		Mode->ObserveMatchBall(FVector(-GoalLine + 30.0, 0, 510), FVector(-GoalLine - 30.0, 0, 490));
+	}
 	if (Stills.IsValidIndex(NextStill) && Stills[NextStill] <= Elapsed && !FScreenshotRequest::IsScreenshotRequested())
 	{
 		const FString Path = FPaths::Combine(OutputDirectory, FString::Printf(TEXT("%s_%05.2f.png"), *Scenario, Stills[NextStill]));
@@ -288,7 +322,8 @@ bool UHurlingCaptureSubsystem::PlaceReviewPlayer()
 {
 	using namespace HurlingPractice;
 	const bool bTouchline = Scenario == TEXT("touchline");
-	const bool bStrike = IsShotReview(Scenario) || Scenario == TEXT("pass-run") || Scenario == TEXT("clear-run");
+	const bool bStrike = IsShotReview(Scenario) || Scenario == TEXT("pass-run") || Scenario == TEXT("clear-run")
+		|| Scenario == TEXT("solo-balance");
 	const bool bSave = Scenario == TEXT("save");
 	auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
 	auto* Controller = GetWorld()->GetFirstPlayerController<AHurlingPracticeController>();
@@ -299,7 +334,7 @@ bool UHurlingCaptureSubsystem::PlaceReviewPlayer()
 	if (!bStrike && !bTouchline && !bSave)
 	{
 		Mode->SetDrill(*Controller, Scenario == TEXT("match-setup") || Scenario == TEXT("match-teams") ? EPracticeDrill::Setup
-			: Scenario.StartsWith(TEXT("match")) ? EPracticeDrill::Match
+			: Scenario.StartsWith(TEXT("match")) || Scenario == TEXT("puckout-upfield") ? EPracticeDrill::Match
 			: Scenario == TEXT("contact") || Scenario == TEXT("hand-pass") ? EPracticeDrill::Contact : EPracticeDrill::FirstTouch);
 		return true;
 	}

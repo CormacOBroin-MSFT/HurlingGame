@@ -88,6 +88,7 @@ void AHurlingSliotar::GiveTo(AHurlingPlayer& Player)
 	MarkTouch(Player);
 	FlightTrail.Reset();
 	Launcher.Reset();
+	PuckOutFlightOrigin.Reset();
 	PassReceiver.Reset();
 	Dispossessed.Reset();
 	bPracticeGatePass = false;
@@ -98,11 +99,11 @@ void AHurlingSliotar::GiveTo(AHurlingPlayer& Player)
 	PreviousBallLocation = GetActorLocation();
 }
 
-void AHurlingSliotar::MoveWithCarrier(const AHurlingPlayer& Player, bool bSolo)
+void AHurlingSliotar::MoveWithCarrier(const AHurlingPlayer& Player, bool bSolo, bool bBasContact)
 {
 	check(Carrier.Get() == &Player);
 	const FVector Position = Player.CarryPosition();
-	if (bSolo && State == ESliotarState::Carried && HurleySound)
+	if (bBasContact && HurleySound)
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, HurleySound, Position, .32f, 1.26f);
 	}
@@ -130,10 +131,15 @@ void AHurlingSliotar::PlaceLoose(const FVector& Position)
 
 void AHurlingSliotar::Launch(ESliotarState NextState, const FVector& Velocity)
 {
+	PuckOutFlightOrigin.Reset();
 	if (Carrier.IsValid() && (NextState == ESliotarState::Pass || NextState == ESliotarState::Shot))
 	{
 		if (auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>())
 		{
+			if (Mode->GetReadySetPiece() == HurlingMatch::ERestart::PuckOut && Mode->IsSetPieceTaker(*Carrier.Get()))
+			{
+				PuckOutFlightOrigin = GetActorLocation();
+			}
 			Mode->ReleaseMatchSetPiece(*Carrier.Get(), GetActorLocation());
 		}
 	}
