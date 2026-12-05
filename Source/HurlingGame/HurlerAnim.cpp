@@ -155,6 +155,7 @@ struct FHurlerAnimProxy : public FAnimInstanceProxy
 		}
 		Base.Pose.NormalizeRotations();
 		Output.Pose = Base.Pose;
+		Output.Pose[FCompactPoseBoneIndex(0)].AddToTranslation(FVector(0, Input.StrikeForwardCorrection, 0));
 		ApplyProcedural(Output.Pose);
 		Output.Pose.NormalizeRotations();
 		return true;

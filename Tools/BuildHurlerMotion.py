@@ -89,6 +89,10 @@ def qa_flags(clip, m):
         flags.append(f"hand off target by {m['reach_err_hands_cm']} cm")
     if m.get("lead_plant_drift_cm", 0) > 1.0:
         flags.append(f"lead foot drifts {m['lead_plant_drift_cm']} cm during strike")
+    if m.get("rear_plant_drift_cm", 0) > 1.0:
+        flags.append(f"rear foot drifts {m['rear_plant_drift_cm']} cm during strike")
+    if m.get("support_clearance_cm", 0) > 1.5:
+        flags.append(f"both boots leave the turf during strike ({m['support_clearance_cm']} cm)")
     if m.get("locked_grip_gap_cm", 0) > 4.0:
         flags.append(f"lower hand leaves the handle during the swing ({m['locked_grip_gap_cm']} cm)")
     if m["knee_flex"][1] > 150 or m["elbow_flex"][1] > 150:
@@ -117,7 +121,10 @@ def manifest_entry(clip, res):
 
 def reference_entry(model, res):
     n = res.n
-    frames = sorted({0, n // 3, (2 * n) // 3, n})
+    frames = sorted({0, n // 3, (2 * n) // 3, n} | {
+        round(res.clip.events[name] * lib.FPS)
+        for name in ("rear_plant", "lead_plant", "contact", "lead_release") if name in res.clip.events
+    })
     out = {}
     for f in frames:
         sol = res.sols[f]

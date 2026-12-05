@@ -6,6 +6,9 @@ hand tosses the ball a short arc toward the contact point and the right-hand swi
 hurley's sweet spot (``hurley_bas_r``) is at ``contact_point_cm`` at peak speed; ``follow_peak`` is the end of the
 follow-through and ``end`` a pose that blends into Idle_Free / Run_Free.
 
+Footwork is keyed on the ground, then made in-place by subtracting the authored forward travel. Unreal replays that
+travel through CharacterMovement so the support boot can stay fixed on the turf as the hips move over it.
+
 The swing is a piecewise-geodesic path through hurley frames W (wind-up) -> M (top) -> C (contact) -> P -> F
 (follow-through), driven by an angle profile that accelerates into the contact and decelerates through the follow-through.
 The hurley roll about its handle is chosen per frame for the most comfortable wrists.
@@ -107,9 +110,8 @@ def swing_path(frames, f_wp, f_c, f_f, p_exp, c_index=2, p_pos=1.5):
 # ------------------------------------------------------------------------------------------------ definitions
 PHASES = ("carry", "w1", "w2", "wp", "mid", "c", "p", "f", "r", "end")
 
-# Point body keys per phase: pelvis xyz, pelvis rotation (pitch, roll, yaw), spine (pitch, roll, yaw), head (world).
+# Point body keys per phase: pelvis rotation (pitch, roll, yaw), spine (pitch, roll, yaw), head (world).
 POINT_BODY = dict(
-    pelvis=[(0, 0, -0.8), (-1.5, 2, -3), (-3, 4, -5), (-4, 5, -6), (-2, 2, -6), (0, -2, -5), (2, -7, -3.5), (2, -9, -3), (1, -4, -1.5), (0, 0, -0.8)],
     pelvis_r=[(2, -0.7, 1), (3, -2, -8), (4, -3, -16), (5, -4, -24), (5, -3, -8), (3, 0, 6), (3, 2, 22), (3, 3, 30), (2.5, 1, 14), (2, -0.7, 1)],
     spine=[(2.5, 0.4, -1), (6, 1, -12), (9, 3, -22), (8, 5, -34), (9, 4, -12), (5, 0, 2), (6, -3, 22), (7, -5, 28), (5, -2, 10), (2.5, 0.4, -1)],
     head=[(1, 0.5, 1), (6, 0, -10), (9, 0, -18), (10, 0, -22), (10, 0, -10), (8, 0, 0), (-2, 0, 10), (-6, 0, 20), (-2, 0, 8), (1, 0.5, 1)],
@@ -119,18 +121,15 @@ POLES = [(-0.45, 0.60, -0.65), (-0.6, 0.4, -0.6), (-0.7, 0.3, -0.5), (-0.9, 0.35
          (-0.45, 0.35, -0.8), (-0.4, 0.4, -0.8), (-0.2, 0.5, -0.8), (-0.35, 0.55, -0.7), (-0.45, 0.60, -0.65)]
 
 
-def scaled_body(yaw=1.0, pitch=1.0, shift=1.0, sink=1.0, pitch_c=0.0, head=1.0):
-    """The Point body table scaled for another strike: yaw (coil/follow), pitch, pelvis shift/sink, extra lean at contact."""
+def scaled_body(yaw=1.0, pitch=1.0, pitch_c=0.0, head=1.0):
+    """The Point body rotations scaled for another strike: coil, pitch and extra lean through contact."""
     b = POINT_BODY
-    out = {"pelvis": [], "pelvis_r": [], "spine": [], "head": []}
-    base_z = -0.8
-    for i in range(10):
-        x, y, z = b["pelvis"][i]
-        out["pelvis"].append((x * shift, y * shift, base_z + (z - base_z) * sink))
+    out = {"pelvis_r": [], "spine": [], "head": []}
+    for i, phase in enumerate(PHASES):
         pp, pr, py = b["pelvis_r"][i]
         out["pelvis_r"].append((2 + (pp - 2) * pitch, pr, py * yaw))
         sp, sr, sy = b["spine"][i]
-        extra = pitch_c if PHASES[i] in ("w2", "wp", "mid", "c", "p", "f") else 0.0
+        extra = pitch_c if phase in ("w2", "wp", "mid", "c", "p", "f") else 0.0
         out["spine"].append((2.5 + (sp - 2.5) * pitch + extra, sr, sy * yaw))
         hp, hr, hy = b["head"][i]
         out["head"].append((hp * head, hr, hy * yaw))
@@ -139,34 +138,38 @@ def scaled_body(yaw=1.0, pitch=1.0, shift=1.0, sink=1.0, pitch_c=0.0, head=1.0):
 
 # W/M/C/P/F: handle angle theta (0 up, +90 forward, >90 down-forward). Grips of W, M, P and F are in chest space
 # (rest-aligned coordinates carried by the chest, so the arm geometry holds whatever the trunk does); the contact is
-# world space. Handles of P and F are chest-space vectors.
+# world space. Handles of P and F are chest-space vectors. Timing is in source frames.
 KINDS = {
-    "Point": dict(timing=(0.40, 0.55, 0.75, 1.00), contact=(-20, -72, 100), th=(-35, 22, 150),
+    "Point": dict(timing=(11, 20, 30, 48), contact=(-20, -72, 91), th=(-42, 22, 150),
                   wind=(((-38, -18, 118), (0.0, -0.70, 0.70)), ((-45, -2, 142), (-0.10, 0.30, 0.95))),
                   W=(-31, 12, 174), M=(-25, -20, 168), P=((-8, -42, 134), (0.30, -0.60, -0.74)),
-                  F=((8, -36, 124), (0.65, -0.66, -0.40)), hold=(-10, -50, 90), body=scaled_body()),
-    "Goal": dict(timing=(0.40, 0.55, 0.75, 1.00), contact=(-19, -76, 82), th=(-45, 30, 158),
+                  F=((8, -35, 132), (0.73, -0.65, -0.20)), hold=(-5, -45, 117), body=scaled_body(),
+                  footwork=dict(check=39, step=60, width=15, dip=12, brace=.47, drive=.69, exit_step=17)),
+    "Goal": dict(timing=(9, 17, 26, 43), contact=(-19, -73, 73), th=(-38, 38, 171),
                  wind=(((-36, -16, 112), (0.0, -0.7, 0.7)), ((-46, 0, 134), (-0.12, 0.45, 0.9))),
-                 W=(-36, 14, 164), M=(-28, -28, 158), P=((-8, -46, 116), (0.25, -0.65, -0.72)),
-                 F=((10, -38, 104), (0.62, -0.66, -0.42)), hold=(-12, -54, 76),
-                 body=scaled_body(yaw=0.8, pitch=1.5, shift=1.0, sink=1.6, pitch_c=14.0)),
-    "Pass": dict(timing=(0.20, 0.30, 0.45, 0.70), contact=(-18, -66, 94), th=(5, 60, 156),
+                 W=(-36, 14, 160), M=(-28, -28, 151), P=((-8, -46, 111), (0.25, -0.72, -0.63)),
+                 F=((10, -38, 106), (0.76, -0.63, -0.18)), hold=(-9, -44, 101),
+                 body=scaled_body(yaw=0.8, pitch=1.5, pitch_c=14.0),
+                 footwork=dict(check=31, step=52, width=19, dip=19, brace=.58, drive=.69, exit_step=11)),
+    "Pass": dict(timing=(7, 15, 23, 39), contact=(-18, -67, 86), th=(5, 60, 162),
                  wind=(((-36, -12, 118), (0.0, -0.65, 0.76)), ((-42, 0, 136), (-0.02, -0.35, 0.94))),
-                 W=(-44, 8, 154), M=(-32, -12, 150), P=((-12, -40, 120), (0.20, -0.75, -0.62)),
-                 F=((2, -36, 112), (0.50, -0.75, -0.42)), hold=(-10, -48, 88),
-                 body=scaled_body(yaw=0.45, pitch=0.8, shift=0.5, sink=0.8)),
-    "Clear": dict(timing=(0.45, 0.60, 0.80, 1.05), contact=(-23, -74, 98), th=(-60, 25, 144),
+                 W=(-40, 3, 151), M=(-33, -17, 143), P=((-12, -43, 119), (0.20, -0.78, -0.58)),
+                 F=((2, -39, 111), (0.54, -0.80, -0.26)), hold=(-7, -41, 108),
+                 body=scaled_body(yaw=0.45, pitch=0.8),
+                 footwork=dict(check=25, step=50, width=13, dip=8, brace=.41, drive=.67, exit_step=23)),
+    "Clear": dict(timing=(13, 22, 33, 51), contact=(-22, -74, 92), th=(-56, 25, 146),
                   wind=(((-40, -18, 120), (0.0, -0.70, 0.70)), ((-48, 2, 146), (-0.12, 0.45, 0.9))),
                   W=(-34, 14, 172), M=(-26, -22, 166), P=((-8, -44, 130), (0.30, -0.60, -0.74)),
-                  F=((10, -38, 120), (0.68, -0.62, -0.38)), hold=(-12, -52, 88),
-                  body=scaled_body(yaw=1.3, pitch=1.2, shift=1.3, sink=1.3, pitch_c=4.0)),
+                  F=((13, -34, 129), (0.81, -0.52, -0.26)), hold=(-9, -46, 119),
+                  body=scaled_body(yaw=1.3, pitch=1.2, pitch_c=4.0),
+                  footwork=dict(check=45, step=65, width=17, dip=15, brace=.49, drive=.71, exit_step=18)),
 }
 
 
 def phase_times(kind):
     wp, tc, tf, end = kind["timing"]
-    q = lambda t: round(t * FPS) / FPS
-    return [0.0, q(0.35 * wp), q(0.70 * wp), wp, q(wp + 0.47 * (tc - wp)), tc, q(tc + 0.5 * (tf - tc)), tf, q(tf + 0.6 * (end - tf)), end]
+    return [round(f) / FPS for f in (0, .35 * wp, .70 * wp, wp, wp + .47 * (tc - wp),
+                                    tc, tc + .5 * (tf - tc), tf, tf + .6 * (end - tf), end)]
 
 
 def _frames_of(kind, wind_frame, xf, times):
@@ -222,34 +225,65 @@ def reachable_hold(model, solver, clip, hold, n_vec, a_vec, f_wp, carry, margin=
     return p
 
 
-def scoring_footwork(clip, model, body, times, run, low):
-    """Gather onto the rear leg, step onto the left lead foot, then pivot off the rear toe."""
-    lead = -39.0 if run else -32.0
-    rear = 27.0 if run else 21.0
-    plant = times[4]
-    lf = model.foot_target("l", 17.0, lead, yaw=14)
-    rf = model.foot_target("r", -17.5, rear, yaw=-38)
-    pivot = model.foot_target("r", -17.5, rear - 8.0, yaw=-22, pivot="ball", pitch=-25, toe=24)
-    clip.key(0.0, ease="flat", lf=model.foot_target("l", 14.5, -12, yaw=8), rf=rf)
-    clip.key(times[2], lf=model.foot_target("l", 15.0, -14 if run else -10, yaw=9, lift=6.0 if run else 2.3), rf=rf)
-    clip.key(times[3], lf=model.foot_target("l", 16.0, lead + 11, yaw=12, lift=6.5 if run else 4.5), rf=rf)
-    clip.key(plant, ease="flat", lf=lf, rf=rf)
-    clip.key(times[5], ease="flat", lf=lf, rf=pivot)
-    clip.key(times[7], ease="flat", lf=lf, rf=pivot)
-    clip.key(times[8], lf=lf, rf=model.foot_target("r", -14.0, -18.0, yaw=-7, lift=9.0))
-    clip.key(times[9], ease="flat", lf=lf, rf=model.foot_target("r", -13.0, -43.0 if run else -26.0, yaw=-8))
+def strike_footwork(clip, model, kind, times, run):
+    """A shallow check step, lead-foot brace, rear-toe pivot and step out, with overlapping support."""
+    cfg, body = kind["footwork"], kind["body"]
+    gather, plant, impact = (times[i] for i in (2, 4, 5))
+    rear_lift = plant + 1 / FPS
+    release = times[7] + 2 / FPS
+    end = times[-1]
+    rear = cfg["check"] if run else -10
+    step = cfg["step"] * (1.0 if run else .70)
+    lead = rear + step
+    exit_at = lead + (cfg["exit_step"] if run else 3)
+    width = cfg["width"]
+    d = np.array([0, cfg["check"] if run else 0, rear + step * cfg["brace"], rear + step * cfg["drive"],
+                  lead + (7 if run else -5)])
+    keys = np.array([0.0, gather, plant, impact, release])
+    slopes = lib.pchip_tangents(keys, d[:, None])[:, 0]
+    samples = np.arange(clip.n + 1) / FPS
+    travel = lib.hermite_eval(keys, d[:, None], slopes[:, None], samples)[:, 0]
+    clip.meta["strike_travel"] = np.column_stack((keys, d, slopes)).round(6).tolist()
 
-    forward = (4, 7, 9, 8, -3, -15, -21, -22, -19, -15)
-    lateral = (-1, -3, -6, -7, 0, 7, 10, 11, 7, 2)
-    sink = (7, 9, 13, 14, 14, 13 if low else 9, 11 if low else 7, 9 if low else 5, 6, 5)
+    def targets(side, keys):
+        track = lib.Track()
+        for at, target in keys:
+            track.key(at, target)
+        return np.array([model.foot_target(side, x, y - distance, yaw=yaw, pitch=tilt, pivot="ball", lift=lift, toe=-tilt)
+                         for (x, distance, yaw, tilt, lift), y in zip(track.sample(samples), travel)])
+
+    left_start = .64 * rear if run else 10
+    left_up = round(.52 * (plant + gather) * FPS) / FPS
+    right_up = round(.5 * (rear_lift + release) * FPS) / FPS
+    lf = targets("l", [
+        (0., (width - 2, left_start, 8, -13 if run else 0, 0)),
+        (gather, (width - 2, left_start, 8, -13 if run else 0, 0)),
+        (left_up, (width - 1, .48 * left_start + .52 * lead, 12, 0, 4.0 if run else 3.0)),
+        (plant, (width, lead, 15, 0, 0)),
+        (release, (width, lead, 15, 0, 0)),
+        (times[8], (width - 2, lead + (-7 if run else 5), 10, -12, 4)),
+        (end, (width - 2, lead + (-15 if run else 8), 8, 0, 0)),
+    ])
+    rf = targets("r", [
+        (0., (-width + 3, -9 if run else rear, -14 if run else -30, 0, 3.5 if run else 0)),
+        (gather, (-width, rear, -30, 0, 0)),
+        (plant, (-width, rear, -25, -18, 0)),
+        (rear_lift, (-width, rear, -21, -31, 0)),
+        (right_up, (-width + 4, (rear + exit_at) / 2, -9, -10, 5.5 if run else 4)),
+        (release, (-width + 2, exit_at, -6, 0, 0)),
+        (end, (-width + 2, exit_at, -6, 0, 0)),
+    ])
+    clip.base(lf=lf, rf=rf)
+
+    forward = (0, -3, -7, -7, -1, 5, 7, 4, 1, 0)
+    lateral = (0, -3, -7, -8, 1, 7, 9, 6, 2, 0)
+    sink = (.25, .52, .8, .9, 1., .91, .72, .56, .34, .18)
     for i, t in enumerate(times):
-        pp, pr, py = body["pelvis_r"][i]
-        sp, sr, sy = body["spine"][i]
         clip.key(t, ease="flat" if i in (0, 3, 5, 7, 9) else "auto",
-                 pelvis=(lateral[i], forward[i], -sink[i]), pelvis_r=(pp, pr, py),
-                 spine=(sp, sr, sy), head=body["head"][i])
-    clip.event("lead_plant", plant).event("lead_release", times[7])
-    clip.meta["lead_step_cm"] = abs(lead + 12.0)
+                 pelvis=(lateral[i], -forward[i], -cfg["dip"] * sink[i]), pelvis_r=body["pelvis_r"][i],
+                 spine=body["spine"][i], head=body["head"][i])
+    clip.event("rear_plant", gather).event("lead_plant", plant).event("rear_lift", rear_lift).event("lead_release", release)
+    return travel
 
 
 def fit_two_handed_grip(clip, model, solver):
@@ -310,62 +344,22 @@ def fit_two_handed_grip(clip, model, solver):
 
 def strike_clip(model, solver, name, kind_name, variant):
     kind = KINDS[kind_name]
-    wp, tc, tf, end = kind["timing"]
+    f_wp, f_c, f_f, n = kind["timing"]
+    wp, tc, tf, end = (f / FPS for f in kind["timing"])
     run = variant == "Run"
-    n_end = int(round(end * FPS))
-    scoring = kind_name in ("Point", "Goal")
-    n = 80 if run and not scoring else n_end
     clip = mc.Clip(name, n, "strike", loop=False, speed=0.0, carry=True,
-                   notes=f"{kind_name} strike from the hand ({variant.lower()}): "
-                         + ("gather, plant the lead foot, lock the lower hand, transfer weight, and step out." if scoring
-                            else "ball tossed from the left palm and struck at contact."))
+                   notes=f"{kind_name} strike from the hand ({variant.lower()}): gather, plant, two-hand strike and step out.")
     times = phase_times(kind)
-    body = kind["body"]
-    f_wp, f_c, f_f, f_end = int(round(wp * FPS)), int(round(tc * FPS)), int(round(tf * FPS)), n_end
-    # ---- lower body and base arrays
-    if scoring:
-        scoring_footwork(clip, model, body, times, run, kind_name == "Goal")
-    elif run:
-        spec = gait.GAITS["Run"]
-        free = gait.gait_clip(model, solver, "tmp_free", spec, False)
-        tile = lambda a: np.concatenate([a, a[1:]], axis=0)
-        clip.base(**{k: tile(free.arrays[k]) for k in ("pelvis", "pelvis_r", "spine", "head", "lf", "rf", "larm")})
-        clip.hand_frames("rh", *(tile(v) for v in free.hand_arrays["rh"][:3]), "chest")
-        # strike layer is additive on the run base: offsets relative to the carry phase, scaled for running
-        for i, t in enumerate(times):
-            ease = "flat" if PHASES[i] in ("carry", "wp", "f", "end") else "auto"
-            dp = np.array(body["pelvis_r"][i]) - np.array(body["pelvis_r"][0])
-            ds = np.array(body["spine"][i]) - np.array(body["spine"][0])
-            dh = np.array(body["head"][i]) - np.array(body["head"][0])
-            clip.add(t, ease=ease, pelvis_r=dp * [0.4, 0.4, 0.7], spine=ds * [0.6, 0.6, 0.8], head=dh * 0.6)
-        clip.add(n / FPS, ease="flat", pelvis_r=(0, 0, 0), spine=(0, 0, 0), head=(0, 0, 0))
-    else:
-        for i, t in enumerate(times):
-            ease = "flat" if PHASES[i] in ("carry", "wp", "f", "end") else "auto"
-            clip.key(t, ease=ease, pelvis=body["pelvis"][i], pelvis_r=body["pelvis_r"][i], spine=body["spine"][i], head=body["head"][i])
-        lf = model.foot_target("l", 14.5, 0.0, yaw=8.0)
-        rf0 = model.foot_target("r", -14.5, -3.0, yaw=-8.0)
-        rf1 = model.foot_target("r", -14.5, -3.0, yaw=-8.0, pivot="ball", pitch=-22.0, toe=22.0)
-        rf2 = model.foot_target("r", -14.5, -3.0, yaw=-12.0, pivot="ball", pitch=-28.0, toe=28.0)
-        clip.key(0.0, ease="flat", lf=lf, rf=rf0)
-        clip.key(times[4], lf=lf, rf=rf0)
-        clip.key(times[6], lf=lf, rf=rf1)
-        clip.key(tf, lf=lf, rf=rf2)
-        clip.key(times[8], lf=lf, rf=rf1)
-        clip.key(end, ease="flat", lf=lf, rf=rf0)
-        clip.key(0.0, ease="flat", larm=(2, -27, 0, -24))
-        clip.key(end, ease="flat", larm=(2, -27, 0, -24))
+    travel = strike_footwork(clip, model, kind, times, run)
     poles = [np.array(p) for p in POLES]
     for i, t in enumerate(times):
         clip.key(t, ease="flat" if PHASES[i] in ("carry", "wp", "f", "end") else "auto", rpole_c=poles[i])
-    t_rel = round((tf + 0.1) * FPS) / FPS
+    t_rel = (f_f + 6) / FPS
     lock_at = (f_wp + max(2, round(.45 * (f_c - f_wp)))) / FPS
     release_at = (f_f + 3) / FPS
     for t, pole in ((0.0, (0.45, 0.6, -0.65)), (wp, (0.5, 0.5, -0.6)), (tc, (0.6, 0.4, -0.5)), (tf, (0.6, 0.5, -0.5)),
                     (end, (0.45, 0.6, -0.65))):
         clip.key(t, ease="flat" if t in (0.0, wp, end) else "auto", lpole_c=pole)
-    if run and not scoring:
-        clip.key(n / FPS, ease="flat", lpole_c=(0.45, 0.6, -0.65))
     # ---- left hand: ball in the palm until windup_peak, then it follows the toss, opens and relaxes
     bp, bn, ba = gait.CARRY_BALL
     carry_p, carry_h, carry_f = model.hurley_carry(flex=6, abd=-33, elb=-8, tilt=18)
@@ -378,8 +372,6 @@ def strike_clip(model, solver, name, kind_name, variant):
     clip.key(end, ease="flat", lh_handle=0.0)
     clip.key(t_rel, lh_ik=1.0, fing_l_style=2.0, fing_l=(1, 1, 1, 1, 1))
     clip.key(end, ease="flat", lh_ik=0.0, fing_l_style=0.0, fing_l=(0.15,) * 5)
-    if run and not scoring:
-        clip.key(n / FPS, ease="flat", lh_ik=0.0, fing_l_style=0.0, fing_l=(0.15,) * 5)
     hold_n, hold_a = unit([0.05, 0.08, 1.0]), unit([-0.25, -1.0, 0.05])
     hold = reachable_hold(model, solver, clip, kind["hold"], hold_n, hold_a, f_wp, (carry_p, carry_h, carry_f))
     clip.meta["hold_cm"] = [round(float(v), 1) for v in hold]
@@ -442,19 +434,19 @@ def strike_clip(model, solver, name, kind_name, variant):
     # return: follow-through frame -> relaxed carry (a direct blend; the orientation relief keeps the wrist comfortable)
     clip.hand("rh", end, carry_p, carry_h, carry_f, "chest", "flat")
     mc.relax_hand(solver, clip, arr, xf, "r", 1, f_wp - 1)
-    mc.relax_hand(solver, clip, arr, xf, "r", f_c + 2, f_end - 1)
-    mc.limit_elbow(solver, clip, arr, xf, emax=kind.get("elbow_max", 130.0), protect=(f_c,), taper=3, f0=0, f1=f_end)
+    mc.relax_hand(solver, clip, arr, xf, "r", f_c + 2, n - 1)
+    mc.limit_elbow(solver, clip, arr, xf, emax=kind.get("elbow_max", 130.0), protect=(f_c,), taper=3, f0=0, f1=n)
     clip.event("lock_grip", lock_at).event("unlock_grip", release_at)
     fit_two_handed_grip(clip, model, solver)
     # ---- events
     clip.event("windup_start", 0.0).event("windup_peak", wp).event("toss_start", wp)
     clip.event("contact", tc).event("follow_peak", tf).event("end", end)
     clip.meta["omega_rad_s"] = round(float(omega), 1)
-    clip.post.append(lambda res, f1=f_wp, f2=f_c: finish_strike(res, model, f1, f2))
+    clip.post.append(lambda res: finish_strike(res, model, f_wp, f_c, travel))
     return clip
 
 
-def finish_strike(res, model, f_wp, f_c):
+def finish_strike(res, model, f_wp, f_c, travel):
     """Contact point, ball path and strike metrics from the solved pose."""
     ix = model.idx
     clip = res.clip
@@ -486,11 +478,17 @@ def finish_strike(res, model, f_wp, f_c):
     axis = (bas - grip) / HURLEY_SWEET
     lower_grip = grip + axis * lib.HURLEY_LEFT_GRIP
     res.metrics["locked_grip_gap_cm"] = round(float(np.linalg.norm(palm[lock:unlock + 1] - lower_grip[lock:unlock + 1], axis=1).max()), 2)
-    if "lead_plant" in clip.events:
-        start = round(clip.events["lead_plant"] * FPS)
-        stop = round(clip.events["lead_release"] * FPS)
-        sole = np.array([mc.sole_points(model, sol, "l")["heel"] for sol in res.sols[start:stop + 1]])
-        res.metrics["lead_plant_drift_cm"] = round(float(np.linalg.norm(sole - sole[0], axis=1).max()), 2)
+    soles = [[mc.sole_points(model, sol, side) for sol in res.sols] for side in ("l", "r")]
+    res.metrics["support_clearance_cm"] = round(max(min(p[2] for side in soles for p in side[f].values())
+                                                    for f in range(n + 1)), 2)
+    for side, start, stop, pivot, name in (
+        (0, "lead_plant", "lead_release", "heel", "lead_plant_drift_cm"),
+        (1, "rear_plant", "rear_lift", "ball", "rear_plant_drift_cm"),
+    ):
+        first, last = (round(clip.events[e] * FPS) for e in (start, stop))
+        sole = np.array([soles[side][f][pivot] for f in range(first, last + 1)])
+        sole[:, 1] -= travel[first:last + 1]
+        res.metrics[name] = round(float(np.linalg.norm(sole - sole[0], axis=1).max()), 2)
 
 
 def build_strike_clips(model, solver, names=None):

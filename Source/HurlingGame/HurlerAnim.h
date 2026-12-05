@@ -69,6 +69,7 @@ struct FHurlerPoseInput
 	float ActionTime = 0.f;
 	float ActionWeight = 0.f;
 	float ActionLower = 0.f;                        // share of pelvis and legs taken from the action
+	float StrikeForwardCorrection = 0.f;           // mesh-space offset when impact is sampled between movement ticks, cm
 
 	FVector LookLocal = FVector::ZeroVector;        // head look target in mesh space (cm)
 	float LookWeight = 0.f;

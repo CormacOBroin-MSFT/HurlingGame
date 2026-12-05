@@ -8,6 +8,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HurlerAnim.h"
+#include "HurlerMotionTable.h"
 #include "HurlingPlayer.h"
 #include "HurlingPracticeController.h"
 #include "HurlingPracticeMode.h"
@@ -1341,8 +1342,9 @@ namespace
 					const FVector Lead = Body->GetSocketLocation(TEXT("foot_l"));
 					const FVector Rear = Body->GetSocketLocation(TEXT("foot_r"));
 					const double Step = FVector::DotProduct(Lead - Rear, Player->GetActorForwardVector());
-					Test.TestTrue(FString::Printf(TEXT("The running shot plants the lead foot instead of cycling the sprint (lead %.1f cm, speed %.1f cm/s)"),
-						Step, Player->GetVelocity().Size2D()), Step > 25.0 && Player->GetVelocity().Size2D() < 65.0);
+					const double Pace = Player->GetVelocity().Size2D();
+					Test.TestTrue(FString::Printf(TEXT("The running point strike braces without stopping (lead %.1f cm, speed %.1f cm/s)"),
+						Step, Pace), Step > 30.0 && Pace > 100.0 && Pace < 410.0);
 					const FVector Grip = Body->GetSocketLocation(TEXT("hurley_grip_r"));
 					const FVector Handle = (Body->GetSocketLocation(Bas) - Grip).GetSafeNormal();
 					const double LockGap = FVector::Dist(Body->GetSocketLocation(Hand), Grip - Handle * 10.0);
@@ -1367,6 +1369,128 @@ namespace
 		int32 Phase = 0;
 		bool bClips = false;
 	};
+
+	class FCheckStrikeFootwork : public IAutomationLatentCommand
+	{
+	public:
+		FCheckStrikeFootwork(FAutomationTestBase& InTest, AHurlingPracticeController& InController)
+			: Test(InTest), Controller(&InController)
+		{
+		}
+
+		bool Update() override
+		{
+			using namespace HurlingPractice;
+			auto* PC = Controller.Get();
+			auto* Player = PC ? Cast<AHurlingPlayer>(PC->GetPawn()) : nullptr;
+			auto* Mode = PC ? PC->GetWorld()->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
+			if (!Test.TestNotNull(TEXT("The footwork review has a player and drill"), Player) || !Mode)
+			{
+				return true;
+			}
+			auto* Ball = Mode->GetSliotar();
+			const USkeletalMeshComponent& Body = *Player->GetMesh();
+			const auto* Anim = Cast<UHurlerAnimInstance>(Body.GetAnimInstance());
+			const EHurlerClip Clip = Clips[Rep];
+			const bool bMoving = Clip != EHurlerClip::StrikeGoalStand;
+			const bool bPass = Clip == EHurlerClip::StrikePassRun;
+			const bool bClear = Clip == EHurlerClip::StrikeClearRun;
+			const bool bGoal = Clip == EHurlerClip::StrikeGoalRun || Clip == EHurlerClip::StrikeGoalStand;
+			const FString Name = HurlerAnim::ClipName(Clip);
+			const double Now = Player->GetWorld()->GetTimeSeconds();
+			if (!Anim || !Anim->HasClip(Clip) || FPlatformTime::Seconds() > Deadline)
+			{
+				SendInput(*PC, EKeys::Gamepad_LeftX, IE_Axis, 0.f);
+				Test.AddError(Name + TEXT(" did not finish the running/standing review."));
+				return true;
+			}
+			if (Phase == 0)
+			{
+				if (!Test.TestTrue(TEXT("Place the hurler for the next strike"), Player->ResetAt(StartTransform())))
+				{
+					return true;
+				}
+				Ball->GiveTo(*Player);
+				SendInput(*PC, EKeys::Gamepad_LeftX, IE_Axis, bMoving ? 1.f : 0.f);
+				StartingHeight = Player->GetActorLocation().Z;
+				PhaseAt = Now;
+				Phase = 1;
+			}
+			else if (Phase == 1 && Now - PhaseAt > .45)
+			{
+				if (bPass)
+				{
+					TapInput(*PC, EKeys::Gamepad_FaceButton_Bottom);
+				}
+				else if (bClear)
+				{
+					Player->ClearToward(Player->GetActorLocation() + ScreenRight * 3000.0);
+				}
+				else
+				{
+					Test.TestTrue(Name + TEXT(" queues"), Player->TryAIShot(ScreenRight, .70f, bGoal));
+				}
+				PhaseAt = Now;
+				Phase = 2;
+			}
+			else if (Phase == 2)
+			{
+				const FHurlerPoseInput& Pose = Anim->GetInput();
+				const float Plant = HurlerMotion::EventTime(Clip, TEXT("lead_plant"), -1.f);
+				const float Release = HurlerMotion::EventTime(Clip, TEXT("lead_release"), -1.f);
+				if (Pose.Action == Clip && Pose.ActionTime >= Plant && Pose.ActionTime <= Release
+					&& Pose.ActionWeight * Pose.ActionLower > .98f)
+				{
+					const FVector Boot = Body.GetSocketLocation(TEXT("foot_l"));
+					if (Samples++ == 0)
+					{
+						PlantLocation = Boot;
+						PlantActor = Player->GetActorLocation();
+					}
+					Drift = FMath::Max(Drift, FVector::Dist(Boot, PlantLocation));
+					Travel = FMath::Max(Travel, FVector::Dist2D(PlantActor, Player->GetActorLocation()));
+					HeightChange = FMath::Max(HeightChange, FMath::Abs(Player->GetActorLocation().Z - StartingHeight));
+				}
+				if (Pose.Action == Clip && Ball->GetLauncher() == Player && !Player->HasSliotar())
+				{
+					bLaunched |= bPass || bClear ? Ball->GetState() == ESliotarState::Pass && !Ball->WasHandPassed()
+						: Ball->GetLastShot().bGoalAttempt == bGoal;
+				}
+				if (Now - PhaseAt > .54)
+				{
+					Test.TestTrue(Name + TEXT(" reaches contact and releases the requested stroke"), bLaunched);
+					Test.TestTrue(FString::Printf(TEXT("%s moves through a fixed lead boot (samples %d, drift %.2f cm, travel %.2f cm)"),
+						*Name, Samples, Drift, Travel), Samples >= 3 && Drift < 4.0 && Travel > (bMoving ? 10.0 : 4.0));
+					Test.TestTrue(Name + TEXT(" does not lift the capsule off the turf"), HeightChange < 4.0);
+					Samples = 0;
+					Drift = Travel = HeightChange = 0.0;
+					bLaunched = false;
+					Phase = 0;
+					if (++Rep == UE_ARRAY_COUNT(Clips))
+					{
+						SendInput(*PC, EKeys::Gamepad_LeftX, IE_Axis, 0.f);
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
+	private:
+		static constexpr EHurlerClip Clips[] = {EHurlerClip::StrikePointRun, EHurlerClip::StrikeGoalRun,
+			EHurlerClip::StrikePassRun, EHurlerClip::StrikeClearRun, EHurlerClip::StrikeGoalStand};
+
+		FAutomationTestBase& Test;
+		TWeakObjectPtr<AHurlingPracticeController> Controller;
+		const double Deadline = FPlatformTime::Seconds() + 14.0;
+		FVector PlantLocation = FVector::ZeroVector;
+		FVector PlantActor = FVector::ZeroVector;
+		double PhaseAt = 0.0, StartingHeight = 0.0;
+		double Drift = 0.0, Travel = 0.0, HeightChange = 0.0;
+		int32 Phase = 0, Samples = 0;
+		uint32 Rep = 0;
+		bool bLaunched = false;
+	};
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlerAnimationTest, "Hurling.Practice.HurlerAnimation",
@@ -1377,6 +1501,20 @@ bool FHurlerAnimationTest::RunTest(const FString&)
 	if (auto* Controller = PrepareDrill(EPracticeDrill::Solo))
 	{
 		ADD_LATENT_AUTOMATION_COMMAND(FCheckHurlerAnimation(*this, *Controller));
+		return true;
+	}
+	AddError(TEXT("Run this practice test in the game's standalone client."));
+	return false;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlerFootworkTest, "Hurling.Practice.StrikeFootwork",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FHurlerFootworkTest::RunTest(const FString&)
+{
+	if (auto* Controller = PrepareDrill(EPracticeDrill::Solo))
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FCheckStrikeFootwork(*this, *Controller));
 		return true;
 	}
 	AddError(TEXT("Run this practice test in the game's standalone client."));

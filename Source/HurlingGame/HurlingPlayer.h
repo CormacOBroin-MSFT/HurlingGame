@@ -77,6 +77,11 @@ private:
 	void Scoop();
 	void Shoulder();
 	void Move(const FVector& Direction, float Strength, float SpeedLimit, bool bGuard, float DeltaSeconds);
+	void BeginStrike();
+	void AdvanceStrike(float DeltaSeconds);
+	void FinishStrike();
+	void StartStrikeTravel();
+	void StopStrikeTravel();
 	bool CanSwing() const;
 	bool TryCollect(double Reach, double Height);
 	void PlayBall();
@@ -88,7 +93,7 @@ private:
 	void EquipPrototypeGear();
 	void UpdateAnimation(float DeltaSeconds);
 	FActionChoice ChooseAction() const;
-	float StrikeClipTime(EHurlerClip Clip) const;
+	float StrikeClipTime() const;
 	EHurlerClip StrikeClip(bool bRun) const;
 	FVector SocketWorld(FName Socket) const;
 	void SnapBallToHand();
@@ -132,7 +137,12 @@ private:
 	float LeanRight = 0.f;
 	float PreviousSpeed = 0.f;
 	float PreviousYaw = 0.f;
-	float StrikeChargeTime = 0.f;
+	EHurlerClip SwingClip = EHurlerClip::None;
+	float StrikeEntryAt = 0.f;
+	float StrikeContactAt = 0.f;
+	float StrikeEndAt = 0.f;
+	float StrikeTravelEndAt = 0.f;
+	uint16 StrikeTravelId = 0;
 	bool bStrikeRun = false;
 	FVector TossStartLocal = FVector::ZeroVector;
 	FVector TapLocal = FVector::ZeroVector;
@@ -146,7 +156,7 @@ private:
 	float ReactionAge = 10.f;
 
 	float SoloAnimationAge = 1.0f;
-	float StrikeAge = 1.0f;
+	float StrikeAge = 0.f;
 	ESwing QueuedSwing = ESwing::None;
 	ESwing Swing = ESwing::None;
 	EHurlerRole DrillRole = EHurlerRole::Captain;

@@ -28,6 +28,12 @@ namespace
 	{
 		return FParse::Value(FCommandLine::Get(), TEXT("AshfieldCapture="), Value);
 	}
+
+	bool IsShotReview(const FString& Scenario)
+	{
+		return Scenario == TEXT("point") || Scenario == TEXT("goal")
+			|| Scenario == TEXT("point-run") || Scenario == TEXT("goal-run");
+	}
 }
 
 bool UHurlingCaptureSubsystem::ShouldCreateSubsystem(UObject* Outer) const
@@ -110,7 +116,7 @@ void UHurlingCaptureSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		Add(.2, EKeys::Gamepad_LeftShoulder, IE_Pressed);
 		Add(1.0, Up, IE_Axis, .8f);
 	}
-	else if (Scenario == TEXT("point") || Scenario == TEXT("goal") || Scenario == TEXT("point-run") || Scenario == TEXT("goal-run"))
+	else if (IsShotReview(Scenario) || Scenario == TEXT("pass-run") || Scenario == TEXT("clear-run"))
 	{
 		if (Scenario.EndsWith(TEXT("-run")))
 		{
@@ -122,8 +128,16 @@ void UHurlingCaptureSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 			Add(.4, EKeys::Gamepad_LeftShoulder, IE_Pressed);
 			Add(1.4, EKeys::Gamepad_LeftShoulder, IE_Released);
 		}
-		Add(.5, EKeys::Gamepad_FaceButton_Right, IE_Pressed);
-		Add(1.25, EKeys::Gamepad_FaceButton_Right, IE_Released);
+		if (IsShotReview(Scenario))
+		{
+			Add(.5, EKeys::Gamepad_FaceButton_Right, IE_Pressed);
+			Add(1.25, EKeys::Gamepad_FaceButton_Right, IE_Released);
+		}
+		else if (Scenario == TEXT("pass-run"))
+		{
+			Add(1.25, EKeys::Gamepad_FaceButton_Bottom, IE_Pressed);
+			Add(1.32, EKeys::Gamepad_FaceButton_Bottom, IE_Released);
+		}
 	}
 	else if (Scenario == TEXT("pickup") || Scenario == TEXT("strike") || Scenario == TEXT("solo"))
 	{
@@ -210,6 +224,7 @@ bool UHurlingCaptureSubsystem::Tick(float DeltaSeconds)
 		}
 		return true;
 	}
+	const double Previous = Elapsed;
 	Elapsed += DeltaSeconds;
 	if (!bReviewCameraApplied && ReviewCamera.Num() >= 7 && Elapsed >= .15)
 	{
@@ -219,6 +234,14 @@ bool UHurlingCaptureSubsystem::Tick(float DeltaSeconds)
 	{
 		Send(Script[NextStep].Key, Script[NextStep].Event, Script[NextStep].Value);
 		++NextStep;
+	}
+	if (Scenario == TEXT("clear-run") && Previous < 1.25 && Elapsed >= 1.25)
+	{
+		const APlayerController* Controller = GetWorld()->GetFirstPlayerController();
+		if (auto* Player = Controller ? Cast<AHurlingPlayer>(Controller->GetPawn()) : nullptr)
+		{
+			Player->ClearToward(Player->GetActorLocation() + Player->GetActorForwardVector() * 3000.0);
+		}
 	}
 	if (Stills.IsValidIndex(NextStill) && Stills[NextStill] <= Elapsed && !FScreenshotRequest::IsScreenshotRequested())
 	{
@@ -240,8 +263,7 @@ bool UHurlingCaptureSubsystem::PlaceReviewPlayer()
 {
 	using namespace HurlingPractice;
 	const bool bTouchline = Scenario == TEXT("touchline");
-	const bool bPoint = Scenario == TEXT("point") || Scenario == TEXT("point-run");
-	const bool bGoal = Scenario == TEXT("goal") || Scenario == TEXT("goal-run");
+	const bool bStrike = IsShotReview(Scenario) || Scenario == TEXT("pass-run") || Scenario == TEXT("clear-run");
 	const bool bSave = Scenario == TEXT("save");
 	auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
 	auto* Controller = GetWorld()->GetFirstPlayerController<AHurlingPracticeController>();
@@ -249,7 +271,7 @@ bool UHurlingCaptureSubsystem::PlaceReviewPlayer()
 	{
 		return false;
 	}
-	if (!bPoint && !bTouchline && !bSave && !bGoal)
+	if (!bStrike && !bTouchline && !bSave)
 	{
 		Mode->SetDrill(*Controller, Scenario == TEXT("match") ? EPracticeDrill::Match
 			: Scenario == TEXT("contact") || Scenario == TEXT("hand-pass") ? EPracticeDrill::Contact : EPracticeDrill::FirstTouch);
@@ -257,7 +279,8 @@ bool UHurlingCaptureSubsystem::PlaceReviewPlayer()
 	}
 	Mode->SetDrill(*Controller, bTouchline || bSave ? EPracticeDrill::Contact : EPracticeDrill::Solo);
 	auto* Player = Cast<AHurlingPlayer>(Controller->GetPawn());
-	const FVector Position(bPoint ? GoalLine - 4500 : StartX, bTouchline ? Touchline - 300 : 0, CapsuleHalfHeight + 2.0);
+	const FVector Position(Scenario.StartsWith(TEXT("point")) ? GoalLine - 4500 : StartX,
+		bTouchline ? Touchline - 300 : 0, CapsuleHalfHeight + 2.0);
 	if (!Player || !Player->ResetAt(FTransform(Position)))
 	{
 		return false;

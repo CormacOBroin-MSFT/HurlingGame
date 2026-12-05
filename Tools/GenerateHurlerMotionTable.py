@@ -2,7 +2,7 @@
 
     python Tools/GenerateHurlerMotionTable.py --manifest <manifest.json> [--out Source/HurlingGame/HurlerMotionTable.inl]
 
-Gameplay reads clip event times, strike contact points and loop speeds from this table (see HurlerMotionTable.h).
+Gameplay reads clip event times, strike contact points, forward travel and loop speeds from this table.
 Clip names map to EHurlerClip enumerators through the ASHFIELD_HURLER_CLIPS list in HurlerAnim.h. Contact points in the
 manifest are Blender character-local centimetres (facing -Y); the table stores skeletal-mesh space (x, -y, z).
 """
@@ -22,7 +22,7 @@ def clip_ids():
 
 def render(manifest, source_name):
     ids = clip_ids()
-    events, points, speeds = [], [], []
+    events, points, speeds, travel = [], [], [], []
     unknown = []
     for clip in manifest["clips"]:
         ident = ids.get(clip["name"])
@@ -36,6 +36,8 @@ def render(manifest, source_name):
             points.append(f"{{EHurlerClip::{ident}, {x:.2f}f, {-y:.2f}f, {z:.2f}f}}")
         if clip.get("loop") and clip.get("speed_cm_s"):
             speeds.append(f"{{EHurlerClip::{ident}, {float(clip['speed_cm_s']):.1f}f}}")
+        if clip.get("strike_travel"):
+            travel.append((ident, [f"{{{t:.6f}f, {d:.3f}f, {v:.3f}f}}" for t, d, v in clip["strike_travel"]]))
     events.append('{EHurlerClip::None, TEXT(""), 0.f}')
     points.append("{EHurlerClip::None, 0.f, 0.f, 0.f}")
     speeds.append("{EHurlerClip::None, 0.f}")
@@ -48,7 +50,10 @@ def render(manifest, source_name):
             "// Event times are seconds into each clip; contact points are skeletal-mesh space (x left, y forward, z up), cm.\n"
             + block("FHurlerEventRow", "GHurlerEvents", events) + "\n"
             + block("FHurlerPointRow", "GHurlerPoints", points) + "\n"
-            + block("FHurlerSpeedRow", "GHurlerSpeeds", speeds))
+            + block("FHurlerSpeedRow", "GHurlerSpeeds", speeds) + "\n"
+            + "\n".join(block("HurlerMotion::FTravelKey", f"GTravel{ident}", rows) for ident, rows in travel)
+            + "\n" + block("FHurlerTravelRow", "GHurlerTravel",
+                           [f"{{EHurlerClip::{ident}, GTravel{ident}}}" for ident, _ in travel] + ["{EHurlerClip::None, {}}"]))
     return text, unknown
 
 

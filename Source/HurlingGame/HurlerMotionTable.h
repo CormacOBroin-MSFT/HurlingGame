@@ -15,4 +15,9 @@ namespace HurlerMotion
 
 	// Ground speed (cm/s) a locomotion loop advertises; 0 for other clips.
 	float LoopSpeed(EHurlerClip Clip);
+
+	// Forward travel in centimetres, and its tangent in cm per authored second.
+	struct FTravelKey { float Time; float Distance; float Speed; };
+	TConstArrayView<FTravelKey> StrikeTravel(EHurlerClip Clip);
+	float TravelDistance(TConstArrayView<FTravelKey> Keys, float Time, float* Speed = nullptr);
 }

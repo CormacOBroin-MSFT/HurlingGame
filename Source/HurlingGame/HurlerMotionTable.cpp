@@ -5,6 +5,7 @@ namespace
 	struct FHurlerEventRow { EHurlerClip Clip; const TCHAR* Name; float Time; };
 	struct FHurlerPointRow { EHurlerClip Clip; float X, Y, Z; };
 	struct FHurlerSpeedRow { EHurlerClip Clip; float Speed; };
+	struct FHurlerTravelRow { EHurlerClip Clip; TConstArrayView<HurlerMotion::FTravelKey> Keys; };
 
 #include "HurlerMotionTable.inl"
 }
@@ -43,4 +44,40 @@ float HurlerMotion::LoopSpeed(EHurlerClip Clip)
 		}
 	}
 	return 0.f;
+}
+
+TConstArrayView<HurlerMotion::FTravelKey> HurlerMotion::StrikeTravel(EHurlerClip Clip)
+{
+	for (const FHurlerTravelRow& Row : GHurlerTravel)
+	{
+		if (Row.Clip == Clip)
+		{
+			return Row.Keys;
+		}
+	}
+	return {};
+}
+
+float HurlerMotion::TravelDistance(TConstArrayView<FTravelKey> Keys, float Time, float* Speed)
+{
+	if (Speed)
+	{
+		*Speed = 0.f;
+	}
+	for (int32 I = 1; I < Keys.Num(); ++I)
+	{
+		const auto& A = Keys[I - 1];
+		const auto& B = Keys[I];
+		if (Time <= B.Time)
+		{
+			const float Span = B.Time - A.Time;
+			const float Alpha = FMath::Clamp((Time - A.Time) / Span, 0.f, 1.f);
+			if (Speed)
+			{
+				*Speed = FMath::CubicInterpDerivative(A.Distance, A.Speed * Span, B.Distance, B.Speed * Span, Alpha) / Span;
+			}
+			return FMath::CubicInterp(A.Distance, A.Speed * Span, B.Distance, B.Speed * Span, Alpha);
+		}
+	}
+	return Keys.IsEmpty() ? 0.f : Keys.Last().Distance;
 }
