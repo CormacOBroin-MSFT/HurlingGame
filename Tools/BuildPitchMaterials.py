@@ -19,8 +19,8 @@ TURF_SCALARS = [
     ("GrassTileCm", 170.0, "Surface"), ("SoilTileCm", 300.0, "Surface"),
 ]
 TURF_VECTORS = [
-    ("GrassTint", (1.0, 1.0, 1.0), "Colour"), ("SoilTint", (1.0, 1.0, 1.0), "Colour"),
-    ("PaintColor", (0.74, 0.76, 0.70), "Paint"),
+    ("GrassTint", (0.46, 0.62, 0.38), "Colour"), ("SoilTint", (0.85, 0.80, 0.72), "Colour"),
+    ("PaintColor", (0.86, 0.88, 0.85), "Paint"),
 ]
 # HLSL input name -> (parameter name, texture asset, sampler kind)
 TURF_TEXTURES = [
@@ -29,6 +29,7 @@ TURF_TEXTURES = [
     ("TexSoilBC", "SoilBC", "T_PitchSoil_BC", "color"), ("TexSoilN", "SoilN", "T_PitchSoil_N", "normal"),
     ("TexSoilORH", "SoilORH", "T_PitchSoil_ORH", "masks"),
     ("TexMacro", "Macro", "T_PitchMacro_M", "masks"), ("TexVar", "Variation", "T_PitchVariation_M", "masks"),
+    ("TexStencil", "Stencils", "T_PitchStencils_M", "masks"),
 ]
 
 
@@ -127,39 +128,23 @@ def _paint_lines():
     cover = max(cover, s * saturate(0.5 - q.x / fp));
 }}""")
     lines.append(f"""{{
-    const uint glyphs[10] = {{63, 6, 91, 79, 102, 109, 125, 7, 127, 111}};
     const int labels[4] = {{13, 20, 45, 65}};
-    const float2 centres[7] = {{float2(0,37), float2(22,18), float2(22,-18), float2(0,-37),
-                               float2(-22,-18), float2(-22,18), float2(0,0)}};
-    float yy = {_f(C.TOUCHLINE)} - 395.0 - pa.y;
-    float aa = max(max(fpx.x, fpx.y), .5);
-    if (abs(yy) < 52 + aa)
+    float yy = {_f(C.TOUCHLINE)} - 560.0 - pa.y;
+    if (abs(yy) < 76.0)
     {{
         for (int label = 0; label < 4; ++label)
         {{
-            float cx = ({_f(C.GOAL_LINE)} - 100 * labels[label] - 140) * sgn.x;
-            float xx = (pw.x - cx) * sgn.y;
-            if (abs(xx) < 100 + aa)
+            float cx = ({_f(C.GOAL_LINE)} - 100 * labels[label] - 205.0) * sgn.x;
+            float xx = -(pw.x - cx) * sgn.y;
+            if (abs(xx) < 135.0)
             {{
-                for (int slot = 0; slot < 2; ++slot)
-                {{
-                    uint glyph = glyphs[slot == 0 ? labels[label] / 10 : labels[label] % 10];
-                    float2 p = float2(xx + (slot == 0 ? 59 : -1), yy);
-                    for (int i = 0; i < 7; ++i)
-                    {{
-                        bool horizontal = i == 0 || i == 3 || i == 6;
-                        float2 d = abs(p - centres[i]) - (horizontal ? float2(22,4) : float2(4,18));
-                        cover = max(cover, ((glyph >> i) & 1u) * saturate(.5 - max(d.x,d.y) / aa));
-                    }}
-                }}
-                // Three stems and a joined top read as a lower-case metre suffix from the broadcast side.
-                for (int stem = 0; stem < 3; ++stem)
-                {{
-                    float2 d = abs(float2(xx - (42 + 19 * stem), yy + 13)) - float2(3.5, 23);
-                    cover = max(cover, saturate(.5 - max(d.x,d.y) / aa));
-                }}
-                float2 top = abs(float2(xx - 61, yy - 10)) - float2(19,3.5);
-                cover = max(cover, saturate(.5 - max(top.x,top.y) / aa));
+                float u = (float(label) + 0.02 + 0.96 * saturate((xx + 135.0) / 270.0)) * 0.25;
+                float v = 0.04 + 0.92 * saturate(0.5 + yy / 152.0);
+                float2 dsuvx = float2(-dPdx.x * sgn.y / 1080.0, dPdx.y / 152.0);
+                float2 dsuvy = float2(-dPdy.x * sgn.y / 1080.0, dPdy.y / 152.0);
+                float glyphMask = TexStencil.SampleGrad(TexStencilSampler, float2(u, v), dsuvx, dsuvy).r;
+                float inside = step(abs(xx), 130.0) * step(abs(yy), 72.0);
+                cover = max(cover, smoothstep(0.28, 0.70, glyphMask) * inside);
             }}
         }}
     }}
@@ -214,28 +199,28 @@ float par = (StripeMode < 0.5) ? fmod(cA + 4096.0, 2.0) : fmod(cA + cB + 4096.0,
 float edgeA = min(fA, 1.0 - fA) * sw;
 float edgeB = min(fB, 1.0 - fB) * sw;
 float edgeD = (StripeMode < 0.5) ? edgeA : min(edgeA, edgeB);
-float sMain = (par * 2.0 - 1.0) * saturate(edgeD / 7.0);
+float sMain = (par * 2.0 - 1.0) * saturate(edgeD / 32.0);
 float jit = frac(sin(cA * 12.9898 + cB * 78.233 * step(0.5, StripeMode)) * 43758.5453) - 0.5;
 float yb = max(abs(P.y) - @TOUCH@, 0.0);
-float border = smoothstep(-0.5, 6.0, abs(P.y) - @TOUCH@);
+float border = smoothstep(-0.5, 16.0, abs(P.y) - @TOUCH@);
 float bwid = max(BorderWidth, 100.0);
 float bcell = floor(yb / bwid);
 float bfr = frac(yb / bwid);
-float sBorder = (fmod(bcell, 2.0) * 2.0 - 1.0) * saturate(min(bfr, 1.0 - bfr) * bwid / 7.0);
+float sBorder = (fmod(bcell, 2.0) * 2.0 - 1.0) * saturate(min(bfr, 1.0 - bfr) * bwid / 24.0);
 float2 lean = lerp(float2(0.0, sMain), float2(sBorder, 0.0), border);
 float2 vh = CamVec.xy / max(length(CamVec.xy), 0.001);
 float graze = pow(saturate(1.0 - CamVec.z), 0.75);
 float aLean = dot(lean, vh);
-float stripeLum = 1.0 - StripeContrast * 0.48 * aLean * graze + StripeContrast * 0.10 * sMain + jit * 0.07 * StripeContrast;
+float stripeLum = 1.0 - StripeContrast * 0.42 * aLean * graze + StripeContrast * 0.14 * sMain + jit * 0.06 * StripeContrast;
 gA = gA * max(stripeLum, 0.2);
 
 // ---- compose grass and soil
 float3 albedo = lerp(gA, sA, bw);
-float rough = lerp(gORH.y, sORH.y, bw) * RoughnessScale;
+float rough = lerp(max(gORH.y * 1.14, 0.74), sORH.y, bw) * RoughnessScale;
 rough = rough * (1.0 + Sheen * aLean * graze * (1.0 - bw));
 rough = lerp(rough, rough * 0.55, Wetness * bw);
-float ao = lerp(1.0, lerp(gORH.x, sORH.x, bw), AOStrength);
-float2 nxy = lerp(gN, sN, bw) * NormalStrength + lean * StripeLean * (1.0 - bw);
+float ao = lerp(1.0, lerp(gORH.x * 0.88, sORH.x, bw), AOStrength);
+float2 nxy = lerp(gN, sN, bw) * NormalStrength * 1.15 + lean * StripeLean * (1.0 - bw);
 
 // ---- paint: exact marking geometry, anti-aliased by pixel footprint, worn and broken up by the grass
 float2 wob = float2(sin(P.y * 0.0131 + 1.7) + 0.5 * sin(P.y * 0.0377 + 0.2),

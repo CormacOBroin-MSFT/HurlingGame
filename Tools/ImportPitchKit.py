@@ -47,6 +47,7 @@ TEXTURES = {
     "T_PitchGrass_BC": ("Turf", "color"), "T_PitchGrass_N": ("Turf", "normal"), "T_PitchGrass_ORH": ("Turf", "masks"),
     "T_PitchSoil_BC": ("Turf", "color"), "T_PitchSoil_N": ("Turf", "normal"), "T_PitchSoil_ORH": ("Turf", "masks"),
     "T_PitchMacro_M": ("Turf", "masks_rgba"), "T_PitchVariation_M": ("Turf", "masks_rgba"),
+    "T_PitchStencils_M": ("Turf", "masks"),
     "T_GoalPaint_BC": ("Goals", "color_alpha"), "T_GoalPaint_N": ("Goals", "normal"), "T_GoalPaint_ORM": ("Goals", "masks"),
     "T_GoalPad_BC": ("Goals", "color"), "T_GoalPad_N": ("Goals", "normal"), "T_GoalPad_ORM": ("Goals", "masks"),
     "T_NetGoal_BC": ("Goals", "color_alpha_coverage"), "T_NetGoal_N": ("Goals", "normal"),
