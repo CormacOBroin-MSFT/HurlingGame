@@ -456,9 +456,7 @@ def foley(output):
     write("SW_Post", .24 * noise(t, 400, 4200) * np.exp(-t * 82)
           + np.sin(math.tau * 860 * t) * np.exp(-t * 21)
           + .58 * np.sin(math.tau * 1520 * t) * np.exp(-t * 32), .85)
-    t = clock(.21)
-    write("SW_GrassStep", (1 - np.exp(-t * 160)) * (.34 * noise(t, 300, 3600) * np.exp(-t * 19)
-          + .43 * np.sin(math.tau * 81 * t) * np.exp(-t * 26)), .72)
+    rng.normal(size=round(.21 * rate))  # Keep the existing seeded crowd sounds after retiring the footstep.
 
     t = clock(12)
     murmur = .28 * noise(t, 150, 920) + .13 * noise(t, 820, 2460)

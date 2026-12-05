@@ -202,7 +202,7 @@ def main():
         asset = import_asset(baked / f"{name}.fbx", name, "Meshes", "mesh")
         if not isinstance(asset, unreal.StaticMesh):
             raise RuntimeError(f"{name} must be a static mesh")
-    for name in ("SW_Hurley", "SW_Bounce", "SW_Post", "SW_GrassStep", "SW_CrowdBed", "SW_ScoreCrowd"):
+    for name in ("SW_Hurley", "SW_Bounce", "SW_Post", "SW_CrowdBed", "SW_ScoreCrowd"):
         wave_asset = import_asset(baked / f"{name}.wav", name, "Audio")
         if not isinstance(wave_asset, unreal.SoundWave):
             raise RuntimeError(f"{name} must be a sound wave")

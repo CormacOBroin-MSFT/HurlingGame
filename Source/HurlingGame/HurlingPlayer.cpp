@@ -14,7 +14,6 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/RootMotionSource.h"
 #include "GameFramework/SpringArmComponent.h"
-#include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
 #include "HurlerMotionTable.h"
 #include "HurlingGame.h"
@@ -23,7 +22,6 @@
 #include "HurlingSliotar.h"
 #include "HurlingVenue.h"
 #include "HurlingVisuals.h"
-#include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -114,7 +112,6 @@ AHurlingPlayer::AHurlingPlayer()
 	Body->SetSkeletalMesh(HurlingVisuals::Find<USkeletalMesh>(TEXT("Hurler"), TEXT("SK_AshfieldHurler")));
 
 	BaseMaterial = HurlingVisuals::Find<UMaterialInterface>(TEXT("Hurler"), TEXT("M_HurlerTint"));
-	FootstepSound = HurlingVisuals::Find<USoundBase>(TEXT("Audio"), TEXT("SW_GrassStep"));
 }
 
 namespace
@@ -602,10 +599,6 @@ void AHurlingPlayer::ReceiveContact(const FVector& VelocityDelta, float Recovery
 	const FVector Local = GetActorQuat().UnrotateVector(Planar(VelocityDelta));
 	HitAge = 0.f;
 	HitSide = FMath::Abs(Local.Y) > FMath::Abs(Local.X) ? 1.f : 0.f;
-	if (FootstepSound && VelocityDelta.SizeSquared2D() > FMath::Square(200.0))
-	{
-		UGameplayStatics::PlaySoundAtLocation(this, FootstepSound, GetActorLocation(), .64f, .72f);
-	}
 }
 
 void AHurlingPlayer::ReactToSave(const FVector& ContactPoint, double ParrySide)
@@ -1136,29 +1129,10 @@ void AHurlingPlayer::AdvanceStrike(float DeltaSeconds)
 		StopStrikeTravel();
 		StrikeTravelEndAt = 0.f;
 	}
-	if (StrikeTravelEndAt > 0.f)
+	if (StrikeTravelEndAt > 0.f && Previous < StrikeTravelEndAt && StrikeAge >= StrikeTravelEndAt)
 	{
-		if (FootstepSound)
-		{
-			const auto Step = [&](float At, float Volume, float Pitch)
-			{
-				if (Previous < At && StrikeAge >= At)
-				{
-					UGameplayStatics::PlaySoundAtLocation(this, FootstepSound, GetActorLocation(), Volume, Pitch);
-				}
-			};
-			if (bStrikeRun)
-			{
-				Step(HurlerMotion::EventTime(SwingClip, TEXT("rear_plant"), -1.f), .38f, 1.04f);
-			}
-			Step(HurlerMotion::EventTime(SwingClip, TEXT("lead_plant"), -1.f), .5f, .89f);
-			Step(StrikeTravelEndAt, .35f, 1.03f);
-		}
-		if (Previous < StrikeTravelEndAt && StrikeAge >= StrikeTravelEndAt)
-		{
-			StopStrikeTravel();
-			GaitPhase = .5f; // The exit lands on the right boot in the authored clips.
-		}
+		StopStrikeTravel();
+		GaitPhase = .5f; // The exit lands on the right boot in the authored clips.
 	}
 	if (StrikeAge >= StrikeEndAt && !bReleasePending)
 	{
@@ -1276,17 +1250,10 @@ void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 	CarryBlend = FMath::FInterpConstantTo(CarryBlend, bCarry ? 1.f : 0.f, Dt, 5.f);
 	GuardBlend = FMath::FInterpConstantTo(GuardBlend, IsGuarding() ? 1.f : 0.f, Dt, 6.f);
 
-	const float PreviousGait = GaitPhase;
 	const float Rate = Anim->GaitRate(Speed, CarryBlend > .5f);
 	GaitPhase = FMath::Fmod(GaitPhase + Rate * Dt, 1.f);
 	GuardPhase = FMath::Fmod(GuardPhase + Anim->GuardRate(Speed) * Dt, 1.f);
 	IdlePhase = FMath::Fmod(IdlePhase + Dt / FMath::Max(Anim->ClipLength(EHurlerClip::IdleFree), 1.f), 1.f);
-	if (!StrikeTravelId && FootstepSound && Speed > 75.f && Rate > 0.f && GetCharacterMovement()->IsMovingOnGround()
-		&& (GaitPhase < PreviousGait || (PreviousGait < 0.5f && GaitPhase >= 0.5f)))
-	{
-		UGameplayStatics::PlaySoundAtLocation(this, FootstepSound, GetActorLocation(),
-			FMath::Lerp(.25f, .52f, FMath::Min(Speed / RunSpeed, 1.f)), GaitPhase < PreviousGait ? .96f : 1.04f);
-	}
 
 	const FActionChoice Choice = ChooseAction();
 	if (Choice.Clip != EHurlerClip::None && Anim->CanPlay(Choice.Clip))

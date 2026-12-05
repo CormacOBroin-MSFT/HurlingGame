@@ -10,7 +10,6 @@ class AHurlingPracticeMode;
 class AHurlingSliotar;
 class UCameraComponent;
 class UMaterialInterface;
-class USoundBase;
 class USpringArmComponent;
 
 enum class EHurlerRole : uint8 { Captain, Support, Visitor, Keeper, HomeKeeper };
@@ -112,9 +111,6 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> BaseMaterial;
-
-	UPROPERTY()
-	TObjectPtr<USoundBase> FootstepSound;
 
 	FVector DriveDirection = FVector::ForwardVector;
 	FVector SwingDirection = FVector::ForwardVector;
