@@ -525,7 +525,10 @@ void AHurlingPracticeMode::TickMatch(float DeltaSeconds)
 			MatchCarry = {};
 		}
 		LastMatchCarrier = Carrier;
-		const ECarryFoul Foul = MatchCarry.Advance(bSame ? FVector::Dist2D(At, PreviousCarryPosition) : 0.0, DeltaSeconds,
+		// Once the shot is committed, its wind-up cannot spend the carry budget or waive a recatch.
+		const bool bCountCarry = !Carrier->IsShotCommitted();
+		const ECarryFoul Foul = MatchCarry.Advance(bSame && bCountCarry ? FVector::Dist2D(At, PreviousCarryPosition) : 0.0,
+			bCountCarry ? DeltaSeconds : 0.f,
 			Sliotar->GetState() == ESliotarState::Carried && !Carrier->IsTossingSliotar());
 		PreviousCarryPosition = At;
 		if (Foul != ECarryFoul::None)

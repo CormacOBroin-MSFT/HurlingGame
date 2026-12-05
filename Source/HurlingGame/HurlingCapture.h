@@ -9,7 +9,8 @@
 // and the controller plays a scripted scenario while a viewport screenshot is saved at each listed time, after which the
 // game quits. Combine with -RenderOffScreen -ResX=1920 -ResY=1080 to capture without a visible window.
 // Scenarios: stand, walk, run, sprint, guard, pickup (scoop the loose ball then run), strike (pick up, run, charge
-// and strike), solo (pick up, run, solo), contact (two-on-one drill: run at the defenders, shoulder, poke) and
+// and strike), solo (pick up, run, solo), sprint-strike (balance the ball at speed, release RT, then strike),
+// contact (two-on-one drill: run at the defenders, shoulder, poke) and
 // save (contact drill: stage a low shot down the middle for the keeper). Point and goal shoot from set marks;
 // touchline checks camera clearance near the stand.
 // The optional camera, "x|y|z|targetX|targetY|targetZ|fov[|1]" in world centimetres (offsets from the player's feet when

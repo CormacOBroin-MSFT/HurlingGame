@@ -37,7 +37,7 @@ The supplied stills show the loaded pose: both hands are beside the striking sho
 
 All four from-hand hurley actions have standing and running clips. Placed sideline cuts, frees, 65s and penalties use a separate two-handed ground strike with the player aligned to the mark and the ball stationary until the bas reaches it. First-time aerial strikes and the opposite-side swing are not separate controls.
 
-The solo clip is an upper-body action over the current gait. It stays at its `balance` marker while RB is held, with the sliotar centred above the flat face of the bas. Releasing RB resumes the clip to `catch`; the ball stays out of the hand for the match's carry rules from `release` to `catch`.
+The solo clip is an upper-body action over the current gait. It stays at its `balance` marker while RB is held, with the sliotar centred above the flat face of the bas. Releasing RB or pressing B resumes the clip to `catch`; the ball stays out of the hand for the match's carry rules from `release` to `catch`. A shot charged or released during the solo yields to the catch pose before its wind-up takes over.
 
 The strict Blender bake checks both hands against the handle (including the butt cap), wrist bend, arm and shaft continuity, the shaft against a helmet envelope, both forearms and the shaft against a torso envelope, and boot drift through the plant. Use side and facing views as well: passing those checks is not a substitute for reviewing the full motion.
 

@@ -118,6 +118,17 @@ void UHurlingCaptureSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		Add(2.85, EKeys::Gamepad_RightShoulder, IE_Released);
 		Add(3.21, Right, IE_Axis, 0.f);
 	}
+	else if (Scenario == TEXT("sprint-strike"))
+	{
+		Add(.35, Right, IE_Axis, 1.f);
+		Add(.35, Trigger, IE_Axis, 1.f);
+		Add(.52, EKeys::Gamepad_RightShoulder, IE_Pressed);
+		Add(1.45, Trigger, IE_Axis, 0.f);
+		Add(1.46, EKeys::Gamepad_FaceButton_Right, IE_Pressed);
+		Add(1.54, EKeys::Gamepad_FaceButton_Right, IE_Released);
+		Add(1.60, EKeys::Gamepad_RightShoulder, IE_Released);
+		Add(2.30, Right, IE_Axis, 0.f);
+	}
 	else if (Scenario == TEXT("puckout-upfield"))
 	{
 		Add(PuckOutReviewTakeAt, EKeys::Gamepad_FaceButton_Bottom, IE_Pressed);
@@ -323,7 +334,7 @@ bool UHurlingCaptureSubsystem::PlaceReviewPlayer()
 	using namespace HurlingPractice;
 	const bool bTouchline = Scenario == TEXT("touchline");
 	const bool bStrike = IsShotReview(Scenario) || Scenario == TEXT("pass-run") || Scenario == TEXT("clear-run")
-		|| Scenario == TEXT("solo-balance");
+		|| Scenario == TEXT("solo-balance") || Scenario == TEXT("sprint-strike");
 	const bool bSave = Scenario == TEXT("save");
 	auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
 	auto* Controller = GetWorld()->GetFirstPlayerController<AHurlingPracticeController>();

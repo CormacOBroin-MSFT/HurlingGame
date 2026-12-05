@@ -598,13 +598,14 @@ namespace
 				Test.TestTrue(TEXT("Time balancing on a second solo does not register a third catch"),
 					Ball.GetState() == ESliotarState::Solo && Ball.GetCarrier() == Player && !Mode->IsPlayStopped());
 				SendMatchInput(*PC, EKeys::Gamepad_RightShoulder, IE_Released);
+				TapMatchInput(*PC, EKeys::Gamepad_FaceButton_Right);
 				++Phase;
 			}
 			else if (Phase == 4 && Mode->IsPlayStopped())
 			{
-				Test.TestTrue(TEXT("The third catch awards a free only after the sliotar gets back to the hand"),
+				Test.TestTrue(TEXT("A queued shot cannot bypass the third-catch free"),
 					Ball.GetState() == ESliotarState::Carried && Mode->GetMatchRestart() == HurlingMatch::ERestart::Free
-					&& FString(Mode->GetMatchMessage()).StartsWith(TEXT("Third catch")));
+					&& FString(Mode->GetMatchMessage()).StartsWith(TEXT("Third catch")) && Ball.GetLastShot().Number == 0);
 				return true;
 			}
 			return false;
@@ -617,6 +618,125 @@ namespace
 		FVector Start;
 		double At = 0.0;
 		int32 Phase = 0;
+	};
+
+	class FCheckSprintExitShot final : public IAutomationLatentCommand
+	{
+	public:
+		FCheckSprintExitShot(FAutomationTestBase& InTest, AHurlingPracticeController& InController, bool bInFromSolo)
+			: Test(InTest), Controller(&InController), bFromSolo(bInFromSolo)
+		{
+		}
+
+		bool Update() override
+		{
+			using namespace HurlingPractice;
+			auto* PC = Controller.Get();
+			auto* Mode = PC ? PC->GetWorld()->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
+			auto* Player = PC ? Cast<AHurlingPlayer>(PC->GetPawn()) : nullptr;
+			if (!Mode || !Player || FPlatformTime::Seconds() > Deadline)
+			{
+				if (PC)
+				{
+					ReleaseInput(*PC);
+				}
+				Test.AddError(FString::Printf(TEXT("Sprint strike timed out (solo %d, phase %d)."), bFromSolo, Phase));
+				return true;
+			}
+			AHurlingSliotar& Ball = *Mode->GetSliotar();
+			const double Now = PC->GetWorld()->GetTimeSeconds();
+			if (Phase == 0)
+			{
+				Mode->SetDrill(*PC, EPracticeDrill::Match);
+				MoveAxis = PC->GetCameraView() == EHurlingCameraView::Upfield ? EKeys::Gamepad_LeftY : EKeys::Gamepad_LeftX;
+				++Phase;
+			}
+			else if (Phase == 1 && !Mode->IsPlayStopped())
+			{
+				int32 Index = 0;
+				for (AHurlingPlayer* Opponent : Mode->GetMatchTeam(false))
+				{
+					Opponent->ResetAt(FTransform(FVector(1300 + 200 * Index++, 3350, CapsuleHalfHeight + 2.0)));
+				}
+				if (!Test.TestTrue(TEXT("Place the sprinting carrier away from pressure"),
+					Player->ResetAt(FTransform(FVector(-4200, -1800, CapsuleHalfHeight + 2.0)))))
+				{
+					return true;
+				}
+				Ball.GiveTo(*Player);
+				SendMatchInput(*PC, MoveAxis, IE_Axis, 1.f);
+				SendMatchInput(*PC, EKeys::Gamepad_RightTriggerAxis, IE_Axis, 1.f);
+				if (bFromSolo)
+				{
+					SendMatchInput(*PC, EKeys::Gamepad_RightShoulder, IE_Pressed);
+				}
+				At = Now;
+				++Phase;
+			}
+			else if (Phase == 2 && ((bFromSolo ? Now - At >= 1.1 : Mode->GetCarryFraction() >= .94f)
+				|| Mode->IsPlayStopped() || Now - At > 1.5))
+			{
+				const float Carry = Mode->GetCarryFraction();
+				const double Speed = Player->GetVelocity().Size2D();
+				if (!Test.TestTrue(FString::Printf(TEXT("Release RT at sprint pace, with legal possession (solo %d, speed %.1f, carry %.3f)"),
+					bFromSolo, Speed, Carry), Speed > 680 && Ball.GetCarrier() == Player && !Mode->IsPlayStopped()
+					&& (bFromSolo ? Ball.GetState() == ESliotarState::Solo : Carry >= .94f && Carry < 1.f)))
+				{
+					ReleaseInput(*PC);
+					return true;
+				}
+				SendMatchInput(*PC, EKeys::Gamepad_RightTriggerAxis, IE_Axis);
+				if (bFromSolo)
+				{
+					SendMatchInput(*PC, EKeys::Gamepad_RightShoulder, IE_Released);
+					SendMatchInput(*PC, EKeys::Gamepad_LeftShoulder, IE_Pressed);
+				}
+				TapMatchInput(*PC, EKeys::Gamepad_FaceButton_Right);
+				At = Now;
+				++Phase;
+			}
+			else if (Phase == 3)
+			{
+				bSawCatch |= Ball.GetCarrier() == Player && Ball.GetState() == ESliotarState::Carried;
+				if (Ball.GetLastShot().Number > 0 || Mode->IsPlayStopped() || Now - At > .6)
+				{
+					const auto* Anim = Cast<UHurlerAnimInstance>(Player->GetMesh()->GetAnimInstance());
+					if (bFromSolo)
+					{
+						Test.TestTrue(TEXT("The solo returns to the hand before the buffered shot"), bSawCatch);
+					}
+					Test.TestTrue(bFromSolo ? TEXT("LB+B on solo release plays a running goal strike")
+						: TEXT("A point committed within the carry limit is not cancelled during wind-up"),
+						Ball.GetLastShot().Number == 1 && Ball.GetLauncher() == Player && !Mode->IsPlayStopped()
+						&& Ball.GetLastShot().bGoalAttempt == bFromSolo && Anim
+						&& Anim->GetInput().Action == (bFromSolo ? EHurlerClip::StrikeGoalRun : EHurlerClip::StrikePointRun));
+					ReleaseInput(*PC);
+					return true;
+				}
+			}
+			return false;
+		}
+
+	private:
+		void ReleaseInput(APlayerController& PC) const
+		{
+			SendMatchInput(PC, MoveAxis, IE_Axis);
+			SendMatchInput(PC, EKeys::Gamepad_RightTriggerAxis, IE_Axis);
+			if (bFromSolo)
+			{
+				SendMatchInput(PC, EKeys::Gamepad_RightShoulder, IE_Released);
+				SendMatchInput(PC, EKeys::Gamepad_LeftShoulder, IE_Released);
+			}
+		}
+
+		FAutomationTestBase& Test;
+		TWeakObjectPtr<AHurlingPracticeController> Controller;
+		const bool bFromSolo;
+		const double Deadline = FPlatformTime::Seconds() + 16.0;
+		FKey MoveAxis = EKeys::Gamepad_LeftX;
+		double At = 0.0;
+		int32 Phase = 0;
+		bool bSawCatch = false;
 	};
 
 	class FCheckPuckOutControl final : public IAutomationLatentCommand
@@ -734,6 +854,21 @@ bool FHurlingMatchSoloCarryTest::RunTest(const FString&)
 	if (auto* PC = PrepareMatchTest())
 	{
 		ADD_LATENT_AUTOMATION_COMMAND(FCheckMatchSolo(*this, *PC));
+		return true;
+	}
+	AddError(TEXT("Run this match test in the game's standalone client."));
+	return false;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlingMatchSprintStrikeTest, "Hurling.Match.SprintStrike",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FHurlingMatchSprintStrikeTest::RunTest(const FString&)
+{
+	if (auto* PC = PrepareMatchTest())
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FCheckSprintExitShot(*this, *PC, false));
+		ADD_LATENT_AUTOMATION_COMMAND(FCheckSprintExitShot(*this, *PC, true));
 		return true;
 	}
 	AddError(TEXT("Run this match test in the game's standalone client."));

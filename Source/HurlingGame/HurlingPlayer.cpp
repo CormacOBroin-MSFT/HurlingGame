@@ -648,10 +648,11 @@ void AHurlingPlayer::SnapBallToHand()
 	}
 }
 
-bool AHurlingPlayer::CanSwing() const
+bool AHurlingPlayer::CanSwing(bool bAllowSolo) const
 {
 	return HasSliotar() && Swing == ESwing::None && QueuedSwing == ESwing::None
-		&& !SoloAge && Contact == HurlingPractice::EContact::None && RecoveryTime <= 0.f && (!PracticeMode || !PracticeMode->IsPlayStopped());
+		&& (bAllowSolo || !SoloAge) && Contact == HurlingPractice::EContact::None && RecoveryTime <= 0.f
+		&& (!PracticeMode || !PracticeMode->IsPlayStopped());
 }
 
 bool AHurlingPlayer::IsTossingSliotar() const
@@ -835,7 +836,7 @@ void AHurlingPlayer::AdvanceSolo(float DeltaSeconds)
 	}
 	if (!HasSliotar() || (PracticeMode && PracticeMode->IsPlayStopped()))
 	{
-		ResetSolo();
+		LoseSliotar();
 		return;
 	}
 	float& Age = SoloAge.GetValue();
@@ -846,13 +847,20 @@ void AHurlingPlayer::AdvanceSolo(float DeltaSeconds)
 		bSoloBasContact = Age == Timing.Balance;
 		return;
 	}
-	if (Age == Timing.Balance && ((bSoloHeld && IsPlayerControlled()) || AISoloHoldRemaining > 0.f))
+	if (Age == Timing.Balance && (IsPlayerControlled() ? bSoloHeld : AISoloHoldRemaining > 0.f))
 	{
 		AISoloHoldRemaining = FMath::Max(0.f, AISoloHoldRemaining - DeltaSeconds);
 		return;
 	}
+	const bool bShotAfterCatch = IsChargingShot() || IsShotCommitted();
+	if (bShotAfterCatch && Age < Timing.Catch)
+	{
+		// Evaluate the catch before the wind-up takes over.
+		Age = FMath::Min(Age + DeltaSeconds, Timing.Catch);
+		return;
+	}
 	Age += DeltaSeconds;
-	if (Age >= Timing.End)
+	if (bShotAfterCatch || Age >= Timing.End)
 	{
 		ResetSolo();
 	}
@@ -881,8 +889,9 @@ void AHurlingPlayer::Pass()
 
 void AHurlingPlayer::BeginShot()
 {
-	if (CanSwing() && !IsChargingShot())
+	if (CanSwing(/*bAllowSolo=*/true) && !IsChargingShot())
 	{
+		ReleaseSoloInput();
 		ShotStartedAt = GetWorld()->GetTimeSeconds();
 	}
 }
@@ -901,9 +910,13 @@ void AHurlingPlayer::EndShot()
 		bGoalAttempt = IsGoalModifierHeld()
 			|| (PracticeMode && PracticeMode->IsSetPieceTaker(*this) && PracticeMode->GetReadySetPiece() == HurlingMatch::ERestart::Penalty);
 		ShotStartedAt.Reset();
-		if (CanSwing())
+		if (CanSwing(/*bAllowSolo=*/true))
 		{
 			QueuedSwing = ESwing::Shot;
+			if (SoloAge && *SoloAge < SoloTiming().Catch)
+			{
+				ShowCue(TEXT("Strike queued for the catch."));
+			}
 		}
 	}
 }
@@ -1076,7 +1089,8 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 	{
 		PracticeCue.Reset();
 	}
-	if (QueuedSwing != ESwing::None)
+	AdvanceSolo(DeltaSeconds);
+	if (QueuedSwing != ESwing::None && !SoloAge)
 	{
 		BeginStrike();
 	}
@@ -1102,7 +1116,6 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 			Contact = HurlingPractice::EContact::None;
 		}
 	}
-	AdvanceSolo(DeltaSeconds);
 	ScoopAge = FMath::Min(10.f, ScoopAge + DeltaSeconds);
 	HitAge = FMath::Min(10.f, HitAge + DeltaSeconds);
 	ReactionAge = FMath::Min(10.f, ReactionAge + DeltaSeconds);
@@ -1580,6 +1593,11 @@ AHurlingPlayer::FActionChoice AHurlingPlayer::ChooseAction() const
 			Choice.Lower = SwingClip == EHurlerClip::StrikeGroundStand ? 1.f : bHandPassSwing ? Planted : 0.f;
 		}
 	}
+	else if (SoloAge)
+	{
+		Choice.Clip = EHurlerClip::SoloRun;
+		Choice.Time = *SoloAge;
+	}
 	else if (IsChargingShot())
 	{
 		const bool bRun = Speed > RunStrikeSpeed;
@@ -1587,11 +1605,6 @@ AHurlingPlayer::FActionChoice AHurlingPlayer::ChooseAction() const
 		Choice.Clip = bGround ? EHurlerClip::StrikeGroundStand : PickStrike(false, false, IsGoalModifierHeld(), bRun);
 		Choice.Time = StrikeReadyPose(Choice.Clip, GetShotPower());
 		Choice.Lower = bGround ? 1.f : 0.f;
-	}
-	else if (SoloAge)
-	{
-		Choice.Clip = EHurlerClip::SoloRun;
-		Choice.Time = *SoloAge;
 	}
 	else if (ScoopAge < .6f)
 	{

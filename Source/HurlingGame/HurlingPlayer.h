@@ -52,6 +52,7 @@ public:
 	const FString& GetPracticeCue() const { return PracticeCue; }
 	int32 GetPassTarget() const;
 	bool IsChargingShot() const { return ShotStartedAt.IsSet(); }
+	bool IsShotCommitted() const { return QueuedSwing == ESwing::Shot || (Swing == ESwing::Shot && bReleasePending); }
 	void CancelShotCharge() { ShotStartedAt.Reset(); }
 	float GetShotPower() const;
 	bool IsGoalModifierHeld() const;
@@ -93,7 +94,7 @@ private:
 	void FinishStrike();
 	void StartStrikeTravel();
 	void StopStrikeTravel();
-	bool CanSwing() const;
+	bool CanSwing(bool bAllowSolo = false) const;
 	bool TryCollect(double Reach, double Height);
 	void PlayBall();
 	void UpdateCamera(float DeltaSeconds);
