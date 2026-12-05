@@ -33,11 +33,11 @@ bool FHurlingMatchBoundaryTest::RunTest(const FString&)
 	TestTrue(TEXT("The sideline wins when a single frame crosses both boundaries"), Corner && Corner->End == 0);
 	TestFalse(TEXT("A ball returning from behind the end line cannot score"), CrossBoundary(FVector(-7400, 0, 100), FVector(-7000, 0, 100)).IsSet());
 	FCarry Run;
-	TestTrue(TEXT("Carrying 11.3 m at sprint pace is legal"), Run.Advance(1130, 1.5f, true) == ECarryFoul::None);
-	TestTrue(TEXT("Running past the longer distance still awards a free"), Run.Advance(45, .06f, true) == ECarryFoul::Overcarry);
+	TestTrue(TEXT("Carrying 13.6 m at sprint pace is legal"), Run.Advance(1360, 1.8f, true) == ECarryFoul::None);
+	TestTrue(TEXT("Running past the longer distance still awards a free"), Run.Advance(30, .04f, true) == ECarryFoul::Overcarry);
 	FCarry Hold;
-	TestTrue(TEXT("Holding for 2.1 s without moving is legal"), Hold.Advance(0, 2.1f, true) == ECarryFoul::None);
-	TestTrue(TEXT("A player can still overhold without moving"), Hold.Advance(0, .15f, true) == ECarryFoul::Overcarry);
+	TestTrue(TEXT("Holding for 2.55 s without moving is legal"), Hold.Advance(0, 2.55f, true) == ECarryFoul::None);
+	TestTrue(TEXT("A player can still overhold without moving"), Hold.Advance(0, .1f, true) == ECarryFoul::Overcarry);
 	FCarry Carry;
 	TestTrue(TEXT("A legal solo resets the carry budget but not the catch count"),
 		Carry.Advance(370, .55f, true) == ECarryFoul::None && Carry.Advance(300, .5f, false) == ECarryFoul::None
@@ -578,7 +578,7 @@ namespace
 				At = Now;
 				++Phase;
 			}
-			else if (Phase == 1 && Now - At > 2.85)
+			else if (Phase == 1 && Now - At > 3.25)
 			{
 				Test.TestTrue(TEXT("A sustained solo can exceed the hand-carry distance without using the meter"),
 					Ball.GetCarrier() == Player && Ball.GetState() == ESliotarState::Solo && !Mode->IsPlayStopped()
@@ -689,23 +689,24 @@ namespace
 						PreviousGaitPhase = GaitPhase;
 					}
 				}
+				constexpr float NearLimit = .96f;
 				const float Carry = Mode->GetCarryFraction();
-				if (!Mode->IsPlayStopped() && (bFromSolo ? Now - At < 1.1 : Carry < .94f) && Now - At < 2.5)
+				if (!Mode->IsPlayStopped() && (bFromSolo ? Now - At < 1.1 : Carry < NearLimit) && Now - At < 2.5)
 				{
 					return false;
 				}
 				const double Speed = Player->GetVelocity().Size2D();
 				if (!Test.TestTrue(FString::Printf(TEXT("Release RT at sprint pace, with legal possession (solo %d, speed %.1f, carry %.3f)"),
 					bFromSolo, Speed, Carry), Speed > 680 && Ball.GetCarrier() == Player && !Mode->IsPlayStopped()
-					&& (bFromSolo ? Ball.GetState() == ESliotarState::Solo : Carry >= .94f && Carry < 1.f)))
+					&& (bFromSolo ? Ball.GetState() == ESliotarState::Solo : Carry >= NearLimit && Carry < 1.f)))
 				{
 					ReleaseInput(*PC);
 					return true;
 				}
 				if (!bFromSolo)
 				{
-					Test.TestTrue(FString::Printf(TEXT("In-hand sprint stays legal for at least five steps (%.2f before the strike)"),
-						CarrySteps), CarrySteps >= 5.f);
+					Test.TestTrue(FString::Printf(TEXT("Seven sprint steps are legal before the strike (%.2f steps at %.0f%% of the carry limit)"),
+						CarrySteps, Carry * 100.f), CarrySteps >= 7.f && CarrySteps < 8.f);
 				}
 				SendMatchInput(*PC, EKeys::Gamepad_RightTriggerAxis, IE_Axis);
 				if (bFromSolo)

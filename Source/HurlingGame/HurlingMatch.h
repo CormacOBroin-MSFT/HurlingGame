@@ -54,9 +54,9 @@ namespace HurlingMatch
 
 	enum class ERestart : uint8 { None, ThrowIn, PuckOut, Sideline, SixtyFive, Free, Penalty, Halftime, FullTime };
 
-	// About six running steps, with a separate limit for slow or stationary carriers.
-	inline constexpr double CarryAllowance = 1150.0;
-	inline constexpr float HoldAllowance = 2.2f;
+	// About seven running steps, with a separate limit for slow or stationary carriers.
+	inline constexpr double CarryAllowance = 1380.0;
+	inline constexpr float HoldAllowance = 2.6f;
 	inline constexpr double PuckOutDistance = 1300.0;
 	inline constexpr double LargeRectangleDepth = 1400.0;
 	inline constexpr double LargeRectangleHalfWidth = 950.0;
