@@ -35,7 +35,7 @@ The supplied stills show the loaded pose: both hands are beside the striking sho
 | **Clearance** | A longer loading step, bigger turn and full follow-through. It takes more of the approach stride than a pass. |
 | **Short hand pass** | A distinct [one-handed release and strike](https://learning.gaa.ie/sites/default/files/Coach/Files/Hand%20Pass-skillcard_09_aw.pdf). The other hand keeps the hurley; the pass uses the evaluated palm and does not borrow the hurley strike's brace. |
 
-All four hurley actions have standing and running clips. Ground pulls, first-time aerial strikes and the opposite-side swing are different skills, not variations selected by these controls.
+All four from-hand hurley actions have standing and running clips. Placed sideline cuts, frees, 65s and penalties use a separate two-handed ground strike with the player aligned to the mark and the ball stationary until the bas reaches it. First-time aerial strikes and the opposite-side swing are not separate controls.
 
 The strict Blender bake checks both hands against the handle (including the butt cap), wrist bend, arm and shaft continuity, the shaft against a helmet envelope, both forearms and the shaft against a torso envelope, and boot drift through the plant. Use side and facing views as well: passing those checks is not a substitute for reviewing the full motion.
 

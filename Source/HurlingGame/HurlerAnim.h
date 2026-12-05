@@ -30,7 +30,7 @@ struct FHurlerAnimProxy;
 	X(KeeperSaveLowL, "Keeper_Save_Low_L") X(KeeperSaveLowR, "Keeper_Save_Low_R") \
 	X(KeeperBlockCentre, "Keeper_Block_Centre") X(KeeperGather, "Keeper_Gather") X(KeeperClear, "Keeper_Clear") \
 	X(CelebratePoint, "Celebrate_Point") X(CelebrateGoal, "Celebrate_Goal") X(Dejected, "Dejected") \
-	X(HandPass, "Hand_Pass")
+	X(HandPass, "Hand_Pass") X(StrikeGroundStand, "Strike_Ground_Stand")
 
 enum class EHurlerClip : uint8
 {

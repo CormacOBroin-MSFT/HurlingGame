@@ -44,8 +44,13 @@ public:
 	HurlingMatch::ERestart GetMatchRestart() const { return MatchRestart; }
 	const TCHAR* GetMatchMessage() const { return *MatchMessage; }
 	float GetCarryFraction() const;
+	HurlingMatch::ERestart GetReadySetPiece() const;
+	bool IsSetPieceTaker(const AHurlingPlayer& Player) const;
+	TOptional<FVector> GetGroundSetPiece(const AHurlingPlayer& Player) const;
+	bool CanPlayPuckOut(const AHurlingPlayer& Player, const FVector& At) const;
 	bool CanCollectMatchBall(const AHurlingPlayer& Player) const;
 	void ObserveMatchBall(const FVector& Previous, const FVector& Current);
+	void ReleaseMatchSetPiece(AHurlingPlayer& Player, const FVector& Origin);
 	AHurlingPlayer* FindReceiver(const AHurlingPlayer& Passer, const FVector& Direction) const;
 
 	void SetDrill(AHurlingPracticeController& Controller, EPracticeDrill NewDrill);
@@ -55,7 +60,7 @@ public:
 	void CycleDrill(AHurlingPracticeController& Controller);
 	void ResetDrill(AHurlingPracticeController& Controller, bool bDefending);
 	void SwitchSupport(AHurlingPracticeController& Controller);
-	void LinkPass(AHurlingPlayer& Passer, const FVector& Direction, bool bHandPass);
+	void LinkPass(AHurlingPlayer& Passer, AHurlingPlayer* Runner, const FVector& Direction, bool bHandPass);
 	void ResolveContact(AHurlingPlayer& Initiator, HurlingPractice::EContact Action, const FVector& Approach);
 	bool ContestFlight(const FVector& Previous, const FVector& Current);
 	void OnCollection(AHurlingPlayer& Collector);
@@ -82,6 +87,8 @@ private:
 		const FVector& Facing = FVector::ZeroVector, bool bIncludeKeeper = false) const;
 	void QueueMatchRestart(HurlingMatch::ERestart Restart, const FVector& Place, bool bHome, FString Message, float Delay = 1.f);
 	void TakeMatchRestart(AHurlingPracticeController& Controller);
+	void PrepareSetPiece(const AHurlingPlayer& Taker, const FVector& Mark);
+	void AwardMatchFoul(const AHurlingPlayer& Offender, const FVector& At, const TCHAR* Reason, bool bAggressive = false);
 
 	UPROPERTY()
 	TObjectPtr<AHurlingSliotar> Sliotar;
@@ -111,16 +118,21 @@ private:
 	HurlingMatch::FScore AwayScore;
 	HurlingMatch::FOptions MatchOptions;
 	HurlingMatch::ERestart MatchRestart = HurlingMatch::ERestart::None;
+	HurlingMatch::ERestart ReadySetPiece = HurlingMatch::ERestart::None;
 	float MatchTimeLeft = HurlingMatch::HalfSeconds;
 	float MatchHalfLength = HurlingMatch::HalfSeconds;
 	int32 MatchHalf = 1;
 	float RestartTime = 0.f;
 	FVector RestartAt = FVector::ZeroVector;
 	bool bHomeRestarts = false;
+	float SetPieceTime = 0.f;
+	TWeakObjectPtr<AHurlingPlayer> SetPieceTaker;
+	TOptional<FVector> GroundSetPiece;
+	TOptional<FVector> PuckOutOrigin;
 	FString MatchMessage;
 	TWeakObjectPtr<AHurlingPlayer> LastMatchCarrier;
 	FVector PreviousCarryPosition = FVector::ZeroVector;
-	double CarryTravel = 0.0;
+	HurlingMatch::FCarry MatchCarry;
 	float DecisionTime = 0.f;
 	double LastSwitchAt = -10.0;
 	TWeakObjectPtr<AHurlingPlayer> HomeChaser;

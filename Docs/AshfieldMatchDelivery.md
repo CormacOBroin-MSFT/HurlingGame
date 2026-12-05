@@ -15,3 +15,27 @@ Use the [GAA Official Guide, Part 2](https://learning.gaa.ie/sites/default/files
 | 5. Playable build | Re-run the rules, controller, shot-origin, net, camera and complete-match checks. Review real DX12 play, then cook and stage the Windows game with public assets only. | Launch the staged executable without the editor and enter a match. Keep a reproducible build command, exact playtest path and a playable escape route if a setting or asset is unavailable. |
 
 The order matters: build the entry and finish flow before tuning AI; finish possession and restart transitions before evaluating match balance. Keep a commit at each verified milestone. Test at least one short match across halftime, one start with alternate clubs, and one 45 m attempt in Upfield and Shot Follow. Guard against the highest-risk faults: lost or double-scored sliotars at boundaries, an AI carrier holding forever, switching into the wrong player or camera, and assets that load in the editor but are missing from the cook. Check a full crowd with 30 players; report the tested hardware and any performance limitation rather than assuming an AAA frame rate from a still.
+
+## Laws, inputs and release checks
+
+| Area | Release behaviour | Evidence to collect |
+|---|---|---|
+| Teams and presentation | Four original clubs, 15 numbered players each, distinct strips, both keepers, three opposition difficulties and selectable half lengths. Display the correct teams and results in the live HUD and end screen. | Change both clubs, choose a short half, pause and resume, take the rematch and return to setup without keeping old scores or squads. |
+| Possession | Solo releases it for a repeat catch, hand pass requires a separate hand strike, a third catch without playing away gives a free, and holding the ball still also consumes the carry meter. The four-step limit is approximated by 4.6 m of travel or 1.45 seconds in hand, not a count of the footfalls. | Exercise short and long passes, catch and switch, permit one recatch and penalise the next, record a free for a stationary holder, and keep the drills unaffected. |
+| Contact and match events | Side-on shoulder challenges can win the ball; a charge from the front/back at speed can be penalised. Move defending fouls inside the 20 out to that line and award a centred penalty for an illegal charge inside the large rectangle. | Exercise the mark at both pitch ends. Check the taking team, keeper positioning, and low shot on B at a penalty. |
+| Restarts | Puck-outs start from the hand, with receivers on the taker's team held off for the first 13 m. Sidelines, 65s, frees and penalties use a ground stroke at the marked spot. The aim can change without running off the mark; control resumes when the sliotar is struck. | Take a puck-out, let an AI cut a sideline, verify planted boots and bas contact at the mark, and watch a defender's last touch become a 65. Staged restarts have a bounded timeout. |
+| Team AI | Use pressure and range to choose a shot, pass, solo or clearance. Give the carrier two outlets; on defence, assign different nearby attackers and pursue the expected ball path. Difficulties change opposition decision time, range, and pursuit intensity. | Play through a loose-ball scramble and a keeper restart; verify an unattended match progresses and the restart clock cannot lock the game. Tune against playtest results, not artificially boosted ball speeds. |
+| Camera and strike readability | Preserve Broadcast, Tactical and Shot Follow, and add Upfield for a larger near player with the far H-goal ahead. At a defending puck-out the view rises over the net. No artificial footsteps. | Same long point in the two flight views, plus long shots to both ends; match camera follows possession and mirrors at halftime. Check that the keeper is not hidden by the goal frame. |
+
+This release models common match outcomes, not a complete refereeing simulator. It omits advantage, cards, substitutions, every technical foul, and the optional penalty run-up. The taker gets one assisted ground strike instead of choosing between a lift and a cut, and untouched dead-ball clocks are bounded so an unattended session can advance. Keep those assumptions explicit when tuning.
+
+## Reproduce the release
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Stage-Ashfield.ps1 -Stage Saved\StageStrike -Sync -Build -Test -Filter Hurling -MatchHalfSeconds 15
+powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Package-Ashfield.ps1
+```
+
+The package script builds from `Saved\StageRelease`, excludes local likenesses, and stages the match data plus cooked assets under `Saved\WindowsPlaytest`. For release review, start from the executable's setup screen, choose two clubs and head into a match. Try a point from distance, a low finish, a shoulder challenge and a restart. Confirm the full-time result and a rematch. Save the captured match view and note the expected differences from a regulated match in the handoff.
+
+Release review used UE 5.7.4 and the Windows package on a Ryzen 7 7800X3D / RTX 4070 Ti SUPER machine. Run the automation with short halves to exercise the transitions without waiting for regulation time. The DX12 review includes all 30 hurlers, the crowd, both halves and goal-end camera movement at 1920 x 1080; a fixed-step capture is not a frame-pacing certification.

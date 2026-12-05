@@ -1,8 +1,16 @@
 # HurlingGame
 
-A Windows-first Unreal Engine C++ project for a playable hurling prototype.
+A Windows-first Unreal Engine C++ hurling game with a local 15-a-side exhibition mode and controller training drills.
 
 Run `git lfs pull` after checkout to fetch the authored pitch, venue, crowd and hurler art.
+
+To build a Windows playtest that runs without the editor:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Package-Ashfield.ps1
+```
+
+Open `Saved\WindowsPlaytest\HurlingGame.exe`. The packaged game uses the same controller controls as editor Play.
 
 ## Setup
 
@@ -26,6 +34,8 @@ Press **Play** in Unreal Editor to open **Match Setup**. Use **D-pad up/down** t
 - **B** aims above the crossbar for a point. Hold **LB** through the release of **B** to strike for goal. Each goal is worth three points. Follow the match score, half, clock and attacking direction on the broadcast HUD.
 - **D-pad left/right** cycles **Broadcast**, **Tactical**, **Upfield**, and **Shot Follow**. From Broadcast, tap right twice for the behind-play Upfield view or left once for Shot Follow. The angle stays active when you switch hurlers or drills.
 - Play starts with a throw-in, resumes with puck-outs after scores, and uses sideline cuts and 65s. Teams swap ends at halftime. `?QuickMatch` skips setup; `?HalfSeconds=120` starts a custom-length match directly. Substitutions and multiplayer are outside the local match.
+- During a restart, aim without leaving the mark. **A** pucks the ball into play, **B** goes for a point, and **LB+B** drives low. On a penalty, **B** drives low on its own. If you leave a restart unattended, the taker plays it automatically. Puck-outs come from the hand; sideline cuts, frees, 65s, and penalties use a planted ground strike.
+- The carry meter covers both travel and time in hand. A solo resets the meter but not the catch count: play the ball away before a third catch. A strong charge from the front or back gives away a free, or a penalty if committed by a defender in their own large rectangle. Keep shoulder challenges side-on.
 
 ## Practice drills
 
@@ -75,6 +85,7 @@ The original defence drill still has a runner, three field defenders, and a keep
 
 ## Presentation assets
 
+- [Match delivery plan](Docs/AshfieldMatchDelivery.md): release scope, match laws, AI and the Windows handoff.
 - [Runtime animation and asset rebuild](Docs/AshfieldRuntimeAnimation.md): the hero kit, pose clips, crowd atlas, stadium imports and staged Unreal captures.
 - [Source ledgers](Docs/Sources): the pinned materials and meshes used by the shared build. The current hurler uses a generic head; any optional local portrait assets under `Content\Ashfield\LocalLikeness` remain ignored by Git.
 - `Tools\BakeAshfield.py` and `Tools\ImportAshfield.py` still provide the original procedural stand-ins and foley. The live pitch uses the authored Grass008 material and the original goal-end geometry built by `Tools\BuildPitch.py`.

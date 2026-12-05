@@ -167,6 +167,16 @@ static const FHurlerEventRow GHurlerEvents[] = {
 	{EHurlerClip::HandPass, TEXT("contact"), 0.3167f},
 	{EHurlerClip::HandPass, TEXT("follow_peak"), 0.3833f},
 	{EHurlerClip::HandPass, TEXT("end"), 0.6000f},
+	{EHurlerClip::StrikeGroundStand, TEXT("lock_grip"), 0.0000f},
+	{EHurlerClip::StrikeGroundStand, TEXT("rear_plant"), 0.0000f},
+	{EHurlerClip::StrikeGroundStand, TEXT("lead_plant"), 0.0000f},
+	{EHurlerClip::StrikeGroundStand, TEXT("windup_peak"), 0.1833f},
+	{EHurlerClip::StrikeGroundStand, TEXT("contact"), 0.3333f},
+	{EHurlerClip::StrikeGroundStand, TEXT("follow_peak"), 0.5333f},
+	{EHurlerClip::StrikeGroundStand, TEXT("unlock_grip"), 0.5333f},
+	{EHurlerClip::StrikeGroundStand, TEXT("end"), 0.8000f},
+	{EHurlerClip::StrikeGroundStand, TEXT("rear_lift"), 0.8000f},
+	{EHurlerClip::StrikeGroundStand, TEXT("lead_release"), 0.8000f},
 	{EHurlerClip::None, TEXT(""), 0.f},
 };
 
@@ -180,6 +190,7 @@ static const FHurlerPointRow GHurlerPoints[] = {
 	{EHurlerClip::StrikeClearStand, -67.54f, 59.46f, 95.75f},
 	{EHurlerClip::StrikeClearRun, -67.54f, 59.46f, 95.75f},
 	{EHurlerClip::HandPass, 24.00f, 51.00f, 142.00f},
+	{EHurlerClip::StrikeGroundStand, -42.00f, 58.00f, 9.00f},
 	{EHurlerClip::None, 0.f, 0.f, 0.f},
 };
 

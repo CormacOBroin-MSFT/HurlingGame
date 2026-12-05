@@ -319,6 +319,8 @@ def finish_strike(res, model, f_toss, f_c, travel, expected_contact):
     bas = np.array([s.H[ix["hurley_bas_r"]] for s in res.sols])
     palm = np.array([s.H[ix["ball_carry_l"]] for s in res.sols])
     clip.contact_point = bas[f_c].copy()
+    if f_toss is None:
+        res.metrics["bas_min_z_cm"] = round(float(bas[:, 2].min()), 2)
     bas_world = bas.copy()
     bas_world[:, 1] -= travel
     velocity = np.diff(bas_world, axis=0) * FPS
@@ -330,21 +332,24 @@ def finish_strike(res, model, f_toss, f_c, travel, expected_contact):
     res.metrics["contact_forward_speed_cm_s"] = round(float(-velocity[f_c - 1:f_c + 1, 1].mean()), 0)
     n = clip.n
     ball = np.zeros((n + 1, 3))
-    ball[: f_toss + 1] = palm[: f_toss + 1]
-    T = (f_c - f_toss) / FPS
     up = np.array([0, 0, 1.0])
-    ball_from = palm[f_toss] - np.array([0.0, travel[f_toss], 0.0])
-    v0 = (bas_world[f_c] - ball_from + 0.5 * GRAVITY * T * T * up) / T
-    for f in range(f_toss + 1, f_c + 1):
-        t = (f - f_toss) / FPS
-        ball[f] = ball_from + v0 * t - 0.5 * GRAVITY * up * t * t + np.array([0.0, travel[f], 0.0])
+    if f_toss is None:
+        ball[:f_c + 1] = bas[f_c]
+    else:
+        ball[: f_toss + 1] = palm[: f_toss + 1]
+        T = (f_c - f_toss) / FPS
+        ball_from = palm[f_toss] - np.array([0.0, travel[f_toss], 0.0])
+        v0 = (bas_world[f_c] - ball_from + 0.5 * GRAVITY * T * T * up) / T
+        for f in range(f_toss + 1, f_c + 1):
+            t = (f - f_toss) / FPS
+            ball[f] = ball_from + v0 * t - 0.5 * GRAVITY * up * t * t + np.array([0.0, travel[f], 0.0])
+        clip.meta["toss_point_cm"] = palm[f_toss].round(2).tolist()
+        res.metrics["toss_cm"] = (bas_world[f_c] - ball_from).round(1).tolist()
     fdir = res.sols[f_c].targets["hurley_O"][:, 1]
     for f in range(f_c + 1, n + 1):
         t = (f - f_c) / FPS
         ball[f] = bas[f_c] + fdir * 2800.0 * t - 0.5 * GRAVITY * up * t * t
     clip.ball = ball
-    clip.meta["toss_point_cm"] = palm[f_toss].round(2).tolist()
-    res.metrics["toss_cm"] = (bas_world[f_c] - ball_from).round(1).tolist()
     lock = round(clip.events["lock_grip"] * FPS)
     unlock = round(clip.events["unlock_grip"] * FPS)
     grip = np.array([s.H[ix["hurley_grip_r"]] for s in res.sols])
@@ -406,7 +411,47 @@ def build_strike_clips(model, solver, names=None):
             out.append(strike_clip(model, solver, name, kind_name, variant))
     if not names or "Hand_Pass" in names:
         out.append(hand_pass_clip(model, solver))
+    if not names or "Strike_Ground_Stand" in names:
+        out.append(ground_strike_clip(model, solver))
     return out
+
+
+def ground_strike_clip(model, solver):
+    kind = dict(timing=(11, 20, 32, 48), contact=((-42, -58, 9), (-72, -65)),
+                W=((-51, -21, 118), (-127, 55)), M=((-35, -30, 105), (-113, 18)),
+                P=((29, -41, 88), (9, -13)), F=((33, -34, 104), (62, 52)))
+    f_wp, f_c, f_f, n = kind["timing"]
+    times = phase_times(kind)
+    clip = mc.Clip("Strike_Ground_Stand", n, "ground_strike", notes="Planted two-handed strike off the grass.")
+    body = scaled_body(yaw=.82, pitch=1.6, pitch_c=24.)
+    dip = (6, 9, 15, 20, 25, 30, 25, 16, 8, 6)
+    lf = model.foot_target("l", 20., -23., yaw=10)
+    rf = model.foot_target("r", -20., 15., yaw=-22)
+    poles = list(LEFT_POLES)
+    poles[4] = (.75, -.25, -.83)
+    for i, t in enumerate(times):
+        clip.key(t, pelvis=(0, -min(dip[i] * .26, 7), -dip[i]), pelvis_r=body["pelvis_r"][i],
+                 spine=body["spine"][i], head=(max(10, dip[i] * 1.5), 0, -18),
+                 lf=lf, rf=rf, rpole_c=RIGHT_POLES[i], lpole_c=poles[i])
+    for i, reach in ((0, 0), (4, 8), (5, 16), (6, 8), (9, 0)):
+        clip.key(times[i], clav_l=(0., reach))
+    for i, t in ((0, 0.0), (1, times[7]), (2, times[-1])):
+        clip.key(t, ease="flat", lh_handle=0.0 if i == 2 else 1.0, lh_ik=0.0 if i == 2 else 1.0,
+                 fing_l=(.16,) * 5 if i == 2 else (1.,) * 5)
+        clip.hand("lh", t, *gait.CARRY_BALL)
+    clip.base(hurley_extension=np.full(n + 1, lib.HURLEY_STRIKE_EXTENSION),
+              r_wrist_swivel=np.full(n + 1, math.radians(47)),
+              l_wrist_swivel=np.full(n + 1, math.radians(60)))
+    carry = model.hurley_carry(flex=6, abd=-33, elb=-8, tilt=18)
+    arr = clip.param_arrays(solver)
+    xf = clip.chest_xforms(solver, arr)
+    fit_two_handed_grip(clip, solver, arr, *swing_targets(kind, times, carry, xf),
+                        *clip.frames["lh"].resolve(n, xf), f_c)
+    clip.event("windup_peak", f_wp / FPS).event("contact", f_c / FPS).event("follow_peak", f_f / FPS)
+    clip.event("lock_grip", 0.0).event("unlock_grip", f_f / FPS).event("end", n / FPS)
+    clip.event("rear_plant", 0.0).event("lead_plant", 0.0).event("rear_lift", times[-1]).event("lead_release", times[-1])
+    clip.post.append(lambda res: finish_strike(res, model, None, f_c, np.zeros(n + 1), kind["contact"][0]))
+    return clip
 
 
 def hand_pass_clip(model, solver):

@@ -13,6 +13,7 @@ param(
     # Content folders (for example Saved\StagePitch\Content) merged on top of the staged Content after -Sync, so work in
     # progress from another stage project can be tried in the game without touching the real project's Content.
     [string[]] $Overlay = @(),
+    [switch] $PublicContentOnly,
     [string] $Engine = 'C:\Program Files\Epic Games\UE_5.7'
 )
 
@@ -25,8 +26,15 @@ $Stage = (Resolve-Path $Stage).Path
 
 if ($Sync) {
     foreach ($folder in 'Source', 'Config', 'Content') {
-        robocopy (Join-Path $repo $folder) (Join-Path $Stage $folder) /MIR /NFL /NDL /NJH /NJS /NP /R:1 /W:1 | Out-Null
+        $options = @('/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/R:1', '/W:1')
+        if ($PublicContentOnly -and $folder -eq 'Content') {
+            $options += @('/XD', 'LocalLikeness')
+        }
+        robocopy (Join-Path $repo $folder) (Join-Path $Stage $folder) @options | Out-Null
         if ($LASTEXITCODE -ge 8) { throw "robocopy failed for $folder ($LASTEXITCODE)" }
+    }
+    if ($PublicContentOnly -and (Test-Path -LiteralPath (Join-Path $Stage 'Content\Ashfield\LocalLikeness'))) {
+        throw 'Public staging must not contain local likenesses. Use a fresh release stage.'
     }
     Copy-Item (Join-Path $repo 'HurlingGame.uproject') $Stage -Force
     foreach ($content in ($Overlay | ForEach-Object { $_ -split ',' } | Where-Object { $_ })) {

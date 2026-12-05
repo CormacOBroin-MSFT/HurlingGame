@@ -1692,6 +1692,20 @@ namespace
 					Player->GetVelocity().X > 290.0 && FMath::Abs(Player->GetVelocity().Y) < 30.0
 					&& Player->GetDriveDirection().X > .98);
 				SendInput(*PC, EKeys::Gamepad_LeftY, IE_Axis, 0.f);
+				if (!Test.TestTrue(TEXT("Stage the keeper's Upfield puck-out angle"),
+					Player->ResetAt(FTransform(FVector(-GoalLine + 320.0, 0, CapsuleHalfHeight + 2.0)))))
+				{
+					return true;
+				}
+				CheckAt = Now + 1.1;
+				break;
+			case 10:
+			{
+				const FVector Foot = Player->GetActorLocation() - FVector(0, 0, CapsuleHalfHeight);
+				const double AtLine = (-GoalLine - View.X) / (Foot.X - View.X);
+				Test.TestTrue(TEXT("The Upfield puck-out view can see the taker's boots over the own crossbar"),
+					InCameraFrame(Foot, View, Angle, *Lens) && (View.X >= -GoalLine
+						|| FMath::Lerp(View.Z, Foot.Z, AtLine) > CrossbarHeight + CrossbarThickness));
 				if (!Test.TestTrue(TEXT("Stage an Upfield point from the 45"),
 					Player->ResetAt(FTransform(FVector(GoalLine - 4500, 0, CapsuleHalfHeight + 2.0)))))
 				{
@@ -1701,10 +1715,11 @@ namespace
 				SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Pressed);
 				CheckAt = Now + .75;
 				break;
-			case 10:
+			}
+			case 11:
 				SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Released);
 				break;
-			case 11:
+			case 12:
 				if (!ObserveFlight(*Ball, View, Angle, *Lens, 1.0, TEXT("Upfield")))
 				{
 					return false;
@@ -1714,13 +1729,13 @@ namespace
 				TapInput(*PC, EKeys::Gamepad_DPad_Left);
 				CheckAt = Now + 1.2;
 				break;
-			case 12:
+			case 13:
 				Test.TestTrue(TEXT("D-pad Left returns from Upfield to a higher and wider Tactical view"),
 					PC->GetCameraView() == EHurlingCameraView::Tactical && Angle.Pitch < BroadcastPitch - 10.0
 					&& Lens->FieldOfView > BroadcastFov + 4.f);
 				TapInput(*PC, EKeys::Gamepad_DPad_Left);
 				break;
-			case 13:
+			case 14:
 				Test.TestTrue(TEXT("D-pad Left returns to Broadcast"), PC->GetCameraView() == EHurlingCameraView::Broadcast);
 				return true;
 			}

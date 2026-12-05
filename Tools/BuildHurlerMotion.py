@@ -99,9 +99,12 @@ def qa_flags(clip, m):
         minimum, maximum = m["butt_to_right_fist_cm"]
         if minimum < 3.5 or maximum > 6.5:
             flags.append(f"dominant hand is not seated at the butt ({minimum}..{maximum} cm from cap to fist centre)")
-        if m["bas_contact_err_cm"] > .5 or m["contact_forward_speed_cm_s"] < 1000:
+        min_forward = 650 if clip.family == "ground_strike" else 1000
+        if m["bas_contact_err_cm"] > .5 or m["contact_forward_speed_cm_s"] < min_forward:
             flags.append("the bas misses the authored forward contact")
-        if abs(m["shaft_contact_elevation_deg"]) > 40:
+        if m.get("bas_min_z_cm", 9.0) < 7.5:
+            flags.append("the bas sweeps through the turf")
+        if abs(m["shaft_contact_elevation_deg"]) > (72 if clip.family == "ground_strike" else 40):
             flags.append("the shaft turns into a vertical chop at contact")
         if max(m["wrist_bend_max"]) > 70:
             flags.append(f"strike wrist folds beyond 70 degrees ({m['wrist_bend_max']})")

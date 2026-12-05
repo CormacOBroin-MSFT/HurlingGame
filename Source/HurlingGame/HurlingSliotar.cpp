@@ -130,6 +130,13 @@ void AHurlingSliotar::PlaceLoose(const FVector& Position)
 
 void AHurlingSliotar::Launch(ESliotarState NextState, const FVector& Velocity)
 {
+	if (Carrier.IsValid() && (NextState == ESliotarState::Pass || NextState == ESliotarState::Shot))
+	{
+		if (auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>())
+		{
+			Mode->ReleaseMatchSetPiece(*Carrier.Get(), GetActorLocation());
+		}
+	}
 	Carrier.Reset();
 	FlightTrail.Reset();
 	bNetContactPending = false;

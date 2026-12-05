@@ -31,6 +31,9 @@ public:
 	double AttackEnd() const;
 	bool TryAIPass(const FVector& Direction);
 	bool TryAIShot(const FVector& Direction, float Power, bool bGoal);
+	bool TrySolo();
+	bool IsTossingSliotar() const;
+	void AimSetPiece(const FVector& Direction);
 	int32 GetShirtNumber() const { return ShirtNumber; }
 	int32 GetMatchClub() const { return MatchClub; }
 	void Pass();
@@ -121,6 +124,7 @@ private:
 	FVector DriveDirection = FVector::ForwardVector;
 	FVector SwingDirection = FVector::ForwardVector;
 	TOptional<FVector> QueuedShotAim;
+	TWeakObjectPtr<AHurlingPlayer> StrikeReceiver;
 	FVector ContactMomentum = FVector::ZeroVector;
 
 	// Animation state, driven on the game thread and handed to UHurlerAnimInstance each tick.

@@ -2,6 +2,8 @@
 #include "HurlingPracticeMode.h"
 
 #include "Engine/World.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "HurlerMotionTable.h"
 #include "HurlingGame.h"
 #include "HurlingPlayer.h"
 #include "HurlingPracticeController.h"
@@ -12,7 +14,6 @@ namespace
 	using namespace HurlingPractice;
 	using namespace HurlingMatch;
 
-	constexpr double CarryAllowance = 460.0;
 	constexpr double FieldMargin = 145.0;
 
 	FVector InsidePitch(const FVector& At)
@@ -182,12 +183,16 @@ void AHurlingPracticeMode::QueueMatchRestart(ERestart Restart, const FVector& Pl
 	MatchRestart = Restart;
 	RestartTime = Delay;
 	RestartAt = Place;
+	ReadySetPiece = ERestart::None;
+	SetPieceTaker.Reset();
+	GroundSetPiece.Reset();
+	PuckOutOrigin.Reset();
 	bHomeRestarts = bHome;
 	MatchMessage = MoveTemp(Message);
 	LastMatchCarrier.Reset();
 	HomeChaser.Reset();
 	AwayChaser.Reset();
-	CarryTravel = 0;
+	MatchCarry = {};
 	DecisionTime = 0.f;
 }
 
@@ -217,6 +222,10 @@ void AHurlingPracticeMode::TakeMatchRestart(AHurlingPracticeController& Controll
 {
 	const ERestart Restart = MatchRestart;
 	FVector Location = InsidePitch(RestartAt);
+	if (Restart == ERestart::Sideline)
+	{
+		Location.Y = FMath::Sign(RestartAt.Y) * (Touchline - BallRadius);
+	}
 	const bool bThrowIn = Restart == ERestart::ThrowIn || Restart == ERestart::Halftime;
 	if (Restart == ERestart::Halftime)
 	{
@@ -229,9 +238,28 @@ void AHurlingPracticeMode::TakeMatchRestart(AHurlingPracticeController& Controll
 	if (!bThrowIn)
 	{
 		Taker = Restart == ERestart::PuckOut ? GetMatchTeam(bHomeRestarts)[0].Get() : NearestMatchPlayer(bHomeRestarts, Location);
-		if (!Taker || !Taker->ResetAt(AtMark(Location, AttackEnd(bHomeRestarts))))
+		const double Attack = AttackEnd(bHomeRestarts);
+		const FVector Aim(Attack, Restart == ERestart::Sideline ? -.85 * FMath::Sign(Location.Y) : 0.0, 0);
+		FTransform Stance(Aim.Rotation(), FVector(Location.X, Location.Y, CapsuleHalfHeight + 2.0));
+		if (Taker && Restart != ERestart::PuckOut)
+		{
+			const auto* Anim = Cast<UHurlerAnimInstance>(Taker->GetMesh()->GetAnimInstance());
+			if (Anim && Anim->HasClip(EHurlerClip::StrikeGroundStand))
+			{
+				const FVector Contact = HurlerMotion::ContactPoint(EHurlerClip::StrikeGroundStand, FVector(-42, 58, BallRadius));
+				const FVector Offset = Stance.GetRotation().RotateVector(Taker->GetMesh()->GetRelativeTransform().TransformPosition(Contact));
+				Stance.AddToTranslation(-FVector(Offset.X, Offset.Y, 0));
+				GroundSetPiece = FVector(Location.X, Location.Y, BallRadius);
+			}
+			else
+			{
+				UE_LOG(LogHurlingGame, Warning, TEXT("Ground stroke missing: using a strike from the hand for this restart."));
+			}
+		}
+		if (!Taker || !Taker->ResetAt(Stance))
 		{
 			UE_LOG(LogHurlingGame, Warning, TEXT("No available hurler for the match restart; dropping the ball at the mark."));
+			GroundSetPiece.Reset();
 			Taker = nullptr;
 		}
 	}
@@ -239,8 +267,11 @@ void AHurlingPracticeMode::TakeMatchRestart(AHurlingPracticeController& Controll
 	Sliotar->PlaceLoose(FVector(Location.X, Location.Y, bThrowIn ? 195.0 : BallRadius));
 	if (Taker)
 	{
+		ReadySetPiece = Restart;
+		SetPieceTaker = Taker;
+		SetPieceTime = bHomeRestarts ? 6.f : .75f;
 		Sliotar->GiveTo(*Taker);
-		DecisionTime = .32f;
+		PrepareSetPiece(*Taker, Location);
 	}
 	if (!bThrowIn)
 	{
@@ -253,6 +284,100 @@ void AHurlingPracticeMode::TakeMatchRestart(AHurlingPracticeController& Controll
 	NotifyPlayer(*MatchMessage);
 }
 
+void AHurlingPracticeMode::PrepareSetPiece(const AHurlingPlayer& Taker, const FVector& Mark)
+{
+	const double Attack = Taker.AttackEnd();
+	const double End = ReadySetPiece == ERestart::PuckOut ? -Attack : Attack;
+	for (bool bHome : {true, false})
+	{
+		const auto& Team = GetMatchTeam(bHome);
+		for (int32 Index = 0; Index < Team.Num(); ++Index)
+		{
+			AHurlingPlayer* Other = Team[Index];
+			if (Other == &Taker)
+			{
+				continue;
+			}
+			const FVector At = Other->GetActorLocation();
+			FVector Target = At;
+			if (ReadySetPiece == ERestart::PuckOut || ReadySetPiece == ERestart::Penalty)
+			{
+				if (ReadySetPiece == ERestart::Penalty && Other->IsKeeper() && bHome != Taker.IsHome())
+				{
+					Target = FVector(GoalLine * End, 0, At.Z);
+				}
+				else if (At.X * End > GoalLine - TwentyMetreLine - 150.0)
+				{
+					Target.X = End * (GoalLine - TwentyMetreLine - (ReadySetPiece == ERestart::Penalty ? 1450.0 : 210.0)
+						- 82.0 * Index - 55.0 * int32(bHome));
+				}
+			}
+			else
+			{
+				const double Space = (ReadySetPiece == ERestart::Sideline ? 1300.0 : 2000.0) + 60.0;
+				if (FVector::DistSquared2D(At, Mark) < FMath::Square(Space))
+				{
+					// Fan players into the pitch when a mark is close to a line rather than clamping them onto it.
+					const FVector Infield = Mark.SizeSquared2D() > 25.0 ? (-Mark).GetSafeNormal2D() : FVector::ForwardVector;
+					const double Angle = (Index - 7) * 7.0 + (bHome ? -4.0 : 4.0);
+					Target = InsidePitch(Mark + Infield.RotateAngleAxis(Angle, FVector::UpVector) * (Space + 80.0 * int32(bHome)));
+				}
+			}
+			if (!Target.Equals(At, 1.0) && !Other->ResetAt(AtMark(Target, Other->AttackEnd())))
+			{
+				UE_LOG(LogHurlingGame, Warning, TEXT("Could not move shirt %d out of the set-piece space."), Other->GetShirtNumber());
+			}
+		}
+	}
+}
+
+HurlingMatch::ERestart AHurlingPracticeMode::GetReadySetPiece() const
+{
+	return IsMatch() && SetPieceTaker.IsValid() && Sliotar && SetPieceTaker.Get() == Sliotar->GetCarrier()
+		? ReadySetPiece : ERestart::None;
+}
+
+bool AHurlingPracticeMode::IsSetPieceTaker(const AHurlingPlayer& Player) const
+{
+	return SetPieceTaker.Get() == &Player && GetReadySetPiece() != ERestart::None;
+}
+
+TOptional<FVector> AHurlingPracticeMode::GetGroundSetPiece(const AHurlingPlayer& Player) const
+{
+	return IsSetPieceTaker(Player) ? GroundSetPiece : TOptional<FVector>();
+}
+
+void AHurlingPracticeMode::ReleaseMatchSetPiece(AHurlingPlayer& Player, const FVector& Origin)
+{
+	if (IsSetPieceTaker(Player))
+	{
+		if (ReadySetPiece == ERestart::PuckOut)
+		{
+			PuckOutOrigin = Origin;
+		}
+		ReadySetPiece = ERestart::None;
+		SetPieceTaker.Reset();
+		GroundSetPiece.Reset();
+		DecisionTime = .15f;
+	}
+}
+
+bool AHurlingPracticeMode::CanPlayPuckOut(const AHurlingPlayer& Player, const FVector& At) const
+{
+	return !IsMatch() || !PuckOutOrigin || Player.IsHome() != bHomeRestarts || Sliotar->GetLauncher() == &Player
+		|| FVector::DistSquared2D(At, *PuckOutOrigin) >= FMath::Square(PuckOutDistance);
+}
+
+void AHurlingPracticeMode::AwardMatchFoul(const AHurlingPlayer& Offender, const FVector& At, const TCHAR* Reason, bool bAggressive)
+{
+	const double Attack = -Offender.AttackEnd();
+	const bool bPenalty = bAggressive && At.X * Attack >= GoalLine - LargeRectangleDepth
+		&& FMath::Abs(At.Y) < LargeRectangleHalfWidth;
+	QueueMatchRestart(bPenalty ? ERestart::Penalty : ERestart::Free, FoulSpot(At, Attack), !Offender.IsHome(),
+		FString::Printf(TEXT("%s - %s %s"), Reason, MatchOptions.Club(!Offender.IsHome()).Name,
+			bPenalty ? TEXT("penalty") : TEXT("free")));
+}
+
 bool AHurlingPracticeMode::CanCollectMatchBall(const AHurlingPlayer& Player) const
 {
 	if (!IsMatch())
@@ -260,19 +385,19 @@ bool AHurlingPracticeMode::CanCollectMatchBall(const AHurlingPlayer& Player) con
 		return true;
 	}
 	const FVector Ball = Sliotar->GetActorLocation();
-	return FMath::Abs(Ball.X) < GoalLine && FMath::Abs(Ball.Y) < Touchline
+	return FMath::Abs(Ball.X) < GoalLine && FMath::Abs(Ball.Y) < Touchline && CanPlayPuckOut(Player, Ball)
 		&& (Player.IsPlayerControlled() || Player.IsKeeper() || &Player == (Player.IsHome() ? HomeChaser.Get() : AwayChaser.Get())
 			|| FVector::DistSquared2D(Ball, Player.GetActorLocation()) < FMath::Square(52.0));
 }
 
 float AHurlingPracticeMode::GetCarryFraction() const
 {
-	return IsMatch() ? static_cast<float>(FMath::Clamp(CarryTravel / CarryAllowance, 0.0, 1.0)) : 0.f;
+	return IsMatch() ? MatchCarry.Fraction() : 0.f;
 }
 
 void AHurlingPracticeMode::ObserveMatchBall(const FVector& Previous, const FVector& Current)
 {
-	if (IsPlayStopped())
+	if (IsPlayStopped() || GetReadySetPiece() != ERestart::None)
 	{
 		return;
 	}
@@ -331,6 +456,30 @@ void AHurlingPracticeMode::TickMatch(float DeltaSeconds)
 		}
 		return;
 	}
+	if (GetReadySetPiece() != ERestart::None)
+	{
+		AHurlingPlayer* Taker = SetPieceTaker.Get();
+		if ((SetPieceTime -= DeltaSeconds) <= 0.f)
+		{
+			Taker->CancelShotCharge();
+			const double Attack = Taker->AttackEnd();
+			const FVector At = Taker->GetActorLocation();
+			const FVector TowardGoal = (FVector(GoalLine * Attack, 0, 0) - At).GetSafeNormal2D();
+			const bool bPenalty = ReadySetPiece == ERestart::Penalty;
+			const bool bShoot = bPenalty || ((ReadySetPiece == ERestart::Free || ReadySetPiece == ERestart::SixtyFive)
+				&& GoalLine - At.X * Attack < 6700 && TowardGoal.X * Attack > .72);
+			if (!bShoot || !Taker->TryAIShot(TowardGoal, 1.f, bPenalty))
+			{
+				const FVector Aim = FVector(Attack, -FMath::Clamp(At.Y / 3900.0, -1.0, 1.0), 0).GetSafeNormal2D();
+				if (!Taker->TryAIPass(Aim))
+				{
+					Taker->ClearToward(At + Aim * 3000.0);
+				}
+			}
+		}
+		return;
+	}
+
 	MatchTimeLeft = FMath::Max(0.f, MatchTimeLeft - DeltaSeconds);
 	if (MatchTimeLeft <= 0.f)
 	{
@@ -342,49 +491,64 @@ void AHurlingPracticeMode::TickMatch(float DeltaSeconds)
 	}
 	AHurlingPlayer* Carrier = Sliotar->GetCarrier();
 	const FVector Ball = Sliotar->GetActorLocation();
-	if (Carrier && Sliotar->GetState() == ESliotarState::Carried)
+	if (PuckOutOrigin && FVector::DistSquared2D(Ball, *PuckOutOrigin) >= FMath::Square(PuckOutDistance))
+	{
+		PuckOutOrigin.Reset();
+	}
+	if (Carrier)
 	{
 		const FVector At = Carrier->GetActorLocation();
-		CarryTravel = Carrier == LastMatchCarrier ? CarryTravel + FVector::Dist2D(At, PreviousCarryPosition) : 0.0;
-		LastMatchCarrier = Carrier;
-		PreviousCarryPosition = At;
-		if (CarryTravel > CarryAllowance)
+		const bool bSame = Carrier == LastMatchCarrier;
+		if (!bSame)
 		{
-			QueueMatchRestart(ERestart::Free, At, !Carrier->IsHome(),
-				Carrier->IsHome() ? TEXT("Overcarrying - rivals free") : TEXT("Overcarrying - Ashfield free"));
+			MatchCarry = {};
+		}
+		LastMatchCarrier = Carrier;
+		const ECarryFoul Foul = MatchCarry.Advance(bSame ? FVector::Dist2D(At, PreviousCarryPosition) : 0.0, DeltaSeconds,
+			Sliotar->GetState() == ESliotarState::Carried && !Carrier->IsTossingSliotar());
+		PreviousCarryPosition = At;
+		if (Foul != ECarryFoul::None)
+		{
+			AwardMatchFoul(*Carrier, At, Foul == ECarryFoul::ThirdCatch ? TEXT("Third catch") : TEXT("Overcarrying"));
 			return;
 		}
 	}
 	else
 	{
 		LastMatchCarrier.Reset();
-		CarryTravel = 0.0;
+		MatchCarry = {};
 	}
 	DecisionTime = FMath::Max(0.f, DecisionTime - DeltaSeconds);
-	if (Carrier && !Carrier->IsPlayerControlled() && DecisionTime <= 0.f && !Carrier->IsChargingShot())
+	if (Carrier && !Carrier->IsPlayerControlled() && DecisionTime <= 0.f && Sliotar->GetState() == ESliotarState::Carried)
 	{
+		const FAIProfile& AI = AIProfiles[static_cast<int32>(Carrier->IsHome() ? EDifficulty::Senior : MatchOptions.Difficulty)];
 		const double Attack = Carrier->AttackEnd();
 		const FVector Position = Carrier->GetActorLocation();
 		const double Range = GoalLine - Position.X * Attack;
 		const FVector Aim = (FVector(GoalLine * Attack, 0, 0) - Position).GetSafeNormal2D();
-		const bool bInRange = Range < 3775 && Range > 500 && Aim.X * Attack > .72;
-		const bool bGoal = Range < 1700 && FMath::Abs(Position.Y) < 730;
-		const bool bShot = bInRange && Carrier->TryAIShot(Aim, bGoal ? .58f : .91f, bGoal);
 		const AHurlingPlayer* Pressure = NearestMatchPlayer(!Carrier->IsHome(), Position);
-		const bool bPressed = Pressure && FVector::DistSquared2D(Position, Pressure->GetActorLocation()) < FMath::Square(520.0);
+		const bool bPressed = Pressure && FVector::DistSquared2D(Position, Pressure->GetActorLocation()) < FMath::Square(AI.PressRange);
+		const bool bInRange = Range < AI.PointRange && Range > 375 && Aim.X * Attack > .72;
+		const bool bGoal = Range < 1700 && FMath::Abs(Position.Y) < (bPressed ? 440 : 730);
+		const float Power = FMath::GetMappedRangeValueClamped(FVector2f(1800, 5000), FVector2f(.46f, 1.f), static_cast<float>(Range));
+		const bool bShot = bInRange && (!bPressed || Range < 3200)
+			&& Carrier->TryAIShot(Aim, bGoal ? .68f : Power, bGoal);
 		bool bPass = false;
-		if (!bShot && (Carrier->IsKeeper() || bPressed || CarryTravel > 230.0))
+		if (!bShot && (Carrier->IsKeeper() || bPressed || MatchCarry.Fraction() > .40f))
 		{
 			const double Side = Position.Y >= 0 ? -1.0 : 1.0;
 			bPass = Carrier->TryAIPass(FVector(Attack, .22 * Side, 0).GetSafeNormal())
 				|| Carrier->TryAIPass(FVector(Attack * .40, Side, 0).GetSafeNormal())
 				|| Carrier->TryAIPass(FVector(-Attack, 0, 0));
 		}
-		if (!bShot && !bPass && (CarryTravel > 300.0 || Carrier->IsKeeper()))
+		if (!bShot && !bPass && (MatchCarry.Fraction() > .64f || Carrier->IsKeeper()))
 		{
-			Carrier->ClearToward(Position + FVector(Attack * 2800.0, -Position.Y * .40, 0));
+			if (bPressed || Carrier->IsKeeper() || MatchCarry.Catches > 1 || !Carrier->TrySolo())
+			{
+				Carrier->ClearToward(Position + FVector(Attack * 2800.0, -Position.Y * .40, 0));
+			}
 		}
-		DecisionTime = .22f;
+		DecisionTime = AI.ThinkDelay;
 	}
 	GuideMatchSide(true, Ball, Carrier, DeltaSeconds);
 	GuideMatchSide(false, Ball, Carrier, DeltaSeconds);
@@ -395,15 +559,42 @@ void AHurlingPracticeMode::GuideMatchSide(bool bHome, const FVector& Ball, AHurl
 	const auto& Team = GetMatchTeam(bHome);
 	const bool bAttacking = Carrier && Carrier->IsHome() == bHome;
 	const double Attack = AttackEnd(bHome);
+	const auto* Receiver = Sliotar->GetReceiver();
+	const FVector BallVelocity = Sliotar->GetFlightVelocity();
+	const double Horizon = Ball.Z > 120 ? .55 : .18;
+	const FVector Pursuit = Carrier ? Carrier->GetActorLocation() + Carrier->GetVelocity() * .15
+		: Ball + (BallVelocity * Horizon).GetClampedToMaxSize2D(1450);
 	auto& Chaser = bHome ? HomeChaser : AwayChaser;
-	AHurlingPlayer* Nearest = bAttacking ? nullptr : NearestMatchPlayer(bHome, Ball);
-	if (!Nearest || !Chaser.IsValid() || FVector::Dist2D(Nearest->GetActorLocation(), Ball) + 360.0
-		< FVector::Dist2D(Chaser->GetActorLocation(), Ball))
+	AHurlingPlayer* Nearest = bAttacking ? nullptr : NearestMatchPlayer(bHome, Pursuit);
+	if (!Nearest || !Chaser.IsValid() || FVector::Dist2D(Nearest->GetActorLocation(), Pursuit) + 360.0
+		< FVector::Dist2D(Chaser->GetActorLocation(), Pursuit))
 	{
 		Chaser = Nearest;
 	}
-	const AHurlingPlayer* Receiver = Sliotar->GetReceiver();
-	const FVector BallVelocity = Sliotar->GetFlightVelocity();
+	AHurlingPlayer* Outlet[2] = {};
+	FVector Runs[2];
+	if (bAttacking)
+	{
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			Runs[Side] = InsidePitch(Ball + FVector(Attack * (Side == 0 ? 1080.0 : -370.0), Side == 0 ? -1040.0 : 1210.0, 0));
+			double Best = FMath::Square(2450.0);
+			for (AHurlingPlayer* Candidate : Team)
+			{
+				if (Candidate == Carrier || Candidate->IsKeeper() || Candidate->IsPlayerControlled() || Candidate == Outlet[0])
+				{
+					continue;
+				}
+				const double Cost = FVector::DistSquared2D(Candidate->GetActorLocation(), Runs[Side]);
+				if (Cost < Best)
+				{
+					Best = Cost;
+					Outlet[Side] = Candidate;
+				}
+			}
+		}
+	}
+	TArray<const AHurlingPlayer*, TInlineAllocator<6>> AssignedMarks;
 	for (int32 Index = 0; Index < Team.Num(); ++Index)
 	{
 		AHurlingPlayer* Player = Team[Index];
@@ -441,13 +632,17 @@ void AHurlingPracticeMode::GuideMatchSide(bool bHome, const FVector& Ball, AHurl
 		}
 		if (Player == Chaser.Get())
 		{
-			const FVector Target = Carrier ? Carrier->GetActorLocation() + Carrier->GetVelocity() * .15
-				: Ball + (BallVelocity * .18).GetClampedToMaxSize2D(430.0);
-			Player->GuideTo(InsidePitch(Target), 1.16f, false, DeltaSeconds);
+			const FAIProfile& AI = AIProfiles[static_cast<int32>(bHome ? EDifficulty::Senior : MatchOptions.Difficulty)];
+			Player->GuideTo(InsidePitch(Pursuit), AI.ChasePace, false, DeltaSeconds);
 			if (Carrier && FVector::DistSquared2D(Position, Ball) < FMath::Square(154.0))
 			{
 				Player->StartContact(EContact::Poke);
 			}
+			continue;
+		}
+		if (Player == Outlet[0] || Player == Outlet[1])
+		{
+			Player->GuideTo(Runs[Player == Outlet[0] ? 0 : 1], .92f, false, DeltaSeconds);
 			continue;
 		}
 		FVector Shape = Formation(Index, Attack);
@@ -457,9 +652,23 @@ void AHurlingPracticeMode::GuideMatchSide(bool bHome, const FVector& Ball, AHurl
 		Shape.Y = Shape.Y * .86 + Ball.Y * .26;
 		if (!bAttacking && Index <= 6 && Ball.X * Attack < -900)
 		{
-			const AHurlingPlayer* Mark = NearestMatchPlayer(!bHome, Shape, Carrier);
-			if (Mark && FVector::DistSquared2D(Shape, Mark->GetActorLocation()) < FMath::Square(1550.0))
+			const AHurlingPlayer* Mark = nullptr;
+			double Best = FMath::Square(1550.0);
+			for (const AHurlingPlayer* Candidate : GetMatchTeam(!bHome))
 			{
+				if (Candidate != Carrier && !Candidate->IsKeeper() && !AssignedMarks.Contains(Candidate))
+				{
+					const double Cost = FVector::DistSquared2D(Candidate->GetActorLocation(), Shape);
+					if (Cost < Best)
+					{
+						Mark = Candidate;
+						Best = Cost;
+					}
+				}
+			}
+			if (Mark)
+			{
+				AssignedMarks.Add(Mark);
 				const FVector GoalSide = Mark->GetActorLocation() - FVector(Attack * 260.0, 0, 0);
 				Shape = FMath::Lerp(Shape, GoalSide, .54);
 			}

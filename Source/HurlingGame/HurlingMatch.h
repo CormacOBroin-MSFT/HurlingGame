@@ -52,7 +52,70 @@ namespace HurlingMatch
 		int32 Total() const { return 3 * Goals + Points; }
 	};
 
-	enum class ERestart : uint8 { None, ThrowIn, PuckOut, Sideline, SixtyFive, Free, Halftime, FullTime };
+	enum class ERestart : uint8 { None, ThrowIn, PuckOut, Sideline, SixtyFive, Free, Penalty, Halftime, FullTime };
+
+	inline constexpr double CarryAllowance = 460.0;
+	inline constexpr float HoldAllowance = 1.45f;
+	inline constexpr double PuckOutDistance = 1300.0;
+	inline constexpr double LargeRectangleDepth = 1400.0;
+	inline constexpr double LargeRectangleHalfWidth = 950.0;
+
+	enum class ECarryFoul : uint8 { None, Overcarry, ThirdCatch };
+
+	struct FCarry
+	{
+		double Distance = 0.0;
+		float Held = 0.f;
+		int32 Catches = 1;
+		bool bReleased = false;
+
+		ECarryFoul Advance(double Travel, float DeltaSeconds, bool bInHand)
+		{
+			if (!bInHand)
+			{
+				Distance = 0.0;
+				Held = 0.f;
+				bReleased = true;
+				return ECarryFoul::None;
+			}
+			if (bReleased)
+			{
+				bReleased = false;
+				return ++Catches > 2 ? ECarryFoul::ThirdCatch : ECarryFoul::None;
+			}
+			Distance += Travel;
+			Held += DeltaSeconds;
+			return Distance > CarryAllowance || Held > HoldAllowance ? ECarryFoul::Overcarry : ECarryFoul::None;
+		}
+
+		float Fraction() const { return static_cast<float>(FMath::Clamp(FMath::Max(Distance / CarryAllowance, Held / HoldAllowance), 0.0, 1.0)); }
+	};
+
+	inline FVector FoulSpot(const FVector& At, double Attack)
+	{
+		using namespace HurlingPractice;
+		if (At.X * Attack < GoalLine - TwentyMetreLine)
+		{
+			return At;
+		}
+		const bool bInRectangle = At.X * Attack >= GoalLine - LargeRectangleDepth && FMath::Abs(At.Y) < LargeRectangleHalfWidth;
+		return FVector(Attack * (GoalLine - TwentyMetreLine), bInRectangle ? 0.0 : At.Y, 0);
+	}
+
+	struct FAIProfile
+	{
+		float ThinkDelay;
+		double PointRange;
+		double PressRange;
+		float ChasePace;
+	};
+
+	inline constexpr FAIProfile AIProfiles[] = {
+		{.31f, 3400.0, 420.0, 1.04f},
+		{.22f, 4600.0, 570.0, 1.13f},
+		{.15f, 5300.0, 720.0, 1.22f},
+	};
+	static_assert(UE_ARRAY_COUNT(AIProfiles) == static_cast<int32>(EDifficulty::Count));
 
 	struct FExit
 	{

@@ -324,6 +324,7 @@ AHurlingPlayer* AHurlingPracticeMode::FindReceiver(const AHurlingPlayer& Passer,
 	{
 		AHurlingPlayer* Target = nullptr;
 		double Best = -1.e6;
+		const bool bPuckOut = IsSetPieceTaker(Passer) && GetReadySetPiece() == HurlingMatch::ERestart::PuckOut;
 		for (AHurlingPlayer* Candidate : GetMatchTeam(Passer.IsHome()))
 		{
 			if (!IsValid(Candidate) || Candidate == &Passer)
@@ -333,7 +334,7 @@ AHurlingPlayer* AHurlingPracticeMode::FindReceiver(const AHurlingPlayer& Passer,
 			const FVector Delta = Candidate->GetActorLocation() - Passer.GetActorLocation();
 			const double Distance = Delta.Size2D();
 			const double Alignment = FVector::DotProduct(Direction, Delta.GetSafeNormal2D());
-			if (Distance < 220 || Distance > 4200 || Alignment < .38)
+			if (Distance < (bPuckOut ? HurlingMatch::PuckOutDistance + 150.0 : 220.0) || Distance > 4200 || Alignment < .38)
 			{
 				continue;
 			}
@@ -359,11 +360,15 @@ AHurlingPlayer* AHurlingPracticeMode::FindReceiver(const AHurlingPlayer& Passer,
 		? Runner : nullptr;
 }
 
-void AHurlingPracticeMode::LinkPass(AHurlingPlayer& Passer, const FVector& Direction, bool bHandPass)
+void AHurlingPracticeMode::LinkPass(AHurlingPlayer& Passer, AHurlingPlayer* Runner, const FVector& Direction, bool bHandPass)
 {
-	AHurlingPlayer* Runner = FindReceiver(Passer, Direction);
-	if (!Runner)
+	if (!IsValid(Runner))
 	{
+		if (IsSetPieceTaker(Passer))
+		{
+			Sliotar->Pass(Direction * 2450.0 + FVector(0, 0, 590.0), nullptr, false);
+			return;
+		}
 		Passer.ShowCue(TEXT("Aim toward your teammate to pass."));
 		return;
 	}
@@ -427,6 +432,7 @@ void AHurlingPracticeMode::NotifyPlayer(const TCHAR* Cue) const
 
 void AHurlingPracticeMode::OnCollection(AHurlingPlayer& Collector)
 {
+	PuckOutOrigin.Reset();
 	if (IsContactDrill() && Collector.IsHome())
 	{
 		if (auto* Controller = GetWorld()->GetFirstPlayerController<AHurlingPracticeController>())
@@ -448,7 +454,7 @@ void AHurlingPracticeMode::OnCollection(AHurlingPlayer& Collector)
 
 void AHurlingPracticeMode::ResolveContact(AHurlingPlayer& Initiator, HurlingPractice::EContact Action, const FVector& Approach)
 {
-	if (IsPlayStopped())
+	if (IsPlayStopped() || GetReadySetPiece() != HurlingMatch::ERestart::None)
 	{
 		return;
 	}
@@ -493,6 +499,11 @@ void AHurlingPracticeMode::ResolveContact(AHurlingPlayer& Initiator, HurlingPrac
 	}
 
 	const double Side = FVector::DotProduct(Opponent->GetActorForwardVector(), Toward);
+	if (IsMatch() && !bPoke && FMath::Abs(Side) >= .70 && FVector::DotProduct(Approach, Toward) > 230.0)
+	{
+		AwardMatchFoul(Initiator, Opponent->GetActorLocation(), TEXT("Illegal charge"), true);
+		return;
+	}
 	if (bPoke && Opponent->IsGuarding() && Side < -.12)
 	{
 		Initiator.ShowCue(TEXT("Shielded. Try the open side."));
@@ -537,6 +548,10 @@ bool AHurlingPracticeMode::ContestFlight(const FVector& Previous, const FVector&
 	AHurlingPlayer* Receiver = Sliotar->GetReceiver();
 	TOptional<double> First = Receiver
 		? FlightEntry(Previous, Step, Receiver->GetActorLocation() + FVector(0, 0, 33), 113.0) : TOptional<double>();
+	if (First && !CanPlayPuckOut(*Receiver, Previous + Step * *First))
+	{
+		First.Reset();
+	}
 	AHurlingPlayer* Blocker = nullptr;
 
 	const auto CheckBlock = [&Previous, &Step, &Inbound, &First, &Blocker](AHurlingPlayer* Candidate)
@@ -599,6 +614,7 @@ bool AHurlingPracticeMode::ContestFlight(const FVector& Previous, const FVector&
 	}
 	if (Blocker)
 	{
+		PuckOutOrigin.Reset();
 		Sliotar->MarkTouch(*Blocker);
 		const FVector Side = FVector::CrossProduct(FVector::UpVector, Inbound);
 		const FVector Hit = Previous + Step * *First;

@@ -377,6 +377,7 @@ void AHurlingHUD::DrawHUD()
 	const float StatusX = Width - Margin - StatusWidth * S;
 	const float StatusY = StatusX > 2 * Margin + ControlsWidth * S ? Height - Margin - 67 * S : ControlsY - 79 * S;
 	const bool bCharging = Player->IsChargingShot();
+	const auto SetPiece = bMatch ? Mode->GetReadySetPiece() : HurlingMatch::ERestart::None;
 	const AHurlingPlayer* Carrier = Ball->GetCarrier();
 	const bool bEnemyHasBall = Carrier && !Carrier->IsHome();
 	Panel(StatusX, StatusY, StatusWidth, 67, bCharging ? Gold : bEnemyHasBall ? Rival : Mint);
@@ -399,10 +400,18 @@ void AHurlingHUD::DrawHUD()
 		const float BarX = StatusX + 14 * S;
 		const float BarY = StatusY + 42 * S;
 		const float BarWidth = (StatusWidth - 28.f) * S;
-		Text(Player->IsGoalModifierHeld() ? TEXT("GOAL SHOT  /  RELEASE B") : TEXT("POINT SHOT  /  RELEASE B"),
+		Text(Player->IsGoalModifierHeld() || SetPiece == HurlingMatch::ERestart::Penalty
+			? TEXT("GOAL SHOT  /  RELEASE B") : TEXT("POINT SHOT  /  RELEASE B"),
 			Gold, BarX, StatusY + 10 * S);
 		DrawRect(FLinearColor(0.12f, 0.20f, 0.23f), BarX, BarY, BarWidth, 10 * S);
 		DrawRect(Gold, BarX, BarY, BarWidth * Player->GetShotPower(), 10 * S);
+	}
+	else if (SetPiece != HurlingMatch::ERestart::None)
+	{
+		Text(Mode->GetMatchMessage(), Gold, StatusX + 14 * S, StatusY + 10 * S);
+		Text(!Mode->IsSetPieceTaker(*Player) ? TEXT("Wait for the restart.")
+			: SetPiece == HurlingMatch::ERestart::Penalty ? TEXT("Stick Aim   B Drive for goal")
+			: TEXT("Stick Aim   A Puck   B Point"), White, StatusX + 14 * S, StatusY + 37 * S);
 	}
 	else
 	{

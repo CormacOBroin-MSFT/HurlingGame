@@ -32,6 +32,18 @@ bool FHurlingMatchBoundaryTest::RunTest(const FString&)
 	const auto Corner = CrossBoundary(FVector(7080, 4230, 120), FVector(7400, 4480, 130));
 	TestTrue(TEXT("The sideline wins when a single frame crosses both boundaries"), Corner && Corner->End == 0);
 	TestFalse(TEXT("A ball returning from behind the end line cannot score"), CrossBoundary(FVector(-7400, 0, 100), FVector(-7000, 0, 100)).IsSet());
+	FCarry Hold;
+	TestTrue(TEXT("A player can overhold without moving"), Hold.Advance(0, HoldAllowance + .03f, true) == ECarryFoul::Overcarry);
+	FCarry Carry;
+	TestTrue(TEXT("A legal solo resets the carry budget but not the catch count"),
+		Carry.Advance(370, .55f, true) == ECarryFoul::None && Carry.Advance(300, .5f, false) == ECarryFoul::None
+		&& Carry.Advance(0, .04f, true) == ECarryFoul::None && Carry.Catches == 2 && Carry.Fraction() < .05f);
+	Carry.Advance(0, .5f, false);
+	TestTrue(TEXT("A second solo produces a third catch until the ball has been played away"),
+		Carry.Advance(0, .04f, true) == ECarryFoul::ThirdCatch);
+	TestTrue(TEXT("Technical fouls from the large rectangle move to the centre of either 20"),
+		FoulSpot(FVector(GoalLine - 760, 420, 10), 1.0).Equals(FVector(GoalLine - TwentyMetreLine, 0, 0))
+		&& FoulSpot(FVector(-GoalLine + 760, 420, 10), -1.0).Equals(FVector(-GoalLine + TwentyMetreLine, 0, 0)));
 	return true;
 }
 
@@ -129,24 +141,50 @@ namespace
 			{
 				Test.TestTrue(TEXT("The home puck-out switches user control to the home keeper"),
 					Ball.GetCarrier() == Home[0] && Controller->GetPawn() == Home[0].Get());
+				Test.TestTrue(TEXT("The staged puck-out is protected until a hurley strike"),
+					Mode->GetReadySetPiece() == ERestart::PuckOut && !Home[0]->TrySolo());
+				Tap(EKeys::Gamepad_FaceButton_Bottom);
+				++Phase;
+			}
+			else if (Phase == 7 && Ball.GetLauncher() == Home[0] && Mode->GetReadySetPiece() == ERestart::None)
+			{
+				const FVector At = Ball.GetActorLocation();
+				Test.TestTrue(TEXT("A puck-out is played with the hurley and cannot be received immediately by the same side"),
+					!Ball.WasHandPassed() && !Mode->CanPlayPuckOut(*Home[10], At) && Mode->CanPlayPuckOut(*Away[10], At));
 				Mode->ObserveMatchBall(FVector(600, Touchline - 30, 80), FVector(620, Touchline + 30, 82));
 				Test.TestTrue(TEXT("A sideline exit restarts play on the other side"), Mode->GetMatchRestart() == ERestart::Sideline);
 				++Phase;
 			}
-			else if (Phase == 7 && !Mode->IsPlayStopped())
+			else if (Phase == 8 && !Mode->IsPlayStopped())
 			{
 				Test.TestTrue(TEXT("The sideline cut went to the side that did not touch it last"),
 					Ball.GetCarrier() && !Ball.GetCarrier()->IsHome());
+				Test.TestTrue(TEXT("The sideline cut stages the sliotar on the grass at the line"),
+					Mode->GetReadySetPiece() == ERestart::Sideline && FMath::Abs(Ball.GetActorLocation().Z - BallRadius) < 3.0
+					&& FMath::Abs(Ball.GetActorLocation().Y - Touchline) < 15.0);
+				SetPieceShooter = Ball.GetCarrier();
+				GroundMark = Ball.GetActorLocation();
+				++Phase;
+			}
+			else if (Phase == 9 && Mode->GetReadySetPiece() == ERestart::None && Ball.GetLauncher() == SetPieceShooter.Get())
+			{
+				const AHurlingPlayer* Taker = SetPieceShooter.Get();
+				const auto* Pose = Taker ? Cast<UHurlerAnimInstance>(Taker->GetMesh()->GetAnimInstance()) : nullptr;
+				Test.TestTrue(TEXT("An unattended sideline launches with the ground stroke instead of a hand pass"),
+					Pose && Pose->GetInput().Action == EHurlerClip::StrikeGroundStand && !Ball.WasHandPassed());
+				Test.TestTrue(TEXT("At launch the animated bas meets the original mark"),
+					Taker && FVector::Dist(Taker->GetMesh()->GetSocketLocation(TEXT("hurley_bas_r")), GroundMark) < 5.0);
 				Mode->ObserveMatchBall(FVector(GoalLine - 22, 1850, 90), FVector(GoalLine + 42, 1850, 90));
 				Test.TestTrue(TEXT("A defensive touch over the end line awards the opposition a 65"),
 					Mode->GetMatchRestart() == ERestart::SixtyFive);
 				++Phase;
 			}
-			else if (Phase == 8 && !Mode->IsPlayStopped())
+			else if (Phase == 10 && !Mode->IsPlayStopped())
 			{
 				Test.TestTrue(TEXT("The 65 puts a home hurler in possession at the marked distance"),
 					Ball.GetCarrier() && Ball.GetCarrier()->IsHome()
-					&& FMath::Abs(Ball.GetCarrier()->GetActorLocation().X - (GoalLine - 6500)) < 45);
+					&& FMath::Abs(Ball.GetActorLocation().X - (GoalLine - 6500)) < 10
+					&& FMath::Abs(Ball.GetActorLocation().Y - 1850.0) < 10);
 				for (int32 Index = 1; Index < Away.Num(); ++Index)
 				{
 					Away[Index]->ResetAt(FTransform(FVector(-4500 + 230 * Index, 3670, CapsuleHalfHeight + 2)));
@@ -159,7 +197,7 @@ namespace
 				Tap(EKeys::Gamepad_FaceButton_Bottom);
 				++Phase;
 			}
-			else if (Phase == 9 && Ball.GetLauncher() == Home[10] && Ball.GetReceiver())
+			else if (Phase == 11 && Ball.GetLauncher() == Home[10] && Ball.GetReceiver())
 			{
 				PassTarget = Ball.GetReceiver();
 				Test.TestTrue(TEXT("A targets an upfield teammate from the complete roster"),
@@ -169,7 +207,7 @@ namespace
 					Ball.WasHandPassed() && Pose && Pose->GetInput().Action == EHurlerClip::HandPass);
 				++Phase;
 			}
-			else if (Phase == 10 && PassTarget.IsValid() && Ball.GetCarrier() == PassTarget.Get())
+			else if (Phase == 12 && PassTarget.IsValid() && Ball.GetCarrier() == PassTarget.Get())
 			{
 				Test.TestTrue(TEXT("Catching the pass hands over controller possession"), Controller->GetPawn() == PassTarget.Get());
 				Test.TestTrue(TEXT("Handing over possession retains the selected Shot Follow view"),
@@ -178,14 +216,14 @@ namespace
 				Axis(1.f);
 				++Phase;
 			}
-			else if (Phase == 11 && Mode->GetMatchRestart() == ERestart::Free)
+			else if (Phase == 13 && Mode->GetMatchRestart() == ERestart::Free)
 			{
 				Axis(0.f);
 				Test.TestTrue(TEXT("Running without soloing awards an overcarrying free"),
 					FString(Mode->GetMatchMessage()).StartsWith(TEXT("Overcarrying")));
 				++Phase;
 			}
-			else if (Phase == 12 && !Mode->IsPlayStopped())
+			else if (Phase == 14 && !Mode->IsPlayStopped())
 			{
 				Ball.GiveTo(*Home[10]);
 				Ball.Pass(FVector(1250, 0, 0), nullptr, false, true);
@@ -195,21 +233,47 @@ namespace
 					Mode->GetMatchRestart() == ERestart::PuckOut && Mode->GetMatchScore(true).Total() == Score.Total());
 				++Phase;
 			}
-			else if (Phase == 13 && Mode->GetMatchHalf() == 2)
+			else if (Phase == 15 && !Mode->IsPlayStopped())
+			{
+				const FVector Victim(GoalLine - 900.0, 230.0, CapsuleHalfHeight + 2.0);
+				Home[10]->ResetAt(FTransform(Victim));
+				Away[6]->ResetAt(FTransform(Victim - FVector(125, 0, 0)));
+				Ball.GiveTo(*Home[10]);
+				Mode->ResolveContact(*Away[6], EContact::Shoulder, FVector(475, 0, 0));
+				Test.TestTrue(TEXT("A charge from behind in the defending rectangle awards a penalty"),
+					Mode->GetMatchRestart() == ERestart::Penalty);
+				++Phase;
+			}
+			else if (Phase == 16 && !Mode->IsPlayStopped())
+			{
+				Test.TestTrue(TEXT("The penalty is on the centre of the 20 with only the defending keeper on the line"),
+					Mode->GetReadySetPiece() == ERestart::Penalty
+					&& Ball.GetActorLocation().Equals(FVector(GoalLine - TwentyMetreLine, 0, BallRadius), 4.0)
+					&& Away[0]->GetActorLocation().X > GoalLine - 10.0);
+				Tap(EKeys::Gamepad_FaceButton_Right);
+				++Phase;
+			}
+			else if (Phase == 17 && Mode->GetReadySetPiece() == ERestart::None && Ball.GetLauncher())
+			{
+				Test.TestTrue(TEXT("B drives the penalty from the ground without requiring LB"),
+					Ball.GetLastShot().bGoalAttempt && Ball.GetShotOrigin().Z < 13.0);
+				++Phase;
+			}
+			else if (Phase == 18 && Mode->GetMatchHalf() == 2)
 			{
 				Test.TestTrue(TEXT("At halftime the teams change ends and keep their scores"),
 					Mode->AttackEnd(true) == -1.0 && Home[0]->GetActorLocation().X > 6800
 					&& Away[0]->GetActorLocation().X < -6800 && Mode->GetMatchScore(true).Goals >= 1 && Mode->GetMatchScore(false).Points >= 1);
 				++Phase;
 			}
-			else if (Phase == 14 && Mode->GetMatchRestart() == ERestart::FullTime)
+			else if (Phase == 19 && Mode->GetMatchRestart() == ERestart::FullTime)
 			{
 				Test.TestTrue(TEXT("The second half ends with a stopped clock and result"), Mode->IsPlayStopped()
 					&& Mode->GetMatchTimeLeft() == 0.f && FString(Mode->GetMatchMessage()).StartsWith(TEXT("FULL-TIME")));
 				Tap(EKeys::Gamepad_FaceButton_Bottom);
 				++Phase;
 			}
-			else if (Phase == 15 && Mode->GetMatchHalf() == 1)
+			else if (Phase == 20 && Mode->GetMatchHalf() == 1)
 			{
 				Test.TestTrue(TEXT("A rematches with both teams and fresh statistics"),
 					Home.Num() == HurlingMatch::TeamSize && Away.Num() == HurlingMatch::TeamSize
@@ -252,6 +316,8 @@ namespace
 		float OpeningClock = 0.f;
 		int32 Phase = 0;
 		TWeakObjectPtr<AHurlingPlayer> PassTarget;
+		TWeakObjectPtr<AHurlingPlayer> SetPieceShooter;
+		FVector GroundMark = FVector::ZeroVector;
 	};
 }
 
