@@ -6,10 +6,10 @@ Slot names in the FBX are ``Stadium_<Name>`` and the Unreal instances are ``MI_S
 
 import BuildStadiumConfig as C
 
-TEAL = (0.025, 0.30, 0.32)       # mid-saturation club teal (linear)
-GOLD = (0.95, 0.66, 0.08)
+TEAL = (0.048, 0.058, 0.062)     # deep stadium slate-charcoal (linear) for authentic GAA roofline & fascia
+GOLD = (0.78, 0.56, 0.10)
 WHITE_PAINT = (0.80, 0.81, 0.79)
-CHARCOAL = (0.07, 0.075, 0.08)
+CHARCOAL = (0.045, 0.048, 0.052)
 
 SURFACE_DEFAULTS = dict(
     tile_w=200.0, aspect=1.0, tint=(1.0, 1.0, 1.0), normal=1.0, rough_scale=1.0, rough_bias=0.0, metal_scale=0.0, metal_bias=0.0,
@@ -32,18 +32,18 @@ SURFACES = {
     "SteelWhite": dict(set="SteelPainted", tile_w=100.0, tint=(0.74, 0.75, 0.74), metal_scale=0.0, rough_bias=0.38, macro=0.4, dirt=0.9, wear=0.8),
     "SteelDark": dict(set="SteelDark", tile_w=100.0, tint=(1.55, 1.55, 1.60), metal_scale=0.5, rough_bias=0.10, macro=0.4, dirt=0.7, wear=0.8),
     "SteelRail": dict(set="SteelPainted", tile_w=100.0, tint=GOLD, metal_scale=0.0, rough_bias=0.35, macro=0.35, dirt=0.8, wear=1.0),
-    "FasciaPaint": dict(set="SteelPainted", tile_w=100.0, tint=TEAL, metal_scale=0.0, rough_bias=0.36, macro=0.4, dirt=0.8, wear=0.8),
-    "SignGold": dict(set="SteelPainted", tile_w=100.0, tint=GOLD, metal_scale=0.0, rough_bias=0.30, macro=0.3, dirt=0.4, wear=0.8),
-    "Soffit": dict(set="SteelPainted", tile_w=100.0, tint=(0.80, 0.82, 0.82), metal_scale=0.0, rough_bias=0.45, macro=0.4, dirt=0.6, wear=0.3),
-    "RoofSheet": dict(set="RoofSheet", tile_w=110.0, tint=(1.12, 1.14, 1.16), metal_scale=0.2, macro=0.6, dirt=1.0, wear=0.2, normal=1.0),
+    "FasciaPaint": dict(set="SteelPainted", tile_w=100.0, tint=TEAL, metal_scale=0.15, rough_bias=0.46, macro=0.4, dirt=0.8, wear=0.6),
+    "SignGold": dict(set="SteelPainted", tile_w=100.0, tint=GOLD, metal_scale=0.0, rough_bias=0.36, macro=0.3, dirt=0.4, wear=0.6),
+    "Soffit": dict(set="SteelDark", tile_w=110.0, tint=(0.65, 0.67, 0.70), metal_scale=0.2, rough_bias=0.35, macro=0.4, dirt=0.7, wear=0.2),
+    "RoofSheet": dict(set="RoofSheet", tile_w=110.0, tint=(0.56, 0.58, 0.60), metal_scale=0.15, rough_bias=0.22, macro=0.6, dirt=1.0, wear=0.2, normal=1.0),
 }
 
-SEAT = dict(palette=(TEAL, GOLD, (0.78, 0.79, 0.76)), roughness=0.40, normal=0.8, dirt=0.5)
-GLASS = dict(Glass=dict(tint=(0.30, 0.42, 0.48), opacity=0.22, roughness=0.03, specular=0.9),
-             RoofLight=dict(tint=(0.85, 0.90, 0.95), opacity=0.55, roughness=0.35, specular=0.5))
-ATLAS = dict(Hoarding=dict(texture="Hoardings", emissive=1.7, roughness=0.28, base=0.02),
-             SignAtlas=dict(texture="Signage", emissive=0.0, roughness=0.5, base=1.0),
-             Flag=dict(texture="Flags", emissive=0.0, roughness=0.75, base=1.0))
+SEAT = dict(palette=((0.06, 0.14, 0.17), (0.58, 0.44, 0.12), (0.64, 0.65, 0.63)), roughness=0.48, normal=0.8, dirt=0.6)
+GLASS = dict(Glass=dict(tint=(0.24, 0.32, 0.38), opacity=0.26, roughness=0.05, specular=0.85),
+             RoofLight=dict(tint=(0.82, 0.86, 0.90), opacity=0.50, roughness=0.35, specular=0.5))
+ATLAS = dict(Hoarding=dict(texture="Hoardings", emissive=0.02, roughness=0.60, base=0.86),
+             SignAtlas=dict(texture="Signage", emissive=0.0, roughness=0.55, base=0.92),
+             Flag=dict(texture="Flags", emissive=0.0, roughness=0.78, base=0.95))
 EMISSIVE = dict(LampFace=dict(color=(1.0, 0.97, 0.88), intensity=18.0, base=(0.0, 0.0, 0.0), roughness=0.2),
                 ScorePanel=dict(color=(1.0, 1.0, 1.0), intensity=0.0, base=(0.010, 0.012, 0.016), roughness=0.18))
 MARKING = dict(Marking=dict(color=(0.80, 0.80, 0.78), roughness=0.8),

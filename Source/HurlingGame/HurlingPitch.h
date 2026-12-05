@@ -55,6 +55,7 @@ private:
 	bool SpawnTurf();
 	FGoalKit SpawnGoals();
 	FStadiumKit SpawnStadium();
+	void SpawnSurroundings();
 	bool FillAuthoredCrowd(const FStadiumKit& Stadium);
 	void CalmCrowd();
 	void BuildNets(UInstancedStaticMeshComponent& Fixtures, UInstancedStaticMeshComponent& GoalMesh,

@@ -19,16 +19,18 @@
    "yaw_degrees": 0,
    "nanite": true,
    "collision": "none",
-   "triangles": 738888,
+   "triangles": 1107732,
    "materials": [
     "MI_Stadium_ConcreteTread",
     "MI_Stadium_ConcreteWall",
-    "MI_Stadium_Seat",
     "MI_Stadium_SteelDark",
+    "MI_Stadium_FasciaPaint",
+    "MI_Stadium_Soffit",
     "MI_Stadium_SteelRail",
+    "MI_Stadium_Hoarding",
+    "MI_Stadium_Seat",
     "MI_Stadium_SteelGalv",
-    "MI_Stadium_Render",
-    "MI_Stadium_SteelWhite"
+    "MI_Stadium_Render"
    ],
    "rotate_for_minus_x_end": false
   },
@@ -45,10 +47,11 @@
    "collision": "none",
    "triangles": 7659,
    "materials": [
-    "MI_Stadium_SteelWhite",
+    "MI_Stadium_SteelDark",
     "MI_Stadium_ConcreteWall",
     "MI_Stadium_SteelGalv",
     "MI_Stadium_RoofSheet",
+    "MI_Stadium_Soffit",
     "MI_Stadium_FasciaPaint",
     "MI_Stadium_SignGold"
    ],
@@ -68,7 +71,8 @@
    "triangles": 76,
    "materials": [
     "MI_Stadium_Glass",
-    "MI_Stadium_RoofLight"
+    "MI_Stadium_RoofLight",
+    "MI_Stadium_Soffit"
    ],
    "rotate_for_minus_x_end": false
   },
@@ -83,7 +87,7 @@
    "yaw_degrees": 0,
    "nanite": true,
    "collision": "none",
-   "triangles": 28324,
+   "triangles": 29956,
    "materials": [
     "MI_Stadium_Tarmac",
     "MI_Stadium_ConcreteWall",
@@ -284,7 +288,7 @@
    "yaw_degrees": 0,
    "nanite": true,
    "collision": "none",
-   "triangles": 5082,
+   "triangles": 5126,
    "materials": [
     "MI_Stadium_SteelDark",
     "MI_Stadium_SignGold",
@@ -293,8 +297,7 @@
     "MI_Stadium_SteelWhite",
     "MI_Stadium_SteelGalv",
     "MI_Stadium_ConcreteWall",
-    "MI_Stadium_SignAtlas",
-    "MI_Stadium_FasciaPaint"
+    "MI_Stadium_SignAtlas"
    ],
    "rotate_for_minus_x_end": false
   }
@@ -350,32 +353,32 @@
    [
     -6600.0,
     -5620.0,
-    1995.0
+    2460.0
    ],
    [
     -3300.0,
     -5620.0,
-    1995.0
+    2460.0
    ],
    [
     -1100.0,
     -5620.0,
-    1995.0
+    2460.0
    ],
    [
     1100.0,
     -5620.0,
-    1995.0
+    2460.0
    ],
    [
     3300.0,
     -5620.0,
-    1995.0
+    2460.0
    ],
    [
     6600.0,
     -5620.0,
-    1995.0
+    2460.0
    ]
   ]
  },

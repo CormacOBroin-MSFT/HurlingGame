@@ -153,11 +153,12 @@ def small_props(seed=81):
         quad = np.array([[x - w / 2, y, z - h / 2], [x + w / 2, y, z - h / 2], [x + w / 2, y, z + h / 2], [x - w / 2, y, z + h / 2]])
         geo.add(quad[::-1], np.array([[0, 2, 1], [0, 3, 2]]), "SignAtlas", uv0=np.array([[u1, v0], [u0, v0], [u0, v1], [u1, v1]]), dirt=0.0)
         geo.slab(x - w / 2 - 2.0, x + w / 2 + 2.0, y, y + 2.5, z - h / 2 - 2.0, z + h / 2 + 2.0, "SteelWhite", chamfer=0.4, dirt=0.1)
-    # -- main-stand player tunnel mouth (front wall opening dressed with a canopy), centred on the halfway line
-    tx0, tx1 = -190.0, 190.0
-    geo.slab(tx0 - 28.0, tx0, C.FAR_FRONT_Y - 120.0, C.FAR_FRONT_Y + 40.0, 0.0, 250.0, "SteelWhite", chamfer=1.0)
-    geo.slab(tx1, tx1 + 28.0, C.FAR_FRONT_Y - 120.0, C.FAR_FRONT_Y + 40.0, 0.0, 250.0, "SteelWhite", chamfer=1.0)
-    geo.slab(tx0 - 28.0, tx1 + 28.0, C.FAR_FRONT_Y - 120.0, C.FAR_FRONT_Y + 40.0, 250.0, 275.0, "FasciaPaint", chamfer=1.5)
+    # -- main-stand player tunnel mouth (crisp concrete portal matching major GAA grounds), centred on halfway line
+    tx0, tx1 = -210.0, 210.0
+    geo.slab(tx0 - 32.0, tx0, C.FAR_FRONT_Y - 125.0, C.FAR_FRONT_Y + 45.0, 0.0, 255.0, "ConcreteWall", chamfer=1.2)
+    geo.slab(tx1, tx1 + 32.0, C.FAR_FRONT_Y - 125.0, C.FAR_FRONT_Y + 45.0, 0.0, 255.0, "ConcreteWall", chamfer=1.2)
+    geo.slab(tx0 - 34.0, tx1 + 34.0, C.FAR_FRONT_Y - 130.0, C.FAR_FRONT_Y + 45.0, 255.0, 286.0, "ConcreteWall", chamfer=1.6)
+    geo.slab(tx0 - 36.0, tx1 + 36.0, C.FAR_FRONT_Y - 134.0, C.FAR_FRONT_Y - 124.0, 276.0, 290.0, "SteelDark", chamfer=0.8)
     # -- lockable steel gates in the end walls
     for gx in (-7280.0, 7280.0):
         geo.slab(gx - 6.0, gx + 6.0, C.FAR_FRONT_Y - 20.0, C.FAR_FRONT_Y + 160.0, 0.0, 230.0, "SteelDark", chamfer=0.8)

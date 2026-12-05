@@ -161,6 +161,21 @@ def build(seed=21):
     for y in (-1500.0, 1700.0):
         _platform(per, HX - 130.0, y, 150.0, 220.0, 46.0, face=-1, axis="y")
         _platform(per, -HX + 130.0, y, 150.0, 220.0, 46.0, face=1, axis="y")
+
+    # ---- concrete perimeter corner walls enclosing the bowl gaps behind the floodlights -----------------------------
+    for sx in (-1.0, 1.0):
+        for sy in (-1.0, 1.0):
+            # Wall segment running along X from stand end (7280) out to end-terrace back corner (9900)
+            wx0, wx1 = (7280.0, 9950.0) if sx > 0 else (-9950.0, -7280.0)
+            wy = sy * 5480.0
+            per.slab(wx0, wx1, wy - 20.0, wy + 20.0, 0.0, 460.0, "ConcreteWall", chamfer=1.5, dirt=0.7)
+            per.slab(wx0 - 8.0, wx1 + 8.0, wy - 26.0, wy + 26.0, 460.0, 482.0, "ConcreteWall", chamfer=1.0, dirt=0.2)
+            # Wall segment running along Y at X = +/-8520 closing the flank to the corner wall
+            for px in np.linspace(wx0 + 240.0, wx1 - 240.0, 7):
+                per.slab(px - 26.0, px + 26.0, wy - 32.0, wy + 32.0, 0.0, 468.0, "ConcreteWall", chamfer=1.2, dirt=0.6)
+            # Corner concourse tarmac apron extending cleanly to the corner wall
+            cy0, cy1 = (4750.0, 5500.0) if sy > 0 else (-5500.0, -4750.0)
+            per.slab(wx0, wx1, cy0, cy1, -3.0, C.WALK_Z, "Tarmac", chamfer=0.0, dirt=0.0)
     return dict(per=per, glass=glass, info=info)
 
 

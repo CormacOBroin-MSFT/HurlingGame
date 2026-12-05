@@ -389,6 +389,55 @@ AHurlingPitch::FStadiumKit AHurlingPitch::SpawnStadium()
 	return Kit;
 }
 
+void AHurlingPitch::SpawnSurroundings()
+{
+	const TSharedPtr<FJsonObject> Data = HurlingVenue::ReadData(TEXT("surroundings_layout.json"));
+	const TSharedPtr<FJsonObject>* Instances = nullptr;
+	if (!Data || !Data->TryGetObjectField(TEXT("instances"), Instances))
+	{
+		return;
+	}
+	int32 Total = 0;
+	for (const auto& Pair : (*Instances)->Values)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
+		if (!Pair.Value->TryGetArray(List) || List->IsEmpty())
+		{
+			continue;
+		}
+		UStaticMesh* Mesh = HurlingVenue::TryLoad<UStaticMesh>(TEXT("Stadium/Foliage/Meshes"), Pair.Key);
+		if (!Mesh)
+		{
+			continue;
+		}
+		auto* Batch = NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
+		AddInstanceComponent(Batch);
+		Batch->SetupAttachment(RootComponent);
+		Batch->SetMobility(EComponentMobility::Static);
+		Batch->SetStaticMesh(Mesh);
+		Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Batch->SetCanEverAffectNavigation(false);
+		Batch->SetCullDistances(52000, 72000);
+		for (const TSharedPtr<FJsonValue>& Entry : *List)
+		{
+			const TSharedPtr<FJsonObject>* Item = nullptr;
+			FVector Location, Scale(1.0);
+			if (Entry->TryGetObject(Item) && HurlingVenue::ReadVector(**Item, TEXT("location"), Location))
+			{
+				HurlingVenue::ReadVector(**Item, TEXT("scale"), Scale);
+				const double Yaw = (*Item)->GetNumberField(TEXT("yaw_degrees"));
+				Batch->AddInstance(FTransform(FRotator(0.0, Yaw, 0.0), Location, Scale));
+				++Total;
+			}
+		}
+		Batch->RegisterComponent();
+	}
+	if (Total > 0)
+	{
+		UE_LOG(LogHurlingGame, Display, TEXT("Ashfield surroundings: %d instanced trees placed."), Total);
+	}
+}
+
 bool AHurlingPitch::FillAuthoredCrowd(const FStadiumKit& Stadium)
 {
 	const TSharedPtr<FJsonObject> Palette = HurlingVenue::ReadData(TEXT("crowd_palette.json"));
@@ -637,6 +686,7 @@ void AHurlingPitch::BeginPlay()
 	const bool bAuthoredTurf = SpawnTurf();
 	const FGoalKit GoalKit = SpawnGoals();
 	const FStadiumKit Stadium = SpawnStadium();
+	SpawnSurroundings();
 	const bool bAuthoredCrowd = FillAuthoredCrowd(Stadium);
 	BindLevelLighting();
 	ApplyLook();

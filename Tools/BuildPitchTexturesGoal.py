@@ -225,5 +225,5 @@ def bake_net(out, name, cell_cm, cord_cm, cells, size, color_linear, knot_scale=
 
 
 def bake_nets(out):
-    bake_net(out, "T_NetGoal", 10.0, 0.46, 8, 4096, np.array([0.70, 0.70, 0.66], dtype=np.float32), 1.75, 0.95, seed=41)
-    bake_net(out, "T_NetBackstop", 5.0, 0.34, 8, 4096, np.array([0.060, 0.078, 0.062], dtype=np.float32), 1.8, 0.7, seed=42)
+    bake_net(out, "T_NetGoal", 10.0, 0.34, 8, 2048, np.array([0.76, 0.76, 0.73], dtype=np.float32), 1.65, 0.95, seed=41)
+    bake_net(out, "T_NetBackstop", 6.5, 0.16, 8, 2048, np.array([0.24, 0.26, 0.25], dtype=np.float32), 1.45, 0.7, seed=42)
