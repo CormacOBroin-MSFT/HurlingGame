@@ -18,6 +18,7 @@
 #include "HurlerMotionTable.h"
 #include "HurlingGame.h"
 #include "HurlingLookSettings.h"
+#include "HurlingPracticeController.h"
 #include "HurlingPracticeMode.h"
 #include "HurlingSliotar.h"
 #include "HurlingVenue.h"
@@ -919,61 +920,127 @@ void AHurlingPlayer::UpdateCamera(float DeltaSeconds)
 {
 	using namespace HurlingPractice;
 	const UHurlingLookSettings& Look = *GetDefault<UHurlingLookSettings>();
+	const auto* ViewController = Cast<AHurlingPracticeController>(GetController());
+	const EHurlingCameraView CameraView = ViewController ? ViewController->GetCameraView() : EHurlingCameraView::Broadcast;
+	const bool bShotFollow = CameraView == EHurlingCameraView::ShotFollow;
+	const FVector Player = GetActorLocation();
+	const double Attack = PracticeMode && PracticeMode->IsMatch() ? AttackEnd() : 1.0;
 	FVector Lead = Look.FocusOffset;
-	if (PracticeMode && PracticeMode->IsMatch())
-	{
-		Lead.X *= AttackEnd();
-	}
+	Lead.X *= Attack;
 	float Distance = Look.BroadcastDistance;
 	float Fov = Look.BroadcastFov;
+	double BasePitch = Look.BroadcastPitch;
 	double Yaw = BroadcastYaw;
+	if (CameraView == EHurlingCameraView::Tactical)
+	{
+		Distance += 900.f;
+		Fov += 6.f;
+		BasePitch -= 15.0;
+	}
+	else if (bShotFollow)
+	{
+		Distance = FMath::Max(800.f, Distance - 240.f);
+		Fov -= 4.f;
+		BasePitch -= 4.0;
+		Yaw += 24.0 * Attack;
+	}
+
 	bool bLiveShot = false;
+	FVector Ball = FVector::ZeroVector;
+	double ShotEnd = 0.0;
+	double PostsWeight = 0.0;
 	if (Sliotar && !HasSliotar())
 	{
 		const ESliotarState State = Sliotar->GetState();
-		bLiveShot = State == ESliotarState::Shot || Sliotar->HasRecentNetContact();
-		const FVector Ball = Sliotar->GetActorLocation();
-		const FVector LookAhead = bLiveShot ? (Sliotar->GetFlightVelocity() * .16).GetClampedToMaxSize(480.0) : FVector::ZeroVector;
-		const FVector Offset = Ball + LookAhead - GetActorLocation();
-		Lead += (Planar(Offset) * ((bLiveShot ? .86 : State == ESliotarState::Pass ? .56 : .36) * Look.BallFollow))
-			.GetClampedToMaxSize(bLiveShot ? 6600.0 : 1650.0);
+		const bool bNetHold = Sliotar->HasRecentNetContact();
+		bLiveShot = State == ESliotarState::Shot || bNetHold;
+		Ball = Sliotar->GetActorLocation();
 		if (bLiveShot)
 		{
-			Lead.X -= 220.0 * FMath::Sign(Ball.X - GetActorLocation().X);
-			Lead.Z += FMath::Clamp(Offset.Z * .66, 0.0, 900.0);
-			const double End = FMath::Sign(Ball.X);
-			const double NearGoal = FMath::SmoothStep(GoalLine - 2850.0, GoalLine - 550.0, FMath::Abs(Ball.X));
-			// Leave room for the net and ball-stop even when a short shot reaches the goal quickly.
-			const float Separation = FMath::Clamp((Offset.Size2D() - 850.0) / 3000.0, 0.0, 1.0);
-			const float Widen = FMath::Max(Separation, static_cast<float>(.63 * NearGoal));
-			Distance += 850.f * Widen;
-			Fov += 7.f * Widen;
-			// A slight sideline pan looks across the mouth instead of lining the uprights up edge-on.
-			Yaw += 15.0 * NearGoal * End;
-			Lead.X = FMath::Lerp(Lead.X, End * (GoalLine - 240.0) - GetActorLocation().X, .60 * NearGoal);
+			const FVector Velocity = Sliotar->GetFlightVelocity();
+			const FVector Travel = Ball - Sliotar->GetShotOrigin();
+			const double Heading = (Travel.SizeSquared2D() > FMath::Square(175.0) ? Travel : Velocity).GetSafeNormal2D().X;
+			// Use the shot's direction, not the half of the pitch where the ball happens to be.
+			ShotEnd = bNetHold ? FMath::Sign(Ball.X) : FMath::Abs(Heading) > .6 ? FMath::Sign(Heading) : 0.0;
+			const FVector LookAhead = (Velocity * (bShotFollow ? .11 : .16)).GetClampedToMaxSize(480.0);
+			const FVector Offset = Ball + LookAhead - Player;
+			if (bShotFollow)
+			{
+				const double Track = FMath::SmoothStep(0.0, 950.0, Travel.Size2D());
+				FVector FlightFocus = Ball + LookAhead;
+				FlightFocus.Z = FMath::Max(185.0, FlightFocus.Z - 65.0);
+				PostsWeight = FMath::SmoothStep(GoalLine - 4900.0, GoalLine - 2850.0, Ball.X * ShotEnd);
+				Lead = FMath::Lerp(Lead, FlightFocus - Player, FMath::Lerp(.72, 1.0, Track));
+				Lead = FMath::Lerp(Lead, FVector(ShotEnd * GoalLine, 0, .45 * PostHeight) - Player, .46 * PostsWeight);
+				Yaw = BroadcastYaw + (24.0 + 10.0 * PostsWeight) * (ShotEnd != 0.0 ? ShotEnd : Attack);
+			}
+			else
+			{
+				Lead += (Planar(Offset) * (.86 * Look.BallFollow)).GetClampedToMaxSize(6600.0);
+				Lead.X -= 220.0 * FMath::Sign(Ball.X - Player.X);
+				Lead.Z += FMath::Clamp(Offset.Z * .66, 0.0, 900.0);
+				const double NearGoal = FMath::SmoothStep(GoalLine - 2850.0, GoalLine - 550.0, Ball.X * ShotEnd);
+				// Leave room for the net and separate the uprights when the ball approaches the goal mouth.
+				const double Separation = FMath::Clamp((Offset.Size2D() - 850.0) / 3000.0, 0.0, 1.0);
+				const double Widen = FMath::Max(Separation, .63 * NearGoal);
+				Distance += 850.f * Widen;
+				Fov += 7.f * Widen;
+				Yaw += 15.0 * NearGoal * ShotEnd;
+				Lead.X = FMath::Lerp(Lead.X, ShotEnd * (GoalLine - 240.0) - Player.X, .60 * NearGoal);
+			}
+		}
+		else
+		{
+			Lead += (Planar(Ball - Player) * ((State == ESliotarState::Pass ? .56 : .36) * Look.BallFollow)).GetClampedToMaxSize(1650.0);
 		}
 	}
-	FVector Focus = GetActorLocation() + Lead;
+
+	Fov = FMath::Clamp(Fov, 12.f, 100.f);
+	FVector Focus = Player + Lead;
 	Focus.X = FMath::Clamp(Focus.X, -GoalLine - 380, GoalLine + 380);
 	Focus.Y = FMath::Clamp(Focus.Y, -Touchline, Touchline);
 	// Start raising the gantry before it reaches the near terrace, not only once the player reaches the touchline.
 	const double LensY = Focus.Y + FMath::Max(Distance, BroadcastArm->TargetArmLength)
-		* FMath::Cos(FMath::DegreesToRadians(Look.BroadcastPitch)) * FMath::Cos(FMath::DegreesToRadians(Yaw - BroadcastYaw));
+		* FMath::Cos(FMath::DegreesToRadians(BasePitch)) * FMath::Cos(FMath::DegreesToRadians(Yaw - BroadcastYaw));
 	const double NearStand = FMath::SmoothStep(StandFrontY - 650.0, StandFrontY + 75.0, LensY);
-	const double DistanceToCanopy = StandFrontY + 195.0 - FMath::Max(Focus.Y, GetActorLocation().Y);
+	const double DistanceToCanopy = StandFrontY + 195.0 - FMath::Max(Focus.Y, Player.Y);
 	const double ClearancePitch = FMath::RadiansToDegrees(FMath::Atan2(650.0, FMath::Max(800.0, DistanceToCanopy)));
-	const double Raise = FMath::Clamp(ClearancePitch + Look.BroadcastPitch, 0.0, static_cast<double>(Look.NearStandRaise));
-	const double Pitch = Look.BroadcastPitch - Raise * NearStand;
+	const double Raise = FMath::Clamp(ClearancePitch + BasePitch, 0.0, static_cast<double>(Look.NearStandRaise));
 	FRotator Angle = BroadcastArm->GetRelativeRotation();
-	Angle.Pitch = FMath::FInterpTo(Angle.Pitch, Pitch, DeltaSeconds, 4.0);
+	Angle.Pitch = FMath::FInterpTo(Angle.Pitch, BasePitch - Raise * NearStand, DeltaSeconds, 4.0);
 	Angle.Yaw = FMath::FInterpTo(Angle.Yaw, Yaw, DeltaSeconds, 4.0);
+
+	const bool bFrameFlight = bShotFollow && bLiveShot;
+	if (bFrameFlight)
+	{
+		int32 Width = 0, Height = 0;
+		ViewController->GetViewportSize(Width, Height);
+		const double Aspect = Height > 0 && Width > 0 ? static_cast<double>(Width) / Height : BroadcastCamera->AspectRatio;
+		const double HalfWidth = FMath::Tan(FMath::DegreesToRadians(.5 * FMath::Min(Fov, BroadcastCamera->FieldOfView))) * .79;
+		const auto Fit = [&](const FVector& Point)
+		{
+			// Frustum depths are measured from the focus; the spring arm adds Distance to every depth.
+			const FVector Relative = Angle.UnrotateVector(Point - Focus);
+			const double Depth = FMath::Max(FMath::Abs(Relative.Y), FMath::Abs(Relative.Z) * Aspect) / HalfWidth;
+			Distance = FMath::Max(Distance, static_cast<float>(Depth - Relative.X));
+		};
+		Fit(Ball);
+		if (PostsWeight > 0.0)
+		{
+			for (double Side : {-PostOffset, PostOffset})
+			{
+				Fit(FMath::Lerp(Ball, FVector(ShotEnd * GoalLine, Side, 0), PostsWeight));
+				Fit(FMath::Lerp(Ball, FVector(ShotEnd * GoalLine, Side, PostHeight), PostsWeight));
+			}
+		}
+	}
 	BroadcastArm->SetRelativeRotation(Angle);
-	BroadcastArm->CameraLagSpeed = Look.CameraLagSpeed * (bLiveShot ? 1.6f : 1.f);
+	BroadcastArm->CameraLagSpeed = Look.CameraLagSpeed * (bFrameFlight ? 2.8f : bLiveShot ? 1.6f : 1.f);
 	BroadcastArm->CameraLagMaxDistance = bLiveShot ? 1100.f : 800.f;
-	const FVector TargetOffset = Focus - GetActorLocation();
+	const FVector TargetOffset = Focus - Player;
 	BroadcastArm->TargetOffset = bLiveShot ? TargetOffset
 		: FMath::VInterpTo(BroadcastArm->TargetOffset, TargetOffset, DeltaSeconds, 4.5f);
-	BroadcastArm->TargetArmLength = FMath::FInterpTo(BroadcastArm->TargetArmLength, Distance, DeltaSeconds, 4.f);
+	BroadcastArm->TargetArmLength = FMath::FInterpTo(BroadcastArm->TargetArmLength, Distance, DeltaSeconds, bFrameFlight ? 7.f : 4.f);
 	BroadcastCamera->SetFieldOfView(FMath::FInterpTo(BroadcastCamera->FieldOfView, Fov, DeltaSeconds, 4.f));
 }
 

@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "HurlingPlayer.h"
+#include "HurlingPracticeController.h"
 #include "HurlingPracticeMode.h"
 #include "HurlingSliotar.h"
 
@@ -136,6 +137,13 @@ void AHurlingHUD::DrawHUD()
 	Text(FString::Printf(TEXT("%02d  %s"), Number, bMatch ? Number == 1 ? TEXT("KEEPER") : Number <= 7 ? TEXT("BACK")
 		: Number <= 9 ? TEXT("MIDFIELD") : TEXT("FORWARD") : Number == 13 ? TEXT("RUNNER") : TEXT("CAPTAIN")),
 		White, Margin + 13 * S, IdentityY + 5 * S, true);
+	if (const auto* PracticeController = Cast<AHurlingPracticeController>(Controller))
+	{
+		const float CameraX = Margin + 173 * S;
+		Panel(CameraX, IdentityY, ControlsWidth - 173, 28, Mint);
+		Text(FString::Printf(TEXT("D-pad L/R  Camera: %s"), PracticeController->GetCameraViewName()),
+			White, CameraX + 13 * S, IdentityY + 6 * S);
+	}
 	Panel(Margin, ControlsY, ControlsWidth, ControlsHeight, Mint);
 	if (bMatch)
 	{
@@ -395,8 +403,16 @@ void AHurlingHUD::DrawHUD()
 	}
 	if (State != ESliotarState::Carried && Project(Ball->GetActorLocation() + FVector(0, 0, 24), Screen))
 	{
-		DrawLine(Screen.X - 5 * S, Screen.Y - 4 * S, Screen.X, Screen.Y, Gold, 2 * S);
-		DrawLine(Screen.X, Screen.Y, Screen.X + 5 * S, Screen.Y - 4 * S, Gold, 2 * S);
+		const bool bPointFlight = State == ESliotarState::Shot && !Shot.bGoalAttempt;
+		const float Size = (bPointFlight ? 7.f : 5.f) * S;
+		for (float Side : {-1.f, 1.f})
+		{
+			if (bPointFlight)
+			{
+				DrawLine(Screen.X + Side * Size, Screen.Y - Size * .8f, Screen.X, Screen.Y, Ink, 4.f * S);
+			}
+			DrawLine(Screen.X + Side * Size, Screen.Y - Size * .8f, Screen.X, Screen.Y, Gold, 2 * S);
+		}
 	}
 
 	if (bMatch)

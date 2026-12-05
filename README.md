@@ -22,6 +22,7 @@ Press **Play** in Unreal Editor to start a single-player match. You control one 
 
 - Use **L3** to switch on defence. A teammate who catches your pass or gathers the ball takes over automatically. Aim the left stick at a teammate and press **A**: nearby teammates get a one-handed hand pass; longer passes use a two-handed hurley strike. Use **RB** to solo and reset the carry meter; pass or strike before it fills. **X** scoops or tackles; **LB** guards and **Y** shoulders.
 - **B** aims above the crossbar for a point. Hold **LB** through the release of **B** to strike for goal. Each goal is worth three points. Follow the match score, half, clock and attacking direction on the broadcast HUD.
+- **D-pad left/right** cycles **Broadcast**, **Tactical**, and **Shot Follow**. Try Shot Follow for a long point: the camera pans with the sliotar and brings both uprights into view as it comes in. The selected angle stays active when you switch hurlers or drills.
 - Play starts with a throw-in, resumes with puck-outs after scores, and uses sideline cuts and 65s. There are two three-minute halves with ends swapped at halftime. `?HalfSeconds=120` in the map URL changes the half length. Restarts and the movement-based carry limit are simplified; official foul/referee rules, substitutions, multiplayer and advanced set pieces are not implemented.
 
 ## Practice drills
@@ -40,7 +41,7 @@ In the drills, right is always the attacking direction. Move and aim in screen d
 
 A light push on the left stick walks; pushing it farther builds to a run. Squeeze RT to add sprint speed progressively. Ease off before a tight turn: at full sprint it takes a moment to change direction. Keyboard movement uses the same acceleration and braking, with Shift for full sprint.
 
-The low gantry follows play from the side, pans across the goal for shots, and briefly holds the goal end when a net catches the sliotar. A faint trail marks the ball's recent flight. The wind arrow shows where the breeze is blowing on screen; gusts drift airborne passes and shots, but do not move a carried or resting sliotar.
+Broadcast keeps the low side-on gantry. Tactical pulls higher and wider to show team shape. Shot Follow looks diagonally upfield and follows flight more closely; the small gold marker and trail help you pick out a point attempt against the stands or sky. The left stick still moves and aims the same way in each view. Gusts drift airborne passes and shots, but do not move a carried or resting sliotar.
 
 | Action | Keyboard | Xbox-style controller |
 |---|---|---|
@@ -57,6 +58,7 @@ The low gantry follows play from the side, pans across the goal for shots, and b
 | Restart on attack | R | View |
 | Restart on defence | C | D-pad Up |
 | Cycle drills | M | Menu |
+| Change camera angle | V (next) | D-pad left/right |
 
 1. Draw the closest red defender toward you, then look for a gap between the other two. Aim toward the blue runner until **LINK** appears and press **A**. Control switches on the catch. The purple keeper covers the angle, lunges at low shots, and gathers loose balls. Try drawing the keeper across before using **LB + B** to shoot into the open corner.
 2. Restart on defence to give the rival the sliotar. Close down and poke it loose, or hold guard in the lane when **CLEARANCE COMING** appears. A block deflects the ball; chase it down before the rival.
@@ -65,7 +67,7 @@ The low gantry follows play from the side, pans across the goal for shots, and b
 
 Both ends have a net below the crossbar and a separate, taller ball-stop net behind it. The 13 m-radius hurling arc is centred on the 20 m line and curves toward midfield at each end, as specified by [GAA Official Guide, Part 2, Rule 1.4](https://learning.gaa.ie/sites/default/files/2026-04/GAA%20Rule%20Book%20April%202026.pdf). The marks do not enforce penalty positioning in this drill.
 
-Playtest the low broadcast camera by running across midfield, cutting toward the near touchline, then taking a point shot from the 45 with **B** and a low goal shot with **LB+B**. Watch whether the camera keeps the sliotar and both uprights readable without snapping away from play.
+Playtest by cycling the camera with the **D-pad** at midfield, then try **Shot Follow** and hold **B** for a point from the 45. Watch the sliotar through its arc and between the uprights. Try a low **LB+B** shot too and check that switching angles does not change your aim.
 
 The original defence drill still has a runner, three field defenders, and a keeper. Contact is tuned for the prototype, not an officiating model.
 

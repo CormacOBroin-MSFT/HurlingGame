@@ -15,8 +15,26 @@ void AHurlingPracticeController::SetupInputComponent()
 	InputComponent->BindAction(TEXT("DefendRep"), IE_Pressed, this, &AHurlingPracticeController::QueueDefend);
 	InputComponent->BindAction(TEXT("ToggleDrill"), IE_Pressed, this, &AHurlingPracticeController::QueueToggle);
 	InputComponent->BindAction(TEXT("SwitchHurler"), IE_Pressed, this, &AHurlingPracticeController::QueueSwitch);
+	InputComponent->BindAction(TEXT("NextCameraView"), IE_Pressed, this, &AHurlingPracticeController::NextCameraView);
+	InputComponent->BindAction(TEXT("PreviousCameraView"), IE_Pressed, this, &AHurlingPracticeController::PreviousCameraView);
 	InputComponent->BindAction(TEXT("Shoot"), IE_Pressed, this, &AHurlingPracticeController::PressShoot);
 	InputComponent->BindAction(TEXT("Shoot"), IE_Released, this, &AHurlingPracticeController::ReleaseShoot);
+}
+
+void AHurlingPracticeController::CycleCameraView(int32 Direction)
+{
+	constexpr int32 Count = static_cast<int32>(EHurlingCameraView::Count);
+	CameraView = static_cast<EHurlingCameraView>((static_cast<int32>(CameraView) + Direction + Count) % Count);
+}
+
+const TCHAR* AHurlingPracticeController::GetCameraViewName() const
+{
+	switch (CameraView)
+	{
+	case EHurlingCameraView::Tactical: return TEXT("Tactical");
+	case EHurlingCameraView::ShotFollow: return TEXT("Shot Follow");
+	default: return TEXT("Broadcast");
+	}
 }
 
 void AHurlingPracticeController::ClearReception()

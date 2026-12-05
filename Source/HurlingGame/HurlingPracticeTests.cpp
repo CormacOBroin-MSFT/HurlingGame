@@ -109,6 +109,13 @@ namespace
 		SendInput(Controller, Key, IE_Released);
 	}
 
+	bool InCameraFrame(const FVector& Point, const FVector& View, const FRotator& Angle, const UCameraComponent& Lens)
+	{
+		const FVector Offset = Angle.UnrotateVector(Point - View);
+		const double SafeHalfWidth = Offset.X * FMath::Tan(FMath::DegreesToRadians(Lens.FieldOfView * .5)) * .90;
+		return Offset.X > 0 && FMath::Abs(Offset.Y) < SafeHalfWidth && FMath::Abs(Offset.Z) < SafeHalfWidth / Lens.AspectRatio;
+	}
+
 	class FPlayPractice : public IAutomationLatentCommand
 	{
 	public:
@@ -327,17 +334,11 @@ namespace
 					{
 						return true;
 					}
-					const auto InFrame = [&View, &Angle, Lens](const FVector& Point)
-					{
-						const FVector Offset = Angle.UnrotateVector(Point - View);
-						const double HalfWidth = Offset.X * FMath::Tan(FMath::DegreesToRadians(Lens->FieldOfView * .5));
-						return Offset.X > 0 && FMath::Abs(Offset.Y) < HalfWidth * .90
-							&& FMath::Abs(Offset.Z) < HalfWidth / Lens->AspectRatio * .90;
-					};
 					const FVector Aim = View + Angle.Vector() * (View.Y / -Angle.Vector().Y);
-					const bool bBallInFrame = InFrame(Ball->GetActorLocation());
-					const bool bPostsInFrame = InFrame(FVector(GoalLine, -PostOffset, PostHeight))
-						&& InFrame(FVector(GoalLine, PostOffset, PostHeight)) && InFrame(FVector(GoalLine, 0, 0));
+					const bool bBallInFrame = InCameraFrame(Ball->GetActorLocation(), View, Angle, *Lens);
+					const bool bPostsInFrame = InCameraFrame(FVector(GoalLine, -PostOffset, PostHeight), View, Angle, *Lens)
+						&& InCameraFrame(FVector(GoalLine, PostOffset, PostHeight), View, Angle, *Lens)
+						&& InCameraFrame(FVector(GoalLine, 0, 0), View, Angle, *Lens);
 					Test.TestTrue(FString::Printf(TEXT("The camera follows the shot and frames ball and posts (lead %.0f cm, ball %d, posts %d)"),
 						Aim.X - Player->GetActorLocation().X, bBallInFrame, bPostsInFrame),
 						Aim.X - Player->GetActorLocation().X > 2900 && bBallInFrame && bPostsInFrame);
@@ -1550,6 +1551,181 @@ bool FHurlerFootworkTest::RunTest(const FString&)
 	if (auto* Controller = PrepareDrill(EPracticeDrill::Solo))
 	{
 		ADD_LATENT_AUTOMATION_COMMAND(FCheckStrikeFootwork(*this, *Controller));
+		return true;
+	}
+	AddError(TEXT("Run this practice test in the game's standalone client."));
+	return false;
+}
+
+namespace
+{
+	class FCheckCameraViews : public IAutomationLatentCommand
+	{
+	public:
+		FCheckCameraViews(FAutomationTestBase& InTest, AHurlingPracticeController& InController)
+			: Test(InTest), Controller(&InController), CheckAt(InController.GetWorld()->GetTimeSeconds() + .9)
+		{
+		}
+
+		bool Update() override
+		{
+			using namespace HurlingPractice;
+			AHurlingPracticeController* PC = Controller.Get();
+			auto* Player = PC ? Cast<AHurlingPlayer>(PC->GetPawn()) : nullptr;
+			auto* Mode = Player ? Player->GetWorld()->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
+			auto* Ball = Mode ? Mode->GetSliotar() : nullptr;
+			const auto* Lens = Player ? Player->FindComponentByClass<UCameraComponent>() : nullptr;
+			if (!Test.TestNotNull(TEXT("The camera review has a ball"), Ball)
+				|| !Test.TestNotNull(TEXT("The camera review has an active lens"), Lens))
+			{
+				return true;
+			}
+			if (FPlatformTime::Seconds() > Deadline)
+			{
+				SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Released);
+				if (PC->GetCameraView() != EHurlingCameraView::Broadcast)
+				{
+					TapInput(*PC, PC->GetCameraView() == EHurlingCameraView::Tactical
+						? EKeys::Gamepad_DPad_Left : EKeys::Gamepad_DPad_Right);
+				}
+				Test.AddError(FString::Printf(TEXT("The camera review did not advance past phase %d."), Phase));
+				return true;
+			}
+			const double Now = Player->GetWorld()->GetTimeSeconds();
+			if (Now < CheckAt)
+			{
+				return false;
+			}
+			FVector View;
+			FRotator Angle;
+			PC->GetPlayerViewPoint(View, Angle);
+			switch (Phase)
+			{
+			case 0:
+				BroadcastPitch = Angle.Pitch;
+				BroadcastFov = Lens->FieldOfView;
+				TapInput(*PC, EKeys::Gamepad_DPad_Right);
+				CheckAt = Now + .9;
+				break;
+			case 1:
+				Test.TestTrue(TEXT("D-pad Right opens a higher and wider Tactical view"),
+					PC->GetCameraView() == EHurlingCameraView::Tactical && Angle.Pitch < BroadcastPitch - 10.0
+					&& Lens->FieldOfView > BroadcastFov + 4.f);
+				TapInput(*PC, EKeys::Gamepad_DPad_Right);
+				CheckAt = Now + .9;
+				break;
+			case 2:
+				Test.TestTrue(TEXT("Shot Follow turns upfield without changing the controls"),
+					PC->GetCameraView() == EHurlingCameraView::ShotFollow && Angle.Yaw > BroadcastYaw + 18.0);
+				TapInput(*PC, EKeys::Gamepad_Special_Left);
+				CheckAt = Now + .15;
+				break;
+			case 3:
+				Test.TestTrue(TEXT("A reset retains Shot Follow"), PC->GetCameraView() == EHurlingCameraView::ShotFollow);
+				if (!Test.TestTrue(TEXT("Stage a point attempt from 55 metres"),
+					Player->ResetAt(FTransform(FVector(GoalLine - 5500, 0, CapsuleHalfHeight + 2.0)))))
+				{
+					return true;
+				}
+				Ball->GiveTo(*Player);
+				SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Pressed);
+				CheckAt = Now + .75;
+				break;
+			case 4:
+				SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Released);
+				break;
+			case 5:
+				if (!ObserveFlight(*Ball, View, Angle, *Lens, 1.0))
+				{
+					return false;
+				}
+				Test.TestTrue(TEXT("The long controller strike clears the crossbar"), Ball->GetLastShot().Result == EResult::Point);
+				if (!Test.TestTrue(TEXT("Set up a leftward flight across midfield"),
+					Player->ResetAt(FTransform(FRotator(0, 180, 0), FVector(350, 0, CapsuleHalfHeight + 2.0)))))
+				{
+					return true;
+				}
+				Ball->GiveTo(*Player);
+				CheckAt = Now + .9;
+				break;
+			case 6:
+				Ball->SetActorLocation(FVector(350, 0, 100), false, nullptr, ETeleportType::TeleportPhysics);
+				Ball->Strike(FVector(-3650, 0, 1230), 1.f, false);
+				break;
+			case 7:
+				if (!ObserveFlight(*Ball, View, Angle, *Lens, -1.0))
+				{
+					return false;
+				}
+				TapInput(*PC, EKeys::Gamepad_DPad_Left);
+				break;
+			case 8:
+				Test.TestTrue(TEXT("D-pad Left reverses from Shot Follow to Tactical"),
+					PC->GetCameraView() == EHurlingCameraView::Tactical);
+				TapInput(*PC, EKeys::Gamepad_DPad_Left);
+				break;
+			case 9:
+				Test.TestTrue(TEXT("D-pad Left returns to Broadcast"), PC->GetCameraView() == EHurlingCameraView::Broadcast);
+				return true;
+			}
+			++Phase;
+			return false;
+		}
+
+	private:
+		bool ObserveFlight(const AHurlingSliotar& Ball, const FVector& View, const FRotator& Angle, const UCameraComponent& Lens, double End)
+		{
+			using namespace HurlingPractice;
+			const FVector At = Ball.GetActorLocation();
+			const double Gap = GoalLine - End * At.X;
+			if (Ball.GetState() != ESliotarState::Shot || FVector::Dist2D(At, Ball.GetShotOrigin()) < 220.0)
+			{
+				return false;
+			}
+			++FlightSamples;
+			BallMisses += !InCameraFrame(At, View, Angle, Lens);
+			if (Gap > 2500.0)
+			{
+				return false;
+			}
+			++PostSamples;
+			for (double Side : {-PostOffset, PostOffset})
+			{
+				PostMisses += !InCameraFrame(FVector(End * GoalLine, Side, 0), View, Angle, Lens)
+					|| !InCameraFrame(FVector(End * GoalLine, Side, PostHeight), View, Angle, Lens);
+			}
+			if (Gap > 0.0)
+			{
+				return false;
+			}
+			Test.TestTrue(FString::Printf(TEXT("Shot Follow keeps the %sward long flight in view (%d of %d frames missed)"),
+				End > 0.0 ? TEXT("right") : TEXT("left"), BallMisses, FlightSamples), FlightSamples >= 15 && BallMisses == 0);
+			Test.TestTrue(FString::Printf(TEXT("Shot Follow frames both full uprights on approach (%d samples, %d misses)"),
+				PostSamples, PostMisses), PostSamples >= 8 && PostMisses == 0);
+			Test.TestTrue(TEXT("The camera pans in the direction of the flight at the target end"), End * (Angle.Yaw - BroadcastYaw) > 24.0);
+			FlightSamples = BallMisses = PostSamples = PostMisses = 0;
+			return true;
+		}
+
+		FAutomationTestBase& Test;
+		TWeakObjectPtr<AHurlingPracticeController> Controller;
+		const double Deadline = FPlatformTime::Seconds() + 16.0;
+		double CheckAt = 0.0;
+		double BroadcastPitch = 0.0;
+		float BroadcastFov = 0.f;
+		int32 Phase = 0;
+		int32 FlightSamples = 0, BallMisses = 0, PostSamples = 0, PostMisses = 0;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlerCameraViewsTest, "Hurling.Practice.CameraViews",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FHurlerCameraViewsTest::RunTest(const FString&)
+{
+	if (auto* Controller = PrepareDrill(EPracticeDrill::Solo))
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FCheckCameraViews(*this, *Controller));
 		return true;
 	}
 	AddError(TEXT("Run this practice test in the game's standalone client."));

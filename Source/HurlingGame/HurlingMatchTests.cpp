@@ -155,6 +155,7 @@ namespace
 				Home[13]->ResetAt(FTransform(FVector(2590, -2520, CapsuleHalfHeight + 2)));
 				Ball.GiveTo(*Home[10]);
 				Controller->SelectHurler(*Home[10], false);
+				Tap(EKeys::Gamepad_DPad_Left); // Wrap from Broadcast to Shot Follow before the possession changes.
 				Tap(EKeys::Gamepad_FaceButton_Bottom);
 				++Phase;
 			}
@@ -171,6 +172,9 @@ namespace
 			else if (Phase == 10 && PassTarget.IsValid() && Ball.GetCarrier() == PassTarget.Get())
 			{
 				Test.TestTrue(TEXT("Catching the pass hands over controller possession"), Controller->GetPawn() == PassTarget.Get());
+				Test.TestTrue(TEXT("Handing over possession retains the selected Shot Follow view"),
+					Controller->GetCameraView() == EHurlingCameraView::ShotFollow);
+				Tap(EKeys::Gamepad_DPad_Right);
 				Axis(1.f);
 				++Phase;
 			}

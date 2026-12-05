@@ -32,7 +32,8 @@ namespace
 	bool IsShotReview(const FString& Scenario)
 	{
 		return Scenario == TEXT("point") || Scenario == TEXT("goal")
-			|| Scenario == TEXT("point-run") || Scenario == TEXT("goal-run");
+			|| Scenario == TEXT("point-run") || Scenario == TEXT("goal-run")
+			|| Scenario == TEXT("point-tactical") || Scenario == TEXT("point-follow");
 	}
 }
 
@@ -130,6 +131,12 @@ void UHurlingCaptureSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		}
 		if (IsShotReview(Scenario))
 		{
+			if (Scenario == TEXT("point-tactical") || Scenario == TEXT("point-follow"))
+			{
+				const FKey CameraKey = Scenario == TEXT("point-tactical") ? EKeys::Gamepad_DPad_Right : EKeys::Gamepad_DPad_Left;
+				Add(.18, CameraKey, IE_Pressed);
+				Add(.23, CameraKey, IE_Released);
+			}
 			Add(.5, EKeys::Gamepad_FaceButton_Right, IE_Pressed);
 			Add(1.25, EKeys::Gamepad_FaceButton_Right, IE_Released);
 		}
