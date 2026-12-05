@@ -226,17 +226,31 @@ void AHurlingPlayer::TintPlayer()
 	const FLinearColor Primary = FLinearColor::FromSRGBColor(Jersey);
 	const FLinearColor Secondary = FLinearColor::FromSRGBColor(Accent);
 	const FLinearColor Trim = FLinearColor::FromSRGBColor(FColor(25, 34, 49));
-	const FColor SkinTones[] = {FColor(189, 130, 107), FColor(212, 154, 127), FColor(161, 110, 82),
-		FColor(197, 138, 108), FColor(141, 93, 71), FColor(220, 167, 146)};
-	const FColor Skin = SkinTones[(ShirtNumber + (bHome ? 1 : 3)) % UE_ARRAY_COUNT(SkinTones)];
+	const FColor SkinTones[] = {FColor(196, 138, 114), FColor(214, 158, 132), FColor(168, 116, 88),
+		FColor(202, 144, 116), FColor(146, 98, 74), FColor(222, 170, 148)};
+	const FColor HairTones[] = {FColor(26, 20, 17), FColor(52, 36, 26), FColor(84, 58, 36),
+		FColor(124, 92, 54), FColor(148, 72, 34), FColor(42, 32, 27)};
+	// Real county hurling squads wear mixed individual Mycro/Cooper helmet colours rather than one uniform shell.
+	const FColor HelmetPalette[] = {
+		FColor(235, 236, 232), FColor(232, 178, 28), FColor(172, 28, 32), FColor(24, 66, 150),
+		FColor(24, 102, 52),   FColor(26, 30, 36),   FColor(235, 236, 232), Accent
+	};
+	const int32 Seed = ShirtNumber * 7 + (bHome ? 3 : 11) + FMath::Max(MatchClub, 0) * 5;
+	const FColor Skin = SkinTones[Seed % UE_ARRAY_COUNT(SkinTones)];
+	const FColor Hair = HairTones[(Seed * 3 + 1) % UE_ARRAY_COUNT(HairTones)];
+	const FColor Helmet = bKeeper ? (bHome ? FColor(235, 236, 232) : FColor(232, 178, 28))
+		: HelmetPalette[(Seed * 5 + ShirtNumber) % UE_ARRAY_COUNT(HelmetPalette)];
 	const TArray<FName> Slots = Body->GetMaterialSlotNames();
 	for (int32 Index = 0; Index < Slots.Num(); ++Index)
 	{
 		const FName Slot = Slots[Index];
 		const FString SlotName = Slot.ToString();
 		const FColor Colour = SlotName.StartsWith(TEXT("Skin")) ? Skin
+			: (SlotName.StartsWith(TEXT("Hair")) || SlotName.StartsWith(TEXT("Brow"))) ? Hair
+			: Slot == TEXT("Helmet") ? Helmet
+			: Slot == TEXT("HelmetTrim") ? FColor(24, 28, 34)
 			: Club && (Slot == TEXT("Jersey") || Slot == TEXT("Socks")) ? Jersey
-			: Club && (SlotName.StartsWith(TEXT("JerseyTrim")) || Slot == TEXT("Helmet")) ? Accent : SlotColour(SlotName, bHome, bKeeper);
+			: Club && SlotName.StartsWith(TEXT("JerseyTrim")) ? Accent : SlotColour(SlotName, bHome, bKeeper);
 		UMaterialInterface* Current = Body->GetMaterial(Index);
 		if (!Current || !Current->GetPathName().StartsWith(TEXT("/Game/Ashfield/Hurler/")))
 		{

@@ -483,12 +483,15 @@ bool AHurlingPitch::FillAuthoredCrowd(const FStadiumKit& Stadium)
 		Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Batch->SetCanEverAffectNavigation(false);
 		Batch->SetWorldPositionOffsetDisableDistance(15500);
-		Batch->SetCullDistances(18000, 24000);
+		Batch->SetCullDistances(22000, 30000);
 		auto* Material = UMaterialInstanceDynamic::Create(Shape->GetMaterial(0), Batch);
 		Batch->SetMaterial(0, Material);
 		SpectatorMaterials.Add(Material);
+		// Keep seated/standing match crowds composed rather than waving arms in unison.
+		const float CalmWeight = static_cast<float>(Weight)
+			* (Name.Contains(TEXT("ArmsUp")) || Name.Contains(TEXT("Cheer")) || Name.Contains(TEXT("FistPump")) ? 0.16f : 1.0f);
 		TArray<FVariant>& Variants = Options[bSeated ? 0 : 1];
-		Variants.Add({Batch, static_cast<float>(Weight) + (Variants.IsEmpty() ? 0.f : Variants.Last().CumulativeWeight)});
+		Variants.Add({Batch, CalmWeight + (Variants.IsEmpty() ? 0.f : Variants.Last().CumulativeWeight)});
 	}
 
 	FRandomStream Random(2607);
@@ -549,6 +552,26 @@ bool AHurlingPitch::FillAuthoredCrowd(const FStadiumKit& Stadium)
 		for (const FVariant& Variant : Variants)
 		{
 			Variant.Batch->RegisterComponent();
+		}
+	}
+	// Line of match-day stewards standing along the far concrete retaining wall and tunnel portal.
+	if (Stadium.bFarStand && !Options[1].IsEmpty())
+	{
+		if (UStaticMesh* StewardShape = HurlingVenue::TryLoad<UStaticMesh>(TEXT("Crowd/Meshes"), TEXT("SM_Spectator_OlderMan_Stand_Coat")))
+		{
+			auto* Stewards = NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
+			AddInstanceComponent(Stewards);
+			Stewards->SetupAttachment(RootComponent);
+			Stewards->SetMobility(EComponentMobility::Static);
+			Stewards->SetStaticMesh(StewardShape);
+			Stewards->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Stewards->SetCanEverAffectNavigation(false);
+			Stewards->SetCullDistances(22000, 30000);
+			for (const double X : {-6200.0, -4800.0, -3400.0, -2100.0, -520.0, 520.0, 2100.0, 3400.0, 4800.0, 6200.0})
+			{
+				Stewards->AddInstance(FTransform(FRotator(0.0, 0.0, 0.0), FVector(X, -5240.0, 2.0)));
+			}
+			Stewards->RegisterComponent();
 		}
 	}
 	UE_LOG(LogHurlingGame, Display, TEXT("Ashfield crowd: %d spectators in %d mesh batches."), Filled, SpectatorMaterials.Num());

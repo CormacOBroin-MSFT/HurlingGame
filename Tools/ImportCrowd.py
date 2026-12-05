@@ -24,7 +24,7 @@ float3 skin = Palette.SampleLevel(PaletteSampler, float2(lerp(SkinRange.x, SkinR
 float3 hair = Palette.SampleLevel(PaletteSampler, float2(lerp(HairRange.x, HairRange.y, seeds.z), 1.5 / 16), 0).rgb;
 float3 trousers = Palette.SampleLevel(PaletteSampler, float2(seeds.w, 6.5 / 16), 0).rgb;
 float remaining = saturate(1 - TopMask - dot(Masks, float4(1,1,1,1)));
-return Colour * (remaining + (TopMask * top + Masks.r * accent + Masks.b * hair + Masks.a * trousers) / .55
+return Colour * (remaining + (TopMask * top + Masks.r * accent + Masks.b * hair + Masks.a * trousers) / .74
                  + Masks.g * skin / float3(.5428,.2747,.1878));
 """
 
@@ -125,7 +125,6 @@ def build_master(tex):
     palette = node(unreal.MaterialExpressionTextureObjectParameter, -860, 985, parameter_name="Palette",
                    texture=tex["Palette"], sampler_type=S.SAMPLERTYPE_COLOR)
     seed = node(unreal.MaterialExpressionPerInstanceRandom, -570, 0)
-    clock = node(unreal.MaterialExpressionTime, -550, 940)
     vc = node(unreal.MaterialExpressionVertexColor, -550, 820)
     zones = {}
     for index, name in enumerate(("SkinRange", "HairRange")):
@@ -133,12 +132,11 @@ def build_master(tex):
                             parameter_name=name, default_value=unreal.LinearColor(0, 1, 0, 0)), "RGB")
     color = custom(PALETTE, dict(Colour=(bc, "RGB"), TopMask=(bc, "A"), Masks=(masks, "RGBA"), Palette=palette,
                                  Seed=seed, CountyShare=scalar("CountyShare", .15, 195), **zones), -160)
-    movement = custom(MOVEMENT, dict(Weights=vc, Phase=seed, Seconds=clock,
-                                     Excitement=scalar("Excitement", 0.0, 1090)), 780)
+    # Keep Nanite crowd meshes static (no WPO) so Virtual Shadow Map pages stay cached across all 11k spectators.
     occlusion = node(unreal.MaterialExpressionMultiply, 10, 620)
     wire((orm, "R"), occlusion, "A")
     wire((vc, "R"), occlusion, "B")
-    for expression, pin, prop in ((color, "", "BASE_COLOR"), (movement, "", "WORLD_POSITION_OFFSET"),
+    for expression, pin, prop in ((color, "", "BASE_COLOR"),
                                   (normal, "RGB", "NORMAL"), (occlusion, "", "AMBIENT_OCCLUSION"),
                                   (orm, "G", "ROUGHNESS"), (orm, "B", "METALLIC")):
         if not MAT.connect_material_property(expression, pin, getattr(unreal.MaterialProperty, f"MP_{prop}")):
@@ -184,4 +182,5 @@ def main():
     unreal.log(f"Ashfield crowd ready: {len(catalog['meshes'])} Nanite spectators")
 
 
-main()
+if __name__ == "__main__":
+    main()

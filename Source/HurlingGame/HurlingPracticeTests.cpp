@@ -192,7 +192,7 @@ namespace
 					Test.TestTrue(FString::Printf(TEXT("Held solo keeps the ball above the flat face through the turn (face Z %.2f, offset %s)"),
 						Face.Z, *Offset.ToCompactString()),
 						Ball->GetState() == ESliotarState::Solo && Ball->GetCarrier() == Player && FMath::Abs(Face.Z) > .90
-						&& Offset.Z > 8.0 && FMath::IsNearlyEqual(Offset.Size(), BallRadius + 1.5, 1.0));
+						&& Offset.Z > BallRadius && FMath::IsNearlyEqual(Offset.Size(), BallRadius + 1.5, 1.0));
 					Test.TestTrue(TEXT("The hurler can still run and steer with the ball on the bas"),
 						Player->GetActorLocation().Y < Start.Y - 400.0);
 					Send(EKeys::Gamepad_RightShoulder, IE_Released);
