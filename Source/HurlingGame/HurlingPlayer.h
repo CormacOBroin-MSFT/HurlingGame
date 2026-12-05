@@ -36,6 +36,7 @@ public:
 	void AimSetPiece(const FVector& Direction);
 	int32 GetShirtNumber() const { return ShirtNumber; }
 	int32 GetMatchClub() const { return MatchClub; }
+	FColor GetHelmetColor() const { return HelmetColor; }
 	void Pass();
 	bool ResetAt(const FTransform& Start);
 	void ReactToSave(const FVector& ContactPoint, double ParrySide);
@@ -175,6 +176,7 @@ private:
 	EHurlerRole DrillRole = EHurlerRole::Captain;
 	int32 ShirtNumber = 11;
 	int32 MatchClub = INDEX_NONE;
+	FColor HelmetColor = FColor(235, 236, 232);
 	HurlingPractice::EContact Contact = HurlingPractice::EContact::None;
 	float ContactAge = 0.f;
 	float RecoveryTime = 0.f;

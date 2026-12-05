@@ -240,6 +240,7 @@ void AHurlingPlayer::TintPlayer()
 	const FColor Hair = HairTones[(Seed * 3 + 1) % UE_ARRAY_COUNT(HairTones)];
 	const FColor Helmet = bKeeper ? (bHome ? FColor(235, 236, 232) : FColor(232, 178, 28))
 		: HelmetPalette[(Seed * 5 + ShirtNumber) % UE_ARRAY_COUNT(HelmetPalette)];
+	HelmetColor = Helmet;
 	const TArray<FName> Slots = Body->GetMaterialSlotNames();
 	for (int32 Index = 0; Index < Slots.Num(); ++Index)
 	{

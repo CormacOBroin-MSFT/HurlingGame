@@ -421,19 +421,38 @@ FAnimInstanceProxy* UHurlerAnimInstance::CreateAnimInstanceProxy()
 void UHurlerAnimInstance::NativeInitializeAnimation()
 {
 	Super::NativeInitializeAnimation();
-	Sequences.Reset();
-	LoadedClips = 0;
-	for (int32 Index = 0; Index < static_cast<int32>(EHurlerClip::Count); ++Index)
+	constexpr int32 ClipCount = static_cast<int32>(EHurlerClip::Count);
+	// Cache the clip table once across all 30 hurlers instead of calling LoadObject 1,530 times on spawn.
+	static TArray<TWeakObjectPtr<UAnimSequence>> CachedClips;
+	static TArray<bool> CachedPresent;
+	static bool bInitializedCache = false;
+	if (!bInitializedCache)
 	{
-		const TCHAR* Name = ClipNames[Index];
-		const FString Package = FString::Printf(TEXT("/Game/Ashfield/Hurler/Animation/A_%s"), Name);
-		UAnimSequence* Sequence = FPackageName::DoesPackageExist(Package)
-			? LoadObject<UAnimSequence>(nullptr, *FString::Printf(TEXT("%s.A_%s"), *Package, Name)) : nullptr;
+		CachedClips.SetNum(ClipCount);
+		CachedPresent.Init(false, ClipCount);
+	}
+	Sequences.Reset(ClipCount);
+	LoadedClips = 0;
+	for (int32 Index = 0; Index < ClipCount; ++Index)
+	{
+		UAnimSequence* Sequence = CachedClips[Index].Get();
+		if (!Sequence && (!bInitializedCache || CachedPresent[Index]))
+		{
+			const TCHAR* Name = ClipNames[Index];
+			const FString Package = FString::Printf(TEXT("/Game/Ashfield/Hurler/Animation/A_%s"), Name);
+			Sequence = FPackageName::DoesPackageExist(Package)
+				? LoadObject<UAnimSequence>(nullptr, *FString::Printf(TEXT("%s.A_%s"), *Package, Name)) : nullptr;
+			CachedClips[Index] = Sequence;
+			CachedPresent[Index] = Sequence != nullptr;
+		}
 		Sequences.Add(Sequence);
 		LoadedClips += Sequence ? 1 : 0;
 	}
-	UE_LOG(LogHurlingGame, Log, TEXT("The hurler animation set loaded %d of %d clips."), LoadedClips,
-		static_cast<int32>(EHurlerClip::Count));
+	if (!bInitializedCache)
+	{
+		bInitializedCache = true;
+		UE_LOG(LogHurlingGame, Log, TEXT("The hurler animation set loaded %d of %d clips."), LoadedClips, ClipCount);
+	}
 }
 
 bool UHurlerAnimInstance::HasClip(EHurlerClip Clip) const

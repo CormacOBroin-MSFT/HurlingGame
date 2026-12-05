@@ -87,6 +87,9 @@ private:
 	UPROPERTY()
 	TObjectPtr<USoundBase> ScoreSound;
 
+	UPROPERTY()
+	TObjectPtr<USoundBase> NetSound;
+
 	ESliotarState State = ESliotarState::Loose;
 	TWeakObjectPtr<AHurlingPlayer> Carrier;
 	TWeakObjectPtr<AHurlingPlayer> Launcher;

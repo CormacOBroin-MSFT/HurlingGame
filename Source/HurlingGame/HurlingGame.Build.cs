@@ -6,6 +6,6 @@ public class HurlingGame : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "InputCore", "DeveloperSettings" });
-		PrivateDependencyModuleNames.AddRange(new[] { "PhysicsCore", "Json", "RHI" });
+		PrivateDependencyModuleNames.AddRange(new[] { "PhysicsCore", "Json", "RHI", "Slate", "SlateCore" });
 	}
 }

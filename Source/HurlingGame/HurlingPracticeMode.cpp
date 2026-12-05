@@ -9,7 +9,9 @@
 #include "HurlingPractice.h"
 #include "HurlingPracticeController.h"
 #include "HurlingSliotar.h"
+#include "HurlingVisuals.h"
 #include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 
 namespace
 {
@@ -66,6 +68,8 @@ AHurlingPracticeMode::AHurlingPracticeMode()
 	DefaultPawnClass = AHurlingPlayer::StaticClass();
 	PlayerControllerClass = AHurlingPracticeController::StaticClass();
 	HUDClass = AHurlingHUD::StaticClass();
+	WhistleSound = HurlingVisuals::Find<USoundBase>(TEXT("Audio"), TEXT("SW_Whistle"));
+	TackleSound = HurlingVisuals::Find<USoundBase>(TEXT("Audio"), TEXT("SW_Tackle"));
 }
 
 void AHurlingPracticeMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
@@ -534,6 +538,10 @@ void AHurlingPracticeMode::ResolveContact(AHurlingPlayer& Initiator, HurlingPrac
 	}
 	const bool bShoulder = !bPoke && FMath::Abs(Side) < .70 && FVector::DotProduct(Approach, Toward) > 230.0;
 	const bool bSpill = bChallengingCarrier && (bPoke || bShoulder);
+	if (TackleSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, TackleSound, Opponent->GetActorLocation(), bShoulder ? .72f : .48f, bPoke ? 1.15f : .95f);
+	}
 	Opponent->ReceiveContact(Toward * (bPoke ? 85.0 : bShoulder ? 435.0 : 235.0),
 		bPoke ? .18f : bShoulder ? .29f : .16f);
 	if (bSpill)

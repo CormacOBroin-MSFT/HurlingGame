@@ -8,6 +8,8 @@
 #include "HurlingPlayer.h"
 #include "HurlingPracticeController.h"
 #include "HurlingSliotar.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 
 namespace
 {
@@ -193,6 +195,10 @@ void AHurlingPracticeMode::QueueMatchRestart(ERestart Restart, const FVector& Pl
 	AwayChaser.Reset();
 	MatchCarry = {};
 	DecisionTime = 0.f;
+	if (WhistleSound && (Restart == ERestart::Free || Restart == ERestart::Penalty || Restart == ERestart::Halftime || Restart == ERestart::FullTime))
+	{
+		UGameplayStatics::PlaySound2D(this, WhistleSound, Restart == ERestart::FullTime ? .55f : .42f);
+	}
 }
 
 AHurlingPlayer* AHurlingPracticeMode::NearestMatchPlayer(bool bHome, const FVector& Position,
@@ -596,6 +602,14 @@ void AHurlingPracticeMode::GuideMatchSide(bool bHome, const FVector& Ball, AHurl
 	{
 		Chaser = Nearest;
 	}
+	// Bring a second nearby player into contested breakdowns so midfield play forms realistic hurling clusters.
+	AHurlingPlayer* SupportChaser = !bAttacking && Chaser.IsValid()
+		? NearestMatchPlayer(bHome, Pursuit, Chaser.Get()) : nullptr;
+	if (SupportChaser && (SupportChaser->IsPlayerControlled()
+		|| FVector::DistSquared2D(SupportChaser->GetActorLocation(), Pursuit) > FMath::Square(1650.0)))
+	{
+		SupportChaser = nullptr;
+	}
 	AHurlingPlayer* Outlet[2] = {};
 	FVector Runs[2];
 	if (bAttacking)
@@ -663,6 +677,14 @@ void AHurlingPracticeMode::GuideMatchSide(bool bHome, const FVector& Ball, AHurl
 			{
 				Player->StartContact(EContact::Poke);
 			}
+			continue;
+		}
+		if (Player == SupportChaser)
+		{
+			const FAIProfile& AI = AIProfiles[static_cast<int32>(bHome ? EDifficulty::Senior : MatchOptions.Difficulty)];
+			const double SideSign = Position.Y >= Pursuit.Y ? 1.0 : -1.0;
+			const FVector SupportSpot = Pursuit + FVector(-Attack * 180.0, SideSign * 210.0, 0.0);
+			Player->GuideTo(InsidePitch(SupportSpot), AI.ChasePace * .94f, false, DeltaSeconds);
 			continue;
 		}
 		if (Player == Outlet[0] || Player == Outlet[1])

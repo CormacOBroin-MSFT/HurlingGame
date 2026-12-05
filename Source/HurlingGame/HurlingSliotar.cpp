@@ -27,6 +27,7 @@ AHurlingSliotar::AHurlingSliotar()
 	BounceSound = HurlingVisuals::Find<USoundBase>(TEXT("Audio"), TEXT("SW_Bounce"));
 	PostSound = HurlingVisuals::Find<USoundBase>(TEXT("Audio"), TEXT("SW_Post"));
 	ScoreSound = HurlingVisuals::Find<USoundBase>(TEXT("Audio"), TEXT("SW_ScoreCrowd"));
+	NetSound = HurlingVisuals::Find<USoundBase>(TEXT("Audio"), TEXT("SW_NetHit"));
 	Mesh->SetRelativeScale3D(FVector(2 * HurlingPractice::BallRadius / 100.0));
 	Mesh->SetCollisionProfileName(TEXT("PhysicsActor"));
 	Mesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
@@ -380,7 +381,7 @@ void AHurlingSliotar::OnBallHit(UPrimitiveComponent*, AActor*, UPrimitiveCompone
 	const bool bPosts = OtherComponent->ComponentHasTag(PostTag);
 	const bool bGoalNet = OtherComponent->ComponentHasTag(GoalNetTag);
 	const bool bBackstop = OtherComponent->ComponentHasTag(BackstopTag);
-	USoundBase* Impact = bPosts ? PostSound.Get() : bGround ? BounceSound.Get() : nullptr;
+	USoundBase* Impact = bPosts ? PostSound.Get() : (bGoalNet || bBackstop) ? NetSound.Get() : bGround ? BounceSound.Get() : nullptr;
 	const double Strength = NormalImpulse.Size();
 	const double Now = GetWorld()->GetTimeSeconds();
 	if (Impact && Strength > 10.0 && Now - LastImpactAudio > .10)

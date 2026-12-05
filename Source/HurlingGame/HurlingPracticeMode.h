@@ -117,6 +117,12 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<AHurlingPlayer>> AwayTeam;
 
+	UPROPERTY()
+	TObjectPtr<USoundBase> WhistleSound;
+
+	UPROPERTY()
+	TObjectPtr<USoundBase> TackleSound;
+
 	HurlingMatch::FScore HomeScore;
 	HurlingMatch::FScore AwayScore;
 	HurlingMatch::FOptions MatchOptions;

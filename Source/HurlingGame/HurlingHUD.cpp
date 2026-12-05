@@ -1,23 +1,36 @@
-#include "HurlingHUD.h"
+﻿#include "HurlingHUD.h"
 
-#include "Engine/Canvas.h"
 #include "CanvasItem.h"
+#include "Engine/Canvas.h"
 #include "Engine/Engine.h"
+#include "Engine/Font.h"
 #include "Engine/World.h"
+#include "Fonts/SlateFontInfo.h"
 #include "GameFramework/PlayerController.h"
 #include "HurlingPlayer.h"
 #include "HurlingPracticeController.h"
 #include "HurlingPracticeMode.h"
 #include "HurlingSliotar.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
-	const FLinearColor Ink(0.016f, 0.037f, 0.046f, 0.88f);
-	const FLinearColor White(0.93f, 0.97f, 0.96f);
-	const FLinearColor Quiet(0.65f, 0.76f, 0.76f);
-	const FLinearColor Mint(0.34f, 0.94f, 0.65f);
-	const FLinearColor Gold(1.0f, 0.76f, 0.30f);
-	const FLinearColor Rival(1.0f, 0.43f, 0.31f);
+	const FLinearColor DarkGlass(0.03f, 0.045f, 0.055f, 0.86f);
+	const FLinearColor ScoreBg(0.055f, 0.065f, 0.075f, 0.94f);
+	const FLinearColor ClockBg(0.93f, 0.94f, 0.92f, 0.96f);
+	const FLinearColor DarkText(0.06f, 0.07f, 0.08f, 1.0f);
+	const FLinearColor ShadowCol(0.0f, 0.0f, 0.0f, 0.45f);
+	const FLinearColor White(0.95f, 0.97f, 0.96f, 1.0f);
+	const FLinearColor Quiet(0.72f, 0.78f, 0.78f, 1.0f);
+	const FLinearColor Mint(0.28f, 0.88f, 0.56f, 1.0f);
+	const FLinearColor Gold(0.96f, 0.76f, 0.24f, 1.0f);
+	const FLinearColor Rival(0.92f, 0.34f, 0.26f, 1.0f);
+
+	FLinearColor ContrastInk(const FColor& Bg)
+	{
+		const float Lum = (0.299f * Bg.R + 0.587f * Bg.G + 0.114f * Bg.B) / 255.f;
+		return Lum > 0.58f ? DarkText : White;
+	}
 
 	const TCHAR* ShotResult(HurlingPractice::EResult Result)
 	{
@@ -37,6 +50,15 @@ namespace
 	}
 }
 
+AHurlingHUD::AHurlingHUD()
+{
+	static ConstructorHelpers::FObjectFinder<UFont> Roboto(TEXT("/Engine/EngineFonts/Roboto.Roboto"));
+	if (Roboto.Succeeded())
+	{
+		BroadcastFont = Roboto.Object;
+	}
+}
+
 void AHurlingHUD::DrawHUD()
 {
 	Super::DrawHUD();
@@ -51,17 +73,53 @@ void AHurlingHUD::DrawHUD()
 	const bool bUpfield = PracticeController && PracticeController->GetCameraView() == EHurlingCameraView::Upfield;
 	const float Width = Canvas->ClipX;
 	const float Height = Canvas->ClipY;
-	const float S = FMath::Clamp(Width / 1510.f, 0.60f, 2.f);
-	const float Margin = 21.f * S;
-	const auto Text = [this, S](const FString& Value, const FLinearColor& Colour, float X, float Y, bool bLarge = false)
+	const float S = FMath::Clamp(Width / 1600.f, 0.65f, 2.2f);
+	const float Margin = 24.f * S;
+
+	UFont* ActiveFont = BroadcastFont ? BroadcastFont.Get() : GEngine->GetMediumFont();
+	const auto DrawLabel = [&](const FString& Value, const FLinearColor& Colour, float X, float Y, int32 PtSize,
+		bool bBold = false, bool bCenterX = false, bool bShadow = true)
 	{
-		DrawText(Value, Colour, X, Y, bLarge ? GEngine->GetLargeFont() : GEngine->GetMediumFont(), S);
+		const int32 ScaledPt = FMath::Clamp(FMath::RoundToInt(PtSize * S), 8, 64);
+		FSlateFontInfo FontInfo(ActiveFont, ScaledPt, bBold ? FName(TEXT("Bold")) : FName(TEXT("Regular")));
+		FCanvasTextItem Item(FVector2D(X, Y), FText::FromString(Value), FontInfo, Colour);
+		Item.bCentreX = bCenterX;
+		if (bShadow)
+		{
+			Item.EnableShadow(FLinearColor(0.f, 0.f, 0.f, 0.55f), FVector2D(1.f, 1.5f));
+		}
+		Canvas->DrawItem(Item);
 	};
-	const auto Panel = [this, S](float X, float Y, float W, float H, const FLinearColor& Accent)
+
+	const auto Box = [&](float X, float Y, float W, float H, const FLinearColor& Col)
 	{
-		DrawRect(Ink, X, Y, W * S, H * S);
-		DrawRect(Accent, X, Y, 3.f * S, H * S);
+		DrawRect(Col, X, Y, W, H);
 	};
+
+	const auto Card = [&](float X, float Y, float W, float H, const FLinearColor& Accent, bool bRightAccent = false)
+	{
+		Box(X + 3 * S, Y + 3 * S, W, H, ShadowCol);
+		Box(X, Y, W, H, DarkGlass);
+		Box(bRightAccent ? X + W - 4 * S : X, Y, 4 * S, H, Accent);
+	};
+
+	// Stylized club jersey + player helmet avatar badge matching TV broadcast player cards.
+	const auto DrawBadge = [&](float X, float Y, float Size, const FColor& Jersey, const FColor& Trim, const FColor& Helmet, int32 Num)
+	{
+		const FLinearColor JCol = FLinearColor::FromSRGBColor(Jersey);
+		const FLinearColor TCol = FLinearColor::FromSRGBColor(Trim);
+		const FLinearColor HCol = FLinearColor::FromSRGBColor(Helmet);
+		Box(X, Y, Size, Size, FLinearColor(0.08f, 0.11f, 0.13f, 0.96f));
+		// Shoulders / jersey fill in lower half
+		Box(X + Size * 0.12f, Y + Size * 0.54f, Size * 0.76f, Size * 0.42f, JCol);
+		Box(X + Size * 0.12f, Y + Size * 0.54f, Size * 0.76f, Size * 0.08f, TCol);
+		// Stylized helmet dome in upper half
+		Box(X + Size * 0.24f, Y + Size * 0.11f, Size * 0.52f, Size * 0.36f, HCol);
+		Box(X + Size * 0.28f, Y + Size * 0.31f, Size * 0.44f, Size * 0.16f, FLinearColor(0.22f, 0.24f, 0.26f, 0.85f));
+		// Shirt number centred on jersey chest
+		DrawLabel(FString::Printf(TEXT("%d"), Num), ContrastInk(Jersey), X + Size * 0.5f, Y + Size * 0.62f, 11, true, true, true);
+	};
+
 	const auto Project = [Controller, Width, Height](const FVector& World, FVector2D& Screen)
 	{
 		return Controller->ProjectWorldLocationToScreen(World, Screen, true)
@@ -71,18 +129,23 @@ void AHurlingHUD::DrawHUD()
 	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
 	const bool bMatch = Mode && Mode->IsMatch();
 	const bool bFullTime = bMatch && Mode->GetMatchRestart() == HurlingMatch::ERestart::FullTime;
+
+	// ---- Match Setup, Pause, and Full-Time overlays (with clean controller-only reference) ----
 	if (Mode && PracticeController && (Mode->IsSetup() || Controller->IsPaused() || bFullTime))
 	{
 		using namespace HurlingMatch;
 		const FOptions& Options = Mode->GetMatchOptions();
-		const float X = (Width - 540.f * S) * .5f;
-		const float Y = (Height - 328.f * S) * .5f;
-		DrawRect(FLinearColor(.01f, .022f, .026f, .55f), 0, 0, Width, Height);
-		Panel(X, Y, 540, 328, Mint);
-		Text(TEXT("ASHFIELD PARK   /   LOCAL 15-A-SIDE"), Gold, X + 24 * S, Y + 18 * S);
+		const bool bShowControls = Mode->IsSetup() || Controller->IsPaused();
+		const float ModalW = 580.f * S;
+		const float ModalH = (bShowControls ? 452.f : 332.f) * S;
+		const float X = (Width - ModalW) * 0.5f;
+		const float Y = (Height - ModalH) * 0.5f;
+		Box(0, 0, Width, Height, FLinearColor(0.01f, 0.018f, 0.024f, 0.62f));
+		Card(X, Y, ModalW, ModalH, Mint);
+		DrawLabel(TEXT("ASHFIELD PARK   •   15-A-SIDE HURLING"), Gold, X + 26 * S, Y + 18 * S, 11, true);
 		if (Mode->IsSetup())
 		{
-			Text(TEXT("MATCH SETUP"), White, X + 24 * S, Y + 45 * S, true);
+			DrawLabel(TEXT("MATCH SETUP"), White, X + 26 * S, Y + 42 * S, 22, true);
 			const TCHAR* Rows[] = {TEXT("Your club"), TEXT("Opposition"), TEXT("Half length"), TEXT("Difficulty")};
 			const FString Values[] = {Options.Club(true).Name, Options.Club(false).Name,
 				FString::Printf(TEXT("%d min"), HalfLengths[Options.HalfLength] / 60),
@@ -90,44 +153,55 @@ void AHurlingHUD::DrawHUD()
 			for (int32 Index = 0; Index < UE_ARRAY_COUNT(Rows); ++Index)
 			{
 				const bool bSelected = Index == static_cast<int32>(PracticeController->GetSetupRow());
-				const float RowY = Y + (92 + 39 * Index) * S;
+				const float RowY = Y + (94 + 40 * Index) * S;
 				if (bSelected)
 				{
-					DrawRect(FLinearColor(.10f, .22f, .25f, .85f), X + 16 * S, RowY - 5 * S, 508 * S, 34 * S);
+					Box(X + 18 * S, RowY - 5 * S, ModalW - 36 * S, 34 * S, FLinearColor(0.11f, 0.24f, 0.28f, 0.88f));
 				}
-				Text(Rows[Index], bSelected ? White : Quiet, X + 27 * S, RowY);
-				Text(Values[Index], White, X + 276 * S, RowY);
+				DrawLabel(Rows[Index], bSelected ? White : Quiet, X + 30 * S, RowY + 2 * S, 13, bSelected);
+				DrawLabel(Values[Index], White, X + 306 * S, RowY + 2 * S, 13, true);
 				if (Index < 2)
 				{
 					const FClub& Club = Options.Club(Index == 0);
-					DrawRect(FLinearColor::FromSRGBColor(Club.Jersey), X + 240 * S, RowY + 2 * S, 21 * S, 17 * S);
-					DrawRect(FLinearColor::FromSRGBColor(Club.Trim), X + 240 * S, RowY + 16 * S, 21 * S, 3 * S);
+					Box(X + 264 * S, RowY + 3 * S, 24 * S, 18 * S, FLinearColor::FromSRGBColor(Club.Jersey));
+					Box(X + 264 * S, RowY + 17 * S, 24 * S, 4 * S, FLinearColor::FromSRGBColor(Club.Trim));
 				}
 			}
-			Text(TEXT("D-pad Up/Down  Select     Left/Right  Change"), Quiet, X + 24 * S, Y + 257 * S);
-			Text(TEXT("A  Start match     Menu  Training drills"), Mint, X + 24 * S, Y + 287 * S);
+			DrawLabel(TEXT("D-pad Up/Down  Select     Left/Right  Change"), Quiet, X + 26 * S, Y + 264 * S, 11);
+			DrawLabel(TEXT("A  Start match     Menu  Training drills"), Mint, X + 26 * S, Y + 290 * S, 12, true);
 		}
 		else
 		{
 			const TCHAR* Headline = bFullTime ? Mode->GetMatchMessage() : TEXT("MATCH PAUSED");
-			Text(Headline, White, X + 24 * S, Y + 45 * S, true);
+			DrawLabel(Headline, White, X + 26 * S, Y + 42 * S, 20, true);
 			for (bool bHome : {true, false})
 			{
 				const FClub& Club = Options.Club(bHome);
 				const FScore& Score = Mode->GetMatchScore(bHome);
-				const float RowY = Y + (bHome ? 110 : 178) * S;
-				DrawRect(FLinearColor::FromSRGBColor(Club.Jersey), X + 24 * S, RowY, 8 * S, 38 * S);
-				Text(FString::Printf(TEXT("%s   %d-%02d"), Club.Name, Score.Goals, Score.Points),
-					White, X + 46 * S, RowY - 2 * S, true);
-				Text(FString::Printf(TEXT("%d total points  /  %d shots"), Score.Total(), Score.Attempts),
-					Quiet, X + 46 * S, RowY + 26 * S);
+				const float RowY = Y + (bHome ? 104 : 174) * S;
+				Box(X + 26 * S, RowY, 10 * S, 46 * S, FLinearColor::FromSRGBColor(Club.Jersey));
+				DrawLabel(FString::Printf(TEXT("%s   %d-%02d"), Club.Name, Score.Goals, Score.Points),
+					White, X + 48 * S, RowY, 20, true);
+				DrawLabel(FString::Printf(TEXT("%d total points  •  %d shots"), Score.Total(), Score.Attempts),
+					Quiet, X + 48 * S, RowY + 28 * S, 11);
 			}
-			Text(bFullTime ? TEXT("A  Rematch     B  Team setup") : TEXT("A / Menu  Resume     View  Restart     B  Team setup"),
-				Mint, X + 24 * S, Y + 281 * S);
+			DrawLabel(bFullTime ? TEXT("A  Rematch     B  Team setup") : TEXT("A / Menu  Resume     View  Restart     B  Team setup"),
+				Mint, X + 26 * S, Y + 272 * S, 12, true);
+		}
+		if (bShowControls)
+		{
+			const float GuideY = Y + 324 * S;
+			Box(X + 22 * S, GuideY - 6 * S, ModalW - 44 * S, 1.5f * S, FLinearColor(1.f, 1.f, 1.f, 0.14f));
+			DrawLabel(TEXT("CONTROLLER"), Gold, X + 26 * S, GuideY + 4 * S, 10, true);
+			DrawLabel(TEXT("LS Move   •   RT Sprint   •   Hold RB Solo on bas   •   D-pad L/R Camera"), White, X + 26 * S, GuideY + 26 * S, 11);
+			DrawLabel(TEXT("A Pass / Hand pass   •   B Point shot   •   LB + B Low goal shot"), Quiet, X + 26 * S, GuideY + 48 * S, 11);
+			DrawLabel(TEXT("X Scoop / Tackle   •   Y Shoulder   •   Hold LB Guard / Shield"), Quiet, X + 26 * S, GuideY + 70 * S, 11);
+			DrawLabel(TEXT("Tap LB Switch nearest   •   R3 + RS + Tap LB Pick teammate   •   Menu Pause"), Quiet, X + 26 * S, GuideY + 92 * S, 11);
 		}
 		return;
 	}
 
+	// ---- Ball flight trail ----
 	const AHurlingSliotar* Ball = Player->GetSliotar();
 	if (Ball)
 	{
@@ -144,7 +218,7 @@ void AHurlingHUD::DrawHUD()
 				if (Delta.SizeSquared() > 1.0 && Fade > 0.f)
 				{
 					FCanvasTileItem Stroke(Start - FVector2D(0, Thickness * .5), FVector2D(Delta.Size() + .6, Thickness),
-						FLinearColor(1.f, .90f, .68f, .64f * Fade * Fade));
+						FLinearColor(1.f, .92f, .72f, .62f * Fade * Fade));
 					Stroke.BlendMode = SE_BLEND_Translucent;
 					Stroke.Rotation = FRotator(0, FMath::RadiansToDegrees(FMath::Atan2(Delta.Y, Delta.X)), 0);
 					Stroke.PivotPoint = FVector2D(0, .5);
@@ -156,338 +230,362 @@ void AHurlingHUD::DrawHUD()
 
 	const bool bContest = Mode && Mode->IsContactDrill();
 	const bool bFirstTouch = Mode && Mode->IsFirstTouchDrill();
-	Panel(Margin, Margin, bMatch ? 328 : bFirstTouch ? 225 : 331, bMatch ? 102 : bFirstTouch ? 82 : 128, Mint);
-	Text(bMatch ? TEXT("ASHFIELD PARK  /  15-A-SIDE")
-		: bFirstTouch ? TEXT("ASHFIELD  /  THE 45") : bContest ? TEXT("ASHFIELD  /  CONTACT DRILL") : TEXT("ASHFIELD  /  BROADCAST DRILL"),
-		Gold, Margin + 16 * S, Margin + 8 * S);
-	if (bMatch)
-	{
-		const auto& Home = Mode->GetMatchScore(true);
-		const auto& Away = Mode->GetMatchScore(false);
-		const int32 Remaining = FMath::CeilToInt(Mode->GetMatchTimeLeft());
-		const auto& Options = Mode->GetMatchOptions();
-		Text(FString::Printf(TEXT("%s %d-%02d     %s %d-%02d"), Options.Club(true).Code, Home.Goals, Home.Points,
-			Options.Club(false).Code, Away.Goals, Away.Points),
-			White, Margin + 16 * S, Margin + 31 * S, true);
-		Text(FString::Printf(TEXT("H%d   %02d:%02d   Attack %s"), Mode->GetMatchHalf(), Remaining / 60, Remaining % 60,
-			bUpfield ? TEXT("upfield") : Mode->AttackEnd(true) > 0 ? TEXT("right") : TEXT("left")),
-			Quiet, Margin + 16 * S, Margin + 57 * S);
-	}
-	else if (!bFirstTouch)
-	{
-		Text(bContest ? TEXT("2-ON-3 + KEEPER") : TEXT("PASS & FINISH"),
-			White, Margin + 16 * S, Margin + 33 * S, true);
-	}
-	const FVector Wind = HurlingPractice::WindAt(GetWorld()->GetTimeSeconds());
-	const float WindY = Margin + (bMatch ? 78 : bFirstTouch ? 58 : 100) * S;
-	Text(FString::Printf(TEXT("WIND  %.1f m/s"), Wind.Size2D() / 100), Quiet, Margin + 16 * S, WindY);
-	const double Attack = Player->AttackEnd();
-	const FVector2D WindOnScreen = bUpfield ? FVector2D(Attack * Wind.Y, -Attack * Wind.X) : FVector2D(Wind.X, Wind.Y);
-	const FVector2D Arrow = WindOnScreen.GetSafeNormal() * (9 * S);
-	const FVector2D Wing(-Arrow.Y * .46, Arrow.X * .46);
-	const FVector2D ArrowCentre(Margin + 153 * S, WindY + 8 * S);
-	const FVector2D Tip = ArrowCentre + Arrow;
-	const FVector2D Tail = Tip - Arrow * .64;
-	DrawLine(ArrowCentre.X - Arrow.X, ArrowCentre.Y - Arrow.Y, Tip.X, Tip.Y, Gold, 2 * S);
-	DrawLine(Tail.X + Wing.X, Tail.Y + Wing.Y, Tip.X, Tip.Y, Gold, 2 * S);
-	DrawLine(Tail.X - Wing.X, Tail.Y - Wing.Y, Tip.X, Tip.Y, Gold, 2 * S);
 
-	constexpr float ControlsWidth = 443.f;
-	constexpr float StatusWidth = 374.f;
-	const float ControlsHeight = bFirstTouch ? 67.f : bContest ? 122.f : 100.f;
-	const float ControlsY = Height - Margin - ControlsHeight * S;
-	const float IdentityY = ControlsY - 30.f * S;
-	const int32 Number = Player->GetShirtNumber();
-	const float IdentityWidth = bMatch ? 193.f : 165.f;
-	Panel(Margin, IdentityY, IdentityWidth, 28, Gold);
-	const FString Name = bMatch ? HurlingMatch::PlayerName(Player->GetMatchClub(), Number)
-		: Number == 13 ? TEXT("RUNNER") : TEXT("CAPTAIN");
-	Text(FString::Printf(TEXT("%02d  %s"), Number, *Name),
-		White, Margin + 13 * S, IdentityY + 5 * S, true);
-	if (PracticeController)
+	// ---- Top-Left: Broadcast TV Scorebug (Match) or Compact Drill Header ----
+	const FVector Wind = HurlingPractice::WindAt(GetWorld()->GetTimeSeconds());
+	const double Attack = Player->AttackEnd();
+	const auto DrawWindArrow = [&](float CX, float CY)
 	{
-		const float CameraX = Margin + (IdentityWidth + 8) * S;
-		Panel(CameraX, IdentityY, ControlsWidth - IdentityWidth - 8, 28, Mint);
-		Text(FString::Printf(TEXT("D-pad L/R  Camera: %s"), PracticeController->GetCameraViewName()),
-			White, CameraX + 13 * S, IdentityY + 6 * S);
-	}
-	Panel(Margin, ControlsY, ControlsWidth, ControlsHeight, Mint);
+		const FVector2D WindOnScreen = bUpfield ? FVector2D(Attack * Wind.Y, -Attack * Wind.X) : FVector2D(Wind.X, Wind.Y);
+		const FVector2D Arrow = WindOnScreen.GetSafeNormal() * (7.5f * S);
+		const FVector2D Wing(-Arrow.Y * .48f, Arrow.X * .48f);
+		const FVector2D Tip = FVector2D(CX, CY) + Arrow;
+		const FVector2D Tail = Tip - Arrow * .62f;
+		DrawLine(CX - Arrow.X, CY - Arrow.Y, Tip.X, Tip.Y, Gold, 2.f * S);
+		DrawLine(Tail.X + Wing.X, Tail.Y + Wing.Y, Tip.X, Tip.Y, Gold, 2.f * S);
+		DrawLine(Tail.X - Wing.X, Tail.Y - Wing.Y, Tip.X, Tip.Y, Gold, 2.f * S);
+	};
+
 	if (bMatch)
 	{
-		Text(TEXT("Left stick Move   RT Sprint   Hold RB Solo"), White, Margin + 16 * S, ControlsY + 10 * S);
-		Text(TEXT("A Pass   B Point   LB+B Goal"), Quiet, Margin + 16 * S, ControlsY + 32 * S);
-		Text(TEXT("X Tackle / Scoop   Y Shoulder   View Reset   Menu Pause"), Quiet, Margin + 16 * S, ControlsY + 54 * S);
-		Text(TEXT("Tap LB Switch   Hold LB Guard   R3 Pick target"), Quiet, Margin + 16 * S, ControlsY + 76 * S);
-	}
-	else if (bFirstTouch)
-	{
-		const bool bAttack = Player->HasSliotar() || (Ball && Ball->GetReceiver());
-		Text(bAttack ? TEXT("A Pass   B Point   LB+B Goal   Hold RB Solo") : TEXT("X Scoop / Tackle   Tap LB Switch   Hold LB Guard"),
-			White, Margin + 16 * S, ControlsY + 10 * S);
-		Text(TEXT("View Reset   Menu Change drill"), Quiet, Margin + 16 * S, ControlsY + 37 * S);
+		const auto& Options = Mode->GetMatchOptions();
+		const auto& HomeClub = Options.Club(true);
+		const auto& AwayClub = Options.Club(false);
+		const auto& HomeScore = Mode->GetMatchScore(true);
+		const auto& AwayScore = Mode->GetMatchScore(false);
+		const int32 Remaining = FMath::CeilToInt(Mode->GetMatchTimeLeft());
+
+		const float BugW = 206.f * S;
+		const float RowH = 29.f * S;
+		const float BadgeW = 68.f * S;
+		const float ClockH = 25.f * S;
+		const float BugH = RowH * 2.f + ClockH;
+
+		// Drop shadow
+		Box(Margin + 3 * S, Margin + 3 * S, BugW, BugH, ShadowCol);
+
+		// Row 1: Home team
+		Box(Margin, Margin, BadgeW, RowH, FLinearColor::FromSRGBColor(HomeClub.Jersey));
+		Box(Margin, Margin, 4 * S, RowH, FLinearColor::FromSRGBColor(HomeClub.Trim));
+		DrawLabel(HomeClub.Code, ContrastInk(HomeClub.Jersey), Margin + BadgeW * 0.52f, Margin + 5 * S, 13, true, true, false);
+		Box(Margin + BadgeW, Margin, BugW - BadgeW, RowH, ScoreBg);
+		DrawLabel(FString::Printf(TEXT("%d-%02d"), HomeScore.Goals, HomeScore.Points),
+			White, Margin + BadgeW + (BugW - BadgeW) * 0.5f, Margin + 4 * S, 15, true, true);
+
+		// Row 2: Away team
+		const float Row2Y = Margin + RowH;
+		Box(Margin, Row2Y, BadgeW, RowH, FLinearColor::FromSRGBColor(AwayClub.Jersey));
+		Box(Margin, Row2Y, 4 * S, RowH, FLinearColor::FromSRGBColor(AwayClub.Trim));
+		DrawLabel(AwayClub.Code, ContrastInk(AwayClub.Jersey), Margin + BadgeW * 0.52f, Row2Y + 5 * S, 13, true, true, false);
+		Box(Margin + BadgeW, Row2Y, BugW - BadgeW, RowH, ScoreBg);
+		DrawLabel(FString::Printf(TEXT("%d-%02d"), AwayScore.Goals, AwayScore.Points),
+			White, Margin + BadgeW + (BugW - BadgeW) * 0.5f, Row2Y + 4 * S, 15, true, true);
+		Box(Margin, Row2Y, BugW, 1.f * S, FLinearColor(0.f, 0.f, 0.f, 0.35f));
+
+		// Row 3: Crisp TV white clock strip
+		const float ClockY = Row2Y + RowH;
+		Box(Margin, ClockY, BugW, ClockH, ClockBg);
+		DrawLabel(FString::Printf(TEXT("H%d   %02d:%02d"), Mode->GetMatchHalf(), Remaining / 60, Remaining % 60),
+			DarkText, Margin + BugW * 0.5f, ClockY + 4 * S, 12, true, true, false);
+
+		// Compact wind pill tucked cleanly beneath the scorebug
+		const float WindY = ClockY + ClockH + 6 * S;
+		Box(Margin, WindY, 114 * S, 22 * S, FLinearColor(0.03f, 0.045f, 0.055f, 0.68f));
+		DrawLabel(FString::Printf(TEXT("%.1f m/s"), Wind.Size2D() / 100.0), Quiet, Margin + 10 * S, WindY + 3 * S, 10, true);
+		DrawWindArrow(Margin + 94 * S, WindY + 11 * S);
+
+		// Top-Right minimal camera badge
+		if (PracticeController)
+		{
+			const float CamW = 192 * S;
+			const float CamX = Width - Margin - CamW;
+			Box(CamX, Margin, CamW, 24 * S, FLinearColor(0.03f, 0.045f, 0.055f, 0.68f));
+			DrawLabel(FString::Printf(TEXT("%s  •  D-PAD L/R"), *FString(PracticeController->GetCameraViewName()).ToUpper()),
+				Quiet, CamX + CamW * 0.5f, Margin + 4 * S, 9, true, true);
+		}
 	}
 	else
 	{
-		Text(TEXT("Left stick Move   RT Sprint   Hold RB Solo"), White, Margin + 16 * S, ControlsY + 10 * S);
-		Text(TEXT("A  Pass     B  Point shot     LB + B  Goal shot"), Quiet, Margin + 16 * S, ControlsY + 32 * S);
-		Text(bContest ? TEXT("Tap LB Switch   Hold LB Guard   D-pad Up Defend")
-			: TEXT("X  Scoop     View  Reset"), Quiet, Margin + 16 * S, ControlsY + 54 * S);
-		Text(bContest ? TEXT("X  Tackle / Scoop     Y  Shoulder")
-			: TEXT("Menu  Match setup"), Quiet, Margin + 16 * S, ControlsY + 76 * S);
-		if (bContest)
+		const float HeadW = (bFirstTouch ? 236.f : 310.f) * S;
+		const float HeadH = (bFirstTouch ? 86.f : 114.f) * S;
+		Card(Margin, Margin, HeadW, HeadH, Mint);
+		DrawLabel(bFirstTouch ? TEXT("ASHFIELD  •  THE 45")
+			: bContest ? TEXT("ASHFIELD  •  CONTACT DRILL") : TEXT("ASHFIELD  •  SHOT LAB"),
+			Gold, Margin + 14 * S, Margin + 8 * S, 10, true);
+		if (bFirstTouch && Ball)
 		{
-			Text(TEXT("View  Attack reset     Menu  Solo practice"), Quiet, Margin + 16 * S, ControlsY + 98 * S);
+			const auto Result = Ball->GetLastShot().Result;
+			DrawLabel(FString::Printf(TEXT("%02d s"), FMath::CeilToInt(Mode->GetRepTimeLeft())), White, Margin + 14 * S, Margin + 30 * S, 17, true);
+			DrawLabel(Result == HurlingPractice::EResult::Goal ? TEXT("1-00") : Result == HurlingPractice::EResult::Point ? TEXT("0-01") : TEXT("0-00"),
+				Mint, Margin + 110 * S, Margin + 30 * S, 17, true);
 		}
+		else
+		{
+			DrawLabel(bContest ? TEXT("2-ON-3 + KEEPER") : TEXT("PASS & FINISH"), White, Margin + 14 * S, Margin + 28 * S, 15, true);
+			if (bContest)
+			{
+				const auto& Stats = Mode->GetContest();
+				DrawLabel(FString::Printf(TEXT("LINKS %d   TACKLES %d   BLOCKS %d"), Stats.Links, Stats.Tackles, Stats.Blocks),
+					Quiet, Margin + 14 * S, Margin + 60 * S, 10);
+			}
+			else if (Ball)
+			{
+				const auto& Pass = Ball->GetLastPass();
+				FString PassStatus = Pass.Attempts > 0
+					? FString::Printf(TEXT("Passes on target: %d / %d"), Pass.OnTarget, Pass.Attempts)
+					: TEXT("Land a pass in either blue gate.");
+				DrawLabel(PassStatus, Quiet, Margin + 14 * S, Margin + 60 * S, 10);
+			}
+		}
+		const float WindY = Margin + (bFirstTouch ? 62.f : 86.f) * S;
+		DrawLabel(FString::Printf(TEXT("WIND  %.1f m/s"), Wind.Size2D() / 100.0), Quiet, Margin + 14 * S, WindY, 10, true);
+		DrawWindArrow(Margin + 136 * S, WindY + 8 * S);
 	}
 
 	if (!Ball)
 	{
-		Text(TEXT("Ball unavailable. Restart practice."), Gold, Margin, ControlsY - 28 * S);
+		DrawLabel(TEXT("Ball unavailable. Restart session."), Gold, Margin, Height - 60 * S, 12, true);
 		return;
 	}
 
 	const ESliotarState State = Ball->GetState();
+	const auto& Shot = Ball->GetLastShot();
+
+	// ---- Practice Shot Lab panel (top-right, practice drills only) ----
+	if (!bFirstTouch && !bMatch)
+	{
+		const bool bNetHit = Shot.Net != HurlingPractice::EShotNet::None;
+		const float ShotW = 248.f * S;
+		const float ShotH = (bNetHit ? 132.f : 112.f) * S;
+		const float ShotX = Width - Margin - ShotW;
+		Card(ShotX, Margin, ShotW, ShotH, Gold, true);
+		if (Shot.Number == 0)
+		{
+			DrawLabel(TEXT("SHOT LAB"), Gold, ShotX + 14 * S, Margin + 10 * S, 10, true);
+			DrawLabel(bUpfield ? TEXT("Aim upfield") : TEXT("Aim right"), White, ShotX + 14 * S, Margin + 34 * S, 15, true);
+			DrawLabel(TEXT("B Point   •   LB+B Goal"), Quiet, ShotX + 14 * S, Margin + 74 * S, 10);
+		}
+		else
+		{
+			DrawLabel(FString::Printf(TEXT("SHOT %02d  •  %s  •  %d%%"), Shot.Number,
+				Shot.bGoalAttempt ? TEXT("GOAL") : TEXT("POINT"), FMath::RoundToInt(Shot.Power * 100)),
+				Gold, ShotX + 14 * S, Margin + 10 * S, 10, true);
+			DrawLabel(ShotResult(Shot.Result), White, ShotX + 14 * S, Margin + 32 * S, 16, true);
+			DrawLabel(FString::Printf(TEXT("%.1f m/s launch"), Shot.SpeedMetresPerSecond), Quiet, ShotX + 14 * S, Margin + 66 * S, 10);
+			const FString Range = Shot.bLanded
+				? FString::Printf(TEXT("%.1f m bounce  •  %.1f m best"), Shot.RangeMetres, Ball->GetBestRange())
+				: FString::Printf(TEXT("Best bounce: %.1f m"), Ball->GetBestRange());
+			DrawLabel(Range, Quiet, ShotX + 14 * S, Margin + 86 * S, 10);
+			if (bNetHit)
+			{
+				DrawLabel(Shot.Net == HurlingPractice::EShotNet::Goal ? TEXT("Caught by goal net") : TEXT("Caught by ball-stop net"),
+					Mint, ShotX + 14 * S, Margin + 106 * S, 10);
+			}
+		}
+	}
+
+	// ---- Bottom-Center Subtle Translucent Broadcast Pitch Radar ----
 	if (bFirstTouch || bMatch)
 	{
 		using namespace HurlingPractice;
-		if (!bMatch)
+		const float RadarW = 204.f * S;
+		const float RadarH = 118.f * S;
+		const float RadarX = (Width - RadarW) * 0.5f;
+		const float RadarY = Height - Margin - RadarH;
+		const FLinearColor LineCol(0.86f, 0.94f, 0.88f, 0.44f);
+		Box(RadarX, RadarY, RadarW, RadarH, FLinearColor(0.02f, 0.06f, 0.035f, 0.42f));
+		const auto FieldLine = [&](double X0, double Y0, double X1, double Y1)
 		{
-			const EResult Result = Ball->GetLastShot().Result;
-			const float ClockX = Margin + 16 * S;
-			Text(FString::Printf(TEXT("%02d s"), FMath::CeilToInt(Mode->GetRepTimeLeft())), White, ClockX, Margin + 31 * S, true);
-			Text(Result == EResult::Goal ? TEXT("1-00") : Result == EResult::Point ? TEXT("0-01") : TEXT("0-00"),
-				Mint, ClockX + 105 * S, Margin + 31 * S, true);
-		}
-
-		const float RadarWidth = 186 * S;
-		const float RadarHeight = 109 * S;
-		const FVector2D Radar((Width - RadarWidth) * .5, Height - Margin - RadarHeight);
-		// At narrow viewport widths put the radar just above the control panels.
-		const float RadarY = Width > 1080 * S ? Radar.Y : ControlsY - RadarHeight - 80 * S;
-		const FLinearColor Line(.67f, .82f, .74f, .55f);
-		DrawRect(FLinearColor(.02f, .06f, .04f, .58f), Radar.X, RadarY, RadarWidth, RadarHeight);
-		const auto FieldLine = [&](double X, double Y, double ToX, double ToY)
-		{
-			DrawLine(Radar.X + RadarWidth * X, RadarY + RadarHeight * Y,
-				Radar.X + RadarWidth * ToX, RadarY + RadarHeight * ToY, Line);
+			DrawLine(RadarX + RadarW * X0, RadarY + RadarH * Y0,
+				RadarX + RadarW * X1, RadarY + RadarH * Y1, LineCol, 1.f);
 		};
 		FieldLine(0, 0, 1, 0);
 		FieldLine(1, 0, 1, 1);
 		FieldLine(1, 1, 0, 1);
 		FieldLine(0, 1, 0, 0);
-		FieldLine(.5, 0, .5, 1);
+		FieldLine(0.5, 0, 0.5, 1);
 		for (double Edge : {0.0, 1.0})
 		{
-			const double Box = Edge == 0 ? .09 : .91;
-			FieldLine(Edge, .39, Box, .39);
-			FieldLine(Box, .39, Box, .61);
-			FieldLine(Box, .61, Edge, .61);
+			const double Sign = Edge == 0.0 ? 1.0 : -1.0;
+			const double Line20 = Edge + Sign * (2000.0 / (2.0 * GoalLine));
+			const double Line45 = Edge + Sign * (4500.0 / (2.0 * GoalLine));
+			FieldLine(Line20, 0, Line20, 1);
+			FieldLine(Line45, 0, Line45, 1);
+			const double BoxX = Edge + Sign * 0.09;
+			FieldLine(Edge, 0.39, BoxX, 0.39);
+			FieldLine(BoxX, 0.39, BoxX, 0.61);
+			FieldLine(BoxX, 0.61, Edge, 0.61);
 		}
-		const auto Dot = [&](const FVector& Position, const FLinearColor& Colour, float Size)
+		const auto Dot = [&](const FVector& Pos, const FLinearColor& Col, float Sz)
 		{
-			const float X = Radar.X + RadarWidth * FMath::Clamp(.5 + Position.X / (2 * GoalLine), .018, .982);
-			const float Y = RadarY + RadarHeight * FMath::Clamp(.5 + Position.Y / (2 * Touchline), .028, .972);
-			DrawRect(Colour, X - Size * S * .5, Y - Size * S * .5, Size * S, Size * S);
+			const float X = RadarX + RadarW * FMath::Clamp(0.5 + Pos.X / (2.0 * GoalLine), 0.02, 0.98);
+			const float Y = RadarY + RadarH * FMath::Clamp(0.5 + Pos.Y / (2.0 * Touchline), 0.03, 0.97);
+			Box(X - Sz * S * 0.5f, Y - Sz * S * 0.5f, Sz * S, Sz * S, Col);
 		};
 		if (bMatch)
 		{
+			const FLinearColor HomeDot = FLinearColor::FromSRGBColor(Mode->GetMatchOptions().Club(true).Jersey);
+			const FLinearColor AwayDot = FLinearColor::FromSRGBColor(Mode->GetMatchOptions().Club(false).Jersey);
 			for (bool bHome : {true, false})
 			{
 				for (const AHurlingPlayer* Hurler : Mode->GetMatchTeam(bHome))
 				{
 					if (IsValid(Hurler) && Hurler != Player)
 					{
-						Dot(Hurler->GetActorLocation(), bHome ? Mint : Rival, 3.5f);
+						Dot(Hurler->GetActorLocation(), bHome ? HomeDot : AwayDot, 4.2f);
 					}
 				}
 			}
 		}
 		else
 		{
-			if (const auto* Runner = Mode->GetTeammate(*Player))
-			{
-				Dot(Runner->GetActorLocation(), FLinearColor(.38f, .65f, 1.f), 4);
-			}
-			for (const AHurlingPlayer* Defender : Mode->GetDefenders())
-			{
-				Dot(Defender->GetActorLocation(), Rival, 4);
-			}
-			if (const auto* Keeper = Mode->GetKeeper())
-			{
-				Dot(Keeper->GetActorLocation(), Rival, 4);
-			}
+			if (const auto* Runner = Mode->GetTeammate(*Player)) { Dot(Runner->GetActorLocation(), Mint, 4.5f); }
+			for (const AHurlingPlayer* Defender : Mode->GetDefenders()) { Dot(Defender->GetActorLocation(), Rival, 4.5f); }
+			if (const auto* Keeper = Mode->GetKeeper()) { Dot(Keeper->GetActorLocation(), Rival, 4.5f); }
 		}
-		Dot(Player->GetActorLocation(), White, 6);
-		Dot(Ball->GetActorLocation(), White, 3);
-	}
-	else if (bContest)
-	{
-		const auto& Stats = Mode->GetContest();
-		Text(FString::Printf(TEXT("LINKS %d    TACKLES %d    BLOCKS %d"), Stats.Links, Stats.Tackles, Stats.Blocks),
-			Quiet, Margin + 16 * S, Margin + 73 * S);
-	}
-	else
-	{
-		const auto& Pass = Ball->GetLastPass();
-		FString PassStatus = TEXT("Land a pass in either blue gate.");
-		if (Pass.Attempts > 0)
-		{
-			PassStatus = FString::Printf(TEXT("Passes on target: %d / %d"), Pass.OnTarget, Pass.Attempts);
-			if (Pass.bLanded)
-			{
-				PassStatus += Pass.LandedGate == INDEX_NONE ? TEXT("   /   missed")
-					: FString::Printf(TEXT("   /   gate %c"), TEXT('A') + Pass.LandedGate);
-			}
-		}
-		Text(PassStatus, Quiet, Margin + 16 * S, Margin + 73 * S);
+		Dot(Player->GetActorLocation(), Gold, 7.5f);
+		Dot(Player->GetActorLocation(), White, 4.5f);
+		Dot(Ball->GetActorLocation(), White, 3.2f);
 	}
 
-	const auto& Shot = Ball->GetLastShot();
-	const bool bNetHit = Shot.Net != HurlingPractice::EShotNet::None;
-	const float ShotX = Width - Margin - 253 * S;
-	if (!bFirstTouch && !bMatch)
-	{
-		Panel(ShotX, Margin, 253, bNetHit ? 142 : 121, Gold);
-		const float LabelX = ShotX + 15 * S;
-		if (Shot.Number == 0)
-		{
-			Text(TEXT("SHOT LAB"), Gold, LabelX, Margin + 11 * S);
-			Text(bUpfield ? TEXT("Aim upfield") : TEXT("Aim right"), White, LabelX, Margin + 34 * S, true);
-			Text(TEXT("Below: goal. Above: point."), Quiet, LabelX, Margin + 87 * S);
-		}
-		else
-		{
-			Text(FString::Printf(TEXT("SHOT %02d  /  %s  /  %d%%"), Shot.Number,
-				Shot.bGoalAttempt ? TEXT("GOAL") : TEXT("POINT"), FMath::RoundToInt(Shot.Power * 100)),
-				Gold, LabelX, Margin + 9 * S);
-			Text(ShotResult(Shot.Result), White, LabelX, Margin + 31 * S, true);
-			Text(FString::Printf(TEXT("%.1f m/s launch speed"), Shot.SpeedMetresPerSecond), Quiet, LabelX, Margin + 72 * S);
-			const FString Range = Shot.bLanded
-				? FString::Printf(TEXT("%.1f m bounce   /   %.1f m best"), Shot.RangeMetres, Ball->GetBestRange())
-				: FString::Printf(TEXT("Best bounce: %.1f m"), Ball->GetBestRange());
-			Text(Range, Quiet, LabelX, Margin + 94 * S);
-			if (bNetHit)
-			{
-				Text(Shot.Net == HurlingPractice::EShotNet::Goal ? TEXT("Caught by goal net") : TEXT("Caught by ball-stop net"),
-					Quiet, LabelX, Margin + 116 * S);
-			}
-		}
-	}
-
-	const float StatusX = Width - Margin - StatusWidth * S;
-	const float StatusY = StatusX > 2 * Margin + ControlsWidth * S ? Height - Margin - 67 * S : ControlsY - 79 * S;
-	const bool bCharging = Player->IsChargingShot();
-	const auto SetPiece = bMatch ? Mode->GetReadySetPiece() : HurlingMatch::ERestart::None;
+	// ---- Bottom-Left: Broadcast Active Player Card (with Helmet Badge & 7 Carry-Step Pips!) ----
 	const AHurlingPlayer* Carrier = Ball->GetCarrier();
 	const bool bEnemyHasBall = Carrier && !Carrier->IsHome();
-	Panel(StatusX, StatusY, StatusWidth, 67, bCharging ? Gold : bEnemyHasBall ? Rival : Mint);
-	const FString& Cue = Player->GetPracticeCue();
-	if (bMatch && Mode->IsPlayStopped())
+	const bool bCharging = Player->IsChargingShot();
+	const auto SetPiece = bMatch ? Mode->GetReadySetPiece() : HurlingMatch::ERestart::None;
 	{
-		Text(Mode->GetMatchMessage(), Gold, StatusX + 14 * S, StatusY + 10 * S);
-		const auto Restart = Mode->GetMatchRestart();
-		Text(Restart == HurlingMatch::ERestart::FullTime ? TEXT("View starts a new match.")
-			: Restart == HurlingMatch::ERestart::ThrowIn ? TEXT("Get set to contest the sliotar.") : TEXT("Restarting play..."),
-			White, StatusX + 14 * S, StatusY + 37 * S);
-	}
-	else if (bFirstTouch && Mode->IsRepFinished())
-	{
-		Text(Mode->GetRepResult(), Gold, StatusX + 14 * S, StatusY + 10 * S);
-		Text(TEXT("Press View for another rep."), White, StatusX + 14 * S, StatusY + 37 * S);
-	}
-	else if (bCharging)
-	{
-		const float BarX = StatusX + 14 * S;
-		const float BarY = StatusY + 42 * S;
-		const float BarWidth = (StatusWidth - 28.f) * S;
-		Text(Player->IsGoalModifierHeld() || SetPiece == HurlingMatch::ERestart::Penalty
-			? TEXT("GOAL SHOT  /  RELEASE B") : TEXT("POINT SHOT  /  RELEASE B"),
-			Gold, BarX, StatusY + 10 * S);
-		DrawRect(FLinearColor(0.12f, 0.20f, 0.23f), BarX, BarY, BarWidth, 10 * S);
-		DrawRect(Gold, BarX, BarY, BarWidth * Player->GetShotPower(), 10 * S);
-	}
-	else if (SetPiece != HurlingMatch::ERestart::None)
-	{
-		Text(Mode->GetMatchMessage(), Gold, StatusX + 14 * S, StatusY + 10 * S);
-		Text(!Mode->IsSetPieceTaker(*Player) ? TEXT("Wait for the restart.")
-			: SetPiece == HurlingMatch::ERestart::Penalty ? TEXT("Stick Aim   B Drive for goal")
-			: TEXT("Stick Aim   A Puck   B Point"), White, StatusX + 14 * S, StatusY + 37 * S);
-	}
-	else
-	{
-		const TCHAR* Status = TEXT("IN POSSESSION");
-		const TCHAR* Hint = TEXT("B aims high. Hold LB to aim low.");
-		switch (State)
+		const float CardW = 306.f * S;
+		const float CardH = 60.f * S;
+		const float CardX = Margin;
+		const float CardY = Height - Margin - CardH;
+		const HurlingMatch::FClub* HomeClub = bMatch ? &Mode->GetMatchOptions().Club(true) : nullptr;
+		const FColor Jersey = HomeClub ? HomeClub->Jersey : FColor(33, 99, 123);
+		const FColor Trim = HomeClub ? HomeClub->Trim : FColor(242, 170, 39);
+		const FLinearColor Accent = bCharging ? Gold : State == ESliotarState::Solo && Player->HasSliotar() ? Mint : FLinearColor::FromSRGBColor(Trim);
+
+		Card(CardX, CardY, CardW, CardH, Accent);
+		DrawBadge(CardX + 8 * S, CardY + 8 * S, 44 * S, Jersey, Trim, Player->GetHelmetColor(), Player->GetShirtNumber());
+
+		const int32 Number = Player->GetShirtNumber();
+		const FString Name = bMatch ? HurlingMatch::PlayerName(Player->GetMatchClub(), Number).ToUpper()
+			: Number == 13 ? TEXT("RUNNER") : TEXT("CAPTAIN");
+		DrawLabel(FString::Printf(TEXT("%02d  %s"), Number, *Name), White, CardX + 62 * S, CardY + 6 * S, 13, true);
+
+		const float MeterX = CardX + 62 * S;
+		const float MeterY = CardY + 29 * S;
+		const float MeterW = CardW - 76 * S;
+
+		if (bCharging)
 		{
-		case ESliotarState::Solo: Status = TEXT("SOLO RUN"); Hint = TEXT("Hold RB to balance. Release to catch."); break;
-		case ESliotarState::Pass:
-			if (Ball->WasHandPassed())
-			{
-				const AHurlingPlayer* Sender = Ball->GetLauncher();
-				Status = Sender && !Sender->IsHome() ? TEXT("RIVAL HAND PASS") : TEXT("HAND PASS");
-				Hint = Sender && !Sender->IsHome() ? TEXT("Close down the receiver.") : TEXT("Follow the pass.");
-			}
-			else if (bContest && Ball->GetLauncher() && !Ball->GetLauncher()->IsHome())
-			{
-				Status = TEXT("RIVAL CLEARANCE");
-				Hint = TEXT("Hold LB in the flight path to block.");
-			}
-			else
-			{
-				Status = TEXT("PASS IN FLIGHT");
-				Hint = bFirstTouch ? TEXT("Press B before the catch for a first-touch shot.")
-					: bMatch ? TEXT("Follow the pass, or queue a shot with B.")
-					: bContest ? TEXT("Stay with your runner.") : TEXT("Land the first bounce inside the gate.");
-			}
-			break;
-		case ESliotarState::Shot: Status = TEXT("SLIOTAR IN FLIGHT"); Hint = bFirstTouch ? TEXT("Follow the strike.") : TEXT("First bounce sets your range."); break;
-		case ESliotarState::Loose: Status = TEXT("LOOSE SLIOTAR"); Hint = TEXT("Run onto the ball, or reset with View."); break;
-		default: break;
+			const bool bGoal = Player->IsGoalModifierHeld() || SetPiece == HurlingMatch::ERestart::Penalty;
+			DrawLabel(bGoal ? TEXT("GOAL SHOT") : TEXT("POINT SHOT"), bGoal ? Rival : Gold, MeterX, MeterY, 9, true);
+			Box(MeterX, MeterY + 15 * S, MeterW, 7 * S, FLinearColor(0.12f, 0.16f, 0.18f, 0.95f));
+			Box(MeterX, MeterY + 15 * S, MeterW * Player->GetShotPower(), 7 * S, bGoal ? Rival : Gold);
 		}
-		const bool bWindup = bEnemyHasBall && Mode && Mode->IsClearanceComing();
-		if (bEnemyHasBall)
+		else if (Player->HasSliotar() && State == ESliotarState::Solo)
 		{
-			Status = State == ESliotarState::Solo ? TEXT("RIVAL SOLO RUN") : bWindup ? TEXT("CLEARANCE COMING")
-				: Carrier->IsKeeper() ? TEXT("KEEPER IN POSSESSION") : TEXT("RIVAL IN POSSESSION");
-			Hint = bWindup ? TEXT("Get in the lane and hold LB.") : TEXT("Close down, then tackle or shoulder.");
+			DrawLabel(TEXT("SOLO ON BAS  •  RELEASE RB"), Mint, MeterX, MeterY, 9, true);
+			Box(MeterX, MeterY + 16 * S, MeterW, 5 * S, Mint);
+		}
+		else if (bMatch && Player->HasSliotar() && State == ESliotarState::Carried && SetPiece == HurlingMatch::ERestart::None)
+		{
+			// 7 discrete step pips matching the 7-step in-hand carry allowance
+			const float Carry = Mode->GetCarryFraction();
+			const int32 UsedPips = FMath::Clamp(FMath::CeilToInt(Carry * 7.f), 0, 7);
+			const float Gap = 4.f * S;
+			const float PipW = (MeterW - Gap * 6.f) / 7.f;
+			DrawLabel(Carry > .68f ? TEXT("HOLD RB TO SOLO  •  PLAY AWAY") : TEXT("CARRY STEPS"),
+				Carry > .68f ? Gold : Quiet, MeterX, MeterY, 8, true);
+			for (int32 Pip = 0; Pip < 7; ++Pip)
+			{
+				const bool bLit = Pip < UsedPips;
+				const FLinearColor PipCol = !bLit ? FLinearColor(0.18f, 0.24f, 0.26f, 0.78f)
+					: Pip >= 6 ? Rival : Pip >= 4 ? Gold : Mint;
+				Box(MeterX + Pip * (PipW + Gap), MeterY + 14 * S, PipW, 7 * S, PipCol);
+			}
 		}
 		else if (Player->IsGuarding())
 		{
-			Status = Player->HasSliotar() ? TEXT("SHIELDING") : TEXT("GUARDING");
-			Hint = TEXT("Release guard to move at full pace.");
+			DrawLabel(Player->HasSliotar() ? TEXT("SHIELDING") : TEXT("GUARDING"), Quiet, MeterX, MeterY + 4 * S, 10, true);
 		}
-		const bool bMatchCarry = bMatch && State == ESliotarState::Carried && Player->HasSliotar() && !Player->IsGuarding();
-		const float Carry = bMatchCarry ? Mode->GetCarryFraction() : 0.f;
-		const FLinearColor StatusColor = bEnemyHasBall ? Rival : Carry > .72f ? Gold : Mint;
-		Text(Status, StatusColor, StatusX + 14 * S, StatusY + 10 * S);
-		Text(Carry > .65f ? FString(TEXT("Hold RB to solo, or play the ball away.")) : Cue.IsEmpty() || bWindup ? FString(Hint) : Cue,
-			White, StatusX + 14 * S, StatusY + 37 * S);
-		if (bMatchCarry)
+		else
 		{
-			const float BarWidth = (StatusWidth - 28.f) * S;
-			DrawRect(FLinearColor(.12f, .20f, .23f), StatusX + 14 * S, StatusY + 60 * S, BarWidth, 3 * S);
-			DrawRect(StatusColor, StatusX + 14 * S, StatusY + 60 * S, BarWidth * Carry, 3 * S);
+			DrawLabel(HomeClub ? FString(HomeClub->Name).ToUpper() : TEXT("ASHFIELD"), Quiet, MeterX, MeterY + 4 * S, 10);
 		}
 	}
 
-	FVector2D Screen;
-	if (bMatch && PracticeController && PracticeController->IsSelectingSwitchTarget())
+	// ---- Bottom-Right: Contextual Broadcast Card (R3 Switch / Stoppage / Set Piece / Rival Carrier) ----
 	{
-		const AHurlingPlayer* Candidate = PracticeController->GetSwitchPreview();
-		const float SelectY = StatusY - 61.f * S;
-		Panel(StatusX, SelectY, StatusWidth, 55.f, Mint);
-		const FString Label = Candidate
-			? FString::Printf(TEXT("SWITCH TO %02d   %s"), Candidate->GetShirtNumber(),
-				*HurlingMatch::PlayerName(Candidate->GetMatchClub(), Candidate->GetShirtNumber()))
-			: FString(TEXT("CHOOSE A HURLER"));
-		Text(Label, White, StatusX + 14 * S, SelectY + 8 * S);
-		Text(TEXT("Right stick Aim   Tap LB Switch   R3 Cancel"), Quiet, StatusX + 14 * S, SelectY + 30 * S);
-		if (Candidate && Project(Candidate->GetActorLocation() + FVector(0, 0, 130), Screen))
+		const float CardW = 308.f * S;
+		const float CardH = 56.f * S;
+		const float CardX = Width - Margin - CardW;
+		const float CardY = Height - Margin - CardH;
+
+		if (bMatch && PracticeController && PracticeController->IsSelectingSwitchTarget())
 		{
-			DrawLine(Screen.X - 7 * S, Screen.Y - 4 * S, Screen.X, Screen.Y + 3 * S, Mint, 3 * S);
-			DrawLine(Screen.X, Screen.Y + 3 * S, Screen.X + 7 * S, Screen.Y - 4 * S, Mint, 3 * S);
+			const AHurlingPlayer* Candidate = PracticeController->GetSwitchPreview();
+			Card(CardX, CardY, CardW, CardH, Mint, true);
+			const FString Label = Candidate
+				? FString::Printf(TEXT("SWITCH TO %02d  %s"), Candidate->GetShirtNumber(),
+					*HurlingMatch::PlayerName(Candidate->GetMatchClub(), Candidate->GetShirtNumber()).ToUpper())
+				: FString(TEXT("CHOOSE TEAMMATE"));
+			DrawLabel(Label, Mint, CardX + 14 * S, CardY + 8 * S, 12, true);
+			DrawLabel(TEXT("RS Aim  •  Tap LB Switch  •  R3 Cancel"), Quiet, CardX + 14 * S, CardY + 32 * S, 10);
+			FVector2D Screen;
+			if (Candidate && Project(Candidate->GetActorLocation() + FVector(0, 0, 130), Screen))
+			{
+				DrawLine(Screen.X - 7 * S, Screen.Y - 4 * S, Screen.X, Screen.Y + 3 * S, Mint, 3 * S);
+				DrawLine(Screen.X, Screen.Y + 3 * S, Screen.X + 7 * S, Screen.Y - 4 * S, Mint, 3 * S);
+			}
+		}
+		else if (bMatch && Mode->IsPlayStopped())
+		{
+			Card(CardX, CardY, CardW, CardH, Gold, true);
+			DrawLabel(FString(Mode->GetMatchMessage()).ToUpper(), Gold, CardX + 14 * S, CardY + 8 * S, 11, true);
+			const auto Restart = Mode->GetMatchRestart();
+			DrawLabel(Restart == HurlingMatch::ERestart::ThrowIn ? TEXT("Get set for the throw-in") : TEXT("Restarting play..."),
+				White, CardX + 14 * S, CardY + 32 * S, 10);
+		}
+		else if (bMatch && SetPiece != HurlingMatch::ERestart::None)
+		{
+			Card(CardX, CardY, CardW, CardH, Gold, true);
+			DrawLabel(FString(Mode->GetMatchMessage()).ToUpper(), Gold, CardX + 14 * S, CardY + 8 * S, 11, true);
+			DrawLabel(!Mode->IsSetPieceTaker(*Player) ? TEXT("Defend the restart")
+				: SetPiece == HurlingMatch::ERestart::Penalty ? TEXT("LS Aim  •  B Drive low for goal")
+				: TEXT("LS Aim  •  A Puck  •  B Point"), White, CardX + 14 * S, CardY + 32 * S, 10);
+		}
+		else if (bEnemyHasBall && bMatch)
+		{
+			// Mirror the bottom-left player card cleanly with the rival carrier (matching the target broadcast layout!)
+			const auto& AwayClub = Mode->GetMatchOptions().Club(false);
+			const bool bWindup = Mode->IsClearanceComing();
+			Card(CardX, CardY, CardW, CardH, bWindup ? Gold : Rival, true);
+			DrawBadge(CardX + CardW - 56 * S, CardY + 6 * S, 44 * S, AwayClub.Jersey, AwayClub.Trim,
+				Carrier->GetHelmetColor(), Carrier->GetShirtNumber());
+			const FString RivalName = HurlingMatch::PlayerName(Carrier->GetMatchClub(), Carrier->GetShirtNumber()).ToUpper();
+			DrawLabel(FString::Printf(TEXT("%s  %02d"), *RivalName, Carrier->GetShirtNumber()), White, CardX + 14 * S, CardY + 8 * S, 13, true);
+			DrawLabel(bWindup ? TEXT("CLEARANCE COMING  •  HOLD LB")
+				: State == ESliotarState::Solo ? TEXT("RIVAL SOLO RUN")
+				: Carrier->IsKeeper() ? TEXT("KEEPER IN POSSESSION") : TEXT("RIVAL POSSESSION"),
+				bWindup ? Gold : Quiet, CardX + 14 * S, CardY + 32 * S, 10, true);
+		}
+		else if (!bMatch)
+		{
+			const FString& Cue = Player->GetPracticeCue();
+			const TCHAR* Headline = bFirstTouch && Mode->IsRepFinished() ? Mode->GetRepResult()
+				: bEnemyHasBall ? TEXT("RIVAL POSSESSION")
+				: State == ESliotarState::Loose ? TEXT("LOOSE SLIOTAR")
+				: State == ESliotarState::Shot ? TEXT("SLIOTAR IN FLIGHT")
+				: State == ESliotarState::Pass ? TEXT("PASS IN FLIGHT") : TEXT("IN POSSESSION");
+			Card(CardX, CardY, CardW, CardH, bEnemyHasBall ? Rival : Mint, true);
+			DrawLabel(Headline, bEnemyHasBall ? Rival : Mint, CardX + 14 * S, CardY + 8 * S, 11, true);
+			DrawLabel(Cue.IsEmpty() ? (bFirstTouch && Mode->IsRepFinished() ? TEXT("Press View for another rep") : TEXT("Menu for match setup")) : *Cue,
+				White, CardX + 14 * S, CardY + 32 * S, 10);
 		}
 	}
+
+	// ---- On-pitch markers (controlled hurler, sliotar, pass target) ----
+	FVector2D Screen;
 	if (Project(Player->GetActorLocation() + FVector(0, 0, 114), Screen))
 	{
 		DrawLine(Screen.X - 7 * S, Screen.Y - 5 * S, Screen.X + 7 * S, Screen.Y - 5 * S, Mint, 2 * S);
@@ -502,7 +600,7 @@ void AHurlingHUD::DrawHUD()
 		{
 			if (bPointFlight)
 			{
-				DrawLine(Screen.X + Side * Size, Screen.Y - Size * .8f, Screen.X, Screen.Y, Ink, 4.f * S);
+				DrawLine(Screen.X + Side * Size, Screen.Y - Size * .8f, Screen.X, Screen.Y, ScoreBg, 4.f * S);
 			}
 			DrawLine(Screen.X + Side * Size, Screen.Y - Size * .8f, Screen.X, Screen.Y, Gold, 2 * S);
 		}
@@ -537,17 +635,14 @@ void AHurlingHUD::DrawHUD()
 					}
 					return;
 				}
-				const float HalfWidth = bKeeper ? 33.f : 27.f;
-				DrawRect(Ink, Screen.X - HalfWidth * S, Screen.Y - 10 * S, 2 * HalfWidth * S, 17 * S);
-				Text(bKeeper ? TEXT("KEEPER") : Other->IsHome() ? bTarget ? TEXT("LINK") : TEXT("ALLY") : TEXT("RIVAL"),
-					Accent, Screen.X - (HalfWidth - 7) * S, Screen.Y - 10 * S);
+				const float HalfWidth = bKeeper ? 34.f : 28.f;
+				Box(Screen.X - HalfWidth * S, Screen.Y - 12 * S, 2 * HalfWidth * S, 18 * S, DarkGlass);
+				DrawLabel(bKeeper ? TEXT("KEEPER") : Other->IsHome() ? bTarget ? TEXT("LINK") : TEXT("ALLY") : TEXT("RIVAL"),
+					Accent, Screen.X, Screen.Y - 10 * S, 9, true, true);
 			}
 		};
 		DrawHurlerLabel(Runner);
-		for (const AHurlingPlayer* Defender : Mode->GetDefenders())
-		{
-			DrawHurlerLabel(Defender);
-		}
+		for (const AHurlingPlayer* Defender : Mode->GetDefenders()) { DrawHurlerLabel(Defender); }
 		DrawHurlerLabel(Mode->GetKeeper());
 	}
 	else
@@ -558,9 +653,9 @@ void AHurlingHUD::DrawHUD()
 			if (Project(HurlingPractice::PassGates[Gate], Screen))
 			{
 				const bool bSelected = Gate == PassTarget;
-				DrawRect(bSelected ? Gold : Ink, Screen.X - 11 * S, Screen.Y - 11 * S, 22 * S, 22 * S);
-				Text(FString::Printf(TEXT("%c"), TEXT('A') + Gate), bSelected ? Ink.CopyWithNewOpacity(1.f) : White,
-					Screen.X - 5 * S, Screen.Y - 9 * S);
+				Box(Screen.X - 12 * S, Screen.Y - 12 * S, 24 * S, 24 * S, bSelected ? Gold : DarkGlass);
+				DrawLabel(FString::Printf(TEXT("%c"), TEXT('A') + Gate), bSelected ? DarkText : White,
+					Screen.X, Screen.Y - 8 * S, 11, true, true, !bSelected);
 			}
 		}
 	}
