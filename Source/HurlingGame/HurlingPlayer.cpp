@@ -306,7 +306,7 @@ void AHurlingPlayer::AssignArchetype()
 		CachedArchetypes.SetNum(ArchetypeCount);
 		CheckedArchetypes.Init(false, ArchetypeCount);
 	}
-	const int32 Seed = ShirtNumber * 5 + (IsHome() ? 1 : 4) + FMath::Max(MatchClub, 0) * 3;
+	const int32 Seed = ShirtNumber * 7 + (IsHome() ? 1 : 4) + FMath::Max(MatchClub, 0) * 3;
 	const int32 Desired = (IsKeeper() || ShirtNumber == 8 || ShirtNumber == 9) ? 5 : (Seed % 5);
 	if (ArchetypeIndex == Desired)
 	{

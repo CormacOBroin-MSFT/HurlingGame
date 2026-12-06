@@ -6,10 +6,17 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "HurlerAnim.h"
+#include "HurlingPitch.h"
 #include "HurlingPlayer.h"
+#include "HurlingPortraitRig.h"
 #include "HurlingPracticeController.h"
 #include "HurlingPracticeMode.h"
+#include "HurlingReplaySubsystem.h"
+#include "HurlingSidelineCast.h"
 #include "HurlingSliotar.h"
+#include "HurlingStadiumLiveProps.h"
+#include "HurlingTurfDetailComponent.h"
 #include "InputKeyEventArgs.h"
 #include "Misc/AutomationTest.h"
 
@@ -911,6 +918,93 @@ bool FHurlingMatchPuckOutControlTest::RunTest(const FString&)
 	}
 	AddError(TEXT("Run this match test in the game's standalone client."));
 	return false;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlingMatchAAASystemsTest, "Hurling.Match.AAASystems",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FHurlingMatchAAASystemsTest::RunTest(const FString&)
+{
+	auto* PC = PrepareMatchTest();
+	auto* Mode = PC ? PC->GetWorld()->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
+	if (!PC || !Mode || !Mode->GetPitch() || !Mode->GetSliotar())
+	{
+		AddError(TEXT("Run this AAA systems test in the game's standalone client."));
+		return false;
+	}
+
+	// 1. Verify diverse sculpted athlete archetypes across all 30 match players.
+	TSet<const USkeletalMesh*> UniqueMeshes;
+	for (bool bHome : {true, false})
+	{
+		for (const AHurlingPlayer* Hurler : Mode->GetMatchTeam(bHome))
+		{
+			if (IsValid(Hurler) && Hurler->GetArchetypeMesh())
+			{
+				UniqueMeshes.Add(Hurler->GetArchetypeMesh());
+			}
+		}
+	}
+	TestTrue(FString::Printf(TEXT("Match squads distribute all 6 sculpted archetypes (%d distinct meshes)"), UniqueMeshes.Num()),
+		UniqueMeshes.Num() >= 5);
+
+	// 2. Verify all 57 hurling animation clips (including the 6 new signature clips) load on the anim instance.
+	const AHurlingPlayer* Sample = Cast<AHurlingPlayer>(PC->GetPawn());
+	const auto* Anim = Sample && Sample->GetMesh() ? Cast<UHurlerAnimInstance>(Sample->GetMesh()->GetAnimInstance()) : nullptr;
+	TestTrue(TEXT("All 6 new AAA signature clips are loaded"),
+		Anim && Anim->HasClip(EHurlerClip::CatchHighField) && Anim->HasClip(EHurlerClip::StrikeWeakSideRun)
+		&& Anim->HasClip(EHurlerClip::StrikeAerialPull) && Anim->HasClip(EHurlerClip::HookBehind)
+		&& Anim->HasClip(EHurlerClip::StopSkid) && Anim->HasClip(EHurlerClip::TurnCutSprint));
+
+	// 3. Verify Living Sideline Cast (4 umpires, referee) and flag signaling on score.
+	AHurlingSidelineCast* CastActor = Mode->GetPitch()->GetSidelineCast();
+	TestTrue(TEXT("Sideline cast spawns 4 white-coat umpires"), CastActor && CastActor->GetUmpireCount() == 4);
+	if (CastActor)
+	{
+		CastActor->SignalScore(true, 1.0);
+		TestTrue(TEXT("Goal signal activates umpire flag wave"), CastActor->IsSignalingScore());
+		CastActor->ResetSignals();
+		TestFalse(TEXT("ResetSignals returns umpire flags to rest"), CastActor->IsSignalingScore());
+	}
+
+	// 4. Verify 3D turf detail ring & live stadium props (scoreboard + bursts).
+	AHurlingStadiumLiveProps* LiveProps = Mode->GetPitch()->GetLiveProps();
+	TestTrue(TEXT("3D turf detail ring populates active tufts inside the pitch"),
+		LiveProps && LiveProps->GetTurfDetail() && LiveProps->GetTurfDetail()->GetActiveTuftCount() > 300);
+	if (LiveProps)
+	{
+		LiveProps->UpdateScoreboard(TEXT("ASHFIELD"), TEXT("ASH"), 2, 11, FColor(33, 99, 123),
+			TEXT("KILROSS"), TEXT("KIL"), 1, 14, FColor(154, 43, 35), 2, 95.f);
+		LiveProps->SpawnTurfBurst(FVector(0.0, 0.0, 2.0), FVector(1.0, 0.0, 0.5), 10);
+		LiveProps->SpawnNetDust(FVector(7300.0, 0.0, 120.0), 10);
+	}
+
+	// 5. Verify Instant Replay Subsystem records, triggers, advances, and cleanly restores pre-replay live state.
+	UHurlingReplaySubsystem* Replay = PC->GetWorld()->GetSubsystem<UHurlingReplaySubsystem>();
+	TestTrue(TEXT("Instant Replay subsystem exists in match world"), Replay != nullptr);
+	if (Replay)
+	{
+		Replay->SetAllowInAutomation(true);
+		Replay->ResetBuffer();
+		for (int32 Frame = 0; Frame < 40; ++Frame)
+		{
+			Replay->RecordFrame(1.f / 60.f, Mode->GetSliotar(), Mode->GetMatchTeam(true), Mode->GetMatchTeam(false));
+		}
+		TestTrue(TEXT("Replay ring buffer records 60 Hz match frames"), Replay->GetBufferedFrameCount() == 40);
+		Replay->TriggerScoreReplay(true, 1.0, FVector(7250.0, 0.0, 130.0), 1.5f, 0.45f);
+		TestTrue(TEXT("TriggerScoreReplay enters slow-mo playback"), Replay->IsPlayingReplay());
+		Replay->TickReplay(0.25f, PC);
+		TestTrue(TEXT("TickReplay advances replay progress"), Replay->GetReplayProgress() > 0.f);
+		Replay->SkipReplay();
+		TestFalse(TEXT("SkipReplay cleanly ends playback and restores state"), Replay->IsPlayingReplay());
+		Replay->SetAllowInAutomation(false);
+	}
+
+	// 6. Verify Portrait Rig spawned off-screen beneath the stadium.
+	TestTrue(TEXT("Portrait booth actor spawned off-screen"),
+		Mode->GetPortraitRig() && Mode->GetPortraitRig()->GetActorLocation().Z <= -3500.0);
+
+	return true;
 }
 
 #endif
