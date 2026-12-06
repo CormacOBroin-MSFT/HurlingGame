@@ -16,11 +16,14 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "Misc/PackageName.h"
 #include "HurlerMotionTable.h"
+#include "HurlingAudioSubsystem.h"
 #include "HurlingGame.h"
 #include "HurlingLookSettings.h"
+#include "HurlingPitch.h"
 #include "HurlingPracticeController.h"
 #include "HurlingPracticeMode.h"
 #include "HurlingSliotar.h"
+#include "HurlingStadiumLiveProps.h"
 #include "HurlingVenue.h"
 #include "HurlingVisuals.h"
 #include "UObject/ConstructorHelpers.h"
@@ -241,6 +244,8 @@ void AHurlingPlayer::TintPlayer()
 	const FColor Helmet = bKeeper ? (bHome ? FColor(235, 236, 232) : FColor(232, 178, 28))
 		: HelmetPalette[(Seed * 5 + ShirtNumber) % UE_ARRAY_COUNT(HelmetPalette)];
 	HelmetColor = Helmet;
+	SkinColor = Skin;
+	HairColor = Hair;
 	const TArray<FName> Slots = Body->GetMaterialSlotNames();
 	for (int32 Index = 0; Index < Slots.Num(); ++Index)
 	{
@@ -286,11 +291,48 @@ void AHurlingPlayer::TintPlayer()
 	}
 }
 
+USkeletalMesh* AHurlingPlayer::GetArchetypeMesh() const
+{
+	return GetMesh() ? GetMesh()->GetSkeletalMeshAsset() : nullptr;
+}
+
+void AHurlingPlayer::AssignArchetype()
+{
+	constexpr int32 ArchetypeCount = 6;
+	static TArray<TWeakObjectPtr<USkeletalMesh>> CachedArchetypes;
+	static TArray<bool> CheckedArchetypes;
+	if (CachedArchetypes.Num() != ArchetypeCount)
+	{
+		CachedArchetypes.SetNum(ArchetypeCount);
+		CheckedArchetypes.Init(false, ArchetypeCount);
+	}
+	const int32 Seed = ShirtNumber * 5 + (IsHome() ? 1 : 4) + FMath::Max(MatchClub, 0) * 3;
+	const int32 Desired = (IsKeeper() || ShirtNumber == 8 || ShirtNumber == 9) ? 5 : (Seed % 5);
+	if (ArchetypeIndex == Desired)
+	{
+		return;
+	}
+	USkeletalMesh* Selected = CachedArchetypes[Desired].Get();
+	if (!Selected && !CheckedArchetypes[Desired])
+	{
+		CheckedArchetypes[Desired] = true;
+		Selected = HurlingVenue::TryLoad<USkeletalMesh>(TEXT("Hurler/Archetypes"),
+			FString::Printf(TEXT("SK_HurlerArchetype_%02d"), Desired + 1));
+		CachedArchetypes[Desired] = Selected;
+	}
+	if (Selected && GetMesh() && GetMesh()->GetSkeletalMeshAsset() != Selected)
+	{
+		GetMesh()->SetSkeletalMesh(Selected, false);
+		ArchetypeIndex = Desired;
+	}
+}
+
 void AHurlingPlayer::SetMatchClub(int32 ClubIndex)
 {
 	if (MatchClub != ClubIndex)
 	{
 		MatchClub = ClubIndex;
+		AssignArchetype();
 		TintPlayer();
 	}
 }
@@ -398,6 +440,7 @@ void AHurlingPlayer::BeginPlay()
 {
 	Super::BeginPlay();
 	ApplyLook();
+	AssignArchetype();
 	TintPlayer();
 	EquipPrototypeGear();
 	USkeletalMeshComponent* Body = GetMesh();
@@ -789,6 +832,29 @@ void AHurlingPlayer::GatherSliotar()
 		ReactionClip = EHurlerClip::KeeperGather;
 		ReactionAge = 0.f;
 		ScoopAge = 10.f;
+	}
+}
+
+void AHurlingPlayer::NotifyPassCatch(bool bHighField)
+{
+	const UHurlerAnimInstance* Anim = Cast<UHurlerAnimInstance>(GetMesh()->GetAnimInstance());
+	const EHurlerClip Clip = bHighField ? EHurlerClip::CatchHighField : EHurlerClip::ReceiveCatch;
+	if (Anim && Anim->CanPlay(Clip))
+	{
+		ReactionClip = Clip;
+		ReactionAge = 0.f;
+		ScoopAge = 10.f;
+	}
+}
+
+void AHurlingPlayer::NotifyHookAttempt(bool bFromBehind)
+{
+	const UHurlerAnimInstance* Anim = Cast<UHurlerAnimInstance>(GetMesh()->GetAnimInstance());
+	const EHurlerClip Clip = bFromBehind ? EHurlerClip::HookBehind : EHurlerClip::BlockHook;
+	if (Anim && Anim->CanPlay(Clip))
+	{
+		ReactionClip = Clip;
+		ReactionAge = 0.f;
 	}
 }
 
@@ -1416,6 +1482,14 @@ EHurlerClip AHurlingPlayer::StrikeClip(bool bRun) const
 	{
 		return EHurlerClip::HandPass;
 	}
+	if (Swing == ESwing::Clearance && IsKeeper())
+	{
+		const auto* Anim = Cast<UHurlerAnimInstance>(GetMesh()->GetAnimInstance());
+		if (Anim && Anim->HasClip(EHurlerClip::KeeperClear))
+		{
+			return EHurlerClip::KeeperClear;
+		}
+	}
 	return PickStrike(Swing == ESwing::Pass, Swing == ESwing::Clearance, bGoalAttempt, bRun);
 }
 
@@ -1589,7 +1663,9 @@ AHurlingPlayer::FActionChoice AHurlingPlayer::ChooseAction() const
 	if (SaveTime > 0.f)
 	{
 		const bool bLeft = SaveSide < 0.0, bHigh = SaveHeight > 8.0;
-		Choice.Clip = bHigh ? (bLeft ? EHurlerClip::KeeperSaveHighL : EHurlerClip::KeeperSaveHighR)
+		const bool bCentre = FMath::Abs(SaveHeight) < 16.0 && FMath::Abs(SaveSide) < 0.3;
+		Choice.Clip = bCentre ? EHurlerClip::KeeperBlockCentre
+			: bHigh ? (bLeft ? EHurlerClip::KeeperSaveHighL : EHurlerClip::KeeperSaveHighR)
 			: (bLeft ? EHurlerClip::KeeperSaveLowL : EHurlerClip::KeeperSaveLowR);
 		Choice.Time = SavePoseDuration - SaveTime;
 		Choice.Lower = 1.f;
@@ -1714,6 +1790,7 @@ void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 
 	// Lean into acceleration and turns on top of what the clips already carry.
 	const float Yaw = GetActorRotation().Yaw;
+	SkidCooldown = FMath::Max(0.f, SkidCooldown - Dt);
 	if (Dt > 0.f)
 	{
 		const float Acceleration = (Speed - PreviousSpeed) / Dt;
@@ -1721,6 +1798,34 @@ void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 		LeanForward = FMath::FInterpTo(LeanForward, FMath::Clamp(Acceleration / 2600.f, -1.f, 1.f) * .14f, Dt, 7.f);
 		LeanRight = FMath::FInterpTo(LeanRight,
 			FMath::Clamp(YawRate / 520.f, -1.f, 1.f) * FMath::Clamp(Speed / RunSpeed, 0.f, 1.f) * .22f, Dt, 6.f);
+
+		// Trigger subtle turf-skid audio, divot spray, and StopSkid/TurnCutSprint accent on violent braking or cuts.
+		const bool bHardBrake = PreviousSpeed > 470.f && Acceleration < -1150.f;
+		const bool bHardCut = Speed > 460.f && FMath::Abs(YawRate) > 250.f;
+		if ((bHardBrake || bHardCut) && SkidCooldown <= 0.f && Swing == ESwing::None && !SoloAge
+			&& Contact == HurlingPractice::EContact::None && RecoveryTime <= 0.f)
+		{
+			SkidCooldown = 0.85f;
+			const EHurlerClip SkidClip = bHardBrake ? EHurlerClip::StopSkid : EHurlerClip::TurnCutSprint;
+			if (Anim->CanPlay(SkidClip) && ReactionAge >= 0.45f)
+			{
+				ReactionClip = SkidClip;
+				ReactionAge = 0.f;
+			}
+			const FVector FootAt = GetActorLocation() - FVector(0.0, 0.0, HurlingPractice::CapsuleHalfHeight - 4.0);
+			if (IsPlayerControlled())
+			{
+				if (auto* AudioSub = GetWorld()->GetSubsystem<UHurlingAudioSubsystem>())
+				{
+					AudioSub->PlayTurfSkid(FootAt);
+				}
+			}
+			if (PracticeMode && PracticeMode->GetPitch() && PracticeMode->GetPitch()->GetLiveProps())
+			{
+				const FVector Spray = (-Velocity.GetSafeNormal2D() + FVector(0.0, 0.0, 0.35)).GetSafeNormal();
+				PracticeMode->GetPitch()->GetLiveProps()->SpawnTurfBurst(FootAt, Spray, 8);
+			}
+		}
 	}
 	PreviousSpeed = Speed;
 	PreviousYaw = Yaw;

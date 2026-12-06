@@ -6,6 +6,7 @@
 #include "GameFramework/PlayerInput.h"
 #include "HurlingPlayer.h"
 #include "HurlingPracticeMode.h"
+#include "HurlingReplaySubsystem.h"
 #include "HurlingSliotar.h"
 
 namespace
@@ -168,6 +169,11 @@ void AHurlingPracticeController::ConfirmOrPass()
 	if (IsPaused())
 	{
 		SetPause(false);
+		return;
+	}
+	if (auto* Replay = GetWorld()->GetSubsystem<UHurlingReplaySubsystem>(); Replay && Replay->IsPlayingReplay())
+	{
+		Replay->SkipReplay();
 		return;
 	}
 	if (auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>())

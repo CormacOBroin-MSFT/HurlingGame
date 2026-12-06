@@ -11,6 +11,7 @@ class AHurlingPracticeController;
 class AHurlingSliotar;
 class UCameraComponent;
 class UMaterialInterface;
+class USkeletalMesh;
 class USpringArmComponent;
 
 enum class EHurlerRole : uint8 { Captain, Support, Visitor, Keeper, HomeKeeper };
@@ -37,6 +38,11 @@ public:
 	int32 GetShirtNumber() const { return ShirtNumber; }
 	int32 GetMatchClub() const { return MatchClub; }
 	FColor GetHelmetColor() const { return HelmetColor; }
+	FColor GetSkinColor() const { return SkinColor; }
+	FColor GetHairColor() const { return HairColor; }
+	USkeletalMesh* GetArchetypeMesh() const;
+	void NotifyPassCatch(bool bHighField);
+	void NotifyHookAttempt(bool bFromBehind);
 	void Pass();
 	bool ResetAt(const FTransform& Start);
 	void ReactToSave(const FVector& ContactPoint, double ParrySide);
@@ -103,6 +109,7 @@ private:
 	// Reads UHurlingLookSettings: the lens, the arm and the colour grade of this player's broadcast camera.
 	void ApplyLook();
 
+	void AssignArchetype();
 	void TintPlayer();
 	void EquipPrototypeGear();
 	void UpdateAnimation(float DeltaSeconds);
@@ -176,9 +183,13 @@ private:
 	EHurlerRole DrillRole = EHurlerRole::Captain;
 	int32 ShirtNumber = 11;
 	int32 MatchClub = INDEX_NONE;
+	int32 ArchetypeIndex = INDEX_NONE;
 	FColor HelmetColor = FColor(235, 236, 232);
+	FColor SkinColor = FColor(196, 138, 114);
+	FColor HairColor = FColor(52, 36, 26);
 	HurlingPractice::EContact Contact = HurlingPractice::EContact::None;
 	float ContactAge = 0.f;
+	float SkidCooldown = 0.f;
 	float RecoveryTime = 0.f;
 	float SaveTime = 0.f;
 	double SaveSide = 0.0;

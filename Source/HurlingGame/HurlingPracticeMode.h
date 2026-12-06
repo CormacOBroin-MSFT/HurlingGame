@@ -7,6 +7,7 @@
 
 class AHurlingPitch;
 class AHurlingPlayer;
+class AHurlingPortraitRig;
 class AHurlingPracticeController;
 class AHurlingSliotar;
 enum class EHurlerRole : uint8;
@@ -22,6 +23,11 @@ public:
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 	virtual void RestartPlayer(AController* NewPlayer) override;
 	AHurlingSliotar* GetSliotar() const { return Sliotar; }
+	AHurlingPitch* GetPitch() const { return Pitch; }
+	AHurlingPortraitRig* GetPortraitRig() const { return PortraitRig; }
+	const FString& GetScoreBannerText() const { return ScoreBannerText; }
+	float GetScoreBannerRemaining() const { return ScoreBannerRemaining; }
+	FColor GetScoreBannerColor() const { return ScoreBannerColor; }
 	bool IsSetup() const { return Drill == EPracticeDrill::Setup; }
 	bool IsContactDrill() const { return !IsSetup() && Drill != EPracticeDrill::Solo; }
 	bool IsFirstTouchDrill() const { return Drill == EPracticeDrill::FirstTouch; }
@@ -66,7 +72,7 @@ public:
 	void ResolveContact(AHurlingPlayer& Initiator, HurlingPractice::EContact Action, const FVector& Approach);
 	bool ContestFlight(const FVector& Previous, const FVector& Current);
 	void OnCollection(AHurlingPlayer& Collector);
-	void OnScore();
+	void OnScore(bool bGoal = false, double ScoringEnd = 1.0);
 
 private:
 	virtual void Tick(float DeltaSeconds) override;
@@ -98,6 +104,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<AHurlingPitch> Pitch;
+
+	UPROPERTY()
+	TObjectPtr<AHurlingPortraitRig> PortraitRig;
 
 	UPROPERTY()
 	TObjectPtr<AHurlingPlayer> Captain;
@@ -158,4 +167,7 @@ private:
 	float PressureTime = 0.f;
 	float KeeperShotAge = 0.f;
 	double KeeperSetY = 0.0;
+	FString ScoreBannerText;
+	float ScoreBannerRemaining = 0.f;
+	FColor ScoreBannerColor = FColor(33, 99, 123);
 };

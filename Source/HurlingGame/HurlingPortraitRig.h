@@ -9,6 +9,7 @@ class UMaterialInterface;
 class UPointLightComponent;
 class USceneCaptureComponent2D;
 class USceneComponent;
+class USkeletalMesh;
 class USkeletalMeshComponent;
 class UStaticMeshComponent;
 class UTextureRenderTarget2D;
@@ -29,7 +30,7 @@ public:
 	AHurlingPortraitRig();
 
 	void CapturePortrait(bool bHomeSlot, const FColor& Jersey, const FColor& Trim, const FColor& Helmet,
-		const FColor& Skin, const FColor& Hair, int32 ShirtNumber);
+		const FColor& Skin, const FColor& Hair, int32 ShirtNumber, USkeletalMesh* ArchetypeMesh = nullptr);
 
 	UTextureRenderTarget2D* GetPortraitTexture(bool bHomeSlot) const;
 
@@ -45,13 +46,14 @@ private:
 		FColor Skin = FColor::Black;
 		FColor Hair = FColor::Black;
 		int32 ShirtNumber = INDEX_NONE;
+		TWeakObjectPtr<USkeletalMesh> Mesh;
 		bool bValid = false;
 
 		bool Matches(const FColor& InJersey, const FColor& InTrim, const FColor& InHelmet,
-			const FColor& InSkin, const FColor& InHair, int32 InShirtNumber) const
+			const FColor& InSkin, const FColor& InHair, int32 InShirtNumber, const USkeletalMesh* InMesh) const
 		{
 			return bValid && Jersey == InJersey && Trim == InTrim && Helmet == InHelmet
-				&& Skin == InSkin && Hair == InHair && ShirtNumber == InShirtNumber;
+				&& Skin == InSkin && Hair == InHair && ShirtNumber == InShirtNumber && Mesh.Get() == InMesh;
 		}
 	};
 

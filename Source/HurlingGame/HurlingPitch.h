@@ -4,6 +4,8 @@
 #include "GameFramework/Actor.h"
 #include "HurlingPitch.generated.h"
 
+class AHurlingSidelineCast;
+class AHurlingStadiumLiveProps;
 class UAudioComponent;
 class UDirectionalLightComponent;
 class UExponentialHeightFogComponent;
@@ -24,7 +26,9 @@ class AHurlingPitch final : public AActor
 public:
 	AHurlingPitch();
 	void ShowPracticeMarkers(bool bShowStart, bool bShowGates);
-	void ReactToScore();
+	void ReactToScore(double ScoringEnd = 1.0);
+	AHurlingStadiumLiveProps* GetLiveProps() const { return LiveProps; }
+	AHurlingSidelineCast* GetSidelineCast() const { return SidelineCast; }
 
 private:
 	virtual void BeginPlay() override;
@@ -109,6 +113,12 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> SpectatorMaterials;
+
+	UPROPERTY()
+	TObjectPtr<AHurlingStadiumLiveProps> LiveProps;
+
+	UPROPERTY()
+	TObjectPtr<AHurlingSidelineCast> SidelineCast;
 
 	FTimerHandle CrowdReactionTimer;
 	int32 AuthoredParts = 0;

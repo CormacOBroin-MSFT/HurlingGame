@@ -21,6 +21,9 @@
 #include "HurlingGame.h"
 #include "HurlingLookSettings.h"
 #include "HurlingPractice.h"
+#include "HurlingSidelineCast.h"
+#include "HurlingStadiumLiveProps.h"
+#include "HurlingTurfDetailComponent.h"
 #include "HurlingVenue.h"
 #include "HurlingVisuals.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -293,6 +296,10 @@ void AHurlingPitch::ApplyLook()
 		TurfInstance->SetScalarParameterValue(TEXT("Sheen"), Look.TurfSheen);
 		TurfInstance->SetVectorParameterValue(TEXT("GrassTint"), Look.GrassTint);
 	}
+	if (LiveProps && LiveProps->GetTurfDetail())
+	{
+		LiveProps->GetTurfDetail()->ApplyLookSettings();
+	}
 
 	if (IConsoleVariable* Sharpen = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Tonemapper.Sharpen")))
 	{
@@ -444,7 +451,13 @@ void AHurlingPitch::SpawnSurroundings()
 
 bool AHurlingPitch::FillAuthoredCrowd(const FStadiumKit& Stadium)
 {
-	const TSharedPtr<FJsonObject> Palette = HurlingVenue::ReadData(TEXT("crowd_palette.json"));
+	// Prefer the GPU VAT non-Nanite 3-LOD animated crowd when present, falling back to legacy static spectators.
+	TSharedPtr<FJsonObject> Palette = HurlingVenue::ReadData(TEXT("crowd_vat_palette.json"));
+	const bool bUsingVat = Palette.IsValid();
+	if (!Palette)
+	{
+		Palette = HurlingVenue::ReadData(TEXT("crowd_palette.json"));
+	}
 	const TSharedPtr<FJsonObject> SeatRows = HurlingVenue::ReadData(TEXT("crowd_rows.json"));
 	const TArray<TSharedPtr<FJsonValue>>* Meshes = nullptr;
 	const TArray<TSharedPtr<FJsonValue>>* Rows = nullptr;
@@ -453,6 +466,7 @@ bool AHurlingPitch::FillAuthoredCrowd(const FStadiumKit& Stadium)
 	{
 		return false;
 	}
+	const FString MeshFolder = bUsingVat ? TEXT("Crowd/VAT/Meshes") : TEXT("Crowd/Meshes");
 
 	struct FVariant
 	{
@@ -473,7 +487,7 @@ bool AHurlingPitch::FillAuthoredCrowd(const FStadiumKit& Stadium)
 			UE_LOG(LogHurlingGame, Warning, TEXT("Skipping an invalid spectator entry."));
 			continue;
 		}
-		UStaticMesh* Shape = HurlingVenue::TryLoad<UStaticMesh>(TEXT("Crowd/Meshes"), Name);
+		UStaticMesh* Shape = HurlingVenue::TryLoad<UStaticMesh>(MeshFolder, Name);
 		if (!Shape || !Shape->GetMaterial(0))
 		{
 			UE_LOG(LogHurlingGame, Warning, TEXT("Spectator %s has no mesh or material."), *Name);
@@ -486,10 +500,11 @@ bool AHurlingPitch::FillAuthoredCrowd(const FStadiumKit& Stadium)
 		Batch->SetStaticMesh(Shape);
 		Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Batch->SetCanEverAffectNavigation(false);
+		Batch->SetCastShadow(false);
 		Batch->bAffectDistanceFieldLighting = false;
 		Batch->bAffectDynamicIndirectLighting = false;
-		Batch->SetWorldPositionOffsetDisableDistance(15500);
-		Batch->SetCullDistances(22000, 30000);
+		Batch->SetWorldPositionOffsetDisableDistance(bUsingVat ? 12000 : 15500);
+		Batch->SetCullDistances(22000, bUsingVat ? 32000 : 30000);
 		auto* Material = UMaterialInstanceDynamic::Create(Shape->GetMaterial(0), Batch);
 		Batch->SetMaterial(0, Material);
 		SpectatorMaterials.Add(Material);
@@ -584,13 +599,16 @@ bool AHurlingPitch::FillAuthoredCrowd(const FStadiumKit& Stadium)
 	return Filled > 0;
 }
 
-void AHurlingPitch::ReactToScore()
+void AHurlingPitch::ReactToScore(double ScoringEnd)
 {
+	const float WaveOriginX = static_cast<float>(ScoringEnd * HurlingPractice::GoalLine);
 	for (UMaterialInstanceDynamic* Material : SpectatorMaterials)
 	{
+		Material->SetScalarParameterValue(TEXT("WaveOriginX"), WaveOriginX);
+		Material->SetScalarParameterValue(TEXT("WaveElapsed"), -1.f);
 		Material->SetScalarParameterValue(TEXT("Excitement"), 1.f);
 	}
-	GetWorldTimerManager().SetTimer(CrowdReactionTimer, this, &AHurlingPitch::CalmCrowd, 2.4f, false);
+	GetWorldTimerManager().SetTimer(CrowdReactionTimer, this, &AHurlingPitch::CalmCrowd, 3.6f, false);
 }
 
 void AHurlingPitch::CalmCrowd()
@@ -717,6 +735,11 @@ void AHurlingPitch::BeginPlay()
 	const FStadiumKit Stadium = SpawnStadium();
 	SpawnSurroundings();
 	const bool bAuthoredCrowd = FillAuthoredCrowd(Stadium);
+	FActorSpawnParameters LiveSpawn;
+	LiveSpawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	LiveSpawn.Owner = this;
+	LiveProps = GetWorld()->SpawnActor<AHurlingStadiumLiveProps>(FVector::ZeroVector, FRotator::ZeroRotator, LiveSpawn);
+	SidelineCast = GetWorld()->SpawnActor<AHurlingSidelineCast>(FVector::ZeroVector, FRotator::ZeroRotator, LiveSpawn);
 	BindLevelLighting();
 	ApplyLook();
 

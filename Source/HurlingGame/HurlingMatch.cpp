@@ -4,10 +4,15 @@
 #include "Engine/World.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "HurlerMotionTable.h"
+#include "HurlingAudioSubsystem.h"
 #include "HurlingGame.h"
+#include "HurlingPitch.h"
 #include "HurlingPlayer.h"
 #include "HurlingPracticeController.h"
+#include "HurlingReplaySubsystem.h"
+#include "HurlingSidelineCast.h"
 #include "HurlingSliotar.h"
+#include "HurlingStadiumLiveProps.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
 
@@ -156,6 +161,31 @@ void AHurlingPracticeMode::ResetMatch(AHurlingPracticeController& Controller)
 	Contest = {};
 	RepResult = nullptr;
 	Sliotar->ClearHistory();
+	ScoreBannerRemaining = 0.f;
+	if (Pitch)
+	{
+		if (Pitch->GetSidelineCast())
+		{
+			const FClub& HomeClub = MatchOptions.Club(true);
+			const FClub& AwayClub = MatchOptions.Club(false);
+			Pitch->GetSidelineCast()->SetClubColors(HomeClub.Jersey, HomeClub.Trim, AwayClub.Jersey, AwayClub.Trim);
+			Pitch->GetSidelineCast()->SetTrackedBall(Sliotar);
+			Pitch->GetSidelineCast()->ResetSignals();
+		}
+		if (Pitch->GetLiveProps())
+		{
+			const FClub& HomeClub = MatchOptions.Club(true);
+			const FClub& AwayClub = MatchOptions.Club(false);
+			Pitch->GetLiveProps()->UpdateScoreboard(
+				HomeClub.Name, HomeClub.Code, 0, 0, HomeClub.Jersey,
+				AwayClub.Name, AwayClub.Code, 0, 0, AwayClub.Jersey,
+				MatchHalf, MatchTimeLeft);
+		}
+	}
+	if (auto* Replay = GetWorld()->GetSubsystem<UHurlingReplaySubsystem>())
+	{
+		Replay->ResetBuffer();
+	}
 	PlaceMatchFormation(Controller);
 	Sliotar->PlaceLoose(FVector(0, 0, BallRadius));
 	QueueMatchRestart(ERestart::ThrowIn, FVector::ZeroVector, true, TEXT("First half - win the throw-in"), 1.2f);
@@ -195,9 +225,16 @@ void AHurlingPracticeMode::QueueMatchRestart(ERestart Restart, const FVector& Pl
 	AwayChaser.Reset();
 	MatchCarry = {};
 	DecisionTime = 0.f;
-	if (WhistleSound && (Restart == ERestart::Free || Restart == ERestart::Penalty || Restart == ERestart::Halftime || Restart == ERestart::FullTime))
+	if (Restart == ERestart::Free || Restart == ERestart::Penalty || Restart == ERestart::Halftime || Restart == ERestart::FullTime)
 	{
-		UGameplayStatics::PlaySound2D(this, WhistleSound, Restart == ERestart::FullTime ? .55f : .42f);
+		if (auto* Audio = GetWorld()->GetSubsystem<UHurlingAudioSubsystem>())
+		{
+			Audio->PlayWhistle(Restart == ERestart::FullTime, Restart == ERestart::Halftime || Restart == ERestart::Penalty);
+		}
+		else if (WhistleSound)
+		{
+			UGameplayStatics::PlaySound2D(this, WhistleSound, Restart == ERestart::FullTime ? .55f : .42f);
+		}
 	}
 }
 
@@ -462,6 +499,13 @@ void AHurlingPracticeMode::ObserveMatchBall(const FVector& Previous, const FVect
 	}
 	else
 	{
+		if (FMath::Abs(Cross->At.Y) < PostOffset + 450.0)
+		{
+			if (auto* Audio = GetWorld()->GetSubsystem<UHurlingAudioSubsystem>())
+			{
+				Audio->PlayNearMiss();
+			}
+		}
 		QueueMatchRestart(ERestart::PuckOut, FVector(Cross->End * (GoalLine - 320.0), 0, 0), !bAttackHome,
 			bDirectAttackingHandPass && (Cross->Score == EResult::Goal || Cross->Score == EResult::Point) ? TEXT("No score from a hand pass")
 				: FString::Printf(TEXT("Wide - %s puck-out"), MatchOptions.Club(!bAttackHome).Name));
@@ -474,6 +518,34 @@ void AHurlingPracticeMode::TickMatch(float DeltaSeconds)
 	if (!Controller || !Sliotar || HomeTeam.Num() != TeamSize || AwayTeam.Num() != TeamSize)
 	{
 		return;
+	}
+	if (auto* Replay = GetWorld()->GetSubsystem<UHurlingReplaySubsystem>())
+	{
+		if (Replay->IsPlayingReplay())
+		{
+			Replay->TickReplay(DeltaSeconds, Controller);
+			return;
+		}
+		Replay->RecordFrame(DeltaSeconds, Sliotar, HomeTeam, AwayTeam);
+	}
+	if (Pitch && Pitch->GetLiveProps())
+	{
+		const FClub& HomeClub = MatchOptions.Club(true);
+		const FClub& AwayClub = MatchOptions.Club(false);
+		Pitch->GetLiveProps()->UpdateScoreboard(
+			HomeClub.Name, HomeClub.Code, HomeScore.Goals, HomeScore.Points, HomeClub.Jersey,
+			AwayClub.Name, AwayClub.Code, AwayScore.Goals, AwayScore.Points, AwayClub.Jersey,
+			MatchHalf, MatchTimeLeft);
+	}
+	if (auto* Audio = GetWorld()->GetSubsystem<UHurlingAudioSubsystem>())
+	{
+		const FVector BallLoc = Sliotar->GetActorLocation();
+		float Tension = static_cast<float>(FMath::SmoothStep(GoalLine * 0.42, GoalLine * 0.94, FMath::Abs(BallLoc.X)));
+		if (Sliotar->GetState() == ESliotarState::Shot)
+		{
+			Tension = FMath::Max(Tension, 0.92f);
+		}
+		Audio->UpdateCrowdTension(MatchRestart == ERestart::None ? Tension : 0.f, DeltaSeconds);
 	}
 	if (MatchRestart != ERestart::None)
 	{

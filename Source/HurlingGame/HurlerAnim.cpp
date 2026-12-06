@@ -24,6 +24,10 @@ namespace
 		EHurlerClip::RunFree, EHurlerClip::SprintFree};
 	constexpr EHurlerClip CarryLoops[] = {EHurlerClip::IdleCarry, EHurlerClip::WalkCarry, EHurlerClip::JogCarry,
 		EHurlerClip::RunCarry, EHurlerClip::SprintCarry};
+	const TCHAR* const MocapLoopNames[] = {
+		TEXT("Mocap_Idle"), TEXT("Mocap_Walk"), TEXT("Mocap_Jog"), TEXT("Mocap_Run"), TEXT("Mocap_Sprint")
+	};
+	static_assert(UE_ARRAY_COUNT(MocapLoopNames) == UE_ARRAY_COUNT(Knots));
 
 	void Bracket(float Speed, int32& Low, int32& High, float& Alpha)
 	{
@@ -67,6 +71,8 @@ namespace
 			{EHurlerClip::JogFree, EHurlerClip::WalkFree}, {EHurlerClip::RunFree, EHurlerClip::JogFree},
 			{EHurlerClip::SprintFree, EHurlerClip::RunFree}, {EHurlerClip::KeeperClear, EHurlerClip::StrikeClearStand},
 			{EHurlerClip::KeeperGather, EHurlerClip::ReceiveCatch}, {EHurlerClip::CelebratePoint, EHurlerClip::CelebrateGoal},
+			{EHurlerClip::CatchHighField, EHurlerClip::ReceiveCatch}, {EHurlerClip::StrikeWeakSideRun, EHurlerClip::StrikePointRun},
+			{EHurlerClip::StrikeAerialPull, EHurlerClip::StrikePointRun}, {EHurlerClip::HookBehind, EHurlerClip::BlockHook},
 		};
 		for (int32 Step = 0; Step < 8 && Clip != EHurlerClip::None; ++Step)
 		{
@@ -126,6 +132,14 @@ struct FHurlerAnimProxy : public FAnimInstanceProxy
 				for (const UAnimSequence* Sequence : Instance->Sequences)
 				{
 					Clips.Add(Sequence);
+				}
+			}
+			if (MocapClips.Num() != Instance->MocapLoops.Num())
+			{
+				MocapClips.Reset();
+				for (const UAnimSequence* Sequence : Instance->MocapLoops)
+				{
+					MocapClips.Add(Sequence);
 				}
 			}
 		}
@@ -197,7 +211,22 @@ struct FHurlerAnimProxy : public FAnimInstanceProxy
 		Sample(Clip, Phase * Length, true, Out);
 	}
 
+	void SampleSequenceLoop(const UAnimSequence* Sequence, float Phase, FPoseContext& Out) const
+	{
+		Out.ResetToRefPose();
+		if (!Sequence)
+		{
+			return;
+		}
+		const double Length = Sequence->GetPlayLength();
+		const double Clamped = FMath::Fmod(FMath::Max(Phase * Length, 0.0), FMath::Max(Length, 1e-4));
+		FAnimationPoseData Data(Out);
+		Sequence->GetAnimationPose(Data, FAnimExtractContext(Clamped, false, FDeltaTimeRecord(), true));
+	}
+
 	// Phase-synchronised blend of the loops for one set (free or carrying the sliotar).
+	// Uses optical mocap locomotion for free running and for the lower body while carrying the sliotar so every
+	// hurler moves with natural human weight transfer while keeping ball_carry_l locked to the authored carry pose.
 	void BuildGaitSet(FPoseContext& Out, bool bCarry)
 	{
 		const EHurlerClip* Loops = bCarry ? CarryLoops : FreeLoops;
@@ -206,7 +235,26 @@ struct FHurlerAnimProxy : public FAnimInstanceProxy
 		Bracket(Input.Speed, Low, High, Alpha);
 		const auto Pick = [&](int32 Knot, FPoseContext& Target)
 		{
-			SampleLoop(Loops[Knot], Knot == 0 ? Input.IdlePhase : Input.GaitPhase, Target);
+			const float Phase = Knot == 0 ? Input.IdlePhase : Input.GaitPhase;
+			const UAnimSequence* Mocap = MocapClips.IsValidIndex(Knot) ? MocapClips[Knot] : nullptr;
+			if (!bCarry && Mocap)
+			{
+				SampleSequenceLoop(Mocap, Phase, Target);
+				return;
+			}
+			SampleLoop(Loops[Knot], Phase, Target);
+			if (bCarry && Mocap && !UpperBody.IsEmpty())
+			{
+				FPoseContext LowerMocap(this);
+				SampleSequenceLoop(Mocap, Phase, LowerMocap);
+				for (const FCompactPoseBoneIndex Index : Target.Pose.ForEachBoneIndex())
+				{
+					if (!UpperBody.IsValidIndex(Index.GetInt()) || !UpperBody[Index.GetInt()])
+					{
+						Target.Pose[Index] = LowerMocap.Pose[Index];
+					}
+				}
+			}
 		};
 		Pick(Low, Out);
 		if (High != Low && Alpha > UE_KINDA_SMALL_NUMBER)
@@ -400,6 +448,7 @@ struct FHurlerAnimProxy : public FAnimInstanceProxy
 
 	FHurlerPoseInput Input;
 	TArray<const UAnimSequence*> Clips;
+	TArray<const UAnimSequence*> MocapClips;
 	TArray<uint8> UpperBody;
 	FCompactPoseBoneIndex Spine[3] = {FCompactPoseBoneIndex(INDEX_NONE), FCompactPoseBoneIndex(INDEX_NONE), FCompactPoseBoneIndex(INDEX_NONE)};
 	FCompactPoseBoneIndex Neck = FCompactPoseBoneIndex(INDEX_NONE);
@@ -452,6 +501,39 @@ void UHurlerAnimInstance::NativeInitializeAnimation()
 	{
 		bInitializedCache = true;
 		UE_LOG(LogHurlingGame, Log, TEXT("The hurler animation set loaded %d of %d clips."), LoadedClips, ClipCount);
+	}
+
+	// Cache the 5 real optical mocap locomotion loops once across all 30 hurlers.
+	constexpr int32 MocapCount = UE_ARRAY_COUNT(MocapLoopNames);
+	static TArray<TWeakObjectPtr<UAnimSequence>> CachedMocap;
+	static TArray<bool> CachedMocapPresent;
+	static bool bInitializedMocapCache = false;
+	if (!bInitializedMocapCache)
+	{
+		CachedMocap.SetNum(MocapCount);
+		CachedMocapPresent.Init(false, MocapCount);
+	}
+	MocapLoops.Reset(MocapCount);
+	LoadedMocapLoops = 0;
+	for (int32 Index = 0; Index < MocapCount; ++Index)
+	{
+		UAnimSequence* Sequence = CachedMocap[Index].Get();
+		if (!Sequence && (!bInitializedMocapCache || CachedMocapPresent[Index]))
+		{
+			const TCHAR* Name = MocapLoopNames[Index];
+			const FString Package = FString::Printf(TEXT("/Game/Ashfield/Hurler/Locomotion/A_%s"), Name);
+			Sequence = FPackageName::DoesPackageExist(Package)
+				? LoadObject<UAnimSequence>(nullptr, *FString::Printf(TEXT("%s.A_%s"), *Package, Name)) : nullptr;
+			CachedMocap[Index] = Sequence;
+			CachedMocapPresent[Index] = Sequence != nullptr;
+		}
+		MocapLoops.Add(Sequence);
+		LoadedMocapLoops += Sequence ? 1 : 0;
+	}
+	if (!bInitializedMocapCache)
+	{
+		bInitializedMocapCache = true;
+		UE_LOG(LogHurlingGame, Log, TEXT("Ashfield mocap locomotion loaded %d of %d loops."), LoadedMocapLoops, MocapCount);
 	}
 }
 

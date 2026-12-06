@@ -4,13 +4,17 @@
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "Fonts/SlateFontInfo.h"
 #include "GameFramework/PlayerController.h"
 #include "HurlingPlayer.h"
+#include "HurlingPortraitRig.h"
 #include "HurlingPracticeController.h"
 #include "HurlingPracticeMode.h"
+#include "HurlingReplaySubsystem.h"
 #include "HurlingSliotar.h"
+#include "Misc/App.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -120,6 +124,38 @@ void AHurlingHUD::DrawHUD()
 		DrawLabel(FString::Printf(TEXT("%d"), Num), ContrastInk(Jersey), X + Size * 0.5f, Y + Size * 0.62f, 11, true, true, true);
 	};
 
+	// Renders a live 3D studio portrait from AHurlingPortraitRig when available, falling back to a crisp badge in headless runs.
+	const auto DrawPortrait = [&](float X, float Y, float Size, bool bHomeSlot, const AHurlingPlayer* Subject,
+		const FColor& Jersey, const FColor& Trim)
+	{
+		if (Subject)
+		{
+			if (const auto* ModePtr = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>())
+			{
+				if (AHurlingPortraitRig* Rig = ModePtr->GetPortraitRig(); Rig && FApp::CanEverRender() && !IsRunningCommandlet())
+				{
+					Rig->CapturePortrait(bHomeSlot, Jersey, Trim, Subject->GetHelmetColor(),
+						Subject->GetSkinColor(), Subject->GetHairColor(), Subject->GetShirtNumber(), Subject->GetArchetypeMesh());
+					if (UTextureRenderTarget2D* RT = Rig->GetPortraitTexture(bHomeSlot); RT && RT->GetResource())
+					{
+						Box(X - 1.f * S, Y - 1.f * S, Size + 2.f * S, Size + 2.f * S, FLinearColor(0.95f, 0.97f, 0.96f, 0.22f));
+						FCanvasTileItem Tile(FVector2D(X, Y), RT->GetResource(), FVector2D(Size, Size), FLinearColor::White);
+						Tile.BlendMode = SE_BLEND_Opaque;
+						Canvas->DrawItem(Tile);
+						// Small shirt number pip tucked in the bottom-right corner of the portrait frame.
+						const float PipW = 18.f * S;
+						const float PipH = 14.f * S;
+						Box(X + Size - PipW, Y + Size - PipH, PipW, PipH, FLinearColor::FromSRGBColor(Jersey));
+						DrawLabel(FString::Printf(TEXT("%d"), Subject->GetShirtNumber()), ContrastInk(Jersey),
+							X + Size - PipW * 0.5f, Y + Size - PipH + 1.f * S, 8, true, true, false);
+						return;
+					}
+				}
+			}
+			DrawBadge(X, Y, Size, Jersey, Trim, Subject->GetHelmetColor(), Subject->GetShirtNumber());
+		}
+	};
+
 	const auto Project = [Controller, Width, Height](const FVector& World, FVector2D& Screen)
 	{
 		return Controller->ProjectWorldLocationToScreen(World, Screen, true)
@@ -129,6 +165,8 @@ void AHurlingHUD::DrawHUD()
 	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
 	const bool bMatch = Mode && Mode->IsMatch();
 	const bool bFullTime = bMatch && Mode->GetMatchRestart() == HurlingMatch::ERestart::FullTime;
+	const auto* ReplaySub = GetWorld()->GetSubsystem<UHurlingReplaySubsystem>();
+	const bool bInReplay = ReplaySub && ReplaySub->IsPlayingReplay();
 
 	// ---- Match Setup, Pause, and Full-Time overlays (with clean controller-only reference) ----
 	if (Mode && PracticeController && (Mode->IsSetup() || Controller->IsPaused() || bFullTime))
@@ -464,7 +502,7 @@ void AHurlingHUD::DrawHUD()
 		const FLinearColor Accent = bCharging ? Gold : State == ESliotarState::Solo && Player->HasSliotar() ? Mint : FLinearColor::FromSRGBColor(Trim);
 
 		Card(CardX, CardY, CardW, CardH, Accent);
-		DrawBadge(CardX + 8 * S, CardY + 8 * S, 44 * S, Jersey, Trim, Player->GetHelmetColor(), Player->GetShirtNumber());
+		DrawPortrait(CardX + 8 * S, CardY + 8 * S, 44 * S, true, Player, Jersey, Trim);
 
 		const int32 Number = Player->GetShirtNumber();
 		const FString Name = bMatch ? HurlingMatch::PlayerName(Player->GetMatchClub(), Number).ToUpper()
@@ -560,8 +598,7 @@ void AHurlingHUD::DrawHUD()
 			const auto& AwayClub = Mode->GetMatchOptions().Club(false);
 			const bool bWindup = Mode->IsClearanceComing();
 			Card(CardX, CardY, CardW, CardH, bWindup ? Gold : Rival, true);
-			DrawBadge(CardX + CardW - 56 * S, CardY + 6 * S, 44 * S, AwayClub.Jersey, AwayClub.Trim,
-				Carrier->GetHelmetColor(), Carrier->GetShirtNumber());
+			DrawPortrait(CardX + CardW - 56 * S, CardY + 6 * S, 44 * S, false, Carrier, AwayClub.Jersey, AwayClub.Trim);
 			const FString RivalName = HurlingMatch::PlayerName(Carrier->GetMatchClub(), Carrier->GetShirtNumber()).ToUpper();
 			DrawLabel(FString::Printf(TEXT("%s  %02d"), *RivalName, Carrier->GetShirtNumber()), White, CardX + 14 * S, CardY + 8 * S, 13, true);
 			DrawLabel(bWindup ? TEXT("CLEARANCE COMING  •  HOLD LB")
@@ -582,6 +619,41 @@ void AHurlingHUD::DrawHUD()
 			DrawLabel(Cue.IsEmpty() ? (bFirstTouch && Mode->IsRepFinished() ? TEXT("Press View for another rep") : TEXT("Menu for match setup")) : *Cue,
 				White, CardX + 14 * S, CardY + 32 * S, 10);
 		}
+	}
+
+	// ---- Broadcast TV Score Stinger & Slow-Motion Replay Overlay ----
+	if (bInReplay)
+	{
+		const float PillW = 248.f * S;
+		const float PillH = 34.f * S;
+		const float PillX = (Width - PillW) * 0.5f;
+		const float PillY = Margin;
+		Card(PillX, PillY, PillW, PillH, Gold);
+		DrawLabel(ReplaySub->GetReplayBannerText(), Gold, PillX + PillW * 0.5f, PillY + 7 * S, 13, true, true);
+		const float BarW = PillW - 16 * S;
+		Box(PillX + 8 * S, PillY + PillH - 5 * S, BarW, 3 * S, FLinearColor(1.f, 1.f, 1.f, 0.16f));
+		Box(PillX + 8 * S, PillY + PillH - 5 * S, BarW * ReplaySub->GetReplayProgress(), 3 * S, Gold);
+
+		const float SkipW = 166.f * S;
+		const float SkipH = 26.f * S;
+		Box(Width - Margin - SkipW, Margin + 32 * S, SkipW, SkipH, DarkGlass);
+		DrawLabel(TEXT("A   SKIP REPLAY"), White, Width - Margin - SkipW * 0.5f, Margin + 37 * S, 10, true, true);
+		return;
+	}
+	if (Mode && Mode->GetScoreBannerRemaining() > 0.f && !Mode->GetScoreBannerText().IsEmpty())
+	{
+		const float Alpha = FMath::Clamp(Mode->GetScoreBannerRemaining() / 0.45f, 0.f, 1.f);
+		const float BannerW = 420.f * S;
+		const float BannerH = 44.f * S;
+		const float BannerX = (Width - BannerW) * 0.5f;
+		const float BannerY = Height - Margin - 178.f * S;
+		const FLinearColor ClubTint = FLinearColor::FromSRGBColor(Mode->GetScoreBannerColor());
+		Box(BannerX + 3 * S, BannerY + 3 * S, BannerW, BannerH, FLinearColor(0.f, 0.f, 0.f, 0.45f * Alpha));
+		Box(BannerX, BannerY, BannerW, BannerH, FLinearColor(0.03f, 0.045f, 0.055f, 0.90f * Alpha));
+		Box(BannerX, BannerY, 6 * S, BannerH, FLinearColor(ClubTint.R, ClubTint.G, ClubTint.B, Alpha));
+		Box(BannerX + BannerW - 6 * S, BannerY, 6 * S, BannerH, FLinearColor(Gold.R, Gold.G, Gold.B, Alpha));
+		DrawLabel(Mode->GetScoreBannerText(), FLinearColor(White.R, White.G, White.B, Alpha),
+			BannerX + BannerW * 0.5f, BannerY + 11 * S, 15, true, true);
 	}
 
 	// ---- On-pitch markers (controlled hurler, sliotar, pass target) ----

@@ -333,15 +333,31 @@ void AHurlingPortraitRig::ApplyKitMaterials(bool bHomeSlot, const FColor& Jersey
 }
 
 void AHurlingPortraitRig::CapturePortrait(bool bHomeSlot, const FColor& Jersey, const FColor& Trim,
-	const FColor& Helmet, const FColor& Skin, const FColor& Hair, int32 ShirtNumber)
+	const FColor& Helmet, const FColor& Skin, const FColor& Hair, int32 ShirtNumber, USkeletalMesh* ArchetypeMesh)
 {
 	EnsureResourcesInitialized();
 
+	USkeletalMesh* DesiredMesh = ArchetypeMesh ? ArchetypeMesh : (StudioMesh ? StudioMesh->GetSkeletalMeshAsset() : nullptr);
 	const int32 SlotIndex = bHomeSlot ? 0 : 1;
 	FPortraitSignature& Cache = CachedSignatures[SlotIndex];
-	if (Cache.Matches(Jersey, Trim, Helmet, Skin, Hair, ShirtNumber))
+	if (Cache.Matches(Jersey, Trim, Helmet, Skin, Hair, ShirtNumber, DesiredMesh))
 	{
 		return;
+	}
+
+	if (StudioMesh && DesiredMesh && StudioMesh->GetSkeletalMeshAsset() != DesiredMesh)
+	{
+		StudioMesh->SetSkeletalMesh(DesiredMesh);
+		if (UAnimSequence* IdlePose = HurlingVenue::TryLoad<UAnimSequence>(TEXT("Hurler/Animation"), TEXT("A_Idle_Free")))
+		{
+			StudioMesh->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+			StudioMesh->SetAnimation(IdlePose);
+			StudioMesh->SetPosition(0.f, false);
+			StudioMesh->bPauseAnims = true;
+			StudioMesh->TickAnimation(0.f, false);
+			StudioMesh->RefreshBoneTransforms();
+		}
+		InitializeSlotMaterials();
 	}
 
 	ApplyKitMaterials(bHomeSlot, Jersey, Trim, Helmet, Skin, Hair, ShirtNumber);
@@ -359,6 +375,7 @@ void AHurlingPortraitRig::CapturePortrait(bool bHomeSlot, const FColor& Jersey, 
 	Cache.Skin = Skin;
 	Cache.Hair = Hair;
 	Cache.ShirtNumber = ShirtNumber;
+	Cache.Mesh = DesiredMesh;
 	Cache.bValid = true;
 }
 

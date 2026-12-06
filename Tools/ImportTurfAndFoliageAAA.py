@@ -87,10 +87,10 @@ float4 mac = TexMacro.Sample(TexMacroSampler, macroUV);
 float4 v1 = TexVar.Sample(TexVarSampler, P / 410.0);
 float4 v2 = TexVar.Sample(TexVarSampler, P / 1370.0 + 0.37);
 
-// Base grass reflectance matched to M_PitchTurf (ambientCG Grass008 linear mean) + subtle per-blade warmth
-float bladeVar = (VCol.b - 0.5) * 0.22;
-float3 gA = float3(0.062, 0.126, 0.019) * (1.0 + bladeVar);
-gA = lerp(gA, gA * float3(1.12, 1.04, 0.78), saturate(VCol.b * 0.5));
+// Base grass reflectance matched to T_Grass_BC linear mean (pre-GrassTint!) + subtle per-blade warmth
+float bladeVar = (VCol.b - 0.5) * 0.16;
+float3 gA = float3(0.245, 0.345, 0.115) * (1.0 + bladeVar);
+gA = lerp(gA, gA * float3(1.08, 1.03, 0.86), saturate(VCol.b * 0.45));
 
 float wearV = saturate(mac.r * WearAmount);
 float dry = saturate(Dryness * (0.35 + 1.3 * mac.a) + 0.45 * wearV + (v2.r - 0.5) * 0.3 * Dryness);
@@ -129,13 +129,13 @@ dLine = min(dLine, abs(pa.x - 7250.0));
 float paintMask = (1.0 - smoothstep(4.0, 9.5, dLine)) * step(pa.x, 7258.0) * step(pa.y, 4258.0);
 gA = lerp(gA, PaintColor * (0.85 + 0.15 * VCol.g), paintMask * smoothstep(0.15, 0.75, VCol.g) * 0.85);
 
-// Root-to-tip shading: darkened root melts into pitch plane, sunlit tips pop organically
-float rootToTip = lerp(0.80, 1.14, VCol.r);
+// Root-to-tip shading: soft emerald blend into pitch plane with zero dark root blobs
+float rootToTip = lerp(0.94, 1.15, VCol.r);
 float3 albedo = gA * rootToTip;
 
-OutSubsurface = albedo * Translucency * lerp(0.35, 1.0, VCol.g);
-OutRoughness = saturate(lerp(RoughnessBase + 0.08, RoughnessBase - 0.06, VCol.g));
-OutAO = lerp(0.55, 1.0, VCol.r);
+OutSubsurface = albedo * Translucency * lerp(0.45, 1.0, VCol.g);
+OutRoughness = saturate(lerp(RoughnessBase + 0.04, RoughnessBase - 0.06, VCol.g));
+OutAO = lerp(0.86, 1.0, VCol.r);
 return albedo;
 """
 
@@ -157,6 +157,7 @@ def build_turf_clump_material():
     m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_OPAQUE)
     m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
     m.set_editor_property("two_sided", True)
+    m.set_editor_property("tangent_space_normal", False)
 
     tex_macro = EDIT.load_asset(f"{TURF_ROOT}/T_PitchMacro_M")
     tex_var = EDIT.load_asset(f"{TURF_ROOT}/T_PitchVariation_M")
@@ -243,11 +244,15 @@ def build_turf_clump_material():
     wire(fade, "", wpo, "Fade")
     wire(tm, "", wpo, "Time")
 
+    up_nrm = expr(m, unreal.MaterialExpressionConstant3Vector, -650, 280,
+                  constant=unreal.LinearColor(0.0, 0.0, 1.0, 1.0))
+
     for src, pin, prop in (
         (core, "", MP.MP_BASE_COLOR),
         (core, "OutSubsurface", MP.MP_SUBSURFACE_COLOR),
         (core, "OutRoughness", MP.MP_ROUGHNESS),
         (core, "OutAO", MP.MP_AMBIENT_OCCLUSION),
+        (up_nrm, "", MP.MP_NORMAL),
         (wpo, "", MP.MP_WORLD_POSITION_OFFSET),
     ):
         if not MAT.connect_material_property(src, pin, prop):

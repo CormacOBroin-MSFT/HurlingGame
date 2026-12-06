@@ -3,9 +3,12 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "HurlingAudioSubsystem.h"
 #include "HurlingGame.h"
+#include "HurlingPitch.h"
 #include "HurlingPlayer.h"
 #include "HurlingPracticeMode.h"
+#include "HurlingStadiumLiveProps.h"
 #include "HurlingVenue.h"
 #include "HurlingVisuals.h"
 #include "Kismet/GameplayStatics.h"
@@ -169,7 +172,14 @@ void AHurlingSliotar::Pass(const FVector& Velocity, AHurlingPlayer* Receiver, bo
 		LastPass.bLanded = false;
 		LastPass.LandedGate = INDEX_NONE;
 	}
-	if (HurleySound && !bHandPass)
+	if (bHandPass)
+	{
+		if (auto* Audio = GetWorld()->GetSubsystem<UHurlingAudioSubsystem>())
+		{
+			Audio->PlayHandPass(GetActorLocation());
+		}
+	}
+	else if (HurleySound)
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, HurleySound, GetActorLocation(), .64f, 1.03f);
 	}
@@ -197,6 +207,15 @@ void AHurlingSliotar::Strike(const FVector& Velocity, float Power, bool bGoalAtt
 	if (HurleySound)
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, HurleySound, ShotOrigin, FMath::Lerp(.83f, 1.f, Power), .98f);
+	}
+	if (ShotOrigin.Z < 35.0)
+	{
+		if (const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
+			Mode && Mode->GetPitch() && Mode->GetPitch()->GetLiveProps())
+		{
+			Mode->GetPitch()->GetLiveProps()->SpawnTurfBurst(
+				FVector(ShotOrigin.X, ShotOrigin.Y, 2.0), Velocity.GetSafeNormal(), 14);
+		}
 	}
 	Launch(ESliotarState::Shot, Velocity);
 }
@@ -278,7 +297,7 @@ void AHurlingSliotar::AnnounceScore(bool bGoal, double End)
 	}
 	if (auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>())
 	{
-		Mode->OnScore();
+		Mode->OnScore(bGoal, End);
 		AHurlingPlayer* Keeper = Mode->GetKeeper();
 		if (Mode->IsMatch())
 		{
@@ -392,6 +411,11 @@ void AHurlingSliotar::OnBallHit(UPrimitiveComponent*, AActor*, UPrimitiveCompone
 	}
 	if (bGoalNet || bBackstop)
 	{
+		if (const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
+			Mode && Mode->GetPitch() && Mode->GetPitch()->GetLiveProps() && Strength > 12.0)
+		{
+			Mode->GetPitch()->GetLiveProps()->SpawnNetDust(Hit.ImpactPoint, bGoalNet ? 16 : 10);
+		}
 		if (ResolveFlight(GetActorLocation()))
 		{
 			return;
@@ -406,7 +430,25 @@ void AHurlingSliotar::OnBallHit(UPrimitiveComponent*, AActor*, UPrimitiveCompone
 	}
 	if (!bGround)
 	{
+		if (bPosts && Strength > 15.0)
+		{
+			if (const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
+				Mode && Mode->GetPitch() && Mode->GetPitch()->GetLiveProps())
+			{
+				Mode->GetPitch()->GetLiveProps()->SpawnNetDust(Hit.ImpactPoint, 10);
+			}
+		}
 		return;
+	}
+	if (Strength > 22.0)
+	{
+		if (const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
+			Mode && Mode->GetPitch() && Mode->GetPitch()->GetLiveProps())
+		{
+			Mode->GetPitch()->GetLiveProps()->SpawnTurfBurst(
+				FVector(Hit.ImpactPoint.X, Hit.ImpactPoint.Y, 2.0),
+				(GetFlightVelocity().GetSafeNormal2D() + FVector(0.0, 0.0, 0.55)).GetSafeNormal(), 10);
+		}
 	}
 	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
 	if (ResolveFlight(Mode && Mode->IsMatch() ? GetActorLocation() : FVector(Hit.ImpactPoint.X, Hit.ImpactPoint.Y, BallRadius)))

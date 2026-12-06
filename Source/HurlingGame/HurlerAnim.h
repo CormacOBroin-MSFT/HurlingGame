@@ -30,7 +30,10 @@ struct FHurlerAnimProxy;
 	X(KeeperSaveLowL, "Keeper_Save_Low_L") X(KeeperSaveLowR, "Keeper_Save_Low_R") \
 	X(KeeperBlockCentre, "Keeper_Block_Centre") X(KeeperGather, "Keeper_Gather") X(KeeperClear, "Keeper_Clear") \
 	X(CelebratePoint, "Celebrate_Point") X(CelebrateGoal, "Celebrate_Goal") X(Dejected, "Dejected") \
-	X(HandPass, "Hand_Pass") X(StrikeGroundStand, "Strike_Ground_Stand")
+	X(HandPass, "Hand_Pass") X(StrikeGroundStand, "Strike_Ground_Stand") \
+	X(CatchHighField, "Catch_HighField") X(StrikeWeakSideRun, "Strike_WeakSide_Run") \
+	X(StrikeAerialPull, "Strike_Aerial_Pull") X(HookBehind, "Hook_Behind") \
+	X(RefereeWhistle, "Referee_Whistle") X(UmpireFlagSignal, "Umpire_Flag_Signal")
 
 enum class EHurlerClip : uint8
 {
@@ -105,8 +108,13 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UAnimSequence>> Sequences;
 
+	// Real optical mocap locomotion loops (Idle, Walk, Jog, Run, Sprint) from /Game/Ashfield/Hurler/Locomotion/.
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UAnimSequence>> MocapLoops;
+
 	FHurlerPoseInput Input;
 	int32 LoadedClips = 0;
+	int32 LoadedMocapLoops = 0;
 
 	friend struct FHurlerAnimProxy;
 };

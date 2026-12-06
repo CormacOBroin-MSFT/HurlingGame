@@ -15,13 +15,13 @@ namespace
 {
 	// 90 cm cell grid snapped in 180 cm (2-cell) increments -> every interior world cell keeps identical slot variant,
 	// deterministic position/yaw/scale, and zero swimming when the camera pans.
-	constexpr double TurfCellSizeCm = 90.0;
-	constexpr int32 TurfSnapCells = 2; // 180 cm snap increment
-	constexpr int32 TurfRingRadiusCells = 20; // 1800 cm (~18 m) radius -> ~1,257 total tufts
+	constexpr double TurfCellSizeCm = 56.0;
+	constexpr int32 TurfSnapCells = 2; // 112 cm snap increment
+	constexpr int32 TurfRingRadiusCells = 20; // 1120 cm (~11.2 m) dense close-up carpet -> ~1,257 total tufts
 	constexpr double TurfPitchClampX = 7230.0;
 	constexpr double TurfPitchClampY = 4230.0;
-	constexpr int32 TurfStartCullCm = 1800;
-	constexpr int32 TurfEndCullCm = 3400;
+	constexpr int32 TurfStartCullCm = 1350;
+	constexpr int32 TurfEndCullCm = 2400;
 
 	uint32 HashCell2D(int32 InX, int32 InY)
 	{
@@ -257,8 +257,8 @@ void UHurlingTurfDetailComponent::RebuildRingAtCell(int32 InSnapCellX, int32 InS
 
 			const double YawDeg = HashUnitFloat(Hash, 20) * 360.0;
 			const uint32 Hash2 = HashCell2D(CellX ^ 0x5A5A, CellY + 911);
-			const double ScaleXY = 0.86 + HashUnitFloat(Hash2, 0) * 0.44;
-			const double ScaleZ = 0.82 + HashUnitFloat(Hash2, 10) * 0.42;
+			const double ScaleXY = 1.15 + HashUnitFloat(Hash2, 0) * 0.45;
+			const double ScaleZ = 0.46 + HashUnitFloat(Hash2, 10) * 0.28;
 
 			OutTransforms[Index] = FTransform(
 				FRotator(0.0, YawDeg, 0.0),

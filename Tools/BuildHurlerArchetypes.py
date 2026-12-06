@@ -683,17 +683,27 @@ def build_sculpted_jersey(src, under=(), phase=0.0):
 
     base_gap = body.jersey_gap_fn(src)
 
-    def wide_jersey_gap(points, normals, info):
+    def clean_jersey_gap(points, normals, info):
         g = base_gap(points, normals, info)
-        # Generous armpit/deltoid & lower-hem ease so broad builds never clip during running_stride or deep_lunge
-        ax = np.abs(points[:, 0])
+        # Gentle hem ease only; do NOT inflate armpit gap on pinned sleeve rings (causes downward ribcage slide)
         z = info["z"]
-        armpit = S.smoothstep(ax, 15.0, 25.0) * _gaussian(z, 136.0, 9.0)
         hem_ease = 1.0 - S.smoothstep(z, 100.0, 114.0)
-        return g + 0.75 * armpit + 0.55 * hem_ease
+        return g + 0.35 * hem_ease
 
-    fitted, _ = body.fit_shell(src, base, wide_jersey_gap, iterations=30, alpha=0.55, pin=pins,
-                               boundary_smooth=14, field=body.smooth_field(src, 90), min_clearance=0.80)
+    # Smooth-field fitting without runaway downward pin-slide: fit freely, then clamp any pinned cuff vertex
+    # within 3.6 cm of its original arm-cut ring so broad ribcages never trigger an inward cuff feedback loop.
+    fitted, _ = body.fit_shell(src, base, clean_jersey_gap, iterations=18, alpha=0.50, pin=pins,
+                               boundary_smooth=10, field=body.smooth_field(src, 70), min_clearance=0.60)
+    delta = fitted.co - base.co
+    dist = np.linalg.norm(delta, axis=1)
+    arm_ring = (np.abs(base.co[:, 0]) > 20.0) & (base.co[:, 2] > 128.0) & (dist > 3.6)
+    if arm_ring.any():
+        fitted.co[arm_ring] = base.co[arm_ring] + delta[arm_ring] * (3.6 / dist[arm_ring])[:, None]
+        signed_fix, q_fix = src.signed_gap(fitted.co[arm_ring])
+        low_fix = signed_fix < 0.70
+        if low_fix.any():
+            idx_arm = np.nonzero(arm_ring)[0][low_fix]
+            fitted.co[idx_arm] += q_fix["normal"][low_fix] * (0.70 - signed_fix[low_fix])[:, None]
     fitted = body.extend_skirt(src, fitted, body.HEM_CUT_Z, body.HEM_Z, clearance=4.4)
     fitted = body.free_from_legs(fitted)
     if under:

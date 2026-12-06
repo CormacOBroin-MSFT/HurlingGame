@@ -2,13 +2,18 @@
 
 #include "Engine/World.h"
 #include "GameFramework/PlayerStart.h"
+#include "HurlingAudioSubsystem.h"
 #include "HurlingGame.h"
 #include "HurlingHUD.h"
 #include "HurlingPitch.h"
 #include "HurlingPlayer.h"
+#include "HurlingPortraitRig.h"
 #include "HurlingPractice.h"
 #include "HurlingPracticeController.h"
+#include "HurlingReplaySubsystem.h"
+#include "HurlingSidelineCast.h"
 #include "HurlingSliotar.h"
+#include "HurlingStadiumLiveProps.h"
 #include "HurlingVisuals.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
@@ -85,6 +90,7 @@ void AHurlingPracticeMode::InitGame(const FString& MapName, const FString& Optio
 	FActorSpawnParameters Spawn;
 	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	Pitch = GetWorld()->SpawnActor<AHurlingPitch>(FVector::ZeroVector, FRotator::ZeroRotator, Spawn);
+	PortraitRig = GetWorld()->SpawnActor<AHurlingPortraitRig>(AHurlingPortraitRig::DefaultStudioLocation(), FRotator::ZeroRotator, Spawn);
 	const FVector Mark = HurlingPractice::StartTransform().GetLocation();
 	const APlayerStart* PlayerStart = GetWorld()->SpawnActor<APlayerStart>(Mark, FRotator::ZeroRotator, Spawn);
 	Sliotar = GetWorld()->SpawnActor<AHurlingSliotar>(Mark, FRotator::ZeroRotator, Spawn);
@@ -95,6 +101,10 @@ void AHurlingPracticeMode::InitGame(const FString& MapName, const FString& Optio
 	if (Pitch)
 	{
 		Pitch->ShowPracticeMarkers(!IsMatch() && !IsSetup(), !IsContactDrill());
+		if (Pitch->GetSidelineCast() && Sliotar)
+		{
+			Pitch->GetSidelineCast()->SetTrackedBall(Sliotar);
+		}
 	}
 }
 
@@ -314,11 +324,47 @@ AHurlingPlayer* AHurlingPracticeMode::GetTeammate(const AHurlingPlayer& Player) 
 
 AHurlingPlayer* AHurlingPracticeMode::GetKeeper() const { return Keeper; }
 
-void AHurlingPracticeMode::OnScore()
+void AHurlingPracticeMode::OnScore(bool bGoal, double ScoringEnd)
 {
 	if (Pitch)
 	{
-		Pitch->ReactToScore();
+		Pitch->ReactToScore(ScoringEnd);
+		if (Pitch->GetSidelineCast())
+		{
+			Pitch->GetSidelineCast()->SignalScore(bGoal, ScoringEnd);
+		}
+	}
+	if (auto* Audio = GetWorld()->GetSubsystem<UHurlingAudioSubsystem>())
+	{
+		if (bGoal)
+		{
+			Audio->PlayGoalRoar();
+		}
+		else
+		{
+			Audio->PlayPAChime();
+		}
+	}
+	if (IsMatch())
+	{
+		const bool bHomeScored = AttackEnd(true) == ScoringEnd;
+		const HurlingMatch::FClub& Club = MatchOptions.Club(bHomeScored);
+		const HurlingMatch::FScore& Score = GetMatchScore(bHomeScored);
+		ScoreBannerText = FString::Printf(TEXT("%s   •   %s %d-%02d"),
+			bGoal ? TEXT("GOAL!") : TEXT("POINT!"), Club.Name, Score.Goals, Score.Points);
+		ScoreBannerColor = Club.Jersey;
+		ScoreBannerRemaining = 3.2f;
+		if (auto* Replay = GetWorld()->GetSubsystem<UHurlingReplaySubsystem>())
+		{
+			Replay->TriggerScoreReplay(bGoal, ScoringEnd,
+				FVector(ScoringEnd * HurlingPractice::GoalLine, 0.0, bGoal ? 130.0 : 420.0));
+		}
+	}
+	else
+	{
+		ScoreBannerText = bGoal ? TEXT("GOAL!") : TEXT("POINT!");
+		ScoreBannerColor = FColor(33, 99, 123);
+		ScoreBannerRemaining = 2.4f;
 	}
 }
 
@@ -542,6 +588,19 @@ void AHurlingPracticeMode::ResolveContact(AHurlingPlayer& Initiator, HurlingPrac
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, TackleSound, Opponent->GetActorLocation(), bShoulder ? .72f : .48f, bPoke ? 1.15f : .95f);
 	}
+	if (bPoke)
+	{
+		Initiator.NotifyHookAttempt(Side > 0.35);
+		if (auto* Audio = GetWorld()->GetSubsystem<UHurlingAudioSubsystem>())
+		{
+			Audio->PlayHurleyHook(Opponent->GetActorLocation());
+		}
+	}
+	else if (bShoulder && Pitch && Pitch->GetLiveProps())
+	{
+		const FVector FootAt = Opponent->GetActorLocation() - FVector(0.0, 0.0, HurlingPractice::CapsuleHalfHeight - 4.0);
+		Pitch->GetLiveProps()->SpawnTurfBurst(FootAt, (Toward + FVector(0.0, 0.0, 0.45)).GetSafeNormal(), 12);
+	}
 	Opponent->ReceiveContact(Toward * (bPoke ? 85.0 : bShoulder ? 435.0 : 235.0),
 		bPoke ? .18f : bShoulder ? .29f : .16f);
 	if (bSpill)
@@ -647,6 +706,11 @@ bool AHurlingPracticeMode::ContestFlight(const FVector& Previous, const FVector&
 	{
 		PuckOutOrigin.Reset();
 		Sliotar->MarkTouch(*Blocker);
+		Blocker->NotifyHookAttempt(false);
+		if (auto* Audio = GetWorld()->GetSubsystem<UHurlingAudioSubsystem>())
+		{
+			Audio->PlayHurleyHook(Previous + Step * *First);
+		}
 		const FVector Side = FVector::CrossProduct(FVector::UpVector, Inbound);
 		const FVector Hit = Previous + Step * *First;
 		Sliotar->KnockLoose(Hit, Inbound * 320.0 + Side * 530.0 + FVector(0, 0, 160));
@@ -659,7 +723,9 @@ bool AHurlingPracticeMode::ContestFlight(const FVector& Previous, const FVector&
 	}
 	if (Receiver && First.IsSet())
 	{
+		const FVector CatchAt = Previous + Step * *First;
 		Sliotar->GiveTo(*Receiver);
+		Receiver->NotifyPassCatch(CatchAt.Z > 128.0);
 		++Contest.Links;
 		OnCollection(*Receiver);
 		if (Receiver->IsHome())
@@ -900,6 +966,7 @@ bool AHurlingPracticeMode::TickFirstTouch(float DeltaSeconds, const AHurlingPlay
 void AHurlingPracticeMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	ScoreBannerRemaining = FMath::Max(0.f, ScoreBannerRemaining - DeltaSeconds);
 	if (IsMatch())
 	{
 		TickMatch(DeltaSeconds);
