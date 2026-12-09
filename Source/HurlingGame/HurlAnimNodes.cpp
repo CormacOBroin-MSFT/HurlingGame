@@ -1733,7 +1733,7 @@ void FAnimNode_HurlMetaHumanFootPin::GatherDebugData(FNodeDebugData& DebugData)
 // Editor Graph Nodes
 // -------------------------------------------------------------------------------------------------------------------
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 
 FText UAnimGraphNode_HurlBallReach::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
@@ -1801,4 +1801,4 @@ FString UAnimGraphNode_HurlMetaHumanFootPin::GetNodeCategory() const
 	return TEXT("Hurling");
 }
 
-#endif // WITH_EDITORONLY_DATA
+#endif // WITH_EDITOR

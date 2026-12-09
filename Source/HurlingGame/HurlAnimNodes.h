@@ -5,7 +5,7 @@
 #include "HurlerAnim.h"
 #include "HurlingBallWarper.h"
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 #include "AnimGraphNode_Base.h"
 #endif
 
@@ -240,7 +240,7 @@ private:
 	FTransform PrevCompToWorld = FTransform::Identity;
 };
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 
 UCLASS(MinimalAPI)
 class UAnimGraphNode_HurlBallReach : public UAnimGraphNode_Base
@@ -287,4 +287,4 @@ public:
 	virtual FString GetNodeCategory() const override;
 };
 
-#endif // WITH_EDITORONLY_DATA
+#endif // WITH_EDITOR
