@@ -86,6 +86,8 @@ public:
 	void ResumeShotCharge(double StartedAt);
 	void QueueReceivedShot(float Power, bool bGoal, const FVector& Aim);
 	// Reactions to a score: the striker celebrates, the keeper who conceded a goal is dejected.
+	void AddKitWear(float MudDelta, float GrassDelta, float SweatDelta = 0.f);
+	void ResetKitWear();
 	void CelebrateScore(bool bGoal);
 	void Concede();
 	// The keeper has gathered the sliotar.
@@ -156,6 +158,14 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> BaseMaterial;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> KitMaterials;
+
+	float MudAmount = 0.f;
+	float GrassStainAmount = 0.f;
+	float SweatAmount = 0.f;
+	float AppliedSweatAmount = 0.f;
 
 	FVector DriveDirection = FVector::ForwardVector;
 	FVector SwingDirection = FVector::ForwardVector;

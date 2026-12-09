@@ -151,6 +151,7 @@ void AHurlingTurfShellActor::ApplyLookSettings()
 	TurfShellMaterial->SetScalarParameterValue(TEXT("Dryness"), Look.Dryness);
 	TurfShellMaterial->SetScalarParameterValue(TEXT("PaintWear"), Look.PaintWear);
 	TurfShellMaterial->SetScalarParameterValue(TEXT("Sheen"), Look.TurfSheen);
+	TurfShellMaterial->SetScalarParameterValue(TEXT("Translucency"), 0.14f);
 	TurfShellMaterial->SetVectorParameterValue(TEXT("GrassTint"), Look.GrassTint);
 }
 

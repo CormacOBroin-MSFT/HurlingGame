@@ -17,6 +17,7 @@
 #include "Misc/PackageName.h"
 #include "HurlerMotionTable.h"
 #include "HurlingAudioSubsystem.h"
+#include "HurlingCameraOptics.h"
 #include "HurlingGame.h"
 #include "HurlingLookSettings.h"
 #include "HurlingPitch.h"
@@ -24,6 +25,7 @@
 #include "HurlingPracticeMode.h"
 #include "HurlingSliotar.h"
 #include "HurlingStadiumLiveProps.h"
+#include "HurlingTurfShellActor.h"
 #include "HurlingVenue.h"
 #include "HurlingVisuals.h"
 #include "UObject/ConstructorHelpers.h"
@@ -246,6 +248,7 @@ void AHurlingPlayer::TintPlayer()
 	HelmetColor = Helmet;
 	SkinColor = Skin;
 	HairColor = Hair;
+	KitMaterials.Reset();
 	const TArray<FName> Slots = Body->GetMaterialSlotNames();
 	for (int32 Index = 0; Index < Slots.Num(); ++Index)
 	{
@@ -287,6 +290,63 @@ void AHurlingPlayer::TintPlayer()
 			Dynamic->SetVectorParameterValue(TEXT("TrimColor"), Trim);
 			Dynamic->SetVectorParameterValue(TEXT("ShortsColor"), Trim);
 			Dynamic->SetVectorParameterValue(TEXT("SocksColor"), bHome ? Primary : Secondary);
+			Dynamic->SetScalarParameterValue(TEXT("MudAmount"), MudAmount);
+			Dynamic->SetScalarParameterValue(TEXT("GrassStainAmount"), GrassStainAmount);
+			Dynamic->SetScalarParameterValue(TEXT("SweatAmount"), SweatAmount);
+			// Keep athletic microfiber cloth sheen restrained so dark county kits stay deep & saturated under RTX skylight.
+			if (Slot == TEXT("Jersey") || Slot == TEXT("JerseyTrim") || Slot == TEXT("Shorts"))
+			{
+				Dynamic->SetScalarParameterValue(TEXT("ClothFuzz"), 0.14f);
+			}
+			else if (Slot == TEXT("Socks"))
+			{
+				Dynamic->SetScalarParameterValue(TEXT("ClothFuzz"), 0.24f);
+			}
+			KitMaterials.Add(Dynamic);
+		}
+	}
+}
+
+void AHurlingPlayer::AddKitWear(float MudDelta, float GrassDelta, float SweatDelta)
+{
+	const float NextMud = FMath::Clamp(MudAmount + MudDelta, 0.f, 1.f);
+	const float NextGrass = FMath::Clamp(GrassStainAmount + GrassDelta, 0.f, 1.f);
+	const float NextSweat = FMath::Clamp(SweatAmount + SweatDelta, 0.f, 1.f);
+	const bool bMudChanged = FMath::Abs(NextMud - MudAmount) > 0.005f;
+	const bool bGrassChanged = FMath::Abs(NextGrass - GrassStainAmount) > 0.005f;
+	MudAmount = NextMud;
+	GrassStainAmount = NextGrass;
+	SweatAmount = NextSweat;
+	const bool bSweatChanged = FMath::Abs(SweatAmount - AppliedSweatAmount) > 0.03f;
+	if (!bMudChanged && !bGrassChanged && !bSweatChanged)
+	{
+		return;
+	}
+	if (bSweatChanged)
+	{
+		AppliedSweatAmount = SweatAmount;
+	}
+	for (UMaterialInstanceDynamic* Mat : KitMaterials)
+	{
+		if (IsValid(Mat))
+		{
+			if (bMudChanged) { Mat->SetScalarParameterValue(TEXT("MudAmount"), MudAmount); }
+			if (bGrassChanged) { Mat->SetScalarParameterValue(TEXT("GrassStainAmount"), GrassStainAmount); }
+			if (bSweatChanged) { Mat->SetScalarParameterValue(TEXT("SweatAmount"), SweatAmount); }
+		}
+	}
+}
+
+void AHurlingPlayer::ResetKitWear()
+{
+	MudAmount = GrassStainAmount = SweatAmount = AppliedSweatAmount = 0.f;
+	for (UMaterialInstanceDynamic* Mat : KitMaterials)
+	{
+		if (IsValid(Mat))
+		{
+			Mat->SetScalarParameterValue(TEXT("MudAmount"), 0.f);
+			Mat->SetScalarParameterValue(TEXT("GrassStainAmount"), 0.f);
+			Mat->SetScalarParameterValue(TEXT("SweatAmount"), 0.f);
 		}
 	}
 }
@@ -417,23 +477,7 @@ void AHurlingPlayer::ApplyLook()
 	BroadcastArm->SetRelativeRotation(FRotator(Look.BroadcastPitch, HurlingPractice::BroadcastYaw, 0));
 	BroadcastArm->CameraLagSpeed = Look.CameraLagSpeed;
 
-	// A restrained broadcast grade on a fixed exposure: gentle bloom and vignette, a touch more contrast and colour,
-	// no grain or fringing.
-	FPostProcessSettings& Grade = BroadcastCamera->PostProcessSettings;
-	Grade.bOverride_AutoExposureBias = true;
-	Grade.AutoExposureBias = Look.ExposureBias;
-	Grade.bOverride_BloomIntensity = true;
-	Grade.BloomIntensity = Look.Bloom;
-	Grade.bOverride_VignetteIntensity = true;
-	Grade.VignetteIntensity = Look.Vignette;
-	Grade.bOverride_ColorSaturation = true;
-	Grade.ColorSaturation = FVector4(Look.Saturation, Look.Saturation, Look.Saturation, 1.0);
-	Grade.bOverride_ColorContrast = true;
-	Grade.ColorContrast = FVector4(Look.Contrast, Look.Contrast, Look.Contrast, 1.0);
-	Grade.bOverride_FilmGrainIntensity = true;
-	Grade.FilmGrainIntensity = 0.f;
-	Grade.bOverride_SceneFringeIntensity = true;
-	Grade.SceneFringeIntensity = 0.f;
+	HurlingCameraOptics::ApplyBroadcastPostProcess(BroadcastCamera->PostProcessSettings, Look, false, 0.f);
 }
 
 void AHurlingPlayer::BeginPlay()
@@ -2287,6 +2331,10 @@ void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 	SkidCooldown = FMath::Max(0.f, SkidCooldown - Dt);
 	if (Dt > 0.f)
 	{
+		if (Speed > 320.f)
+		{
+			AddKitWear(0.f, 0.f, Dt * (Speed > 600.f ? 0.008f : 0.003f));
+		}
 		const float Acceleration = (Speed - PreviousSpeed) / Dt;
 		const float YawRate = FMath::FindDeltaAngleDegrees(PreviousYaw, Yaw) / Dt;
 		YawRateDegS = YawRate;
@@ -2294,13 +2342,14 @@ void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 		LeanRight = FMath::FInterpTo(LeanRight,
 			FMath::Clamp(YawRate / 520.f, -1.f, 1.f) * FMath::Clamp(Speed / RunSpeed, 0.f, 1.f) * .22f, Dt, 6.f);
 
-		// Trigger subtle turf-skid audio, divot spray, and StopSkid/TurnCutSprint accent on violent braking or cuts.
+		// Trigger subtle turf-skid audio, divot spray, turf skid decal, kit mud, and StopSkid/TurnCutSprint accent on violent braking or cuts.
 		const bool bHardBrake = PreviousSpeed > 470.f && Acceleration < -1150.f;
 		const bool bHardCut = Speed > 460.f && FMath::Abs(YawRate) > 250.f;
 		if ((bHardBrake || bHardCut) && SkidCooldown <= 0.f && Swing == ESwing::None && !SoloAge
 			&& Contact == HurlingPractice::EContact::None && RecoveryTime <= 0.f)
 		{
 			SkidCooldown = 0.85f;
+			AddKitWear(0.06f, 0.05f, 0.02f);
 			const EHurlerClip SkidClip = bHardBrake ? EHurlerClip::StopSkid : EHurlerClip::TurnCutSprint;
 			if (Anim->CanPlay(SkidClip) && ReactionAge >= 0.45f)
 			{
@@ -2315,10 +2364,17 @@ void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 					AudioSub->PlayTurfSkid(FootAt);
 				}
 			}
-			if (PracticeMode && PracticeMode->GetPitch() && PracticeMode->GetPitch()->GetLiveProps())
+			if (PracticeMode && PracticeMode->GetPitch())
 			{
-				const FVector Spray = (-Velocity.GetSafeNormal2D() + FVector(0.0, 0.0, 0.35)).GetSafeNormal();
-				PracticeMode->GetPitch()->GetLiveProps()->SpawnTurfBurst(FootAt, Spray, 8);
+				if (PracticeMode->GetPitch()->GetLiveProps())
+				{
+					const FVector Spray = (-Velocity.GetSafeNormal2D() + FVector(0.0, 0.0, 0.35)).GetSafeNormal();
+					PracticeMode->GetPitch()->GetLiveProps()->SpawnTurfBurst(FootAt, Spray, 8);
+				}
+				if (PracticeMode->GetPitch()->GetTurfShells())
+				{
+					PracticeMode->GetPitch()->GetTurfShells()->StampTurfMark(FootAt, Velocity.Rotation().Yaw, 0.95f);
+				}
 			}
 		}
 	}

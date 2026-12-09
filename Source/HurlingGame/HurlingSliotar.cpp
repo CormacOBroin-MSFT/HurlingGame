@@ -9,6 +9,7 @@
 #include "HurlingPlayer.h"
 #include "HurlingPracticeMode.h"
 #include "HurlingStadiumLiveProps.h"
+#include "HurlingTurfShellActor.h"
 #include "HurlingVenue.h"
 #include "HurlingVisuals.h"
 #include "Kismet/GameplayStatics.h"
@@ -212,11 +213,17 @@ void AHurlingSliotar::Strike(const FVector& Velocity, float Power, bool bGoalAtt
 	}
 	if (ShotOrigin.Z < 35.0)
 	{
-		if (const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
-			Mode && Mode->GetPitch() && Mode->GetPitch()->GetLiveProps())
+		if (const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>(); Mode && Mode->GetPitch())
 		{
-			Mode->GetPitch()->GetLiveProps()->SpawnTurfBurst(
-				FVector(ShotOrigin.X, ShotOrigin.Y, 2.0), Velocity.GetSafeNormal(), 14);
+			const FVector MarkAt(ShotOrigin.X, ShotOrigin.Y, 2.0);
+			if (Mode->GetPitch()->GetLiveProps())
+			{
+				Mode->GetPitch()->GetLiveProps()->SpawnTurfBurst(MarkAt, Velocity.GetSafeNormal(), 14);
+			}
+			if (Mode->GetPitch()->GetTurfShells())
+			{
+				Mode->GetPitch()->GetTurfShells()->StampTurfMark(MarkAt, Velocity.Rotation().Yaw, 1.05f);
+			}
 		}
 	}
 	Launch(ESliotarState::Shot, Velocity);

@@ -14,6 +14,7 @@
 #include "HurlingSidelineCast.h"
 #include "HurlingSliotar.h"
 #include "HurlingStadiumLiveProps.h"
+#include "HurlingTurfShellActor.h"
 #include "HurlingVisuals.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
@@ -596,10 +597,19 @@ void AHurlingPracticeMode::ResolveContact(AHurlingPlayer& Initiator, HurlingPrac
 			Audio->PlayHurleyHook(Opponent->GetActorLocation());
 		}
 	}
-	else if (bShoulder && Pitch && Pitch->GetLiveProps())
+	else if (bShoulder && Pitch)
 	{
 		const FVector FootAt = Opponent->GetActorLocation() - FVector(0.0, 0.0, HurlingPractice::CapsuleHalfHeight - 4.0);
-		Pitch->GetLiveProps()->SpawnTurfBurst(FootAt, (Toward + FVector(0.0, 0.0, 0.45)).GetSafeNormal(), 12);
+		if (Pitch->GetLiveProps())
+		{
+			Pitch->GetLiveProps()->SpawnTurfBurst(FootAt, (Toward + FVector(0.0, 0.0, 0.45)).GetSafeNormal(), 12);
+		}
+		if (Pitch->GetTurfShells())
+		{
+			Pitch->GetTurfShells()->StampTurfMark(FootAt, Toward.Rotation().Yaw, 1.15f);
+		}
+		Opponent->AddKitWear(0.16f, 0.18f, 0.05f);
+		Initiator.AddKitWear(0.10f, 0.12f, 0.04f);
 	}
 	Opponent->ReceiveContact(Toward * (bPoke ? 125.0 : bShoulder ? 455.0 : 235.0),
 		bSpill ? (bPoke ? .52f : .68f) : (bPoke ? .22f : .18f));

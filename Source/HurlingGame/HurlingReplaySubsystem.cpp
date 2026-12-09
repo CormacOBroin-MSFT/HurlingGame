@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "HurlingCameraOptics.h"
 #include "HurlingGame.h"
 #include "HurlingLookSettings.h"
 #include "HurlingPlayer.h"
@@ -481,21 +482,9 @@ void UHurlingReplaySubsystem::EnsureReplayCamera()
 			const UHurlingLookSettings& Look = *GetDefault<UHurlingLookSettings>();
 			Cam->SetFieldOfView(42.f);
 			Cam->bConstrainAspectRatio = false;
-			FPostProcessSettings& Grade = Cam->PostProcessSettings;
-			Grade.bOverride_AutoExposureBias = true;
-			Grade.AutoExposureBias = Look.ExposureBias;
-			Grade.bOverride_BloomIntensity = true;
-			Grade.BloomIntensity = Look.Bloom;
-			Grade.bOverride_VignetteIntensity = true;
-			Grade.VignetteIntensity = FMath::Min(Look.Vignette + 0.08f, 0.55f);
-			Grade.bOverride_ColorSaturation = true;
-			Grade.ColorSaturation = FVector4(Look.Saturation, Look.Saturation, Look.Saturation, 1.0);
-			Grade.bOverride_ColorContrast = true;
-			Grade.ColorContrast = FVector4(Look.Contrast + 0.03f, Look.Contrast + 0.03f, Look.Contrast + 0.03f, 1.0);
-			Grade.bOverride_FilmGrainIntensity = true;
-			Grade.FilmGrainIntensity = 0.f;
-			Grade.bOverride_SceneFringeIntensity = true;
-			Grade.SceneFringeIntensity = 0.f;
+			HurlingCameraOptics::ApplyBroadcastPostProcess(Cam->PostProcessSettings, Look, true, 1200.f);
+			ReplayDofBlend = 1.f;
+			ReplayDofFocusCm = 1200.f;
 		}
 	}
 }
@@ -642,6 +631,9 @@ void UHurlingReplaySubsystem::UpdateReplayCamera(float Progress, const FVector& 
 			? FMath::Lerp(44.f, 35.f, static_cast<float>(Smooth))
 			: FMath::Lerp(46.f, 39.f, static_cast<float>(Smooth));
 		Cam->SetFieldOfView(TargetFov);
+		const float FocusDist = static_cast<float>(FVector::Dist(CamPos, SmoothedCamFocus));
+		HurlingCameraOptics::UpdateBroadcastDepthOfField(
+			Cam->PostProcessSettings, true, FocusDist, DeltaSeconds, ReplayDofBlend, ReplayDofFocusCm);
 	}
 }
 

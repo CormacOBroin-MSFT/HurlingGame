@@ -322,6 +322,14 @@ void AHurlingPortraitRig::ApplyKitMaterials(bool bHomeSlot, const FColor& Jersey
 		Dynamic->SetVectorParameterValue(TEXT("TrimColor"), DarkTrim);
 		Dynamic->SetVectorParameterValue(TEXT("ShortsColor"), DarkTrim);
 		Dynamic->SetVectorParameterValue(TEXT("SocksColor"), bHomeSlot ? Primary : Secondary);
+		if (Slot == TEXT("Jersey") || Slot == TEXT("JerseyTrim") || Slot == TEXT("Shorts"))
+		{
+			Dynamic->SetScalarParameterValue(TEXT("ClothFuzz"), 0.14f);
+		}
+		else if (Slot == TEXT("Socks"))
+		{
+			Dynamic->SetScalarParameterValue(TEXT("ClothFuzz"), 0.24f);
+		}
 	}
 
 	if (BackdropMaterial)

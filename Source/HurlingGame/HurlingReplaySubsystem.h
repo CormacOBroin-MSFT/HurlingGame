@@ -116,6 +116,8 @@ private:
 	FVector ReplayFocusPoint = FVector::ZeroVector;
 	FVector SmoothedCamFocus = FVector::ZeroVector;
 	bool bCamFocusInitialized = false;
+	float ReplayDofBlend = 0.f;
+	float ReplayDofFocusCm = 1200.f;
 
 	double ReplayStartTimestamp = 0.0;
 	double ReplayEndTimestamp = 0.0;

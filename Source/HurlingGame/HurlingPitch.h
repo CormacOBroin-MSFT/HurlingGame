@@ -6,6 +6,7 @@
 
 class AHurlingSidelineCast;
 class AHurlingStadiumLiveProps;
+class AHurlingTurfShellActor;
 class UAudioComponent;
 class UDirectionalLightComponent;
 class UExponentialHeightFogComponent;
@@ -29,6 +30,7 @@ public:
 	void ReactToScore(double ScoringEnd = 1.0);
 	AHurlingStadiumLiveProps* GetLiveProps() const { return LiveProps; }
 	AHurlingSidelineCast* GetSidelineCast() const { return SidelineCast; }
+	AHurlingTurfShellActor* GetTurfShells() const { return TurfShells; }
 
 private:
 	virtual void BeginPlay() override;
@@ -119,6 +121,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<AHurlingSidelineCast> SidelineCast;
+
+	UPROPERTY()
+	TObjectPtr<AHurlingTurfShellActor> TurfShells;
 
 	FTimerHandle CrowdReactionTimer;
 	int32 AuthoredParts = 0;

@@ -13,6 +13,7 @@
 #include "HurlingSidelineCast.h"
 #include "HurlingSliotar.h"
 #include "HurlingStadiumLiveProps.h"
+#include "HurlingTurfShellActor.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
 
@@ -180,6 +181,20 @@ void AHurlingPracticeMode::ResetMatch(AHurlingPracticeController& Controller)
 				HomeClub.Name, HomeClub.Code, 0, 0, HomeClub.Jersey,
 				AwayClub.Name, AwayClub.Code, 0, 0, AwayClub.Jersey,
 				MatchHalf, MatchTimeLeft);
+		}
+		if (Pitch->GetTurfShells())
+		{
+			Pitch->GetTurfShells()->ClearTurfMarks();
+		}
+	}
+	for (bool bHome : {true, false})
+	{
+		for (AHurlingPlayer* Hurler : GetMatchTeam(bHome))
+		{
+			if (IsValid(Hurler))
+			{
+				Hurler->ResetKitWear();
+			}
 		}
 	}
 	if (auto* Replay = GetWorld()->GetSubsystem<UHurlingReplaySubsystem>())

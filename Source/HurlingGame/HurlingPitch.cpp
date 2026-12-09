@@ -18,12 +18,14 @@
 #include "Engine/TextureCube.h"
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
+#include "HurlingCameraOptics.h"
 #include "HurlingGame.h"
 #include "HurlingLookSettings.h"
 #include "HurlingPractice.h"
 #include "HurlingSidelineCast.h"
 #include "HurlingStadiumLiveProps.h"
 #include "HurlingTurfDetailComponent.h"
+#include "HurlingTurfShellActor.h"
 #include "HurlingVenue.h"
 #include "HurlingVisuals.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -241,50 +243,7 @@ void AHurlingPitch::BindLevelLighting()
 void AHurlingPitch::ApplyLook()
 {
 	const UHurlingLookSettings& Look = *GetDefault<UHurlingLookSettings>();
-	if (Sun)
-	{
-		Sun->SetWorldRotation(FRotator(-Look.SunElevation, Look.SunAzimuth, 0));
-		Sun->SetIntensity(Look.SunIntensity);
-		Sun->SetLightColor(Look.SunColor);
-		Sun->SetLightSourceAngle(Look.SunSourceAngle);
-		Sun->ContactShadowLength = Look.ContactShadowLength;
-		Sun->ContactShadowLengthInWS = 0;
-		Sun->DynamicShadowDistanceMovableLight = 19000.f;
-		Sun->MarkRenderStateDirty();
-	}
-	if (SkyFill)
-	{
-		SkyFill->SetIntensity(Look.SkyLightIntensity);
-		if (UTextureCube* Overcast = Look.bUseOvercastCubemap
-			? HurlingVenue::TryLoad<UTextureCube>(TEXT("Stadium/Lighting"), TEXT("T_AshfieldOvercast")) : nullptr)
-		{
-			SkyFill->SetRealTimeCaptureEnabled(false);
-			SkyFill->SourceType = SLS_SpecifiedCubemap;
-			SkyFill->SetCubemap(Overcast);
-		}
-		SkyFill->MarkRenderStateDirty();
-	}
-	if (Haze)
-	{
-		Haze->SetFogDensity(Look.HazeDensity);
-		Haze->SetFogInscatteringColor(FLinearColor(.74f, .80f, .86f));
-		Haze->SetStartDistance(3200.f);
-		Haze->SetFogMaxOpacity(.52f);
-	}
-
-	// Keep the overcast cloud deck pale and luminous like a bright Irish match afternoon, not a dark storm.
-	if (Clouds)
-	{
-		if (UMaterialInterface* Deck = Clouds->GetMaterial())
-		{
-			UMaterialInstanceDynamic* Weather = UMaterialInstanceDynamic::Create(Deck, this);
-			Weather->SetScalarParameterValue(TEXT("Cloud_GlobalCoverage"), FMath::Lerp(-.35f, .45f, Look.CloudCover));
-			Weather->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"), FMath::Lerp(.006f, .018f, Look.CloudCover));
-			Weather->SetVectorParameterValue(TEXT("Cloud_AlbedoColor"),
-				FLinearColor::LerpUsingHSV(FLinearColor(.98f, .98f, .99f), FLinearColor(.84f, .87f, .91f), Look.CloudCover));
-			Clouds->SetMaterial(Weather);
-		}
-	}
+	HurlingCameraOptics::ConfigureDaylightRig(Sun, SkyFill, Haze, Clouds, Look, Atmosphere);
 
 	if (TurfInstance)
 	{
@@ -295,6 +254,10 @@ void AHurlingPitch::ApplyLook()
 		TurfInstance->SetScalarParameterValue(TEXT("PaintWear"), Look.PaintWear);
 		TurfInstance->SetScalarParameterValue(TEXT("Sheen"), Look.TurfSheen);
 		TurfInstance->SetVectorParameterValue(TEXT("GrassTint"), Look.GrassTint);
+	}
+	if (TurfShells)
+	{
+		TurfShells->ApplyLookSettings();
 	}
 	if (LiveProps && LiveProps->GetTurfDetail())
 	{
@@ -740,6 +703,13 @@ void AHurlingPitch::BeginPlay()
 	LiveSpawn.Owner = this;
 	LiveProps = GetWorld()->SpawnActor<AHurlingStadiumLiveProps>(FVector::ZeroVector, FRotator::ZeroRotator, LiveSpawn);
 	SidelineCast = GetWorld()->SpawnActor<AHurlingSidelineCast>(FVector::ZeroVector, FRotator::ZeroRotator, LiveSpawn);
+	TurfShells = GetWorld()->SpawnActor<AHurlingTurfShellActor>(FVector::ZeroVector, FRotator::ZeroRotator, LiveSpawn);
+	// Replace legacy sparse toothpick clumps visually with the continuous 6-layer shell-fur pitch turf.
+	if (TurfShells && TurfShells->GetTurfShellMesh() && TurfShells->GetTurfShellMesh()->GetStaticMesh()
+		&& LiveProps && LiveProps->GetTurfDetail())
+	{
+		LiveProps->GetTurfDetail()->SetTurfVisible(false);
+	}
 	BindLevelLighting();
 	ApplyLook();
 
