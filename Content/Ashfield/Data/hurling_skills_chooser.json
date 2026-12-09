@@ -1,0 +1,812 @@
+{
+  "schema_version": 1,
+  "skills": [
+    {
+      "id": "Skill_Strike_PowerRight",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_Strike_PowerRight",
+      "category": "Strike",
+      "side": "Right",
+      "height_band": "Mid",
+      "speed_min": 0.0,
+      "speed_max": 320.0,
+      "angle_deg_min": -35.0,
+      "angle_deg_max": 120.0,
+      "duration_s": 0.85,
+      "contact_s": 0.3667,
+      "toss_s": 0.1167,
+      "contact_point_mesh": [
+        -62.0,
+        58.0,
+        102.0
+      ],
+      "loop": false,
+      "tags": [
+        "Point",
+        "Goal",
+        "Pass",
+        "Stand",
+        "Power"
+      ]
+    },
+    {
+      "id": "Skill_Strike_PowerLeft",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_Strike_PowerLeft",
+      "category": "Strike",
+      "side": "Left",
+      "height_band": "Mid",
+      "speed_min": 0.0,
+      "speed_max": 320.0,
+      "angle_deg_min": -120.0,
+      "angle_deg_max": 35.0,
+      "duration_s": 0.85,
+      "contact_s": 0.3667,
+      "toss_s": 0.1167,
+      "contact_point_mesh": [
+        58.0,
+        58.0,
+        101.0
+      ],
+      "loop": false,
+      "tags": [
+        "Point",
+        "Goal",
+        "Pass",
+        "Stand",
+        "WeakSide"
+      ]
+    },
+    {
+      "id": "Skill_Strike_RunRight",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_Strike_RunRight",
+      "category": "Strike",
+      "side": "Right",
+      "height_band": "Mid",
+      "speed_min": 260.0,
+      "speed_max": 820.0,
+      "angle_deg_min": -40.0,
+      "angle_deg_max": 120.0,
+      "duration_s": 0.8,
+      "contact_s": 0.3333,
+      "toss_s": 0.1,
+      "contact_point_mesh": [
+        -62.0,
+        60.0,
+        100.0
+      ],
+      "loop": false,
+      "tags": [
+        "Point",
+        "Goal",
+        "Pass",
+        "Run"
+      ]
+    },
+    {
+      "id": "Skill_Strike_RunLeft",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_Strike_RunLeft",
+      "category": "Strike",
+      "side": "Left",
+      "height_band": "Mid",
+      "speed_min": 260.0,
+      "speed_max": 820.0,
+      "angle_deg_min": -120.0,
+      "angle_deg_max": 40.0,
+      "duration_s": 0.8,
+      "contact_s": 0.3333,
+      "toss_s": 0.1,
+      "contact_point_mesh": [
+        58.0,
+        58.0,
+        99.0
+      ],
+      "loop": false,
+      "tags": [
+        "Point",
+        "Goal",
+        "Pass",
+        "Run",
+        "WeakSide"
+      ]
+    },
+    {
+      "id": "Skill_Strike_GroundRight",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_Strike_GroundRight",
+      "category": "Strike",
+      "side": "Right",
+      "height_band": "Ground",
+      "speed_min": 0.0,
+      "speed_max": 420.0,
+      "angle_deg_min": -40.0,
+      "angle_deg_max": 110.0,
+      "duration_s": 0.9,
+      "contact_s": 0.4333,
+      "toss_s": 0.0,
+      "contact_point_mesh": [
+        -40.0,
+        52.0,
+        10.0
+      ],
+      "loop": false,
+      "tags": [
+        "Ground",
+        "Free",
+        "65",
+        "Clear",
+        "Pass"
+      ]
+    },
+    {
+      "id": "Skill_Strike_GroundLeft",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_Strike_GroundLeft",
+      "category": "Strike",
+      "side": "Left",
+      "height_band": "Ground",
+      "speed_min": 0.0,
+      "speed_max": 420.0,
+      "angle_deg_min": -110.0,
+      "angle_deg_max": 40.0,
+      "duration_s": 0.9,
+      "contact_s": 0.4333,
+      "toss_s": 0.0,
+      "contact_point_mesh": [
+        39.19,
+        50.68,
+        14.74
+      ],
+      "loop": false,
+      "tags": [
+        "Ground",
+        "Free",
+        "Clear",
+        "Pass",
+        "WeakSide"
+      ]
+    },
+    {
+      "id": "Skill_Strike_SidelineCut",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_Strike_SidelineCut",
+      "category": "Strike",
+      "side": "Right",
+      "height_band": "Ground",
+      "speed_min": 0.0,
+      "speed_max": 120.0,
+      "angle_deg_min": -30.0,
+      "angle_deg_max": 95.0,
+      "duration_s": 0.9667,
+      "contact_s": 0.4833,
+      "toss_s": 0.0,
+      "contact_point_mesh": [
+        -36.0,
+        52.0,
+        9.0
+      ],
+      "loop": false,
+      "tags": [
+        "Sideline",
+        "Ground",
+        "Point",
+        "Pass"
+      ]
+    },
+    {
+      "id": "Skill_Strike_AerialPullRight",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_Strike_AerialPullRight",
+      "category": "Strike",
+      "side": "Right",
+      "height_band": "High",
+      "speed_min": 0.0,
+      "speed_max": 520.0,
+      "angle_deg_min": -40.0,
+      "angle_deg_max": 115.0,
+      "duration_s": 0.85,
+      "contact_s": 0.3667,
+      "toss_s": 0.0,
+      "contact_point_mesh": [
+        -57.87,
+        54.31,
+        155.42
+      ],
+      "loop": false,
+      "tags": [
+        "Aerial",
+        "Overhead",
+        "Goal",
+        "Clear"
+      ]
+    },
+    {
+      "id": "Skill_Strike_AerialPullLeft",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_Strike_AerialPullLeft",
+      "category": "Strike",
+      "side": "Left",
+      "height_band": "High",
+      "speed_min": 0.0,
+      "speed_max": 520.0,
+      "angle_deg_min": -115.0,
+      "angle_deg_max": 40.0,
+      "duration_s": 0.85,
+      "contact_s": 0.3667,
+      "toss_s": 0.0,
+      "contact_point_mesh": [
+        55.56,
+        52.4,
+        157.82
+      ],
+      "loop": false,
+      "tags": [
+        "Aerial",
+        "Overhead",
+        "Goal",
+        "Clear",
+        "WeakSide"
+      ]
+    },
+    {
+      "id": "Skill_Strike_OffBalance",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_Strike_OffBalance",
+      "category": "Strike",
+      "side": "Any",
+      "height_band": "Mid",
+      "speed_min": 180.0,
+      "speed_max": 720.0,
+      "angle_deg_min": -95.0,
+      "angle_deg_max": 95.0,
+      "duration_s": 0.9,
+      "contact_s": 0.4,
+      "toss_s": 0.1333,
+      "contact_point_mesh": [
+        -60.0,
+        60.0,
+        84.0
+      ],
+      "loop": false,
+      "tags": [
+        "Pressured",
+        "OffBalance",
+        "Pass",
+        "Clear",
+        "Goal"
+      ]
+    },
+    {
+      "id": "Skill_HandPass_Right",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_HandPass_Right",
+      "category": "HandPass",
+      "side": "Right",
+      "height_band": "Mid",
+      "speed_min": 0.0,
+      "speed_max": 320.0,
+      "angle_deg_min": 0.0,
+      "angle_deg_max": 125.0,
+      "duration_s": 0.75,
+      "contact_s": 0.3667,
+      "toss_s": 0.1833,
+      "contact_point_mesh": [
+        -9.45,
+        54.33,
+        108.05
+      ],
+      "loop": false,
+      "tags": [
+        "HandPass",
+        "Stand",
+        "Right"
+      ]
+    },
+    {
+      "id": "Skill_HandPass_Left",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_HandPass_Left",
+      "category": "HandPass",
+      "side": "Left",
+      "height_band": "Mid",
+      "speed_min": 0.0,
+      "speed_max": 320.0,
+      "angle_deg_min": -125.0,
+      "angle_deg_max": 0.0,
+      "duration_s": 0.75,
+      "contact_s": 0.3667,
+      "toss_s": 0.1833,
+      "contact_point_mesh": [
+        38.04,
+        49.94,
+        99.94
+      ],
+      "loop": false,
+      "tags": [
+        "HandPass",
+        "Stand",
+        "Left"
+      ]
+    },
+    {
+      "id": "Skill_HandPass_RunRight",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_HandPass_RunRight",
+      "category": "HandPass",
+      "side": "Right",
+      "height_band": "Mid",
+      "speed_min": 260.0,
+      "speed_max": 820.0,
+      "angle_deg_min": 0.0,
+      "angle_deg_max": 125.0,
+      "duration_s": 0.7,
+      "contact_s": 0.35,
+      "toss_s": 0.1667,
+      "contact_point_mesh": [
+        -11.38,
+        45.69,
+        132.27
+      ],
+      "loop": false,
+      "tags": [
+        "HandPass",
+        "Run",
+        "Right"
+      ]
+    },
+    {
+      "id": "Skill_HandPass_RunLeft",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_HandPass_RunLeft",
+      "category": "HandPass",
+      "side": "Left",
+      "height_band": "Mid",
+      "speed_min": 260.0,
+      "speed_max": 820.0,
+      "angle_deg_min": -125.0,
+      "angle_deg_max": 0.0,
+      "duration_s": 0.7,
+      "contact_s": 0.35,
+      "toss_s": 0.1667,
+      "contact_point_mesh": [
+        40.88,
+        42.83,
+        137.29
+      ],
+      "loop": false,
+      "tags": [
+        "HandPass",
+        "Run",
+        "Left"
+      ]
+    },
+    {
+      "id": "Skill_HandPass_PopShort",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_HandPass_PopShort",
+      "category": "HandPass",
+      "side": "Any",
+      "height_band": "Mid",
+      "speed_min": 0.0,
+      "speed_max": 620.0,
+      "angle_deg_min": -60.0,
+      "angle_deg_max": 60.0,
+      "duration_s": 0.6,
+      "contact_s": 0.2833,
+      "toss_s": 0.1333,
+      "contact_point_mesh": [
+        17.65,
+        58.27,
+        140.0
+      ],
+      "loop": false,
+      "tags": [
+        "HandPass",
+        "Short",
+        "Offload",
+        "Quick"
+      ]
+    },
+    {
+      "id": "Skill_Catch_Chest",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_Catch_Chest",
+      "category": "Catch",
+      "side": "Any",
+      "height_band": "Mid",
+      "speed_min": 0.0,
+      "speed_max": 650.0,
+      "angle_deg_min": -45.0,
+      "angle_deg_max": 45.0,
+      "duration_s": 0.7,
+      "contact_s": 0.2833,
+      "toss_s": 0.0,
+      "contact_point_mesh": [
+        28.04,
+        47.25,
+        139.92
+      ],
+      "loop": false,
+      "tags": [
+        "Catch",
+        "Chest",
+        "Mid"
+      ]
+    },
+    {
+      "id": "Skill_Catch_Left",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_Catch_Left",
+      "category": "Catch",
+      "side": "Left",
+      "height_band": "Mid",
+      "speed_min": 0.0,
+      "speed_max": 650.0,
+      "angle_deg_min": -125.0,
+      "angle_deg_max": -20.0,
+      "duration_s": 0.7667,
+      "contact_s": 0.35,
+      "toss_s": 0.0,
+      "contact_point_mesh": [
+        40.07,
+        63.03,
+        143.03
+      ],
+      "loop": false,
+      "tags": [
+        "Catch",
+        "Stretch",
+        "Left"
+      ]
+    },
+    {
+      "id": "Skill_Catch_Right",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_Catch_Right",
+      "category": "Catch",
+      "side": "Right",
+      "height_band": "Mid",
+      "speed_min": 0.0,
+      "speed_max": 650.0,
+      "angle_deg_min": 20.0,
+      "angle_deg_max": 125.0,
+      "duration_s": 0.7667,
+      "contact_s": 0.35,
+      "toss_s": 0.0,
+      "contact_point_mesh": [
+        -16.78,
+        58.4,
+        134.52
+      ],
+      "loop": false,
+      "tags": [
+        "Catch",
+        "Stretch",
+        "Right"
+      ]
+    },
+    {
+      "id": "Skill_Catch_HighLeap",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_Catch_HighLeap",
+      "category": "Catch",
+      "side": "Any",
+      "height_band": "High",
+      "speed_min": 0.0,
+      "speed_max": 720.0,
+      "angle_deg_min": -85.0,
+      "angle_deg_max": 85.0,
+      "duration_s": 1.0,
+      "contact_s": 0.5667,
+      "toss_s": 0.0,
+      "contact_point_mesh": [
+        8.43,
+        46.44,
+        247.0
+      ],
+      "loop": false,
+      "tags": [
+        "Catch",
+        "HighField",
+        "Aerial",
+        "Leap"
+      ]
+    },
+    {
+      "id": "Skill_Catch_Low",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_Catch_Low",
+      "category": "Catch",
+      "side": "Any",
+      "height_band": "Low",
+      "speed_min": 0.0,
+      "speed_max": 650.0,
+      "angle_deg_min": -60.0,
+      "angle_deg_max": 60.0,
+      "duration_s": 0.7,
+      "contact_s": 0.3167,
+      "toss_s": 0.0,
+      "contact_point_mesh": [
+        19.61,
+        43.62,
+        66.71
+      ],
+      "loop": false,
+      "tags": [
+        "Catch",
+        "Low",
+        "Crouch"
+      ]
+    },
+    {
+      "id": "Skill_JabLift_Stand",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_JabLift_Stand",
+      "category": "Lift",
+      "side": "Any",
+      "height_band": "Ground",
+      "speed_min": 0.0,
+      "speed_max": 260.0,
+      "angle_deg_min": -55.0,
+      "angle_deg_max": 55.0,
+      "duration_s": 0.9,
+      "contact_s": 0.4167,
+      "toss_s": 0.0,
+      "contact_point_mesh": [
+        -22.0,
+        68.0,
+        8.5
+      ],
+      "loop": false,
+      "tags": [
+        "Lift",
+        "JabLift",
+        "Stand",
+        "Ground"
+      ]
+    },
+    {
+      "id": "Skill_JabLift_Run",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_JabLift_Run",
+      "category": "Lift",
+      "side": "Any",
+      "height_band": "Ground",
+      "speed_min": 220.0,
+      "speed_max": 760.0,
+      "angle_deg_min": -55.0,
+      "angle_deg_max": 55.0,
+      "duration_s": 0.75,
+      "contact_s": 0.35,
+      "toss_s": 0.0,
+      "contact_point_mesh": [
+        -22.0,
+        68.0,
+        8.5
+      ],
+      "loop": false,
+      "tags": [
+        "Lift",
+        "JabLift",
+        "Run",
+        "Ground"
+      ]
+    },
+    {
+      "id": "Skill_RollLift_Run",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_RollLift_Run",
+      "category": "Lift",
+      "side": "Any",
+      "height_band": "Ground",
+      "speed_min": 180.0,
+      "speed_max": 760.0,
+      "angle_deg_min": -55.0,
+      "angle_deg_max": 55.0,
+      "duration_s": 0.7,
+      "contact_s": 0.3167,
+      "toss_s": 0.0,
+      "contact_point_mesh": [
+        -22.0,
+        68.0,
+        8.5
+      ],
+      "loop": false,
+      "tags": [
+        "Lift",
+        "RollLift",
+        "Run",
+        "Ground"
+      ]
+    },
+    {
+      "id": "Skill_Solo_TapLoop",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_Solo_TapLoop",
+      "category": "Solo",
+      "side": "Any",
+      "height_band": "Mid",
+      "speed_min": 140.0,
+      "speed_max": 820.0,
+      "angle_deg_min": -180.0,
+      "angle_deg_max": 180.0,
+      "duration_s": 0.7,
+      "contact_s": 0.3333,
+      "toss_s": 0.0,
+      "contact_point_mesh": [
+        -15.06,
+        78.89,
+        126.5
+      ],
+      "loop": true,
+      "tags": [
+        "Solo",
+        "Run",
+        "Loop",
+        "Tap"
+      ]
+    },
+    {
+      "id": "Skill_Solo_SwitchWeave",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_Solo_SwitchWeave",
+      "category": "Solo",
+      "side": "Any",
+      "height_band": "Mid",
+      "speed_min": 180.0,
+      "speed_max": 760.0,
+      "angle_deg_min": -95.0,
+      "angle_deg_max": 95.0,
+      "duration_s": 0.9,
+      "contact_s": 0.4333,
+      "toss_s": 0.0,
+      "contact_point_mesh": [
+        5.17,
+        72.16,
+        111.02
+      ],
+      "loop": false,
+      "tags": [
+        "Solo",
+        "Weave",
+        "Evade",
+        "Run"
+      ]
+    },
+    {
+      "id": "Skill_Feint_DummyLeft",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_Feint_DummyLeft",
+      "category": "Feint",
+      "side": "Left",
+      "height_band": "Mid",
+      "speed_min": 80.0,
+      "speed_max": 720.0,
+      "angle_deg_min": -135.0,
+      "angle_deg_max": -15.0,
+      "duration_s": 0.9,
+      "contact_s": 0.2667,
+      "toss_s": 0.0,
+      "contact_point_mesh": [
+        -85.01,
+        -1.84,
+        144.06
+      ],
+      "loop": false,
+      "tags": [
+        "Feint",
+        "Dummy",
+        "Left",
+        "Evade"
+      ]
+    },
+    {
+      "id": "Skill_Feint_DummyRight",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_Feint_DummyRight",
+      "category": "Feint",
+      "side": "Right",
+      "height_band": "Mid",
+      "speed_min": 80.0,
+      "speed_max": 720.0,
+      "angle_deg_min": 15.0,
+      "angle_deg_max": 135.0,
+      "duration_s": 0.9,
+      "contact_s": 0.2667,
+      "toss_s": 0.0,
+      "contact_point_mesh": [
+        77.66,
+        25.41,
+        136.27
+      ],
+      "loop": false,
+      "tags": [
+        "Feint",
+        "Dummy",
+        "Right",
+        "Evade"
+      ]
+    },
+    {
+      "id": "Skill_Jostle_Left",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_Jostle_Left",
+      "category": "Jostle",
+      "side": "Left",
+      "height_band": "Mid",
+      "speed_min": 0.0,
+      "speed_max": 620.0,
+      "angle_deg_min": -135.0,
+      "angle_deg_max": -20.0,
+      "duration_s": 0.8,
+      "contact_s": 0.4,
+      "toss_s": 0.0,
+      "contact_point_mesh": [
+        -2.19,
+        7.2,
+        137.58
+      ],
+      "loop": true,
+      "tags": [
+        "Jostle",
+        "Physical",
+        "Shoulder",
+        "Left",
+        "Loop"
+      ]
+    },
+    {
+      "id": "Skill_Jostle_Right",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_Jostle_Right",
+      "category": "Jostle",
+      "side": "Right",
+      "height_band": "Mid",
+      "speed_min": 0.0,
+      "speed_max": 620.0,
+      "angle_deg_min": 20.0,
+      "angle_deg_max": 135.0,
+      "duration_s": 0.8,
+      "contact_s": 0.4,
+      "toss_s": 0.0,
+      "contact_point_mesh": [
+        -6.71,
+        9.32,
+        134.7
+      ],
+      "loop": true,
+      "tags": [
+        "Jostle",
+        "Physical",
+        "Shoulder",
+        "Right",
+        "Loop"
+      ]
+    },
+    {
+      "id": "Skill_Keeper_DiveLeft",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_Keeper_DiveLeft",
+      "category": "Keeper",
+      "side": "Left",
+      "height_band": "Mid",
+      "speed_min": 0.0,
+      "speed_max": 350.0,
+      "angle_deg_min": -135.0,
+      "angle_deg_max": -15.0,
+      "duration_s": 0.75,
+      "contact_s": 0.35,
+      "toss_s": 0.0,
+      "contact_point_mesh": [
+        62.44,
+        80.6,
+        159.45
+      ],
+      "loop": false,
+      "tags": [
+        "Keeper",
+        "Save",
+        "Dive",
+        "Left"
+      ]
+    },
+    {
+      "id": "Skill_Keeper_DiveRight",
+      "asset_path": "/Game/Ashfield/Hurler/Skills/A_Skill_Keeper_DiveRight",
+      "category": "Keeper",
+      "side": "Right",
+      "height_band": "Mid",
+      "speed_min": 0.0,
+      "speed_max": 350.0,
+      "angle_deg_min": 15.0,
+      "angle_deg_max": 135.0,
+      "duration_s": 0.75,
+      "contact_s": 0.35,
+      "toss_s": 0.0,
+      "contact_point_mesh": [
+        -97.71,
+        84.74,
+        152.49
+      ],
+      "loop": false,
+      "tags": [
+        "Keeper",
+        "Save",
+        "Dive",
+        "Right"
+      ]
+    }
+  ]
+}
