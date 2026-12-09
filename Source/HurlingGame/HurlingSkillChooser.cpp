@@ -333,12 +333,12 @@ void FHurlingSkillLibrary::PreloadSequences() const
 
 void FHurlingSkillLibrary::CollectSequences(TArray<TObjectPtr<UAnimSequence>>& OutSequences) const
 {
-	OutSequences.Reset(Entries.Num());
+	OutSequences.Reserve(OutSequences.Num() + Entries.Num());
 	for (const FHurlingSkillEntry& Entry : Entries)
 	{
 		if (UAnimSequence* Seq = Entry.GetSequence())
 		{
-			OutSequences.Add(Seq);
+			OutSequences.AddUnique(Seq);
 		}
 	}
 }

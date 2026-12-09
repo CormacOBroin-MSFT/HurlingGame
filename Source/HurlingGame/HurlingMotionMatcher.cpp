@@ -530,12 +530,12 @@ void FHurlingMotionDatabase::PreloadSequences() const
 
 void FHurlingMotionDatabase::CollectSequences(TArray<TObjectPtr<UAnimSequence>>& OutSequences) const
 {
-	OutSequences.Reset(Clips.Num());
+	OutSequences.Reserve(OutSequences.Num() + Clips.Num());
 	for (const FHurlingMotionClip& Clip : Clips)
 	{
 		if (UAnimSequence* Seq = Clip.GetSequence())
 		{
-			OutSequences.Add(Seq);
+			OutSequences.AddUnique(Seq);
 		}
 	}
 }
