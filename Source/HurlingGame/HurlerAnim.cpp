@@ -6,7 +6,10 @@
 #include "Animation/AnimationPoseData.h"
 #include "BonePose.h"
 #include "HurlerMotionTable.h"
+#include "HurlingBallWarper.h"
 #include "HurlingGame.h"
+#include "HurlingMotionMatcher.h"
+#include "HurlingSkillChooser.h"
 #include "Misc/PackageName.h"
 
 namespace
@@ -155,12 +158,30 @@ struct FHurlerAnimProxy : public FAnimInstanceProxy
 		RefreshBoneCache();
 
 		FPoseContext Base(this);
-		BuildLocomotion(Base);
-		if (Input.Action != EHurlerClip::None && Input.ActionWeight > UE_KINDA_SMALL_NUMBER && Resolve(Input.Action) != EHurlerClip::None)
+		const bool bUsedMotionMatcher = BuildMatchedLocomotion(Base);
+		if (!bUsedMotionMatcher)
+		{
+			BuildLocomotion(Base);
+		}
+		bool bFullLowerAction = false;
+		if (Input.SkillOverlaySeq != nullptr && Input.SkillOverlayWeight > UE_KINDA_SMALL_NUMBER)
+		{
+			FPoseContext Skill(this);
+			SampleSequenceAt(Input.SkillOverlaySeq, Input.SkillOverlayTime, Input.bSkillOverlayLoop, Skill);
+			const float Weight = FMath::Clamp(Input.SkillOverlayWeight, 0.f, 1.f);
+			bFullLowerAction = Weight * Input.SkillOverlayLower > 0.55f;
+			for (const FCompactPoseBoneIndex Index : Base.Pose.ForEachBoneIndex())
+			{
+				const bool bUpper = UpperBody.IsValidIndex(Index.GetInt()) && UpperBody[Index.GetInt()];
+				Base.Pose[Index].BlendWith(Skill.Pose[Index], Weight * (bUpper ? 1.f : Input.SkillOverlayLower));
+			}
+		}
+		else if (Input.Action != EHurlerClip::None && Input.ActionWeight > UE_KINDA_SMALL_NUMBER && Resolve(Input.Action) != EHurlerClip::None)
 		{
 			FPoseContext Action(this);
 			Sample(Input.Action, Input.ActionTime, false, Action);
 			const float Weight = Input.ActionWeight;
+			bFullLowerAction = Weight * Input.ActionLower > 0.55f;
 			for (const FCompactPoseBoneIndex Index : Base.Pose.ForEachBoneIndex())
 			{
 				const bool bUpper = UpperBody.IsValidIndex(Index.GetInt()) && UpperBody[Index.GetInt()];
@@ -170,8 +191,84 @@ struct FHurlerAnimProxy : public FAnimInstanceProxy
 		Base.Pose.NormalizeRotations();
 		Output.Pose = Base.Pose;
 		Output.Pose[FCompactPoseBoneIndex(0)].AddToTranslation(FVector(0, Input.StrikeForwardCorrection, 0));
+
+		const FBoneContainer& BoneSet = GetRequiredBones();
+		if (bUsedMotionMatcher && !bFullLowerAction)
+		{
+			if (FMath::Abs(Input.WarpVelocityAngleRad) > 0.02f || FMath::Abs(Input.WarpStrideScale - 1.f) > 0.03f)
+			{
+				HurlingMotionWarp::ApplyOrientationAndStrideWarping(
+					Output.Pose, BoneSet, Input.WarpVelocityAngleRad, Input.WarpStrideScale);
+			}
+			if (Input.bEnableFootLock && Input.DeltaSeconds > 0.f)
+			{
+				HurlingMotionWarp::ApplyTwoBoneFootLockIK(
+					Output.Pose, BoneSet, GetComponentTransform(), FootLockState,
+					Input.bMatchedContactL, Input.bMatchedContactR, Input.GroundZ, Input.DeltaSeconds);
+			}
+			else
+			{
+				FootLockState.Reset();
+			}
+		}
+		else
+		{
+			FootLockState.Reset();
+		}
+
 		ApplyProcedural(Output.Pose);
+		if (Input.BallReachWarp.bActive)
+		{
+			HurlingBallWarper::ApplyBallReachWarp(Output.Pose, BoneSet, Input.BallReachWarp);
+		}
 		Output.Pose.NormalizeRotations();
+		return true;
+	}
+
+	void SampleSequenceAt(const UAnimSequence* Sequence, double Time, bool bLoop, FPoseContext& Out) const
+	{
+		Out.ResetToRefPose();
+		if (!Sequence)
+		{
+			return;
+		}
+		const double Length = FMath::Max(static_cast<double>(Sequence->GetPlayLength()), 1e-4);
+		const double Clamped = bLoop ? FMath::Fmod(FMath::Max(Time, 0.0), Length) : FMath::Clamp(Time, 0.0, Length);
+		FAnimationPoseData Data(Out);
+		Sequence->GetAnimationPose(Data, FAnimExtractContext(Clamped, false, FDeltaTimeRecord(), bLoop));
+	}
+
+	// Evaluates the Motion-Matching clip (+ cubic inertialized cross-fade from previous clip).
+	// When carrying the sliotar in the left hand, layers the authored carry upper-body over the matched lower body
+	// so ball_carry_l stays locked cleanly while feet, pelvis, cuts, stops, and starts come from real 120 Hz mocap.
+	bool BuildMatchedLocomotion(FPoseContext& Out)
+	{
+		if (!Input.MatchedActiveSeq || Input.bKeeper)
+		{
+			return false;
+		}
+		SampleSequenceAt(Input.MatchedActiveSeq, Input.MatchedActiveTime, Input.bMatchedActiveLoop, Out);
+		if (Input.MatchedPrevSeq && Input.MatchedBlendAlpha < 1.f - UE_KINDA_SMALL_NUMBER)
+		{
+			FPoseContext PrevPose(this);
+			SampleSequenceAt(Input.MatchedPrevSeq, Input.MatchedPrevTime, Input.bMatchedPrevLoop, PrevPose);
+			FPoseContext Blended(this);
+			HurlingMotionWarp::BlendMatchedPoses(Blended.Pose, PrevPose.Pose, Out.Pose, Input.MatchedBlendAlpha);
+			Out.Pose = Blended.Pose;
+		}
+		const float Carry = FMath::Clamp(Input.CarryAlpha, 0.f, 1.f);
+		if (Carry > UE_KINDA_SMALL_NUMBER && !UpperBody.IsEmpty())
+		{
+			FPoseContext CarryUpper(this);
+			BuildGaitSet(CarryUpper, true);
+			for (const FCompactPoseBoneIndex Index : Out.Pose.ForEachBoneIndex())
+			{
+				if (UpperBody.IsValidIndex(Index.GetInt()) && UpperBody[Index.GetInt()])
+				{
+					Out.Pose[Index].BlendWith(CarryUpper.Pose[Index], Carry);
+				}
+			}
+		}
 		return true;
 	}
 
@@ -449,6 +546,7 @@ struct FHurlerAnimProxy : public FAnimInstanceProxy
 	FHurlerPoseInput Input;
 	TArray<const UAnimSequence*> Clips;
 	TArray<const UAnimSequence*> MocapClips;
+	FHurlerFootLockState FootLockState;
 	TArray<uint8> UpperBody;
 	FCompactPoseBoneIndex Spine[3] = {FCompactPoseBoneIndex(INDEX_NONE), FCompactPoseBoneIndex(INDEX_NONE), FCompactPoseBoneIndex(INDEX_NONE)};
 	FCompactPoseBoneIndex Neck = FCompactPoseBoneIndex(INDEX_NONE);
@@ -534,6 +632,28 @@ void UHurlerAnimInstance::NativeInitializeAnimation()
 	{
 		bInitializedMocapCache = true;
 		UE_LOG(LogHurlingGame, Log, TEXT("Ashfield mocap locomotion loaded %d of %d loops."), LoadedMocapLoops, MocapCount);
+	}
+
+	// Preload and GC-root the dense Motion-Matching database (42 A_MM_* clips) and 31 directional hurling skills (A_Skill_*).
+	static bool bLoggedExtraLibraries = false;
+	ExtraSequences.Reset();
+	const FHurlingMotionDatabase& MotionDB = FHurlingMotionDatabase::Get();
+	if (MotionDB.IsValid())
+	{
+		MotionDB.PreloadSequences();
+		MotionDB.CollectSequences(ExtraSequences);
+	}
+	const FHurlingSkillLibrary& SkillLib = FHurlingSkillLibrary::Get();
+	if (SkillLib.IsValid())
+	{
+		SkillLib.PreloadSequences();
+		SkillLib.CollectSequences(ExtraSequences);
+	}
+	if (!bLoggedExtraLibraries)
+	{
+		bLoggedExtraLibraries = true;
+		UE_LOG(LogHurlingGame, Display, TEXT("Ashfield FIFA Kinesthetics libraries ready: %d Motion-Matching clips, %d directional skill clips (%d rooted sequences)."),
+			MotionDB.GetClips().Num(), SkillLib.GetEntries().Num(), ExtraSequences.Num());
 	}
 }
 

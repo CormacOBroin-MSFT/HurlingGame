@@ -7,6 +7,8 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "HurlerAnim.h"
+#include "HurlingKinesthetics.h"
+#include "HurlingMotionMatcher.h"
 #include "HurlingPitch.h"
 #include "HurlingPlayer.h"
 #include "HurlingPortraitRig.h"
@@ -14,6 +16,7 @@
 #include "HurlingPracticeMode.h"
 #include "HurlingReplaySubsystem.h"
 #include "HurlingSidelineCast.h"
+#include "HurlingSkillChooser.h"
 #include "HurlingSliotar.h"
 #include "HurlingStadiumLiveProps.h"
 #include "HurlingTurfDetailComponent.h"
@@ -1003,6 +1006,126 @@ bool FHurlingMatchAAASystemsTest::RunTest(const FString&)
 	// 6. Verify Portrait Rig spawned off-screen beneath the stadium.
 	TestTrue(TEXT("Portrait booth actor spawned off-screen"),
 		Mode->GetPortraitRig() && Mode->GetPortraitRig()->GetActorLocation().Z <= -3500.0);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlingMatchFIFAKinestheticsTest, "Hurling.Match.FIFAKinesthetics",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FHurlingMatchFIFAKinestheticsTest::RunTest(const FString&)
+{
+	auto* PC = PrepareMatchTest();
+	auto* Mode = PC ? PC->GetWorld()->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
+	AHurlingPlayer* Player = PC ? Cast<AHurlingPlayer>(PC->GetPawn()) : nullptr;
+	if (!PC || !Mode || !Player || !Mode->GetSliotar())
+	{
+		AddError(TEXT("Run this FIFA Kinesthetics test in the game's standalone client."));
+		return false;
+	}
+
+	// 1. Verify dense Motion-Matching database loaded >= 36 real 120 Hz optical mocap clips.
+	const FHurlingMotionDatabase& MotionDB = FHurlingMotionDatabase::Get();
+	TestTrue(FString::Printf(TEXT("Motion-Matching DB loaded >= 36 optical mocap clips (%d loaded)"), MotionDB.GetClips().Num()),
+		MotionDB.IsValid() && MotionDB.GetClips().Num() >= 36);
+	int32 LoadedMMSeqs = 0;
+	for (const FHurlingMotionClip& Clip : MotionDB.GetClips())
+	{
+		LoadedMMSeqs += Clip.GetSequence() != nullptr ? 1 : 0;
+	}
+	TestTrue(FString::Printf(TEXT("Every Motion-Matching clip resolves a valid UAnimSequence (%d/%d)"),
+		LoadedMMSeqs, MotionDB.GetClips().Num()), LoadedMMSeqs == MotionDB.GetClips().Num() && LoadedMMSeqs >= 36);
+
+	// 2. Verify directional hurling skill chooser loaded >= 28 real-mocap skills and distinguishes left/right & heights.
+	const FHurlingSkillLibrary& SkillLib = FHurlingSkillLibrary::Get();
+	TestTrue(FString::Printf(TEXT("Skill Chooser loaded >= 28 real-mocap skills (%d loaded)"), SkillLib.GetEntries().Num()),
+		SkillLib.IsValid() && SkillLib.GetEntries().Num() >= 28);
+	FHurlingSkillQuery RightStrikeQ; RightStrikeQ.Category = TEXT("Strike"); RightStrikeQ.RelativeAngleDeg = 45.f; RightStrikeQ.SpeedCmS = 500.f;
+	FHurlingSkillQuery LeftStrikeQ;  LeftStrikeQ.Category = TEXT("Strike");  LeftStrikeQ.RelativeAngleDeg = -55.f; LeftStrikeQ.SpeedCmS = 500.f;
+	const FHurlingSkillEntry* RightStrike = SkillLib.ChooseSkill(RightStrikeQ);
+	const FHurlingSkillEntry* LeftStrike = SkillLib.ChooseSkill(LeftStrikeQ);
+	TestTrue(TEXT("Skill Chooser selects distinct Strong-Right vs Weak-Left running strikes"),
+		RightStrike && LeftStrike && RightStrike->Id != LeftStrike->Id && RightStrike->GetSequence() && LeftStrike->GetSequence());
+
+	FHurlingSkillQuery HighCatchQ; HighCatchQ.Category = TEXT("Catch"); HighCatchQ.BallHeightCm = 185.f;
+	FHurlingSkillQuery LowCatchQ;  LowCatchQ.Category = TEXT("Catch");  LowCatchQ.BallHeightCm = 45.f;
+	const FHurlingSkillEntry* HighCatch = SkillLib.ChooseSkill(HighCatchQ);
+	const FHurlingSkillEntry* LowCatch = SkillLib.ChooseSkill(LowCatchQ);
+	TestTrue(TEXT("Skill Chooser distinguishes high-fielding leap catch vs low catch"),
+		HighCatch && LowCatch && HighCatch->Id != LowCatch->Id);
+
+	// 3. Verify live Motion Matching actively switches clips across Start / Cut / Stop / Guard queries.
+	FHurlingMotionMatcherState TestMatcher;
+	TSet<int32> SelectedClips;
+	const FName Tags[] = {TEXT("Start"), TEXT("Locomotion"), TEXT("Cut"), TEXT("Stop"), TEXT("Guard")};
+	for (int32 I = 0; I < UE_ARRAY_COUNT(Tags); ++I)
+	{
+		FHurlingMotionQuery Q;
+		Q.DesiredTag = Tags[I];
+		Q.CurrentSpeed = I == 0 ? 90.f : I == 4 ? 220.f : 520.f;
+		Q.DesiredVelLocal = I == 3 ? FVector2D::ZeroVector : FVector2D(I == 2 ? 320.f : 0.f, I == 4 ? 180.f : 520.f);
+		Q.DesiredYawRateDegS = I == 2 ? 260.f : 0.f;
+		Q.bForceSearch = true;
+		Q.BuildPredictedTrajectory(FVector2D(0.f, Q.CurrentSpeed), Q.DesiredVelLocal, 0.f, Q.DesiredYawRateDegS);
+		if (TestMatcher.Advance(0.1f, Q, &MotionDB))
+		{
+			SelectedClips.Add(TestMatcher.ActiveClipIndex);
+		}
+	}
+	TestTrue(FString::Printf(TEXT("Motion Matcher selects distinct mocap clips across agility states (%d unique)"), SelectedClips.Num()),
+		SelectedClips.Num() >= 4);
+
+	// 4. Verify AcceleRATE profiles vary across the 30-player match squads.
+	TSet<uint8> DistinctStyles;
+	for (bool bHome : {true, false})
+	{
+		for (const AHurlingPlayer* Hurler : Mode->GetMatchTeam(bHome))
+		{
+			if (IsValid(Hurler))
+			{
+				DistinctStyles.Add(static_cast<uint8>(Hurler->GetAthleteProfile().Style));
+			}
+		}
+	}
+	TestTrue(FString::Printf(TEXT("Squad distributes diverse AcceleRATE athlete styles (%d distinct)"), DistinctStyles.Num()),
+		DistinctStyles.Num() >= 5);
+
+	// 5. Wait for opening throw-in stoppage to end, then verify Strike-Feint Dummy (B charge -> A cancel) in live play.
+	class FCheckLiveFeint final : public IAutomationLatentCommand
+	{
+	public:
+		FCheckLiveFeint(FAutomationTestBase& InTest, AHurlingPracticeController& InPC)
+			: Test(InTest), Controller(&InPC) {}
+		bool Update() override
+		{
+			auto* PC = Controller.Get();
+			auto* Mode = PC ? PC->GetWorld()->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
+			auto* Hurler = PC ? Cast<AHurlingPlayer>(PC->GetPawn()) : nullptr;
+			if (!Mode || !Hurler || !Mode->GetSliotar() || FPlatformTime::Seconds() > Deadline)
+			{
+				Test.AddError(TEXT("Live Strike-Feint Dummy verification timed out waiting for throw-in."));
+				return true;
+			}
+			if (Mode->IsPlayStopped())
+			{
+				return false;
+			}
+			Mode->GetSliotar()->GiveTo(*Hurler);
+			Hurler->BeginShot();
+			Test.TestTrue(TEXT("Shot charge starts before feint cancel"), Hurler->IsChargingShot());
+			Hurler->Pass();
+			Test.TestTrue(TEXT("Pressing A during B shot charge triggers Strike-Feint Dummy"),
+				!Hurler->IsChargingShot() && Hurler->GetFeintState().IsActive() && Hurler->GetActiveSkillId() != NAME_None);
+			Test.TestTrue(TEXT("Active Strike-Feint freezes a close pursuing defender"),
+				Hurler->GetFeintState().ShouldFreezeDefender(Hurler->GetActorLocation(), Hurler->GetActorLocation() + FVector(220.0, 0.0, 0.0)));
+			return true;
+		}
+	private:
+		FAutomationTestBase& Test;
+		TWeakObjectPtr<AHurlingPracticeController> Controller;
+		const double Deadline = FPlatformTime::Seconds() + 8.0;
+	};
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckLiveFeint(*this, *PC));
 
 	return true;
 }

@@ -550,12 +550,15 @@ void AHurlingPlayer::Move(const FVector& Direction, float Strength, float SpeedL
 	const float Momentum = FMath::Clamp((Speed - 120.f) / (SprintSpeed - 120.f), 0.f, 1.f);
 
 	const bool bPlayerDriven = IsPlayerControlled() && RecoveryTime <= 0.f && !bBrace;
+	const FHurlingAthleteProfile& Profile = GetAthleteProfile();
+	const float AccelMult = Profile.EffectiveAccelScale(Speed / SprintSpeed);
 	Movement->MaxWalkSpeed = bBrace ? FMath::Min(IsKeeper() ? 445.f : 325.f, SpeedLimit) : SpeedLimit;
-	Movement->MaxAcceleration = bPlayerDriven ? FMath::Lerp(2650.f, 1950.f, Momentum) : 1950.f;
+	Movement->MaxAcceleration = (bPlayerDriven ? FMath::Lerp(2650.f, 1950.f, Momentum) : 1950.f) * AccelMult;
 	Movement->BrakingDecelerationWalking = bPlayerDriven ? 1960.f : 1700.f;
 	Movement->GroundFriction = FMath::Lerp(bPlayerDriven ? 7.f : 6.f, 3.1f, Momentum);
-	Movement->RotationRate.Yaw = FMath::Lerp(bPlayerDriven ? 750.0 : 660.0, 310.0, Momentum);
+	Movement->RotationRate.Yaw = FMath::Lerp(bPlayerDriven ? 750.0 : 660.0, 310.0, Momentum) * Profile.TurnScale;
 	Movement->bOrientRotationToMovement = !bBrace || HasSliotar();
+	DesiredMoveVelocity = Strength >= .01f ? Direction.GetSafeNormal2D() * (Strength * Movement->MaxWalkSpeed) : FVector::ZeroVector;
 	if (bBrace && !Movement->bOrientRotationToMovement && Sliotar)
 	{
 		FVector Threat = Planar(Sliotar->GetActorLocation() - GetActorLocation());
@@ -667,6 +670,13 @@ FVector AHurlingPlayer::CarryPosition() const
 		const FVector Bas = SoloBasPosition();
 		if (Age <= Timing.Balance)
 		{
+			if (Age == Timing.Balance && SoloRhythm.bActive)
+			{
+				const FVector Face = GetMesh()->GetSocketTransform(GripSocket).TransformVectorNoScale(SoloFaceInGrip);
+				const FVector Top = Face.Z >= 0.0 ? Face : -Face;
+				// Subtle micro-bounce directly on the flat bas so the sliotar feels alive while staying genuinely balanced on the wood.
+				return Bas + Top * FMath::Min(SoloRhythm.TapHeightCm * 0.03f, 0.65f);
+			}
 			return FMath::Lerp(Hand, Bas, Ease(Age - Timing.Release, Timing.Balance - Timing.Release));
 		}
 		const double Alpha = (Age - Timing.Balance) / (Timing.Catch - Timing.Balance);
@@ -792,10 +802,11 @@ void AHurlingPlayer::LoseSliotar()
 
 void AHurlingPlayer::ReceiveContact(const FVector& VelocityDelta, float Recovery)
 {
-	RecoveryTime = FMath::Max(RecoveryTime, Recovery);
+	const float BalanceInv = 1.f / FMath::Max(GetAthleteProfile().BalanceScale, 0.75f);
+	RecoveryTime = FMath::Max(RecoveryTime, Recovery * BalanceInv);
 	StopStrikeTravel();
 	StrikeTravelEndAt = 0.f;
-	GetCharacterMovement()->AddImpulse(VelocityDelta, true);
+	GetCharacterMovement()->AddImpulse(VelocityDelta * BalanceInv, true);
 	const FVector Local = GetActorQuat().UnrotateVector(Planar(VelocityDelta));
 	HitAge = 0.f;
 	HitSide = FMath::Abs(Local.Y) > FMath::Abs(Local.X) ? 1.f : 0.f;
@@ -806,6 +817,18 @@ void AHurlingPlayer::ReactToSave(const FVector& ContactPoint, double ParrySide)
 	SaveSide = GetActorQuat().UnrotateVector(FVector(0, ParrySide, 0)).Y < 0 ? -1.0 : 1.0;
 	SaveHeight = FMath::Clamp(ContactPoint.Z - GetActorLocation().Z - 30.0, -40.0, 48.0);
 	SaveTime = SavePoseDuration;
+	if (FMath::Abs(SaveSide) > 0.5)
+	{
+		FHurlingSkillQuery Query;
+		Query.Category = TEXT("Keeper");
+		Query.RelativeAngleDeg = SaveSide < 0.0 ? -75.f : 75.f;
+		Query.BallHeightCm = static_cast<float>(ContactPoint.Z);
+		Query.SpeedCmS = static_cast<float>(GetVelocity().Size2D());
+		if (const FHurlingSkillEntry* Dive = FHurlingSkillLibrary::Get().ChooseSkill(Query))
+		{
+			StartSkillOverlay(Dive, 1.f, false, ContactPoint, false);
+		}
+	}
 	if (FMath::Abs(GetActorLocation().Y + ParrySide * 70) < HurlingPractice::GoalHalfWidth - 30)
 	{
 		GetCharacterMovement()->AddImpulse(FVector(0, ParrySide * 295.0, 0), true);
@@ -835,8 +858,43 @@ void AHurlingPlayer::GatherSliotar()
 	}
 }
 
-void AHurlingPlayer::NotifyPassCatch(bool bHighField)
+void AHurlingPlayer::StartSkillOverlay(const FHurlingSkillEntry* Entry, float LowerWeight, bool bLoop,
+	const FVector& InterceptWorld, bool bUseReachWarp)
 {
+	if (!Entry || !Entry->GetSequence())
+	{
+		return;
+	}
+	ActiveSkillEntry = Entry;
+	ActiveSkillAge = 0.f;
+	ActiveSkillLower = FMath::Clamp(LowerWeight, 0.f, 1.f);
+	bActiveSkillLoop = bLoop || Entry->bLoop;
+	bActiveSkillReachWarp = bUseReachWarp;
+	ActiveBallInterceptWorld = InterceptWorld;
+}
+
+void AHurlingPlayer::ClearSkillOverlay()
+{
+	ActiveSkillEntry = nullptr;
+	ActiveSkillAge = 0.f;
+	bActiveSkillLoop = false;
+	bActiveSkillReachWarp = false;
+}
+
+void AHurlingPlayer::NotifyPassCatch(bool bHighField, const FVector& CatchWorld)
+{
+	const FVector WorldAt = CatchWorld.IsNearlyZero() ? (Sliotar ? Sliotar->GetActorLocation() : GetActorLocation() + FVector(0, 0, 110)) : CatchWorld;
+	const FVector Local = GetActorQuat().UnrotateVector(WorldAt - GetActorLocation());
+	const float RelAngleDeg = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(Local.Y, FMath::Max(Local.X, 25.0))));
+	FHurlingSkillQuery Query;
+	Query.Category = TEXT("Catch");
+	Query.RelativeAngleDeg = RelAngleDeg;
+	Query.BallHeightCm = bHighField ? FMath::Max(175.f, static_cast<float>(WorldAt.Z)) : static_cast<float>(WorldAt.Z);
+	Query.SpeedCmS = static_cast<float>(GetVelocity().Size2D());
+	if (const FHurlingSkillEntry* Skill = FHurlingSkillLibrary::Get().ChooseSkill(Query))
+	{
+		StartSkillOverlay(Skill, bHighField ? 0.9f : 0.25f, false, WorldAt, true);
+	}
 	const UHurlerAnimInstance* Anim = Cast<UHurlerAnimInstance>(GetMesh()->GetAnimInstance());
 	const EHurlerClip Clip = bHighField ? EHurlerClip::CatchHighField : EHurlerClip::ReceiveCatch;
 	if (Anim && Anim->CanPlay(Clip))
@@ -884,6 +942,11 @@ void AHurlingPlayer::BeginSoloInput()
 {
 	if (TrySolo())
 	{
+		bSoloHeld = true;
+	}
+	else if (HasSliotar())
+	{
+		InputBuffer.Queue(EBufferedAction::Solo, GetWorld()->GetTimeSeconds());
 		bSoloHeld = true;
 	}
 }
@@ -934,8 +997,14 @@ void AHurlingPlayer::AdvanceSolo(float DeltaSeconds)
 	if (Age == Timing.Balance && (IsPlayerControlled() ? bSoloHeld : AISoloHoldRemaining > 0.f))
 	{
 		AISoloHoldRemaining = FMath::Max(0.f, AISoloHoldRemaining - DeltaSeconds);
+		SoloRhythm.Advance(DeltaSeconds, static_cast<float>(Planar(GetVelocity()).Size()), true);
+		if (SoloRhythm.bTapContactThisFrame)
+		{
+			bSoloBasContact = true;
+		}
 		return;
 	}
+	SoloRhythm.Advance(DeltaSeconds, 0.f, false);
 	const bool bShotAfterCatch = IsChargingShot() || IsShotCommitted();
 	if (bShotAfterCatch && Age < Timing.Catch)
 	{
@@ -953,12 +1022,129 @@ void AHurlingPlayer::AdvanceSolo(float DeltaSeconds)
 void AHurlingPlayer::ResetSolo()
 {
 	SoloAge.Reset();
+	SoloRhythm.Reset();
+	if (ActiveSkillEntry && ActiveSkillEntry->Category == TEXT("Solo"))
+	{
+		ClearSkillOverlay();
+	}
 	AISoloHoldRemaining = 0.f;
 	bSoloHeld = bSoloBasContact = false;
 }
 
+bool AHurlingPlayer::TryStrikeFeint()
+{
+	if (!IsChargingShot() || !HasSliotar())
+	{
+		return false;
+	}
+	if (!FeintState.TryTriggerStrikeFeint(true, DriveDirection, GetActorForwardVector(), GetActorRightVector()))
+	{
+		return false;
+	}
+	ShotStartedAt.Reset();
+	QueuedSwing = ESwing::None;
+	const FHurlingSkillEntry* FeintSkill = FHurlingSkillLibrary::Get().FindById(FeintState.GetSkillId());
+	if (!FeintSkill)
+	{
+		FHurlingSkillQuery Query;
+		Query.Category = TEXT("Feint");
+		Query.RelativeAngleDeg = FeintState.GetSide() < 0 ? -45.f : 45.f;
+		FeintSkill = FHurlingSkillLibrary::Get().ChooseSkill(Query);
+	}
+	if (FeintSkill)
+	{
+		StartSkillOverlay(FeintSkill, 0.85f, false);
+	}
+	GetCharacterMovement()->AddImpulse(FeintState.GetBurstVelocity(), true);
+	ShowCue(TEXT("Dummy feint!"));
+	return true;
+}
+
+void AHurlingPlayer::TickJostleWith(AHurlingPlayer& Defender, float DeltaSeconds)
+{
+	if (!HasSliotar() || (PracticeMode && PracticeMode->IsPlayStopped()))
+	{
+		return;
+	}
+	bJostledThisTick = true;
+	const FHurlingJostleOutput Out = JostleState.UpdateJostle(
+		DeltaSeconds,
+		GetActorLocation(), GetVelocity(), GetActorForwardVector(),
+		Defender.GetActorLocation(), Defender.GetVelocity(),
+		GetAthleteProfile().BalanceScale, Defender.GetAthleteProfile().BalanceScale,
+		true);
+	if (!Out.bEngaged)
+	{
+		if (ActiveSkillEntry && ActiveSkillEntry->Category == TEXT("Jostle"))
+		{
+			ClearSkillOverlay();
+		}
+		return;
+	}
+	GetCharacterMovement()->AddImpulse(Out.CarrierLateralImpulse * DeltaSeconds * 12.f, true);
+	Defender.GetCharacterMovement()->AddImpulse(Out.DefenderLateralImpulse * DeltaSeconds * 12.f, true);
+	if (Swing == ESwing::None && !SoloAge && !FeintState.IsActive()
+		&& (!ActiveSkillEntry || ActiveSkillEntry->Category != TEXT("Jostle")))
+	{
+		FHurlingSkillQuery Query;
+		Query.Category = TEXT("Jostle");
+		Query.RelativeAngleDeg = Out.JostleSide < 0 ? -70.f : 70.f;
+		if (const FHurlingSkillEntry* JostleSkill = FHurlingSkillLibrary::Get().ChooseSkill(Query))
+		{
+			StartSkillOverlay(JostleSkill, 0.25f, true);
+		}
+	}
+	if (Out.bDispossessed && Sliotar)
+	{
+		ReceiveContact(Out.CarrierLateralImpulse * 1.4f, Out.StaggerDuration);
+		Sliotar->MarkTouch(Defender);
+		const FVector SpillDir = (Defender.GetActorForwardVector() + Out.CarrierLateralImpulse.GetSafeNormal2D()).GetSafeNormal2D();
+		Sliotar->KnockLoose(Sliotar->GetActorLocation(), SpillDir * 290.0 + FVector(0.0, 0.0, 75.0));
+		ShowCue(TEXT("Dispossessed in shoulder battle!"));
+	}
+}
+
+void AHurlingPlayer::ProcessInputBuffer()
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	const EBufferedAction Pending = InputBuffer.Peek(Now);
+	if (Pending == EBufferedAction::None)
+	{
+		return;
+	}
+	bool bConsumed = false;
+	switch (Pending)
+	{
+	case EBufferedAction::Pass:
+		if (CanSwing() && !IsChargingShot()) { InputBuffer.Consume(Pending, Now); Pass(); bConsumed = true; }
+		break;
+	case EBufferedAction::Solo:
+		if (TrySolo()) { InputBuffer.Consume(Pending, Now); bConsumed = true; }
+		break;
+	case EBufferedAction::Scoop:
+		if (Sliotar && (Sliotar->GetState() == ESliotarState::Loose || (Sliotar->GetCarrier() && Sliotar->GetCarrier()->IsHome() != IsHome())))
+		{
+			InputBuffer.Consume(Pending, Now); Scoop(); bConsumed = true;
+		}
+		break;
+	case EBufferedAction::Shoulder:
+		if (StartContact(HurlingPractice::EContact::Shoulder)) { InputBuffer.Consume(Pending, Now); bConsumed = true; }
+		break;
+	default:
+		break;
+	}
+	(void)bConsumed;
+}
+
 void AHurlingPlayer::Pass()
 {
+	if (IsChargingShot())
+	{
+		if (TryStrikeFeint())
+		{
+			return;
+		}
+	}
 	if (CanSwing() && !IsChargingShot())
 	{
 		if (PracticeMode && PracticeMode->IsContactDrill() && !PracticeMode->IsSetPieceTaker(*this)
@@ -968,6 +1154,10 @@ void AHurlingPlayer::Pass()
 			return;
 		}
 		QueuedSwing = ESwing::Pass;
+	}
+	else if (HasSliotar())
+	{
+		InputBuffer.Queue(EBufferedAction::Pass, GetWorld()->GetTimeSeconds());
 	}
 }
 
@@ -1108,6 +1298,17 @@ bool AHurlingPlayer::TryCollect(double Reach, double Height)
 	ScoopOrigin = Ball;
 	ScoopAge = 0.f;
 	bScoopRun = Planar(GetVelocity()).SizeSquared() > FMath::Square(RunStrikeSpeed);
+	if (!IsKeeper())
+	{
+		FHurlingSkillQuery LiftQuery;
+		LiftQuery.Category = TEXT("Lift");
+		LiftQuery.BallHeightCm = static_cast<float>(Ball.Z);
+		LiftQuery.SpeedCmS = static_cast<float>(Planar(GetVelocity()).Size());
+		if (const FHurlingSkillEntry* LiftSkill = FHurlingSkillLibrary::Get().ChooseSkill(LiftQuery))
+		{
+			StartSkillOverlay(LiftSkill, bScoopRun ? 0.25f : 0.85f, false, Ball, true);
+		}
+	}
 	Sliotar->GiveTo(*this);
 	if (IsKeeper())
 	{
@@ -1128,17 +1329,24 @@ void AHurlingPlayer::Scoop()
 	}
 	if (const AHurlingPlayer* Carrier = Sliotar->GetCarrier(); Carrier && IsHome() != Carrier->IsHome())
 	{
-		StartContact(HurlingPractice::EContact::Poke);
+		if (!StartContact(HurlingPractice::EContact::Poke))
+		{
+			InputBuffer.Queue(EBufferedAction::Scoop, GetWorld()->GetTimeSeconds());
+		}
 	}
 	else if (Sliotar->GetState() == ESliotarState::Loose && !TryCollect(175.0, 55.0))
 	{
+		InputBuffer.Queue(EBufferedAction::Scoop, GetWorld()->GetTimeSeconds());
 		ShowCue(TEXT("Get closer to scoop the sliotar."));
 	}
 }
 
 void AHurlingPlayer::Shoulder()
 {
-	StartContact(HurlingPractice::EContact::Shoulder);
+	if (!StartContact(HurlingPractice::EContact::Shoulder))
+	{
+		InputBuffer.Queue(EBufferedAction::Shoulder, GetWorld()->GetTimeSeconds());
+	}
 }
 
 bool AHurlingPlayer::ResetAt(const FTransform& Start)
@@ -1152,6 +1360,15 @@ bool AHurlingPlayer::ResetAt(const FTransform& Start)
 	}
 	DriveDirection = Start.GetRotation().GetForwardVector();
 	LoseSliotar();
+	MotionMatcher.Reset();
+	InputBuffer.Clear();
+	SoloRhythm.Reset();
+	JostleState.Reset();
+	FeintState.Reset();
+	ClearSkillOverlay();
+	DesiredMoveVelocity = FVector::ZeroVector;
+	PreviousYawRateDegS = 0.f;
+	bJostledThisTick = false;
 	Contact = HurlingPractice::EContact::None;
 	bContactPending = bGuarding = false;
 	RecoveryTime = SaveTime = 0.f;
@@ -1173,6 +1390,19 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 	{
 		PracticeCue.Reset();
 	}
+	FeintState.Tick(DeltaSeconds);
+	if (!bJostledThisTick)
+	{
+		JostleState.BalanceStrain = FMath::Max(0.f, JostleState.BalanceStrain - DeltaSeconds * 0.65f);
+		JostleState.bEngaged = false;
+		JostleState.ActiveSide = 0;
+		if (ActiveSkillEntry && ActiveSkillEntry->Category == TEXT("Jostle"))
+		{
+			ClearSkillOverlay();
+		}
+	}
+	bJostledThisTick = false;
+	ProcessInputBuffer();
 	AdvanceSolo(DeltaSeconds);
 	if (QueuedSwing != ESwing::None && !SoloAge)
 	{
@@ -1181,6 +1411,19 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 	else if (Swing != ESwing::None)
 	{
 		AdvanceStrike(DeltaSeconds);
+	}
+	if (ActiveSkillEntry)
+	{
+		ActiveSkillAge += DeltaSeconds;
+		const float SkillDur = FMath::Max(ActiveSkillEntry->Duration, 0.2f);
+		if (bActiveSkillLoop)
+		{
+			ActiveSkillAge = FMath::Fmod(ActiveSkillAge, SkillDur);
+		}
+		else if (ActiveSkillAge >= SkillDur)
+		{
+			ClearSkillOverlay();
+		}
 	}
 	RecoveryTime = FMath::Max(0.f, RecoveryTime - DeltaSeconds);
 	SaveTime = FMath::Max(0.f, SaveTime - DeltaSeconds);
@@ -1522,6 +1765,47 @@ void AHurlingPlayer::BeginStrike()
 	StrikeEndAt = bHandPassSwing ? HandPassEnd : HurlerMotion::EventTime(SwingClip, TEXT("end"), .72f);
 	bReleasePending = true;
 	TossStartLocal = GetMesh()->GetComponentTransform().InverseTransformPosition(SocketWorld(CarrySocket));
+
+	// Layer directional real-mocap skills for hand passes and weak-side / sideline / off-balance strikes,
+	// while keeping straight-ahead strong-side strikes on the exact StrikeFootwork authored clips.
+	const FVector SwingLocal = GetActorQuat().UnrotateVector(SwingDirection.GetSafeNormal2D());
+	const float AimAngleDeg = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(SwingLocal.Y, FMath::Max(SwingLocal.X, 0.05))));
+	if (bHandPassSwing)
+	{
+		FHurlingSkillQuery HandQuery;
+		HandQuery.Category = TEXT("HandPass");
+		HandQuery.RelativeAngleDeg = AimAngleDeg;
+		HandQuery.SpeedCmS = static_cast<float>(Planar(GetVelocity()).Size());
+		if (const FHurlingSkillEntry* HandSkill = FHurlingSkillLibrary::Get().ChooseSkill(HandQuery))
+		{
+			StartSkillOverlay(HandSkill, bStrikeRun ? 0.15f : 0.70f, false);
+		}
+	}
+	else
+	{
+		const bool bGroundSetPiece = PracticeMode && PracticeMode->GetGroundSetPiece(*this).IsSet();
+		const bool bWeakSide = AimAngleDeg < -28.f;
+		const bool bPressured = JostleState.bEngaged || RecoveryTime > 0.f;
+		if (!bGroundSetPiece && (bWeakSide || bPressured))
+		{
+			FHurlingSkillQuery StrikeQuery;
+			StrikeQuery.Category = TEXT("Strike");
+			StrikeQuery.RelativeAngleDeg = AimAngleDeg;
+			StrikeQuery.SpeedCmS = static_cast<float>(Planar(GetVelocity()).Size());
+			StrikeQuery.BallHeightCm = 100.f;
+			StrikeQuery.PreferredTag = bGoalAttempt ? TEXT("Goal") : TEXT("Point");
+			StrikeQuery.bOffBalance = bPressured;
+			if (const FHurlingSkillEntry* StrikeSkill = FHurlingSkillLibrary::Get().ChooseSkill(StrikeQuery))
+			{
+				StartSkillOverlay(StrikeSkill, bStrikeRun ? 0.30f : 0.85f, false);
+			}
+		}
+		else if (ActiveSkillEntry)
+		{
+			ClearSkillOverlay();
+		}
+	}
+
 	if (Anim && Anim->HasClip(SwingClip) && GetCharacterMovement()->IsMovingOnGround())
 	{
 		StartStrikeTravel();
@@ -1790,11 +2074,13 @@ void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 
 	// Lean into acceleration and turns on top of what the clips already carry.
 	const float Yaw = GetActorRotation().Yaw;
+	float YawRateDegS = PreviousYawRateDegS;
 	SkidCooldown = FMath::Max(0.f, SkidCooldown - Dt);
 	if (Dt > 0.f)
 	{
 		const float Acceleration = (Speed - PreviousSpeed) / Dt;
 		const float YawRate = FMath::FindDeltaAngleDegrees(PreviousYaw, Yaw) / Dt;
+		YawRateDegS = YawRate;
 		LeanForward = FMath::FInterpTo(LeanForward, FMath::Clamp(Acceleration / 2600.f, -1.f, 1.f) * .14f, Dt, 7.f);
 		LeanRight = FMath::FInterpTo(LeanRight,
 			FMath::Clamp(YawRate / 520.f, -1.f, 1.f) * FMath::Clamp(Speed / RunSpeed, 0.f, 1.f) * .22f, Dt, 6.f);
@@ -1829,6 +2115,52 @@ void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 	}
 	PreviousSpeed = Speed;
 	PreviousYaw = Yaw;
+	PreviousYawRateDegS = YawRateDegS;
+
+	// FIFA-grade Motion Matching query: predict analog trajectory over [0.15, 0.35, 0.60 s] and search 42 optical mocap clips.
+	const FVector LocalDesiredVel = GetActorQuat().UnrotateVector(Planar(DesiredMoveVelocity));
+	const FVector2D CurrentVelRF(LocalVelocity.Y, LocalVelocity.X);
+	const FVector2D DesiredVelRF(LocalDesiredVel.Y, LocalDesiredVel.X);
+	const float DesiredSpeed = static_cast<float>(DesiredVelRF.Size());
+	float DesiredYawRateDegS = YawRateDegS;
+	if (DesiredSpeed > 60.f && !IsGuarding())
+	{
+		const float DesiredAngleDeg = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(DesiredVelRF.X, DesiredVelRF.Y)));
+		DesiredYawRateDegS = FMath::Clamp(DesiredAngleDeg * 3.8f, -480.f, 480.f);
+	}
+	FName MatchTag = TEXT("Locomotion");
+	if (IsGuarding())
+	{
+		MatchTag = TEXT("Guard");
+	}
+	else if (FeintState.IsActive())
+	{
+		MatchTag = TEXT("Feint");
+	}
+	else if (Speed < 30.f && DesiredSpeed < 40.f)
+	{
+		MatchTag = TEXT("Idle");
+	}
+	else if (Speed < 165.f && DesiredSpeed > 260.f)
+	{
+		MatchTag = TEXT("Start");
+	}
+	else if (Speed > 300.f && DesiredSpeed < 60.f)
+	{
+		MatchTag = TEXT("Stop");
+	}
+	else if (Speed > 250.f && FMath::Abs(DesiredYawRateDegS) > 135.f)
+	{
+		MatchTag = TEXT("Cut");
+	}
+	FHurlingMotionQuery MatchQuery;
+	MatchQuery.DesiredVelLocal = DesiredVelRF;
+	MatchQuery.CurrentSpeed = Speed;
+	MatchQuery.DesiredYawRateDegS = DesiredYawRateDegS;
+	MatchQuery.DesiredTag = MatchTag;
+	MatchQuery.BuildPredictedTrajectory(CurrentVelRF, DesiredVelRF, YawRateDegS, DesiredYawRateDegS);
+	const bool bMatched = !IsKeeper() && MotionMatcher.Advance(Dt, MatchQuery);
+	const FHurlingMotionPlayback MatchPlayback = bMatched ? MotionMatcher.GetPlayback() : FHurlingMotionPlayback();
 
 	FHurlerPoseInput Input;
 	Input.Speed = Speed;
@@ -1845,6 +2177,56 @@ void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 	Input.ActionLower = ActionLower;
 	Input.LookLocal = LookLocal;
 	Input.LookWeight = LookBlend;
+	Input.DeltaSeconds = Dt;
+	if (MatchPlayback.IsValid() && MatchPlayback.ActiveSequence)
+	{
+		Input.MatchedActiveSeq = MatchPlayback.ActiveSequence;
+		Input.MatchedActiveTime = MatchPlayback.ActiveTime;
+		Input.bMatchedActiveLoop = MatchPlayback.bActiveLoop;
+		Input.MatchedPrevSeq = MatchPlayback.PrevSequence;
+		Input.MatchedPrevTime = MatchPlayback.PrevTime;
+		Input.bMatchedPrevLoop = MatchPlayback.bPrevLoop;
+		Input.MatchedBlendAlpha = MatchPlayback.BlendAlpha;
+		Input.bMatchedContactL = MatchPlayback.bContactL;
+		Input.bMatchedContactR = MatchPlayback.bContactR;
+		Input.WarpVelocityAngleRad = Speed > 50.f ? static_cast<float>(FMath::Atan2(CurrentVelRF.X, FMath::Max(CurrentVelRF.Y, 10.0))) : 0.f;
+		const float ClipSpeed = MotionMatcher.bHasCurrentFrame ? FMath::Max(MotionMatcher.CurrentFrame.Speed, 120.f) : 350.f;
+		Input.WarpStrideScale = Speed > 60.f ? FMath::Clamp(Speed / ClipSpeed, 0.78f, 1.25f) : 1.f;
+		Input.bEnableFootLock = GetCharacterMovement()->IsMovingOnGround() && Swing == ESwing::None;
+		Input.GroundZ = static_cast<float>(GetActorLocation().Z - HurlingPractice::CapsuleHalfHeight);
+	}
+	if (ActiveSkillEntry && ActiveSkillEntry->GetSequence())
+	{
+		const float SkillDur = FMath::Max(ActiveSkillEntry->Duration, 0.2f);
+		const float FadeIn = FMath::Clamp(ActiveSkillAge / 0.08f, 0.f, 1.f);
+		const float FadeOut = bActiveSkillLoop ? 1.f : FMath::Clamp((SkillDur - ActiveSkillAge) / 0.12f, 0.f, 1.f);
+		Input.SkillOverlaySeq = ActiveSkillEntry->GetSequence();
+		Input.SkillOverlayTime = ActiveSkillAge;
+		Input.SkillOverlayWeight = FMath::Min(FadeIn, FadeOut);
+		Input.SkillOverlayLower = ActiveSkillLower;
+		Input.bSkillOverlayLoop = bActiveSkillLoop;
+		if (bActiveSkillReachWarp)
+		{
+			Input.BallReachWarp = HurlingBallWarper::BuildReachWarp(
+				ActiveBallInterceptWorld, MeshTransform, EHurlingReachLimb::LeftHand,
+				ActiveSkillAge, ActiveSkillEntry->ContactTime, Input.SkillOverlayWeight);
+		}
+	}
+	else if (Sliotar && !HasSliotar() && Sliotar->GetReceiver() == this)
+	{
+		// Pre-intercept Active-Touch reach warp as a pass arrives in flight!
+		FVector InterceptWorld = FVector::ZeroVector;
+		float TimeToIntercept = 0.f;
+		if (HurlingBallWarper::PredictBallIntercept(
+			Sliotar->GetActorLocation(), Sliotar->GetFlightVelocity(), static_cast<float>(GetWorld()->GetGravityZ()),
+			GetActorLocation() + FVector(0.0, 0.0, 42.0), 150.f, InterceptWorld, TimeToIntercept, Velocity))
+		{
+			Input.BallReachWarp = HurlingBallWarper::BuildReachWarp(
+				InterceptWorld, MeshTransform, EHurlingReachLimb::LeftHand,
+				0.35f - TimeToIntercept, 0.35f, 0.75f, 0.22f);
+		}
+	}
+
 	const bool bStrikePose = StrikeTravelEndAt > 0.f && Choice.Clip == SwingClip;
 	const float Procedural = SoloAge ? 1.f - ActionBlend : bStrikePose ? 1.f - ActionBlend * ActionLower : 1.f;
 	Input.LeanForward = LeanForward * Procedural;

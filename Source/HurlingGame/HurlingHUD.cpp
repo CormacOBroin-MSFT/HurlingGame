@@ -232,7 +232,7 @@ void AHurlingHUD::DrawHUD()
 			Box(X + 22 * S, GuideY - 6 * S, ModalW - 44 * S, 1.5f * S, FLinearColor(1.f, 1.f, 1.f, 0.14f));
 			DrawLabel(TEXT("CONTROLLER"), Gold, X + 26 * S, GuideY + 4 * S, 10, true);
 			DrawLabel(TEXT("LS Move   •   RT Sprint   •   Hold RB Solo on bas   •   D-pad L/R Camera"), White, X + 26 * S, GuideY + 26 * S, 11);
-			DrawLabel(TEXT("A Pass / Hand pass   •   B Point shot   •   LB + B Low goal shot"), Quiet, X + 26 * S, GuideY + 48 * S, 11);
+			DrawLabel(TEXT("A Pass / Hand pass   •   B Point shot   •   LB + B Goal   •   B then A Feint"), Quiet, X + 26 * S, GuideY + 48 * S, 11);
 			DrawLabel(TEXT("X Scoop / Tackle   •   Y Shoulder   •   Hold LB Guard / Shield"), Quiet, X + 26 * S, GuideY + 70 * S, 11);
 			DrawLabel(TEXT("Tap LB Switch nearest   •   R3 + RS + Tap LB Pick teammate   •   Menu Pause"), Quiet, X + 26 * S, GuideY + 92 * S, 11);
 		}
@@ -542,13 +542,25 @@ void AHurlingHUD::DrawHUD()
 				Box(MeterX + Pip * (PipW + Gap), MeterY + 14 * S, PipW, 7 * S, PipCol);
 			}
 		}
+		else if (Player->GetFeintState().IsActive())
+		{
+			DrawLabel(TEXT("DUMMY FEINT!"), Gold, MeterX, MeterY + 4 * S, 10, true);
+		}
+		else if (Player->GetJostleState().bEngaged)
+		{
+			DrawLabel(TEXT("SHOULDER BATTLE"), Gold, MeterX, MeterY, 9, true);
+			Box(MeterX, MeterY + 15 * S, MeterW, 6 * S, FLinearColor(0.12f, 0.16f, 0.18f, 0.95f));
+			Box(MeterX, MeterY + 15 * S, MeterW * FMath::Clamp(Player->GetJostleState().BalanceStrain, 0.f, 1.f), 6 * S, Rival);
+		}
 		else if (Player->IsGuarding())
 		{
 			DrawLabel(Player->HasSliotar() ? TEXT("SHIELDING") : TEXT("GUARDING"), Quiet, MeterX, MeterY + 4 * S, 10, true);
 		}
 		else
 		{
-			DrawLabel(HomeClub ? FString(HomeClub->Name).ToUpper() : TEXT("ASHFIELD"), Quiet, MeterX, MeterY + 4 * S, 10);
+			const FString ClubText = HomeClub ? FString(HomeClub->Name).ToUpper() : TEXT("ASHFIELD");
+			DrawLabel(FString::Printf(TEXT("%s  •  %s"), *ClubText, *FString(Player->GetAthleteProfile().StyleName).ToUpper()),
+				Quiet, MeterX, MeterY + 4 * S, 9);
 		}
 	}
 

@@ -725,7 +725,7 @@ bool AHurlingPracticeMode::ContestFlight(const FVector& Previous, const FVector&
 	{
 		const FVector CatchAt = Previous + Step * *First;
 		Sliotar->GiveTo(*Receiver);
-		Receiver->NotifyPassCatch(CatchAt.Z > 128.0);
+		Receiver->NotifyPassCatch(CatchAt.Z > 128.0, CatchAt);
 		++Contest.Links;
 		OnCollection(*Receiver);
 		if (Receiver->IsHome())

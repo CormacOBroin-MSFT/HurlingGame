@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "Animation/AnimInstance.h"
+#include "HurlingBallWarper.h"
+#include "HurlingMotionMatcher.h"
 #include "HurlerAnim.generated.h"
 
 class UAnimSequence;
@@ -78,6 +80,32 @@ struct FHurlerPoseInput
 	float LookWeight = 0.f;
 	float LeanForward = 0.f;                        // extra radians of forward lean
 	float LeanRight = 0.f;                          // extra radians of lean toward the character's right
+
+	// FIFA-grade Motion Matching locomotion + warping + foot-lock IK inputs (GC-rooted by UHurlerAnimInstance).
+	const UAnimSequence* MatchedActiveSeq = nullptr;
+	float MatchedActiveTime = 0.f;
+	bool bMatchedActiveLoop = true;
+	const UAnimSequence* MatchedPrevSeq = nullptr;
+	float MatchedPrevTime = 0.f;
+	bool bMatchedPrevLoop = true;
+	float MatchedBlendAlpha = 1.f;
+	bool bMatchedContactL = false;
+	bool bMatchedContactR = false;
+	float WarpVelocityAngleRad = 0.f;
+	float WarpStrideScale = 1.f;
+	bool bEnableFootLock = false;
+	float GroundZ = 0.f;
+	float DeltaSeconds = 0.f;
+
+	// Real-mocap directional skill overlay (31 A_Skill_* clips selected by FHurlingSkillLibrary).
+	const UAnimSequence* SkillOverlaySeq = nullptr;
+	float SkillOverlayTime = 0.f;
+	float SkillOverlayWeight = 0.f;
+	float SkillOverlayLower = 0.f;
+	bool bSkillOverlayLoop = false;
+
+	// FIFA Active-Touch bounded reach warp onto predicted sliotar intercept.
+	FHurlingReachWarp BallReachWarp;
 };
 
 // A C++-only animation instance: no animation blueprint. The proxy samples the imported clips directly, blends the
@@ -111,6 +139,10 @@ private:
 	// Real optical mocap locomotion loops (Idle, Walk, Jog, Run, Sprint) from /Game/Ashfield/Hurler/Locomotion/.
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UAnimSequence>> MocapLoops;
+
+	// GC roots for the 42 Motion-Matching clips (A_MM_*) and 31 directional real-mocap skill clips (A_Skill_*).
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UAnimSequence>> ExtraSequences;
 
 	FHurlerPoseInput Input;
 	int32 LoadedClips = 0;

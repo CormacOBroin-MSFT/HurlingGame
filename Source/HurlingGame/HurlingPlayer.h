@@ -3,7 +3,10 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "HurlerAnim.h"
+#include "HurlingKinesthetics.h"
+#include "HurlingMotionMatcher.h"
 #include "HurlingPractice.h"
+#include "HurlingSkillChooser.h"
 #include "HurlingPlayer.generated.h"
 
 class AHurlingPracticeMode;
@@ -37,11 +40,20 @@ public:
 	void AimSetPiece(const FVector& Direction);
 	int32 GetShirtNumber() const { return ShirtNumber; }
 	int32 GetMatchClub() const { return MatchClub; }
+	int32 GetArchetypeIndex() const { return FMath::Max(ArchetypeIndex, 0); }
+	const FHurlingAthleteProfile& GetAthleteProfile() const { return FHurlingAthleteProfile::ForArchetype(GetArchetypeIndex()); }
+	const FHurlingMotionMatcherState& GetMotionMatcherState() const { return MotionMatcher; }
+	const FHurlingSoloRhythm& GetSoloRhythm() const { return SoloRhythm; }
+	const FHurlingJostleState& GetJostleState() const { return JostleState; }
+	const FHurlingFeintState& GetFeintState() const { return FeintState; }
+	FName GetActiveSkillId() const { return ActiveSkillEntry ? ActiveSkillEntry->Id : NAME_None; }
+	bool TryStrikeFeint();
+	void TickJostleWith(AHurlingPlayer& Defender, float DeltaSeconds);
 	FColor GetHelmetColor() const { return HelmetColor; }
 	FColor GetSkinColor() const { return SkinColor; }
 	FColor GetHairColor() const { return HairColor; }
 	USkeletalMesh* GetArchetypeMesh() const;
-	void NotifyPassCatch(bool bHighField);
+	void NotifyPassCatch(bool bHighField, const FVector& CatchWorld = FVector::ZeroVector);
 	void NotifyHookAttempt(bool bFromBehind);
 	void Pass();
 	bool ResetAt(const FTransform& Start);
@@ -118,6 +130,11 @@ private:
 	EHurlerClip StrikeClip(bool bRun) const;
 	FVector SocketWorld(FName Socket) const;
 	void SnapBallToHand();
+
+	void StartSkillOverlay(const FHurlingSkillEntry* Entry, float LowerWeight = 0.35f, bool bLoop = false,
+		const FVector& InterceptWorld = FVector::ZeroVector, bool bUseReachWarp = false);
+	void ClearSkillOverlay();
+	void ProcessInputBuffer();
 
 	UPROPERTY()
 	TObjectPtr<AHurlingPracticeMode> PracticeMode;
@@ -203,4 +220,20 @@ private:
 	bool bGoalAttempt = false;
 	FString PracticeCue;
 	double CueUntil = 0.0;
+
+	// FIFA-grade Motion Matching, directional skill overlay, active-touch warp, and kinesthetics state.
+	FHurlingMotionMatcherState MotionMatcher;
+	FHurlingInputBuffer InputBuffer;
+	FHurlingSoloRhythm SoloRhythm;
+	FHurlingJostleState JostleState;
+	FHurlingFeintState FeintState;
+	const FHurlingSkillEntry* ActiveSkillEntry = nullptr;
+	float ActiveSkillAge = 0.f;
+	float ActiveSkillLower = 0.35f;
+	bool bActiveSkillLoop = false;
+	bool bActiveSkillReachWarp = false;
+	FVector ActiveBallInterceptWorld = FVector::ZeroVector;
+	FVector DesiredMoveVelocity = FVector::ZeroVector;
+	float PreviousYawRateDegS = 0.f;
+	bool bJostledThisTick = false;
 };

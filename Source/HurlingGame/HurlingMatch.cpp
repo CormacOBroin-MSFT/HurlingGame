@@ -743,11 +743,25 @@ void AHurlingPracticeMode::GuideMatchSide(bool bHome, const FVector& Ball, AHurl
 		}
 		if (Player == Chaser.Get())
 		{
+			if (Carrier && Carrier->GetFeintState().ShouldFreezeDefender(Carrier->GetActorLocation(), Position))
+			{
+				// Dummy strike feint caught the defender flat-footed!
+				Player->GuideTo(Position, 0.f, true, DeltaSeconds);
+				continue;
+			}
 			const FAIProfile& AI = AIProfiles[static_cast<int32>(bHome ? EDifficulty::Senior : MatchOptions.Difficulty)];
 			Player->GuideTo(InsidePitch(Pursuit), AI.ChasePace, false, DeltaSeconds);
-			if (Carrier && FVector::DistSquared2D(Position, Ball) < FMath::Square(154.0))
+			if (Carrier)
 			{
-				Player->StartContact(EContact::Poke);
+				const double GapSq = FVector::DistSquared2D(Position, Ball);
+				if (GapSq < FMath::Square(FHurlingJostleState::EngageDistanceCm))
+				{
+					Carrier->TickJostleWith(*Player, DeltaSeconds);
+				}
+				if (GapSq < FMath::Square(154.0))
+				{
+					Player->StartContact(EContact::Poke);
+				}
 			}
 			continue;
 		}
