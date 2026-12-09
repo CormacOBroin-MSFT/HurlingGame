@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "Fonts/SlateFontInfo.h"
 #include "GameFramework/PlayerController.h"
+#include "HurlAnimMetrics.h"
 #include "HurlingPlayer.h"
 #include "HurlingPortraitRig.h"
 #include "HurlingPracticeController.h"
@@ -750,5 +751,11 @@ void AHurlingHUD::DrawHUD()
 					Screen.X, Screen.Y - 8 * S, 11, true, true, !bSelected);
 			}
 		}
+	}
+
+	if (const UHurlAnimMetricsSubsystem* Metrics = GetWorld()->GetSubsystem<UHurlAnimMetricsSubsystem>();
+		Metrics && Metrics->IsMetricsOverlayEnabled())
+	{
+		Metrics->DrawOverlay(Canvas, ActiveFont, S);
 	}
 }

@@ -5,6 +5,7 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimationPoseData.h"
 #include "BonePose.h"
+#include "HurlAnimMetrics.h"
 #include "HurlerMotionTable.h"
 #include "HurlingBallWarper.h"
 #include "HurlingGame.h"
@@ -150,6 +151,7 @@ struct FHurlerAnimProxy : public FAnimInstanceProxy
 
 	virtual bool Evaluate(FPoseContext& Output) override
 	{
+		UHurlAnimMetricsSubsystem::FScopedAnimEvalTimer AnimEvalTimer;
 		Output.ResetToRefPose();
 		if (Clips.IsEmpty())
 		{

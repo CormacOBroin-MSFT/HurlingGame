@@ -2,8 +2,11 @@
 
 #include "Components/InputComponent.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerInput.h"
+#include "HurlAnimMetrics.h"
+#include "HurlInputRecorder.h"
 #include "HurlingPlayer.h"
 #include "HurlingPracticeMode.h"
 #include "HurlingReplaySubsystem.h"
@@ -13,6 +16,96 @@ namespace
 {
 	constexpr double GuardHoldTime = .22;
 	constexpr double SwitchStickDeadZone = .32;
+}
+
+AHurlingPracticeController::AHurlingPracticeController()
+{
+	InputRecorder = CreateDefaultSubobject<UHurlInputRecorder>(TEXT("InputRecorder"));
+}
+
+void AHurlingPracticeController::BeginPlay()
+{
+	Super::BeginPlay();
+	if (InputRecorder)
+	{
+		InputRecorder->OnPlaybackStarted.AddUObject(this, &AHurlingPracticeController::HandleTapePlaybackStarted);
+		InputRecorder->OnPlaybackFinished.AddUObject(this, &AHurlingPracticeController::HandleTapePlaybackFinished);
+	}
+	PostActorTickHandle = FWorldDelegates::OnWorldPostActorTick.AddUObject(
+		this, &AHurlingPracticeController::HandleWorldPostActorTick);
+}
+
+void AHurlingPracticeController::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (PostActorTickHandle.IsValid())
+	{
+		FWorldDelegates::OnWorldPostActorTick.Remove(PostActorTickHandle);
+		PostActorTickHandle.Reset();
+	}
+	if (InputRecorder)
+	{
+		InputRecorder->OnPlaybackStarted.RemoveAll(this);
+		InputRecorder->OnPlaybackFinished.RemoveAll(this);
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+void AHurlingPracticeController::HandleTapePlaybackStarted(const FString& TapeName)
+{
+	if (UWorld* World = GetWorld())
+	{
+		if (UHurlAnimMetricsSubsystem* Metrics = World->GetSubsystem<UHurlAnimMetricsSubsystem>())
+		{
+			bMetricsSessionOwnedByTape = true;
+			LatestStickWorldDir = FVector::ZeroVector;
+			Metrics->BeginSession(TapeName, Cast<AHurlingPlayer>(GetPawn()));
+		}
+	}
+}
+
+void AHurlingPracticeController::HandleTapePlaybackFinished(const FString& TapeName)
+{
+	(void)TapeName;
+	if (!bMetricsSessionOwnedByTape)
+	{
+		return;
+	}
+	bMetricsSessionOwnedByTape = false;
+	if (UWorld* World = GetWorld())
+	{
+		if (UHurlAnimMetricsSubsystem* Metrics = World->GetSubsystem<UHurlAnimMetricsSubsystem>())
+		{
+			Metrics->FinishAndExport();
+		}
+	}
+}
+
+void AHurlingPracticeController::HandleWorldPostActorTick(UWorld* InWorld, ELevelTick TickType, float DeltaSeconds)
+{
+	if (InWorld != GetWorld() || TickType != LEVELTICK_All || IsPaused())
+	{
+		return;
+	}
+	UHurlAnimMetricsSubsystem* Metrics = InWorld->GetSubsystem<UHurlAnimMetricsSubsystem>();
+	if (!Metrics || (!Metrics->IsSessionActive() && !Metrics->IsMetricsOverlayEnabled()))
+	{
+		return;
+	}
+	AHurlingPlayer* Hurler = Cast<AHurlingPlayer>(GetPawn());
+	if (!Hurler)
+	{
+		return;
+	}
+	int32 ActiveHurlers = 0;
+	for (TActorIterator<AHurlingPlayer> It(InWorld); It; ++It)
+	{
+		if (IsValid(*It))
+		{
+			++ActiveHurlers;
+		}
+	}
+	const float MatchCost = Hurler->GetMotionMatcherState().LastMatchCost;
+	Metrics->SampleFrame(Hurler, LatestStickWorldDir, MatchCost, ActiveHurlers, DeltaSeconds);
 }
 
 void AHurlingPracticeController::SetupInputComponent()
@@ -366,11 +459,23 @@ void AHurlingPracticeController::PostProcessInput(float DeltaTime, bool bGamePau
 	{
 		ClearReception();
 	}
+	if (InputRecorder)
+	{
+		InputRecorder->TickFromController(DeltaTime, PlayerInput);
+	}
+
 	// Read both raw axes together so Unreal's per-axis dead zones don't snap diagonals.
-	const FVector2D Stick(PlayerInput->GetRawKeyValue(EKeys::Gamepad_LeftX), PlayerInput->GetRawKeyValue(EKeys::Gamepad_LeftY));
-	const float Sprint = PlayerInput->IsPressed(EKeys::LeftShift) ? 1.f : PlayerInput->GetRawKeyValue(EKeys::Gamepad_RightTriggerAxis);
-	const bool bGuard = PlayerInput->IsPressed(EKeys::Q) || (PlayerInput->IsPressed(EKeys::Gamepad_LeftShoulder)
+	FVector2D Stick(PlayerInput->GetRawKeyValue(EKeys::Gamepad_LeftX), PlayerInput->GetRawKeyValue(EKeys::Gamepad_LeftY));
+	float Sprint = PlayerInput->IsPressed(EKeys::LeftShift) ? 1.f : PlayerInput->GetRawKeyValue(EKeys::Gamepad_RightTriggerAxis);
+	bool bGuard = PlayerInput->IsPressed(EKeys::Q) || (PlayerInput->IsPressed(EKeys::Gamepad_LeftShoulder)
 		&& (!SwitchPressAt || GetWorld()->GetTimeSeconds() - *SwitchPressAt >= GuardHoldTime));
-	const bool bSolo = PlayerInput->IsPressed(EKeys::Gamepad_RightShoulder) || PlayerInput->IsPressed(EKeys::SpaceBar);
+	bool bSolo = PlayerInput->IsPressed(EKeys::Gamepad_RightShoulder) || PlayerInput->IsPressed(EKeys::SpaceBar);
+	FVector2D RightStickOverride = FVector2D::ZeroVector;
+	if (InputRecorder && InputRecorder->ConsumePlaybackDriveOverride(Stick, Sprint, bGuard, bSolo, RightStickOverride))
+	{
+		(void)RightStickOverride;
+	}
+	const FVector StickWorld = ScreenToField(Stick, Hurler->AttackEnd());
+	LatestStickWorldDir = Stick.SizeSquared() >= FMath::Square(0.18) ? StickWorld.GetSafeNormal2D() : FVector::ZeroVector;
 	Hurler->ApplyDriveInput(Stick, Sprint, bGuard, DeltaTime, bSolo);
 }

@@ -81,10 +81,11 @@ AHurlingPracticeMode::AHurlingPracticeMode()
 void AHurlingPracticeMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
+	const bool bIsTestPitch = MapName.Contains(TEXT("TestPitch"));
 	Drill = UGameplayStatics::HasOption(Options, TEXT("SoloPractice")) ? EPracticeDrill::Solo
 		: UGameplayStatics::HasOption(Options, TEXT("FirstTouch")) ? EPracticeDrill::FirstTouch
 		: UGameplayStatics::HasOption(Options, TEXT("QuickMatch")) || UGameplayStatics::HasOption(Options, TEXT("HalfSeconds"))
-			? EPracticeDrill::Match : EPracticeDrill::Setup;
+			? EPracticeDrill::Match : bIsTestPitch ? EPracticeDrill::Solo : EPracticeDrill::Setup;
 	MatchHalfLength = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("HalfSeconds"),
 		static_cast<int32>(HurlingMatch::HalfSeconds)), 15, 2100);
 
@@ -101,7 +102,7 @@ void AHurlingPracticeMode::InitGame(const FString& MapName, const FString& Optio
 	}
 	if (Pitch)
 	{
-		Pitch->ShowPracticeMarkers(!IsMatch() && !IsSetup(), !IsContactDrill());
+		Pitch->ShowPracticeMarkers(!IsMatch() && !IsSetup() && !bIsTestPitch, !IsContactDrill() && !bIsTestPitch);
 		if (Pitch->GetSidelineCast() && Sliotar)
 		{
 			Pitch->GetSidelineCast()->SetTrackedBall(Sliotar);
@@ -240,7 +241,8 @@ void AHurlingPracticeMode::SetDrill(AHurlingPracticeController& Controller, EPra
 	ResetDrill(Controller, false);
 	if (Pitch)
 	{
-		Pitch->ShowPracticeMarkers(true, !IsContactDrill());
+		const bool bTestPitch = GetWorld() && GetWorld()->GetMapName().Contains(TEXT("TestPitch"));
+		Pitch->ShowPracticeMarkers(!bTestPitch, !IsContactDrill() && !bTestPitch);
 	}
 	if (Drill != NewDrill)
 	{

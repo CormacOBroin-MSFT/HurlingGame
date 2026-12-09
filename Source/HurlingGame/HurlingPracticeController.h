@@ -5,6 +5,7 @@
 #include "HurlingPracticeController.generated.h"
 
 class AHurlingPlayer;
+class UHurlInputRecorder;
 
 enum class EHurlingCameraView : uint8 { Broadcast, Tactical, Upfield, ShotFollow, Count };
 
@@ -14,6 +15,8 @@ class AHurlingPracticeController final : public APlayerController
 	GENERATED_BODY()
 
 public:
+	AHurlingPracticeController();
+	UHurlInputRecorder* GetInputRecorder() const { return InputRecorder; }
 	void SelectHurler(AHurlingPlayer& Hurler, bool bBlend);
 	void CompleteReception(AHurlingPlayer& Receiver);
 	void ClearReception();
@@ -27,8 +30,13 @@ public:
 private:
 	enum class EDrillCommand : uint8 { None, Reset, Defend, Toggle, Switch, StartMatch, TeamSetup };
 
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void SetupInputComponent() override;
 	virtual void PostProcessInput(float DeltaTime, bool bGamePaused) override;
+	void HandleTapePlaybackStarted(const FString& TapeName);
+	void HandleTapePlaybackFinished(const FString& TapeName);
+	void HandleWorldPostActorTick(UWorld* InWorld, ELevelTick TickType, float DeltaSeconds);
 	void PressShoot();
 	void ReleaseShoot();
 	void ConfirmOrPass();
@@ -47,6 +55,12 @@ private:
 	void UpdateSwitchSelection();
 	void ClearSwitchSelection();
 
+	UPROPERTY()
+	TObjectPtr<UHurlInputRecorder> InputRecorder;
+
+	FDelegateHandle PostActorTickHandle;
+	FVector LatestStickWorldDir = FVector::ZeroVector;
+	bool bMetricsSessionOwnedByTape = false;
 	EDrillCommand Command = EDrillCommand::None;
 	EHurlingCameraView CameraView = EHurlingCameraView::Broadcast;
 	HurlingMatch::ESetupRow SetupRow = HurlingMatch::ESetupRow::Home;

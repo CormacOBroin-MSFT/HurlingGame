@@ -15,6 +15,7 @@
 #include "GameFramework/RootMotionSource.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Misc/PackageName.h"
+#include "HurlAnimMetrics.h"
 #include "HurlerMotionTable.h"
 #include "HurlingAudioSubsystem.h"
 #include "HurlingCameraOptics.h"
@@ -560,8 +561,10 @@ void AHurlingPlayer::ApplyDriveInput(const FVector2D& RawStick, float RawSprint,
 		}
 		return;
 	}
+	const bool bAllowGuard = PracticeMode
+		&& (PracticeMode->IsContactDrill() || (GetWorld() && GetWorld()->GetMapName().Contains(TEXT("TestPitch"))));
 	Move(Direction, static_cast<float>(Input.Size()), FMath::Lerp(RunSpeed, SprintSpeed, Sprint),
-		bGuard && PracticeMode && PracticeMode->IsContactDrill(), DeltaSeconds);
+		bGuard && bAllowGuard, DeltaSeconds);
 }
 
 void AHurlingPlayer::AimSetPiece(const FVector& Direction)
@@ -1576,6 +1579,13 @@ bool AHurlingPlayer::ResetAt(const FTransform& Start)
 	{
 		return false;
 	}
+	if (UWorld* WorldObj = GetWorld())
+	{
+		if (UHurlAnimMetricsSubsystem* Metrics = WorldObj->GetSubsystem<UHurlAnimMetricsSubsystem>())
+		{
+			Metrics->NotifyTeleport();
+		}
+	}
 	DriveDirection = Start.GetRotation().GetForwardVector();
 	LoseSliotar();
 	bSoloInputHeld = false;
@@ -2269,6 +2279,7 @@ AHurlingPlayer::FActionChoice AHurlingPlayer::ChooseAction() const
 
 void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 {
+	UHurlAnimMetricsSubsystem::FScopedAnimGameThreadTimer AnimGtTimer;
 	USkeletalMeshComponent* Body = GetMesh();
 	UHurlerAnimInstance* Anim = Cast<UHurlerAnimInstance>(Body->GetAnimInstance());
 	if (!Anim)
