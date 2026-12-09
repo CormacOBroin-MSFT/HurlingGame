@@ -36,8 +36,8 @@ namespace
 
 	TAutoConsoleVariable<int32> CVarUseLegacyMM(
 		TEXT("hurl.Anim.UseLegacyMM"),
-		1,
-		TEXT("1 = use legacy FHurlingMotionMatcher path (default for Phases 0-2); 0 = use UE Pose Search path."),
+		0,
+		TEXT("0 = native UE 5.8 Pose Search + Chooser path (default from Phase 3); 1 = legacy FHurlingMotionMatcher fallback."),
 		ECVF_Default);
 
 	FString SanitizeTapeName(const FString& RawName)
@@ -1021,21 +1021,21 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlInputTapeSerializationTest, "Hurling.Anim.
 
 bool FHurlInputTapeSerializationTest::RunTest(const FString&)
 {
-	// 1. Verify hurl.Anim.UseLegacyMM CVar exists, defaults to 1, and toggles HurlAnimCVars::UseLegacyMotionMatcher().
+	// 1. Verify hurl.Anim.UseLegacyMM CVar exists, defaults to 0 (Phase 3+), and toggles HurlAnimCVars::UseLegacyMotionMatcher().
 	{
 		IConsoleVariable* LegacyCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("hurl.Anim.UseLegacyMM"));
 		TestNotNull(TEXT("hurl.Anim.UseLegacyMM console variable is registered"), LegacyCVar);
 		if (LegacyCVar)
 		{
 			const int32 OriginalVal = LegacyCVar->GetInt();
-			TestEqual(TEXT("hurl.Anim.UseLegacyMM defaults to 1"), OriginalVal, 1);
-			TestTrue(TEXT("UseLegacyMotionMatcher() is true by default"), HurlAnimCVars::UseLegacyMotionMatcher());
+			TestEqual(TEXT("hurl.Anim.UseLegacyMM defaults to 0 (Pose Search)"), OriginalVal, 0);
+			TestFalse(TEXT("UseLegacyMotionMatcher() is false by default"), HurlAnimCVars::UseLegacyMotionMatcher());
 
-			LegacyCVar->Set(0, ECVF_SetByConsole);
-			TestFalse(TEXT("UseLegacyMotionMatcher() is false when CVar is 0"), HurlAnimCVars::UseLegacyMotionMatcher());
+			LegacyCVar->Set(1, ECVF_SetByConsole);
+			TestTrue(TEXT("UseLegacyMotionMatcher() is true when CVar is 1"), HurlAnimCVars::UseLegacyMotionMatcher());
 
 			LegacyCVar->Set(OriginalVal, ECVF_SetByConsole);
-			TestTrue(TEXT("UseLegacyMotionMatcher() restores to true"), HurlAnimCVars::UseLegacyMotionMatcher());
+			TestFalse(TEXT("UseLegacyMotionMatcher() restores to false"), HurlAnimCVars::UseLegacyMotionMatcher());
 		}
 	}
 

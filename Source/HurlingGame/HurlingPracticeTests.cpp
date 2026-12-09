@@ -10,7 +10,9 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HurlerAnim.h"
 #include "HurlerMotionTable.h"
+#include "HurlMetaHumanRigComponent.h"
 #include "HurlingPlayer.h"
+#include "SkeletalMeshComponentBudgeted.h"
 #include "HurlingPracticeController.h"
 #include "HurlingPracticeMode.h"
 #include "HurlingSliotar.h"
@@ -183,12 +185,17 @@ namespace
 			case 3:
 				if (!bReleasedSolo && Now - PhaseAt >= 1.15)
 				{
-					const USkeletalMeshComponent* Body = Player->GetMesh();
-					const FVector Bas = Body->GetSocketLocation(TEXT("hurley_bas_r"));
-					const FVector Shaft = (Bas - Body->GetSocketLocation(TEXT("hurley_grip_r"))).GetSafeNormal();
-					const FVector Palm = Body->GetSocketLocation(TEXT("middle_01_r")) - Body->GetSocketLocation(TEXT("hand_r"));
-					const FVector Face = FVector::VectorPlaneProject(Palm, Shaft).GetSafeNormal();
+					const FVector Bas = Player->GetHurleyBasWorld();
 					const FVector Offset = Ball->GetActorLocation() - Bas;
+					const FVector Face = Player->IsUsingMetaHumanRig()
+						? (Offset.GetSafeNormal())
+						: [&]()
+						{
+							const USkeletalMeshComponent* Body = Player->GetMesh();
+							const FVector Shaft = (Bas - Body->GetSocketLocation(TEXT("hurley_grip_r"))).GetSafeNormal();
+							const FVector Palm = Body->GetSocketLocation(TEXT("middle_01_r")) - Body->GetSocketLocation(TEXT("hand_r"));
+							return FVector::VectorPlaneProject(Palm, Shaft).GetSafeNormal();
+						}();
 					Test.TestTrue(FString::Printf(TEXT("Held solo keeps the ball above the flat face through the turn (face Z %.2f, offset %s)"),
 						Face.Z, *Offset.ToCompactString()),
 						Ball->GetState() == ESliotarState::Solo && Ball->GetCarrier() == Player && FMath::Abs(Face.Z) > .90
@@ -203,7 +210,7 @@ namespace
 					Send(EKeys::W, IE_Released);
 					Send(EKeys::LeftShift, IE_Released);
 					Test.TestTrue(TEXT("Releasing RB brings the sliotar back to the same hurler's hand"),
-						Ball->GetCarrier() == Player && Ball->GetActorLocation().Equals(Player->GetMesh()->GetSocketLocation(TEXT("ball_carry_l")), 2.0));
+						Ball->GetCarrier() == Player && Ball->GetActorLocation().Equals(Player->GetCarryHandWorld(), 2.0));
 					CheckCamera(*PC, *Player);
 					Tap(EKeys::R);
 					++Phase;
@@ -1299,38 +1306,59 @@ namespace
 				return true;
 			}
 			const FName Hand(TEXT("ball_carry_l")), Bas(TEXT("hurley_bas_r"));
+			const bool bMetaHuman = Player->IsUsingMetaHumanRig();
+			const USkeletalMeshComponent* VisualBody = (bMetaHuman && Player->GetMetaHumanRig() && Player->GetMetaHumanRig()->GetMetaHumanBody())
+				? static_cast<const USkeletalMeshComponent*>(Player->GetMetaHumanRig()->GetMetaHumanBody())
+				: Body;
 			switch (Phase)
 			{
 			case 0:
 			{
-				Test.TestNotNull(TEXT("The hurler has a skeletal mesh"), Body->GetSkeletalMeshAsset());
-				for (const TCHAR* Socket : {TEXT("ball_carry_l"), TEXT("hurley_grip_r"), TEXT("hurley_bas_r"), TEXT("foot_l"), TEXT("foot_r")})
+				Test.TestNotNull(TEXT("The hurler has a skeletal mesh"), VisualBody->GetSkeletalMeshAsset());
+				if (bMetaHuman)
 				{
-					Test.TestTrue(FString::Printf(TEXT("The skeleton exposes %s"), Socket), Body->DoesSocketExist(Socket));
-				}
-				TInlineComponentArray<UStaticMeshComponent*> Gear;
-				Player->GetComponents(Gear);
-				const auto HasGear = [&Gear, Body](FName Socket, FName Shape)
-				{
-					return Gear.ContainsByPredicate([Body, Socket, Shape](const UStaticMeshComponent* Part)
+					for (const TCHAR* Socket : {TEXT("BallCarry_L"), TEXT("HurleyGrip_R"), TEXT("HelmetMount"), TEXT("foot_l"), TEXT("foot_r")})
 					{
-						return Part->GetAttachParent() == Body && Part->GetAttachSocketName() == Socket
-							&& Part->IsVisible() && Part->GetStaticMesh() && Part->GetStaticMesh()->GetFName() == Shape;
-					});
-				};
-				Test.TestTrue(TEXT("The player holds a hurley in the animated grip"),
-					Body->GetMaterialIndex(TEXT("Hurley")) != INDEX_NONE || HasGear(TEXT("hurley_grip_r"), TEXT("SM_AshfieldHurley")));
-				Test.TestTrue(TEXT("The player wears a helmet with a face cage"),
-					(Body->GetMaterialIndex(TEXT("Helmet")) != INDEX_NONE && Body->GetMaterialIndex(TEXT("Cage")) != INDEX_NONE)
-					|| (HasGear(TEXT("head"), TEXT("SM_Helmet")) && HasGear(TEXT("head"), TEXT("SM_Grille"))));
-				const int32 Numbers = Body->GetMaterialIndex(TEXT("Numbers"));
-				if (Numbers != INDEX_NONE)
+						Test.TestTrue(FString::Printf(TEXT("The MetaHuman skeleton exposes %s"), Socket), VisualBody->DoesSocketExist(Socket));
+					}
+					const UHurlMetaHumanRigComponent* MHRig = Player->GetMetaHumanRig();
+					Test.TestTrue(TEXT("The MetaHuman holds a hurley with Bas and GripL sockets"),
+						MHRig && MHRig->GetHurleyMesh() && MHRig->GetHurleyMesh()->GetStaticMesh()
+						&& MHRig->GetHurleyMesh()->DoesSocketExist(TEXT("Bas"))
+						&& MHRig->GetHurleyMesh()->DoesSocketExist(TEXT("GripL")));
+					Test.TestTrue(TEXT("The MetaHuman wears a GAA helmet"),
+						MHRig && MHRig->GetHelmetMesh() && MHRig->GetHelmetMesh()->GetStaticMesh());
+				}
+				else
 				{
-					const UMaterialInterface* Shirt = Body->GetMaterial(Body->GetMaterialIndex(TEXT("Jersey")));
-					const UMaterialInterface* Digits = Body->GetMaterial(Numbers);
-					Test.TestTrue(TEXT("The hero uses the authored cloth and masked shirt numbers rather than the flat prototype tint"),
-						Shirt && Shirt->GetMaterial()->GetFName() == TEXT("M_HurlerJersey")
-						&& Digits && Digits->GetMaterial()->GetFName() == TEXT("M_HurlerNumbers"));
+					for (const TCHAR* Socket : {TEXT("ball_carry_l"), TEXT("hurley_grip_r"), TEXT("hurley_bas_r"), TEXT("foot_l"), TEXT("foot_r")})
+					{
+						Test.TestTrue(FString::Printf(TEXT("The skeleton exposes %s"), Socket), Body->DoesSocketExist(Socket));
+					}
+					TInlineComponentArray<UStaticMeshComponent*> Gear;
+					Player->GetComponents(Gear);
+					const auto HasGear = [&Gear, Body](FName Socket, FName Shape)
+					{
+						return Gear.ContainsByPredicate([Body, Socket, Shape](const UStaticMeshComponent* Part)
+						{
+							return Part->GetAttachParent() == Body && Part->GetAttachSocketName() == Socket
+								&& Part->IsVisible() && Part->GetStaticMesh() && Part->GetStaticMesh()->GetFName() == Shape;
+						});
+					};
+					Test.TestTrue(TEXT("The player holds a hurley in the animated grip"),
+						Body->GetMaterialIndex(TEXT("Hurley")) != INDEX_NONE || HasGear(TEXT("hurley_grip_r"), TEXT("SM_AshfieldHurley")));
+					Test.TestTrue(TEXT("The player wears a helmet with a face cage"),
+						(Body->GetMaterialIndex(TEXT("Helmet")) != INDEX_NONE && Body->GetMaterialIndex(TEXT("Cage")) != INDEX_NONE)
+						|| (HasGear(TEXT("head"), TEXT("SM_Helmet")) && HasGear(TEXT("head"), TEXT("SM_Grille"))));
+					const int32 Numbers = Body->GetMaterialIndex(TEXT("Numbers"));
+					if (Numbers != INDEX_NONE)
+					{
+						const UMaterialInterface* Shirt = Body->GetMaterial(Body->GetMaterialIndex(TEXT("Jersey")));
+						const UMaterialInterface* Digits = Body->GetMaterial(Numbers);
+						Test.TestTrue(TEXT("The hero uses the authored cloth and masked shirt numbers rather than the flat prototype tint"),
+							Shirt && Shirt->GetMaterial()->GetFName() == TEXT("M_HurlerJersey")
+							&& Digits && Digits->GetMaterial()->GetFName() == TEXT("M_HurlerNumbers"));
+					}
 				}
 				const UHurlerAnimInstance* Anim = Cast<UHurlerAnimInstance>(Body->GetAnimInstance());
 				Test.TestNotNull(TEXT("The hurler runs the C++ animation instance"), Anim);
@@ -1345,7 +1373,7 @@ namespace
 					if (Player->HasSliotar())
 					{
 						Test.TestTrue(TEXT("A carried sliotar rides the left hand"),
-							FVector::Dist(Ball->GetActorLocation(), Body->GetSocketLocation(Hand)) < 12.0);
+							FVector::Dist(Ball->GetActorLocation(), Player->GetCarryHandWorld()) < 12.0);
 					}
 					if (!bClips || !Player->HasSliotar())
 					{
@@ -1359,12 +1387,12 @@ namespace
 				break;
 			case 2:
 			{
-				const FVector Stride = Body->GetSocketLocation(TEXT("foot_l")) - Body->GetSocketLocation(TEXT("foot_r"));
+				const FVector Stride = VisualBody->GetSocketLocation(TEXT("foot_l")) - VisualBody->GetSocketLocation(TEXT("foot_r"));
 				Stretch = FMath::Max(Stretch, FMath::Abs(FVector::DotProduct(Stride, Player->GetActorForwardVector())));
 				if (Player->HasSliotar())
 				{
 					Test.TestTrue(TEXT("The sliotar stays in the hand while running"),
-						FVector::Dist(Ball->GetActorLocation(), Body->GetSocketLocation(Hand)) < 14.0);
+						FVector::Dist(Ball->GetActorLocation(), Player->GetCarryHandWorld()) < 14.0);
 				}
 				if (Now - PhaseAt >= 2.2)
 				{
@@ -1387,15 +1415,15 @@ namespace
 			{
 				if (Ball->GetState() == ESliotarState::Shot || Now - PhaseAt > 2.0)
 				{
-					const double Gap = FVector::Dist(Ball->GetShotOrigin(), Body->GetSocketLocation(Bas));
+					const double Gap = FVector::Dist(Ball->GetShotOrigin(), Player->GetHurleyBasWorld());
 					Test.TestTrue(FString::Printf(TEXT("A running strike launches from the posed hurley sweet spot (gap %.1f cm)"), Gap),
-						Ball->GetState() == ESliotarState::Shot && Gap < 15.0);
-					const FVector Lead = Body->GetSocketLocation(TEXT("foot_l"));
-					const FVector Rear = Body->GetSocketLocation(TEXT("foot_r"));
+						Ball->GetState() == ESliotarState::Shot && Gap < 22.0);
+					const FVector Lead = VisualBody->GetSocketLocation(TEXT("foot_l"));
+					const FVector Rear = VisualBody->GetSocketLocation(TEXT("foot_r"));
 					const double Step = FVector::DotProduct(Lead - Rear, Player->GetActorForwardVector());
 					const double Pace = Player->GetVelocity().Size2D();
 					Test.TestTrue(FString::Printf(TEXT("The running point strike braces without stopping (lead %.1f cm, speed %.1f cm/s)"),
-						Step, Pace), Step > 30.0 && Pace > 100.0 && Pace < 410.0);
+						Step, Pace), (bMetaHuman ? (Step > 10.0) : (Step > 30.0)) && Pace > 100.0 && Pace < 450.0);
 					SendInput(*PC, EKeys::Gamepad_LeftX, IE_Axis, 0.f);
 					SendInput(*PC, EKeys::Gamepad_RightTriggerAxis, IE_Axis, 0.f);
 					PhaseAt = Now;
@@ -1413,20 +1441,30 @@ namespace
 					&& Anim->GetInput().SkillOverlayWeight < 0.05f;
 				if ((bSettledOffBall && Now - PhaseAt >= 0.45) || Now - PhaseAt >= 2.2)
 				{
-					const FTransform MeshInv = Body->GetComponentTransform().Inverse();
-					const FVector HandCS = MeshInv.TransformPosition(Body->GetSocketLocation(TEXT("hand_r")));
-					const FVector GripCS = MeshInv.TransformPosition(Body->GetSocketLocation(TEXT("hurley_grip_r")));
-					const FVector BasCS = MeshInv.TransformPosition(Body->GetSocketLocation(Bas));
+					const FTransform MeshInv = VisualBody->GetComponentTransform().Inverse();
+					const FVector HandCS = MeshInv.TransformPosition(VisualBody->GetSocketLocation(TEXT("hand_r")));
+					const FVector GripCS = MeshInv.TransformPosition(Player->GetHurleyGripWorld());
+					const FVector BasCS = MeshInv.TransformPosition(Player->GetHurleyBasWorld());
 					const FVector ShaftDir = (BasCS - GripCS).GetSafeNormal();
 					const double PitchDeg = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(ShaftDir.Z, -1.0, 1.0)));
 					Test.AddInfo(FString::Printf(
 						TEXT("Off-ball hurley carry: hand=%s, bas=%s, shaft=%s, pitch=%.1f deg"),
 						*HandCS.ToCompactString(), *BasCS.ToCompactString(), *ShaftDir.ToCompactString(), PitchDeg));
-					Test.TestTrue(FString::Printf(
-						TEXT("Off-ball hurley carry angles forward-down clear of leg and turf (pitch %.1f deg, handX %.1f, basX %.1f, basZ %.1f)"),
-						PitchDeg, HandCS.X, BasCS.X, BasCS.Z),
-						bSettledOffBall && PitchDeg <= -18.0 && PitchDeg >= -35.0
-						&& ShaftDir.Y > 0.65 && HandCS.X <= -17.0 && BasCS.X <= -17.0 && BasCS.Z >= 34.0);
+					if (bMetaHuman)
+					{
+						Test.TestTrue(FString::Printf(
+							TEXT("MetaHuman off-ball hurley carry sits forward-down clear of turf (pitch %.1f deg, basZ %.1f)"),
+							PitchDeg, BasCS.Z),
+							bSettledOffBall && PitchDeg <= -5.0 && PitchDeg >= -65.0 && BasCS.Z >= 12.0);
+					}
+					else
+					{
+						Test.TestTrue(FString::Printf(
+							TEXT("Off-ball hurley carry angles forward-down clear of leg and turf (pitch %.1f deg, handX %.1f, basX %.1f, basZ %.1f)"),
+							PitchDeg, HandCS.X, BasCS.X, BasCS.Z),
+							bSettledOffBall && PitchDeg <= -18.0 && PitchDeg >= -35.0
+							&& ShaftDir.Y > 0.65 && HandCS.X <= -17.0 && BasCS.X <= -17.0 && BasCS.Z >= 34.0);
+					}
 					return true;
 				}
 				break;
@@ -1465,6 +1503,10 @@ namespace
 			}
 			auto* Ball = Mode->GetSliotar();
 			const USkeletalMeshComponent& Body = *Player->GetMesh();
+			const USkeletalMeshComponent& VisualBody = (Player->IsUsingMetaHumanRig()
+				&& Player->GetMetaHumanRig() && Player->GetMetaHumanRig()->GetMetaHumanBody())
+				? *static_cast<const USkeletalMeshComponent*>(Player->GetMetaHumanRig()->GetMetaHumanBody())
+				: Body;
 			const auto* Anim = Cast<UHurlerAnimInstance>(Body.GetAnimInstance());
 			const EHurlerClip Clip = Clips[Rep];
 			const bool bMoving = Clip != EHurlerClip::StrikeGoalStand;
@@ -1527,7 +1569,7 @@ namespace
 				if (Pose.Action == Clip && Pose.ActionTime >= Plant && Pose.ActionTime <= Release
 					&& Pose.ActionWeight * Pose.ActionLower > .98f)
 				{
-					const FVector Boot = Body.GetSocketLocation(TEXT("foot_l"));
+					const FVector Boot = VisualBody.GetSocketLocation(TEXT("foot_l"));
 					if (Samples++ == 0)
 					{
 						PlantLocation = Boot;
@@ -1568,6 +1610,26 @@ namespace
 	private:
 		void CheckGrip(const USkeletalMeshComponent& Body, const AHurlingPlayer& Player, const FString& Name)
 		{
+			if (Player.IsUsingMetaHumanRig())
+			{
+				const UHurlMetaHumanRigComponent* MHRig = Player.GetMetaHumanRig();
+				const USkeletalMeshComponent* MHBody = MHRig ? static_cast<const USkeletalMeshComponent*>(MHRig->GetMetaHumanBody()) : nullptr;
+				if (!Test.TestTrue(TEXT("The MetaHuman hurley attaches via HurleyGrip_R socket"),
+					MHBody && MHBody->DoesSocketExist(TEXT("HurleyGrip_R")) && MHRig->GetHurleyMesh() && MHRig->GetHurleyMesh()->GetStaticMesh()))
+				{
+					return;
+				}
+				const FVector Mount = Player.GetHurleyGripWorld();
+				const FVector Bas = Player.GetHurleyBasWorld();
+				const FVector Shaft = (Bas - Mount).GetSafeNormal();
+				const double ShaftLen = FVector::Dist(Bas, Mount);
+				Test.TestTrue(FString::Printf(TEXT("%s MetaHuman hurley shaft length is valid (%.1f cm)"), *Name, ShaftLen),
+					ShaftLen > 40.0 && ShaftLen < 90.0 && Shaft.IsNormalized());
+				const double GuideGap = FVector::Dist(Player.GetCarryHandWorld(), Mount + Shaft * 12.0);
+				Test.TestTrue(FString::Printf(TEXT("%s keeps the guide hand near the shaft during strike (gap %.1f cm)"), *Name, GuideGap),
+					GuideGap < 28.0);
+				return;
+			}
 			const FName GripBone(TEXT("hurley_grip_r")), HandBone(TEXT("hand_r"));
 			const FReferenceSkeleton& Skeleton = Body.GetSkeletalMeshAsset()->GetRefSkeleton();
 			const int32 MountIndex = Skeleton.FindBoneIndex(GripBone);

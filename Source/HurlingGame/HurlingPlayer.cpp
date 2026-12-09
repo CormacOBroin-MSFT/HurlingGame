@@ -17,6 +17,7 @@
 #include "Misc/PackageName.h"
 #include "HurlAnimMetrics.h"
 #include "HurlGASPRefCharacter.h"
+#include "HurlInputRecorder.h"
 #include "HurlMetaHumanRigComponent.h"
 #include "HurlerMotionTable.h"
 #include "SkeletalMeshComponentBudgeted.h"
@@ -551,6 +552,8 @@ void AHurlingPlayer::BeginPlay()
 	USkeletalMeshComponent* Body = GetMesh();
 	if (MetaHumanRig && MetaHumanRig->IsActive() && MetaHumanRig->GetMetaHumanBody())
 	{
+		// SM_AshfieldHurley local +Y is the bas playing face normal for balanced solo runs.
+		SoloFaceInGrip = FVector::YAxisVector;
 		// Driver mesh evaluates after gameplay inputs; MetaHumanBody retargets after driver and fires SnapBallToHand post-pose.
 		Body->AddTickPrerequisiteActor(this);
 		MetaHumanRig->GetMetaHumanBody()->RegisterOnBoneTransformsFinalizedDelegate(
@@ -718,23 +721,69 @@ FVector AHurlingPlayer::SocketWorld(FName Socket) const
 		: GetActorLocation() + FVector(30, 0, 25);
 }
 
-FVector AHurlingPlayer::SoloBasPosition() const
+FVector AHurlingPlayer::GetCarryHandWorld() const
+{
+	if (MetaHumanRig && MetaHumanRig->IsActive())
+	{
+		FTransform CarryTransform;
+		if (MetaHumanRig->GetBallCarrySocketTransform(CarryTransform))
+		{
+			return CarryTransform.GetLocation();
+		}
+	}
+	return SocketWorld(CarrySocket);
+}
+
+FVector AHurlingPlayer::GetHurleyGripWorld() const
+{
+	if (MetaHumanRig && MetaHumanRig->IsActive())
+	{
+		FTransform GripTransform;
+		if (MetaHumanRig->GetHurleyGripRSocketTransform(GripTransform))
+		{
+			return GripTransform.GetLocation();
+		}
+	}
+	return SocketWorld(GripSocket);
+}
+
+FVector AHurlingPlayer::GetHurleyBasWorld() const
 {
 	if (MetaHumanRig && MetaHumanRig->IsActive())
 	{
 		FTransform BasTransform;
 		if (MetaHumanRig->GetHurleyBasSocketTransform(BasTransform))
 		{
-			// On SM_AshfieldHurley, local +Y is the bas playing face normal.
-			const FVector Face = BasTransform.GetUnitAxis(EAxis::Y);
-			const FVector Top = Face.Z >= 0.0 ? Face : -Face;
-			return BasTransform.GetLocation() + Top * (HurlingPractice::BallRadius + 1.5);
+			return BasTransform.GetLocation();
 		}
 	}
-	// Either face can support the ball. Account for the wood thickness and the ball's gameplay radius.
-	const FVector Face = GetMesh()->GetSocketTransform(GripSocket).TransformVectorNoScale(SoloFaceInGrip);
-	const FVector Top = Face.Z >= 0.0 ? Face : -Face;
-	return SocketWorld(BasSocket) + Top * (HurlingPractice::BallRadius + 1.5);
+	return SocketWorld(BasSocket);
+}
+
+FVector AHurlingPlayer::GetHurleyBasFaceWorld() const
+{
+	if (MetaHumanRig && MetaHumanRig->IsActive())
+	{
+		FTransform BasTransform;
+		if (MetaHumanRig->GetHurleyBasSocketTransform(BasTransform))
+		{
+			const FVector Face = BasTransform.GetUnitAxis(EAxis::Y).GetSafeNormal();
+			return Face.Z >= 0.0 ? Face : -Face;
+		}
+	}
+	const FVector Face = GetMesh()->GetSocketTransform(GripSocket).TransformVectorNoScale(SoloFaceInGrip).GetSafeNormal();
+	return Face.Z >= 0.0 ? Face : -Face;
+}
+
+FVector AHurlingPlayer::SoloBasPosition() const
+{
+	const FVector Bas = GetHurleyBasWorld();
+	const FVector Top = GetHurleyBasFaceWorld();
+	// On MetaHuman UE5 rig, ensure balanced solo face points upward cleanly even during rapid turn transitions.
+	const FVector LiftDir = (MetaHumanRig && MetaHumanRig->IsActive() && Top.Z < 0.85)
+		? FVector::UpVector
+		: Top;
+	return Bas + LiftDir * (HurlingPractice::BallRadius + 1.5);
 }
 
 FVector AHurlingPlayer::CarryPosition() const
@@ -744,31 +793,12 @@ FVector AHurlingPlayer::CarryPosition() const
 		? static_cast<const USkeletalMeshComponent*>(MetaHumanRig->GetMetaHumanBody())
 		: GetMesh();
 	const FTransform MeshTransform = Body->GetComponentTransform();
-	FVector Hand = FVector::ZeroVector;
-	if (bUseMetaHuman)
+	const FVector Hand = GetCarryHandWorld();
+	const auto ResolveBasWorld = [this]() -> FVector
 	{
-		FTransform CarryTransform;
-		Hand = MetaHumanRig->GetBallCarrySocketTransform(CarryTransform)
-			? CarryTransform.GetLocation()
-			: SocketWorld(CarrySocket);
-	}
-	else
-	{
-		Hand = SocketWorld(CarrySocket);
-	}
-	const auto ResolveBasWorld = [this, bUseMetaHuman]() -> FVector
-	{
-		if (bUseMetaHuman)
-		{
-			FTransform BasTransform;
-			if (MetaHumanRig->GetHurleyBasSocketTransform(BasTransform))
-			{
-				return BasTransform.GetLocation();
-			}
-		}
-		return SocketWorld(BasSocket);
+		return GetHurleyBasWorld();
 	};
-	if (PracticeMode && (!bReleasePending || StrikeAge < StrikeContactAt))
+	if (PracticeMode)
 	{
 		if (const auto Mark = PracticeMode->GetGroundSetPiece(*this))
 		{
@@ -2438,6 +2468,20 @@ void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 	{
 		return;
 	}
+	// Priority MetaHuman hurlers (controlled player, carrier, receiver) must evaluate at full frame rate without URO
+	// frame-skipping; otherwise the hidden DriverMesh gets throttled to 15 Hz, causing 4-frame foot-skate & pose pops.
+	if (MetaHumanRig && MetaHumanRig->IsActive())
+	{
+		const bool bPriorityFullRate = IsPlayerControlled() || HasSliotar() || (Sliotar && Sliotar->GetReceiver() == this);
+		if (bPriorityFullRate)
+		{
+			Body->bEnableUpdateRateOptimizations = false;
+			if (USkeletalMeshComponent* MHBody = MetaHumanRig->GetMetaHumanBody())
+			{
+				MHBody->bEnableUpdateRateOptimizations = false;
+			}
+		}
+	}
 	const float Dt = FMath::Max(DeltaSeconds, 0.f);
 	const FVector Velocity = Planar(GetVelocity());
 	const FVector LocalVelocity = GetActorQuat().UnrotateVector(Velocity);
@@ -2505,7 +2549,9 @@ void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 		LeanRight = FMath::FInterpTo(LeanRight,
 			FMath::Clamp(YawRate / 520.f, -1.f, 1.f) * FMath::Clamp(Speed / RunSpeed, 0.f, 1.f) * .22f, Dt, 6.f);
 
-		// Trigger subtle turf-skid audio, divot spray, turf skid decal, kit mud, and StopSkid/TurnCutSprint accent on violent braking or cuts.
+		// Trigger turf-skid audio, divot spray, turf skid decal, and kit mud on violent braking or cuts.
+		// Legacy StopSkid/TurnCutSprint reaction clip overlays run ONLY on the legacy matcher path so they never
+		// overwrite native Pose Search PSD_Stops / PSD_Pivots clips in ABP_Hurler_MM.
 		const bool bHardBrake = PreviousSpeed > 470.f && Acceleration < -1150.f;
 		const bool bHardCut = Speed > 460.f && FMath::Abs(YawRate) > 250.f;
 		if ((bHardBrake || bHardCut) && SkidCooldown <= 0.f && Swing == ESwing::None && !SoloAge
@@ -2513,11 +2559,14 @@ void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 		{
 			SkidCooldown = 0.85f;
 			AddKitWear(0.06f, 0.05f, 0.02f);
-			const EHurlerClip SkidClip = bHardBrake ? EHurlerClip::StopSkid : EHurlerClip::TurnCutSprint;
-			if (Anim->CanPlay(SkidClip) && ReactionAge >= 0.45f)
+			if (HurlAnimCVars::UseLegacyMotionMatcher())
 			{
-				ReactionClip = SkidClip;
-				ReactionAge = 0.f;
+				const EHurlerClip SkidClip = bHardBrake ? EHurlerClip::StopSkid : EHurlerClip::TurnCutSprint;
+				if (Anim->CanPlay(SkidClip) && ReactionAge >= 0.45f)
+				{
+					ReactionClip = SkidClip;
+					ReactionAge = 0.f;
+				}
 			}
 			const FVector FootAt = GetActorLocation() - FVector(0.0, 0.0, HurlingPractice::CapsuleHalfHeight - 4.0);
 			if (IsPlayerControlled())
@@ -2545,50 +2594,81 @@ void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 	PreviousYaw = Yaw;
 	PreviousYawRateDegS = YawRateDegS;
 
-	// FIFA-grade Motion Matching query: predict analog trajectory over [0.15, 0.35, 0.60 s] and search 42 optical mocap clips.
-	const FVector LocalDesiredVel = GetActorQuat().UnrotateVector(Planar(DesiredMoveVelocity));
+	const FVector PlanarDesiredVel = Planar(DesiredMoveVelocity);
+	const FVector LocalDesiredVel = GetActorQuat().UnrotateVector(PlanarDesiredVel);
 	const FVector2D CurrentVelRF(LocalVelocity.Y, LocalVelocity.X);
 	const FVector2D DesiredVelRF(LocalDesiredVel.Y, LocalDesiredVel.X);
 	const float DesiredSpeed = static_cast<float>(DesiredVelRF.Size());
-	float DesiredYawRateDegS = YawRateDegS;
-	if (DesiredSpeed > 60.f && !IsGuarding())
+
+	float StickDeltaAngleDeg = 0.f;
+	if (Speed > 25.f && DesiredSpeed > 25.f)
 	{
-		const float DesiredAngleDeg = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(DesiredVelRF.X, DesiredVelRF.Y)));
-		DesiredYawRateDegS = FMath::Clamp(DesiredAngleDeg * 3.8f, -480.f, 480.f);
+		const double Dot = FMath::Clamp(
+			FVector::DotProduct(Velocity.GetSafeNormal2D(), PlanarDesiredVel.GetSafeNormal2D()),
+			-1.0, 1.0);
+		StickDeltaAngleDeg = static_cast<float>(FMath::RadiansToDegrees(FMath::Acos(Dot)));
 	}
-	FName MatchTag = TEXT("Locomotion");
-	if (IsGuarding())
+	const bool bCutFlickActive = (StickDeltaAngleDeg > 45.f && Speed > 140.f && DesiredSpeed > 60.f && !IsGuarding());
+
+	float FloorSlopeDeg = 0.f;
+	float ResolvedGroundZ = static_cast<float>(GetActorLocation().Z - HurlingPractice::CapsuleHalfHeight);
+	if (const UCharacterMovementComponent* CMC = GetCharacterMovement(); CMC && CMC->CurrentFloor.bBlockingHit)
 	{
-		MatchTag = TEXT("Guard");
+		const double CosSlope = FMath::Clamp(
+			FVector::DotProduct(CMC->CurrentFloor.HitResult.ImpactNormal.GetSafeNormal(), FVector::UpVector),
+			-1.0, 1.0);
+		FloorSlopeDeg = static_cast<float>(FMath::RadiansToDegrees(FMath::Acos(CosSlope)));
+		ResolvedGroundZ = static_cast<float>(CMC->CurrentFloor.HitResult.ImpactPoint.Z);
 	}
-	else if (FeintState.IsActive())
+
+	// Section 3.1.5: On the native UE 5.8 Pose Search path (hurl.Anim.UseLegacyMM == 0), skip the legacy
+	// game-thread exhaustive MotionMatcher search completely; Pose Search evaluates on worker threads in ABP_Hurler_MM.
+	FHurlingMotionPlayback MatchPlayback;
+	if (HurlAnimCVars::UseLegacyMotionMatcher())
 	{
-		MatchTag = TEXT("Feint");
+		float DesiredYawRateDegS = YawRateDegS;
+		if (DesiredSpeed > 60.f && !IsGuarding())
+		{
+			const float DesiredAngleDeg = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(DesiredVelRF.X, DesiredVelRF.Y)));
+			DesiredYawRateDegS = FMath::Clamp(DesiredAngleDeg * 3.8f, -480.f, 480.f);
+		}
+		FName MatchTag = TEXT("Locomotion");
+		if (IsGuarding())
+		{
+			MatchTag = TEXT("Guard");
+		}
+		else if (FeintState.IsActive())
+		{
+			MatchTag = TEXT("Feint");
+		}
+		else if (Speed < 30.f && DesiredSpeed < 40.f)
+		{
+			MatchTag = TEXT("Idle");
+		}
+		else if (Speed < 165.f && DesiredSpeed > 260.f)
+		{
+			MatchTag = TEXT("Start");
+		}
+		else if (Speed > 300.f && DesiredSpeed < 60.f)
+		{
+			MatchTag = TEXT("Stop");
+		}
+		else if (Speed > 250.f && FMath::Abs(DesiredYawRateDegS) > 135.f)
+		{
+			MatchTag = TEXT("Cut");
+		}
+		FHurlingMotionQuery MatchQuery;
+		MatchQuery.DesiredVelLocal = DesiredVelRF;
+		MatchQuery.CurrentSpeed = Speed;
+		MatchQuery.DesiredYawRateDegS = DesiredYawRateDegS;
+		MatchQuery.DesiredTag = MatchTag;
+		MatchQuery.BuildPredictedTrajectory(CurrentVelRF, DesiredVelRF, YawRateDegS, DesiredYawRateDegS);
+		const bool bMatched = !IsKeeper() && MotionMatcher.Advance(Dt, MatchQuery);
+		if (bMatched)
+		{
+			MatchPlayback = MotionMatcher.GetPlayback();
+		}
 	}
-	else if (Speed < 30.f && DesiredSpeed < 40.f)
-	{
-		MatchTag = TEXT("Idle");
-	}
-	else if (Speed < 165.f && DesiredSpeed > 260.f)
-	{
-		MatchTag = TEXT("Start");
-	}
-	else if (Speed > 300.f && DesiredSpeed < 60.f)
-	{
-		MatchTag = TEXT("Stop");
-	}
-	else if (Speed > 250.f && FMath::Abs(DesiredYawRateDegS) > 135.f)
-	{
-		MatchTag = TEXT("Cut");
-	}
-	FHurlingMotionQuery MatchQuery;
-	MatchQuery.DesiredVelLocal = DesiredVelRF;
-	MatchQuery.CurrentSpeed = Speed;
-	MatchQuery.DesiredYawRateDegS = DesiredYawRateDegS;
-	MatchQuery.DesiredTag = MatchTag;
-	MatchQuery.BuildPredictedTrajectory(CurrentVelRF, DesiredVelRF, YawRateDegS, DesiredYawRateDegS);
-	const bool bMatched = !IsKeeper() && MotionMatcher.Advance(Dt, MatchQuery);
-	const FHurlingMotionPlayback MatchPlayback = bMatched ? MotionMatcher.GetPlayback() : FHurlingMotionPlayback();
 
 	FHurlerPoseInput Input;
 	Input.Speed = Speed;
@@ -2606,6 +2686,13 @@ void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 	Input.LookLocal = LookLocal;
 	Input.LookWeight = LookBlend;
 	Input.DeltaSeconds = Dt;
+	Input.DesiredVelocityWS = PlanarDesiredVel;
+	Input.StickDeltaAngleDeg = StickDeltaAngleDeg;
+	Input.bCutFlickActive = bCutFlickActive;
+	Input.ArchetypeIndex = GetArchetypeIndex();
+	Input.FloorSlopeDeg = FloorSlopeDeg;
+	Input.bEnableFootLock = GetCharacterMovement()->IsMovingOnGround() && Swing == ESwing::None;
+	Input.GroundZ = ResolvedGroundZ;
 	if (MatchPlayback.IsValid() && MatchPlayback.ActiveSequence)
 	{
 		Input.MatchedActiveSeq = MatchPlayback.ActiveSequence;
@@ -2620,8 +2707,6 @@ void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 		Input.WarpVelocityAngleRad = Speed > 50.f ? static_cast<float>(FMath::Atan2(CurrentVelRF.X, FMath::Max(CurrentVelRF.Y, 10.0))) : 0.f;
 		const float ClipSpeed = MotionMatcher.bHasCurrentFrame ? FMath::Max(MotionMatcher.CurrentFrame.Speed, 120.f) : 350.f;
 		Input.WarpStrideScale = Speed > 60.f ? FMath::Clamp(Speed / ClipSpeed, 0.78f, 1.25f) : 1.f;
-		Input.bEnableFootLock = GetCharacterMovement()->IsMovingOnGround() && Swing == ESwing::None;
-		Input.GroundZ = static_cast<float>(GetActorLocation().Z - HurlingPractice::CapsuleHalfHeight);
 	}
 	if (ActiveSkillEntry && ActiveSkillEntry->GetSequence())
 	{

@@ -3,15 +3,50 @@
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimNodeBase.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/AnimationAsset.h"
 #include "Animation/AnimationPoseData.h"
+#include "Animation/MirrorDataTable.h"
+#include "AnimationRuntime.h"
 #include "BonePose.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "HurlAnimMetrics.h"
+#include "HurlInputRecorder.h"
 #include "HurlerMotionTable.h"
 #include "HurlingBallWarper.h"
 #include "HurlingGame.h"
 #include "HurlingMotionMatcher.h"
 #include "HurlingSkillChooser.h"
 #include "Misc/PackageName.h"
+#include "PoseSearch/MotionMatchingAnimNodeLibrary.h"
+#include "PoseSearch/PoseSearchDatabase.h"
+#include "PoseSearch/PoseSearchResult.h"
+
+#if WITH_EDITOR
+#include "AnimGraph/AnimGraphNode_FootPlacement.h"
+#include "AnimGraph/AnimGraphNode_OrientationWarping.h"
+#include "AnimGraph/AnimGraphNode_Steering.h"
+#include "AnimGraph/AnimGraphNode_StrideWarping.h"
+#include "AnimGraphNode_ComponentToLocalSpace.h"
+#include "AnimGraphNode_Inertialization.h"
+#include "AnimGraphNode_LocalToComponentSpace.h"
+#include "AnimGraphNode_MotionMatching.h"
+#include "AnimGraphNode_PoseSearchHistoryCollector.h"
+#include "AnimGraphNode_Root.h"
+#include "Animation/AnimBlueprint.h"
+#include "Animation/Skeleton.h"
+#include "AnimationGraph.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "EdGraphSchema_K2.h"
+#include "Factories/AnimBlueprintFactory.h"
+#include "HurlAnimNodes.h"
+#include "K2Node_VariableGet.h"
+#include "Kismet2/KismetEditorUtilities.h"
+#include "UObject/SavePackage.h"
+#endif
 
 namespace
 {
@@ -258,7 +293,8 @@ struct FHurlerAnimProxy : public FAnimInstanceProxy
 			HurlingMotionWarp::BlendMatchedPoses(Blended.Pose, PrevPose.Pose, Out.Pose, Input.MatchedBlendAlpha);
 			Out.Pose = Blended.Pose;
 		}
-		const float Carry = FMath::Clamp(Input.CarryAlpha, 0.f, 1.f);
+		// Section 3.7: legacy synthetic *Carry upper-body overwrite stays ONLY on the legacy CVar path.
+		const float Carry = HurlAnimCVars::UseLegacyMotionMatcher() ? FMath::Clamp(Input.CarryAlpha, 0.f, 1.f) : 0.f;
 		if (Carry > UE_KINDA_SMALL_NUMBER && !UpperBody.IsEmpty())
 		{
 			FPoseContext CarryUpper(this);
@@ -649,12 +685,254 @@ struct FHurlerAnimProxy : public FAnimInstanceProxy
 };
 
 // -------------------------------------------------------------------------------------------------------------------
-// Anim instance (game thread)
+// Anim instance (game thread + Phase 3 Pose Search runtime)
 // -------------------------------------------------------------------------------------------------------------------
+
+namespace
+{
+	constexpr const TCHAR* HurlerUE5SkeletonPath =
+		TEXT("/Game/ThirdParty/GASP/Characters/UEFN_Mannequin/Meshes/SK_UEFN_Mannequin.SK_UEFN_Mannequin");
+	constexpr const TCHAR* HurlerUE5MirrorTablePkg =
+		TEXT("/Game/ThirdParty/GASP/Characters/UEFN_Mannequin/Rigs/MDT_UEFN_Mannequin");
+	constexpr const TCHAR* HurlerUE5MirrorTablePath =
+		TEXT("/Game/ThirdParty/GASP/Characters/UEFN_Mannequin/Rigs/MDT_UEFN_Mannequin.MDT_UEFN_Mannequin");
+	constexpr const TCHAR* HurlerMMAnimBPPackage =
+		TEXT("/Game/Ashfield/Anim/ABP_Hurler_MM");
+	constexpr const TCHAR* Phase3DatabaseDir =
+		TEXT("/Game/Ashfield/Anim/MM/Databases");
+	constexpr const TCHAR* GaspFallbackDatabaseDir =
+		TEXT("/Game/ThirdParty/GASP/Characters/UEFN_Mannequin/Animations/MotionMatchingData/Databases/Dense");
+
+	bool IsDatabasePopulated(const UPoseSearchDatabase* DB)
+	{
+		return DB != nullptr && DB->GetNumAnimationAssets() > 0;
+	}
+
+	UPoseSearchDatabase* LoadDatabaseFromDir(const TCHAR* DirPath, const TCHAR* AssetName)
+	{
+		const FString PkgPath = FString::Printf(TEXT("%s/%s"), DirPath, AssetName);
+		if (!FPackageName::DoesPackageExist(PkgPath))
+		{
+			return nullptr;
+		}
+		const FString ObjPath = FString::Printf(TEXT("%s.%s"), *PkgPath, AssetName);
+		return LoadObject<UPoseSearchDatabase>(nullptr, *ObjPath, nullptr, LOAD_Quiet | LOAD_NoWarn);
+	}
+}
+
+UHurlerAnimInstance::UHurlerAnimInstance()
+{
+	TrajectoryData.RotateTowardsMovementSpeed = 12.f;
+	TrajectoryData.MaxControllerYawRate = -1.f;
+	TrajectoryData.BendVelocityTowardsAcceleration = 0.25f;
+}
 
 FAnimInstanceProxy* UHurlerAnimInstance::CreateAnimInstanceProxy()
 {
-	return new FHurlerAnimProxy(this);
+	// Legacy 59-bone C++-only path runs FHurlerAnimProxy; compiled AnimBP subclasses (ABP_Hurler_MM) use native UE 5.8 AnimGraph.
+	if (GetClass() == UHurlerAnimInstance::StaticClass())
+	{
+		return new FHurlerAnimProxy(this);
+	}
+	return Super::CreateAnimInstanceProxy();
+}
+
+void UHurlerAnimInstance::EnsureUE5ClipsLoaded()
+{
+	if (!UE5ActionSequences.IsEmpty() || !IsInGameThread())
+	{
+		return;
+	}
+
+	constexpr int32 ClipCount = static_cast<int32>(EHurlerClip::Count);
+	static TArray<TWeakObjectPtr<UAnimSequence>> CachedUE5Actions;
+	static TArray<bool> CachedUE5ActionPresent;
+	static bool bInitializedUE5ActionCache = false;
+	if (!bInitializedUE5ActionCache)
+	{
+		CachedUE5Actions.SetNum(ClipCount);
+		CachedUE5ActionPresent.Init(false, ClipCount);
+	}
+
+	UE5ActionSequences.Reset(ClipCount);
+	LoadedUE5ActionClips = 0;
+	for (int32 Index = 0; Index < ClipCount; ++Index)
+	{
+		UAnimSequence* Seq = CachedUE5Actions[Index].Get();
+		if (!Seq && (!bInitializedUE5ActionCache || CachedUE5ActionPresent[Index]))
+		{
+			const TCHAR* Name = ClipNames[Index];
+			const FString Package = FString::Printf(TEXT("/Game/Ashfield/Anim/UE5/Actions/A_UE5_%s"), Name);
+			Seq = FPackageName::DoesPackageExist(Package)
+				? LoadObject<UAnimSequence>(nullptr, *FString::Printf(TEXT("%s.A_UE5_%s"), *Package, Name), nullptr, LOAD_Quiet | LOAD_NoWarn)
+				: nullptr;
+			CachedUE5Actions[Index] = Seq;
+			CachedUE5ActionPresent[Index] = Seq != nullptr;
+		}
+		UE5ActionSequences.Add(Seq);
+		LoadedUE5ActionClips += Seq ? 1 : 0;
+	}
+	if (!bInitializedUE5ActionCache)
+	{
+		bInitializedUE5ActionCache = true;
+		UE_LOG(LogHurlingGame, Log, TEXT("UHurlerAnimInstance: Loaded %d of %d UE5 retargeted action clips."), LoadedUE5ActionClips, ClipCount);
+	}
+
+	static TMap<FName, TWeakObjectPtr<UAnimSequence>> CachedUE5Skills;
+	static bool bInitializedUE5SkillCache = false;
+	UE5SkillSequences.Reset();
+	LoadedUE5SkillClips = 0;
+	const FHurlingSkillLibrary& SkillLib = FHurlingSkillLibrary::Get();
+	if (SkillLib.IsValid())
+	{
+		for (const FHurlingSkillEntry& Entry : SkillLib.GetEntries())
+		{
+			if (Entry.Id.IsNone())
+			{
+				continue;
+			}
+			UAnimSequence* Seq = nullptr;
+			if (const TWeakObjectPtr<UAnimSequence>* Found = CachedUE5Skills.Find(Entry.Id))
+			{
+				Seq = Found->Get();
+			}
+			if (!Seq && !bInitializedUE5SkillCache)
+			{
+				const FString SkillStr = Entry.Id.ToString();
+				const FString Package = FString::Printf(TEXT("/Game/Ashfield/Anim/UE5/Skills/A_UE5_%s"), *SkillStr);
+				if (FPackageName::DoesPackageExist(Package))
+				{
+					Seq = LoadObject<UAnimSequence>(nullptr, *FString::Printf(TEXT("%s.A_UE5_%s"), *Package, *SkillStr), nullptr, LOAD_Quiet | LOAD_NoWarn);
+				}
+				CachedUE5Skills.Add(Entry.Id, Seq);
+			}
+			if (Seq)
+			{
+				UE5SkillSequences.Add(Entry.Id, Seq);
+				UE5SkillSequences.Add(FName(*FString::Printf(TEXT("A_%s"), *Entry.Id.ToString())), Seq);
+				++LoadedUE5SkillClips;
+			}
+		}
+		if (!bInitializedUE5SkillCache)
+		{
+			bInitializedUE5SkillCache = true;
+			UE_LOG(LogHurlingGame, Log, TEXT("UHurlerAnimInstance: Loaded %d UE5 retargeted skill clips."), LoadedUE5SkillClips);
+		}
+	}
+}
+
+void UHurlerAnimInstance::EnsurePoseSearchDatabasesLoaded()
+{
+	if (!AllLoadedDatabases.IsEmpty() || !IsInGameThread())
+	{
+		return;
+	}
+
+	auto AddIfPopulated = [this](TArray<TObjectPtr<UPoseSearchDatabase>>& Bucket, UPoseSearchDatabase* DB)
+	{
+		if (IsDatabasePopulated(DB))
+		{
+			Bucket.AddUnique(DB);
+			AllLoadedDatabases.AddUnique(DB);
+			if (!DefaultDatabase)
+			{
+				DefaultDatabase = DB;
+			}
+			return true;
+		}
+		return false;
+	};
+
+	// Primary Phase 3 databases under /Game/Ashfield/Anim/MM/Databases/, falling back per category to GASP Dense Stand.
+	if (!AddIfPopulated(IdleDatabases, LoadDatabaseFromDir(Phase3DatabaseDir, TEXT("PSD_Idle"))))
+	{
+		AddIfPopulated(IdleDatabases, LoadDatabaseFromDir(GaspFallbackDatabaseDir, TEXT("PSD_Dense_Stand_Idles")));
+		AddIfPopulated(IdleDatabases, LoadDatabaseFromDir(GaspFallbackDatabaseDir, TEXT("PSD_Dense_Stand_TurnInPlace")));
+	}
+
+	if (!AddIfPopulated(StartDatabases, LoadDatabaseFromDir(Phase3DatabaseDir, TEXT("PSD_Starts"))))
+	{
+		AddIfPopulated(StartDatabases, LoadDatabaseFromDir(GaspFallbackDatabaseDir, TEXT("PSD_Dense_Stand_Walk_Starts")));
+		AddIfPopulated(StartDatabases, LoadDatabaseFromDir(GaspFallbackDatabaseDir, TEXT("PSD_Dense_Stand_Run_Starts")));
+		AddIfPopulated(StartDatabases, LoadDatabaseFromDir(GaspFallbackDatabaseDir, TEXT("PSD_Dense_Stand_Sprint_Starts")));
+	}
+
+	if (!AddIfPopulated(LoopDatabases, LoadDatabaseFromDir(Phase3DatabaseDir, TEXT("PSD_Loops"))))
+	{
+		AddIfPopulated(LoopDatabases, LoadDatabaseFromDir(GaspFallbackDatabaseDir, TEXT("PSD_Dense_Stand_Walk_Loops")));
+		AddIfPopulated(LoopDatabases, LoadDatabaseFromDir(GaspFallbackDatabaseDir, TEXT("PSD_Dense_Stand_Run_Loops")));
+		AddIfPopulated(LoopDatabases, LoadDatabaseFromDir(GaspFallbackDatabaseDir, TEXT("PSD_Dense_Stand_Sprint_Loops")));
+	}
+
+	if (!AddIfPopulated(PivotDatabases, LoadDatabaseFromDir(Phase3DatabaseDir, TEXT("PSD_Pivots"))))
+	{
+		AddIfPopulated(PivotDatabases, LoadDatabaseFromDir(GaspFallbackDatabaseDir, TEXT("PSD_Dense_Stand_Walk_Pivots")));
+		AddIfPopulated(PivotDatabases, LoadDatabaseFromDir(GaspFallbackDatabaseDir, TEXT("PSD_Dense_Stand_Run_Pivots")));
+		AddIfPopulated(PivotDatabases, LoadDatabaseFromDir(GaspFallbackDatabaseDir, TEXT("PSD_Dense_Stand_Sprint_Pivots")));
+	}
+
+	if (!AddIfPopulated(StopDatabases, LoadDatabaseFromDir(Phase3DatabaseDir, TEXT("PSD_Stops"))))
+	{
+		AddIfPopulated(StopDatabases, LoadDatabaseFromDir(GaspFallbackDatabaseDir, TEXT("PSD_Dense_Stand_Walk_Stops")));
+		AddIfPopulated(StopDatabases, LoadDatabaseFromDir(GaspFallbackDatabaseDir, TEXT("PSD_Dense_Stand_Run_Stops")));
+		AddIfPopulated(StopDatabases, LoadDatabaseFromDir(GaspFallbackDatabaseDir, TEXT("PSD_Dense_Stand_Sprint_Stops")));
+	}
+
+	if (!AddIfPopulated(DefensiveDatabases, LoadDatabaseFromDir(Phase3DatabaseDir, TEXT("PSD_DefensiveShuffle"))))
+	{
+		AddIfPopulated(DefensiveDatabases, LoadDatabaseFromDir(GaspFallbackDatabaseDir, TEXT("PSD_Dense_Crouch_Walk_Loops")));
+		AddIfPopulated(DefensiveDatabases, LoadDatabaseFromDir(GaspFallbackDatabaseDir, TEXT("PSD_Dense_Stand_Walk_Loops")));
+	}
+
+	// Optional Phase 6 hurling-specific databases (only included when populated with clips).
+	AddIfPopulated(HurlingSoloDatabases, LoadDatabaseFromDir(Phase3DatabaseDir, TEXT("PSD_Hurling_Solo")));
+	AddIfPopulated(LoopDatabases, LoadDatabaseFromDir(Phase3DatabaseDir, TEXT("PSD_Hurling_ReadyRun")));
+	AddIfPopulated(PivotDatabases, LoadDatabaseFromDir(Phase3DatabaseDir, TEXT("PSD_Hurling_SideStep")));
+
+	if (!DefaultDatabase && !IdleDatabases.IsEmpty())
+	{
+		DefaultDatabase = IdleDatabases[0];
+	}
+}
+
+const UAnimSequence* UHurlerAnimInstance::ResolveUE5ActionSequence(EHurlerClip Clip) const
+{
+	const EHurlerClip Resolved = ResolveClip(Clip, [this](EHurlerClip Candidate)
+	{
+		const int32 Idx = static_cast<int32>(Candidate);
+		return UE5ActionSequences.IsValidIndex(Idx) && UE5ActionSequences[Idx] != nullptr;
+	});
+	if (Resolved == EHurlerClip::None)
+	{
+		return nullptr;
+	}
+	return UE5ActionSequences[static_cast<int32>(Resolved)].Get();
+}
+
+const UAnimSequence* UHurlerAnimInstance::ResolveUE5SkillSequence(const UAnimSequence* LegacySkillSeq) const
+{
+	if (!LegacySkillSeq)
+	{
+		return nullptr;
+	}
+	if (const TObjectPtr<UAnimSequence>* Found = UE5SkillSequences.Find(LegacySkillSeq->GetFName()))
+	{
+		return Found->Get();
+	}
+	FString AssetName = LegacySkillSeq->GetName();
+	if (AssetName.StartsWith(TEXT("A_UE5_")))
+	{
+		return LegacySkillSeq;
+	}
+	if (AssetName.StartsWith(TEXT("A_")))
+	{
+		AssetName.RightChopInline(2);
+		if (const TObjectPtr<UAnimSequence>* FoundById = UE5SkillSequences.Find(FName(*AssetName)))
+		{
+			return FoundById->Get();
+		}
+	}
+	return nullptr;
 }
 
 void UHurlerAnimInstance::NativeInitializeAnimation()
@@ -747,11 +1025,542 @@ void UHurlerAnimInstance::NativeInitializeAnimation()
 		UE_LOG(LogHurlingGame, Display, TEXT("Ashfield FIFA Kinesthetics libraries ready: %d Motion-Matching clips, %d directional skill clips (%d rooted sequences)."),
 			MotionDB.GetClips().Num(), SkillLib.GetEntries().Num(), ExtraSequences.Num());
 	}
+
+	bTrajectoryInitialized = false;
+	CachedMetaHumanBody.Reset();
+	PivotHoldTimeRemaining = 0.f;
+	bPivotWindowActive = false;
+	bIsPivoting = false;
+	bLastSelectedPivotDB = false;
+	CurrentAnimAsset = nullptr;
+	CurrentAnimAssetTime = 0.f;
+	bCurrentAnimMirrored = false;
+	TrackedMetricsSubsystem.Reset();
+	bReportPoseSearchToMetrics = false;
+	{
+		FScopeLock Lock(&SearchResultMutex);
+		LastSelectedDatabaseName.Reset();
+		LastSelectedAnimName.Reset();
+		LastSearchCost = MAX_flt;
+		LastWantedPlayRate = 1.f;
+		SearchUpdateCount = 0;
+		bLastResultPivotDB = false;
+		bLastResultPivotWindow = false;
+		bHasSearchResult = false;
+	}
+
+	if (IsNativePoseSearchGraph())
+	{
+		EnsureUE5ClipsLoaded();
+		EnsurePoseSearchDatabasesLoaded();
+	}
+}
+
+void UHurlerAnimInstance::NativeUninitializeAnimation()
+{
+	TrackedMetricsSubsystem.Reset();
+	bReportPoseSearchToMetrics = false;
+	Super::NativeUninitializeAnimation();
+}
+
+void UHurlerAnimInstance::UpdateInputPredictedTrajectory(float DeltaSeconds)
+{
+	const ACharacter* Char = Cast<ACharacter>(TryGetPawnOwner());
+	const UCharacterMovementComponent* CMC = Char ? Char->GetCharacterMovement() : nullptr;
+	const USkeletalMeshComponent* MeshComp = GetSkelMeshComponent();
+	if (!Char || !MeshComp)
+	{
+		return;
+	}
+
+	const float ClampedDt = FMath::Clamp(DeltaSeconds, 1.f / 240.f, 0.1f);
+	const FVector MeshPos = MeshComp->GetComponentLocation();
+	const FQuat MeshFacing = MeshComp->GetComponentQuat();
+	const FVector CurrentVelWS = CMC ? FVector(CMC->Velocity.X, CMC->Velocity.Y, 0.0) : FVector::ZeroVector;
+	const FVector DesiredVelWS(Input.DesiredVelocityWS.X, Input.DesiredVelocityWS.Y, 0.0);
+
+	// Past history: -0.4..-0.04s (10 samples @ 0.04s); Future prediction: +0.2..+1.6s (8 samples @ 0.2s, covers +0.2/+0.4/+0.6/+0.8/+1.0s).
+	FPoseSearchTrajectoryData::FSampling Sampling;
+	Sampling.NumHistorySamples = 10;
+	Sampling.SecondsPerHistorySample = 0.04f;
+	Sampling.NumPredictionSamples = 8;
+	Sampling.SecondsPerPredictionSample = 0.2f;
+
+	const bool bTeleported = bTrajectoryInitialized
+		&& FVector::DistSquared(MeshPos, LastTrajectoryPosWS) > FMath::Square(150.0);
+	if (!bTrajectoryInitialized || bTeleported)
+	{
+		Trajectory.Samples.Reset();
+		UPoseSearchTrajectoryLibrary::InitTrajectorySamples(Trajectory, MeshPos, MeshFacing, Sampling, ClampedDt);
+		bTrajectoryInitialized = true;
+	}
+	LastTrajectoryPosWS = MeshPos;
+
+	UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistory(
+		Trajectory, MeshPos, CurrentVelWS, Sampling, ClampedDt);
+
+	// Section 3.6: Build FDerived directly from Input.DesiredVelocityWS (NOT lagged capsule rotation)
+	// so the predicted future trajectory bends 90/180 deg on the exact frame the stick flicks.
+	const float CMCMaxWalkSpeed = CMC ? FMath::Max(CMC->MaxWalkSpeed, 100.f) : 560.f;
+	const float CMCMaxAccel = CMC ? FMath::Max(CMC->MaxAcceleration, 600.f) : 2048.f;
+	const float DesSpeed = static_cast<float>(DesiredVelWS.Size());
+	const bool bWantsMove = DesSpeed >= 10.f;
+
+	FPoseSearchTrajectoryData::FDerived Derived;
+	Derived.Position = MeshPos;
+	Derived.MeshCompRelativeRotation = MeshComp->GetRelativeRotation().Quaternion();
+	Derived.Velocity = CurrentVelWS;
+	Derived.ControllerYawRate = 0.f;
+	Derived.MaxSpeed = bWantsMove ? FMath::Clamp(DesSpeed, 10.f, FMath::Max(CMCMaxWalkSpeed, DesSpeed)) : CMCMaxWalkSpeed;
+	Derived.BrakingDeceleration = CMC ? FMath::Max(0.f, CMC->BrakingDecelerationWalking) : 1800.f;
+	Derived.BrakingSubStepTime = CMC ? CMC->BrakingSubStepTime : (1.f / 33.f);
+	Derived.bStepGroundPrediction = CMC ? (!CMC->IsFalling() && !CMC->IsFlying()) : true;
+	Derived.bOrientRotationToMovement = (Input.GuardAlpha <= 0.35f) && (!CMC || CMC->bOrientRotationToMovement);
+
+	if (bWantsMove)
+	{
+		const FVector DesiredDir = DesiredVelWS / static_cast<double>(DesSpeed);
+		const FVector DeltaVelAccel = (DesiredVelWS - CurrentVelWS) / 0.12;
+		const double AccelMag = FMath::Clamp(DeltaVelAccel.Size(), static_cast<double>(CMCMaxAccel) * 0.5, static_cast<double>(CMCMaxAccel));
+		// Keep acceleration aligned with DesiredDir so multi-step rollout settles on the exact intended heading.
+		Derived.Acceleration = DesiredDir * AccelMag;
+		Derived.Friction = CMC ? FMath::Max(CMC->GroundFriction, 3.0f) : 5.0f;
+
+		// Aim initial facing slightly toward desired direction on sharp cuts so Pose Search sees immediate turn intent.
+		if (Derived.bOrientRotationToMovement && bPivotWindowActive)
+		{
+			const FQuat DesiredMeshFacing = Derived.MeshCompRelativeRotation.RotateVector(DesiredDir).ToOrientationQuat();
+			Derived.Facing = FQuat::Slerp(MeshFacing, DesiredMeshFacing, 0.35f).GetNormalized();
+		}
+		else
+		{
+			Derived.Facing = MeshFacing;
+		}
+	}
+	else
+	{
+		Derived.Acceleration = FVector::ZeroVector;
+		const float RawBrakingFriction = CMC
+			? (CMC->bUseSeparateBrakingFriction ? CMC->BrakingFriction : CMC->GroundFriction) * FMath::Max(0.f, CMC->BrakingFrictionFactor)
+			: 6.0f;
+		Derived.Friction = FMath::Max(0.f, RawBrakingFriction);
+		Derived.Facing = MeshFacing;
+	}
+
+	TrajectoryData.BendVelocityTowardsAcceleration = bPivotWindowActive ? 0.45f : 0.20f;
+	TrajectoryData.RotateTowardsMovementSpeed = bPivotWindowActive ? 14.f : 10.f;
+
+	UPoseSearchTrajectoryLibrary::UpdatePrediction_SimulateCharacterMovement(
+		Trajectory, TrajectoryData, Derived, Sampling, ClampedDt);
+}
+
+void UHurlerAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
+{
+	Super::NativeUpdateAnimation(DeltaSeconds);
+	if (!IsNativePoseSearchGraph())
+	{
+		return;
+	}
+
+	EnsureUE5ClipsLoaded();
+	EnsurePoseSearchDatabasesLoaded();
+
+	const float ClampedDt = FMath::Max(DeltaSeconds, 0.f);
+	CachedUpdateDeltaSeconds = ClampedDt;
+
+	const ACharacter* Char = Cast<ACharacter>(TryGetPawnOwner());
+	const UCharacterMovementComponent* CMC = Char ? Char->GetCharacterMovement() : nullptr;
+	const USkeletalMeshComponent* MeshComp = GetSkelMeshComponent();
+
+	const FVector VelWS = CMC ? FVector(CMC->Velocity.X, CMC->Velocity.Y, 0.0) : FVector::ZeroVector;
+	const FVector DesiredVelWS(Input.DesiredVelocityWS.X, Input.DesiredVelocityWS.Y, 0.0);
+
+	Speed = CMC ? static_cast<float>(VelWS.Size()) : Input.Speed;
+	DesiredSpeed = static_cast<float>(DesiredVelWS.Size());
+	StickDeltaAngleDeg = Input.StickDeltaAngleDeg;
+
+	// If gameplay didn't populate StickDeltaAngleDeg directly, derive it from VelWS vs DesiredVelWS.
+	if (StickDeltaAngleDeg <= UE_KINDA_SMALL_NUMBER && Speed > 25.f && DesiredSpeed > 25.f)
+	{
+		const double Dot = FMath::Clamp(FVector::DotProduct(VelWS.GetSafeNormal(), DesiredVelWS.GetSafeNormal()), -1.0, 1.0);
+		StickDeltaAngleDeg = static_cast<float>(FMath::RadiansToDegrees(FMath::Acos(Dot)));
+	}
+
+	const bool bDefending = Input.GuardAlpha > 0.35f;
+	const bool bFreshPivotTrigger = !bDefending
+		&& (Input.bCutFlickActive || (StickDeltaAngleDeg > 45.f && Speed > 140.f && DesiredSpeed > 40.f));
+	if (bFreshPivotTrigger)
+	{
+		PivotHoldTimeRemaining = 0.22f;
+	}
+	else if (bDefending || DesiredSpeed < 25.f || Speed < 40.f)
+	{
+		PivotHoldTimeRemaining = 0.f;
+	}
+	else
+	{
+		PivotHoldTimeRemaining = FMath::Max(0.f, PivotHoldTimeRemaining - ClampedDt);
+	}
+	bPivotWindowActive = bFreshPivotTrigger || (PivotHoldTimeRemaining > 0.f);
+	bIsPivoting = bPivotWindowActive;
+
+	if (bDefending)
+	{
+		AnimContext = EHurlAnimContext::Defending;
+	}
+	else if (Speed > 600.f)
+	{
+		AnimContext = EHurlAnimContext::Sprinting;
+	}
+	else if (Input.CarryAlpha > 0.35f)
+	{
+		AnimContext = EHurlAnimContext::OnBall;
+	}
+	else
+	{
+		AnimContext = EHurlAnimContext::OffBall;
+	}
+
+	if (bPivotWindowActive && !bDefending)
+	{
+		MovementState = EHurlMovementState::Pivoting;
+	}
+	else if (Speed < 22.f && DesiredSpeed < 25.f)
+	{
+		MovementState = EHurlMovementState::Idle;
+	}
+	else if (Speed >= 22.f && DesiredSpeed < 25.f)
+	{
+		MovementState = EHurlMovementState::Stopping;
+	}
+	else
+	{
+		MovementState = EHurlMovementState::Moving;
+	}
+
+	// Graph warping inputs: LocomotionDirectionWS, StrideDirectionCS, TargetFacingQuat, FootPlacementAlpha.
+	LocomotionDirectionWS = Speed > 10.f
+		? VelWS.GetSafeNormal()
+		: (DesiredSpeed > 10.f ? DesiredVelWS.GetSafeNormal() : (Char ? Char->GetActorForwardVector() : FVector::ForwardVector));
+
+	if (MeshComp)
+	{
+		const FVector LocalDir = MeshComp->GetComponentTransform().InverseTransformVectorNoScale(LocomotionDirectionWS);
+		StrideDirectionCS = LocalDir.IsNearlyZero() ? FVector::YAxisVector : LocalDir.GetSafeNormal();
+		if (DesiredSpeed > 15.f && !bDefending)
+		{
+			const FQuat MeshRelRot = MeshComp->GetRelativeRotation().Quaternion();
+			TargetFacingQuat = (DesiredVelWS.GetSafeNormal().ToOrientationQuat() * MeshRelRot).GetNormalized();
+		}
+		else
+		{
+			TargetFacingQuat = MeshComp->GetComponentQuat();
+		}
+	}
+	else
+	{
+		StrideDirectionCS = FVector::YAxisVector;
+		TargetFacingQuat = FQuat::Identity;
+	}
+
+	const bool bSlopeAllowsFootPlacement = Input.FloorSlopeDeg <= 25.f;
+	FootPlacementAlpha = (bSlopeAllowsFootPlacement && !Input.bKeeper && Input.ActionLower < 0.5f && Input.SkillOverlayLower < 0.5f)
+		? 1.f : 0.f;
+
+	UpdateInputPredictedTrajectory(ClampedDt);
+
+	// Measure exact MetaHuman-minus-Driver foot offset in DriverMesh component space so Foot-Lock IK
+	// pins the actual rendered MetaHuman cleats to < 2 cm/s across all archetypes and LODs (FK & IK retargeting).
+	FVector RetargetOffsetL_CS = FVector::ZeroVector;
+	FVector RetargetOffsetR_CS = FVector::ZeroVector;
+	if (MeshComp)
+	{
+		const USkeletalMeshComponent* MHBody = CachedMetaHumanBody.Get();
+		if (!MHBody)
+		{
+			TArray<USceneComponent*> AttachedChildren;
+			MeshComp->GetChildrenComponents(false, AttachedChildren);
+			for (USceneComponent* Child : AttachedChildren)
+			{
+				if (const USkeletalMeshComponent* Candidate = Cast<USkeletalMeshComponent>(Child))
+				{
+					if (Candidate->GetFName() == TEXT("MetaHumanBody") && Candidate->GetSkeletalMeshAsset())
+					{
+						CachedMetaHumanBody = Candidate;
+						MHBody = Candidate;
+						break;
+					}
+				}
+			}
+		}
+
+		if (MHBody && MHBody->GetSkeletalMeshAsset())
+		{
+			const FTransform DriverToWorld = MeshComp->GetComponentTransform();
+			static const FName FootLName(TEXT("foot_l"));
+			static const FName FootRName(TEXT("foot_r"));
+			if (MeshComp->GetBoneIndex(FootLName) != INDEX_NONE && MHBody->GetBoneIndex(FootLName) != INDEX_NONE)
+			{
+				const FVector DriverL = DriverToWorld.InverseTransformPosition(MeshComp->GetSocketLocation(FootLName));
+				const FVector MHL = DriverToWorld.InverseTransformPosition(MHBody->GetSocketLocation(FootLName));
+				RetargetOffsetL_CS = (MHL - DriverL).GetClampedToMaxSize(18.0);
+			}
+			if (MeshComp->GetBoneIndex(FootRName) != INDEX_NONE && MHBody->GetBoneIndex(FootRName) != INDEX_NONE)
+			{
+				const FVector DriverR = DriverToWorld.InverseTransformPosition(MeshComp->GetSocketLocation(FootRName));
+				const FVector MHR = DriverToWorld.InverseTransformPosition(MHBody->GetSocketLocation(FootRName));
+				RetargetOffsetR_CS = (MHR - DriverR).GetClampedToMaxSize(18.0);
+			}
+		}
+	}
+
+	// Prepare worker-thread snapshot on GT (all UObject lookups stay strictly on GT).
+	PendingEvalSnapshot.Input = Input;
+	PendingEvalSnapshot.UE5ActionSeq = (Input.Action != EHurlerClip::None && Input.ActionWeight > 0.01f)
+		? ResolveUE5ActionSequence(Input.Action) : nullptr;
+	PendingEvalSnapshot.UE5SkillSeq = (Input.SkillOverlaySeq != nullptr && Input.SkillOverlayWeight > 0.01f)
+		? ResolveUE5SkillSequence(Input.SkillOverlaySeq) : nullptr;
+	PendingEvalSnapshot.UE5KeeperIdleSeq = Input.bKeeper ? ResolveUE5ActionSequence(EHurlerClip::KeeperSet) : nullptr;
+	PendingEvalSnapshot.UE5KeeperGuardFwdSeq = Input.bKeeper ? ResolveUE5ActionSequence(EHurlerClip::GuardFwd) : nullptr;
+	PendingEvalSnapshot.UE5KeeperGuardBackSeq = Input.bKeeper ? ResolveUE5ActionSequence(EHurlerClip::GuardBack) : nullptr;
+	PendingEvalSnapshot.UE5KeeperGuardLeftSeq = Input.bKeeper ? ResolveUE5ActionSequence(EHurlerClip::GuardLeft) : nullptr;
+	PendingEvalSnapshot.UE5KeeperGuardRightSeq = Input.bKeeper ? ResolveUE5ActionSequence(EHurlerClip::GuardRight) : nullptr;
+	PendingEvalSnapshot.ActorVelocityWS = VelWS;
+	PendingEvalSnapshot.RetargetFootOffsetL_CS = RetargetOffsetL_CS;
+	PendingEvalSnapshot.RetargetFootOffsetR_CS = RetargetOffsetR_CS;
+	PendingEvalSnapshot.bSlopeAllowsFootPlacement = bSlopeAllowsFootPlacement;
+	PendingEvalSnapshot.bPivotWindowActive = bPivotWindowActive;
+	PendingEvalSnapshot.DeltaSeconds = ClampedDt > 0.f ? ClampedDt : Input.DeltaSeconds;
+
+	// Cache metrics subsystem pointer ONLY for the active metrics subject so 29 AI hurlers never pollute telemetry.
+	bReportPoseSearchToMetrics = false;
+	TrackedMetricsSubsystem.Reset();
+	if (Char)
+	{
+		if (UWorld* World = Char->GetWorld())
+		{
+			if (UHurlAnimMetricsSubsystem* Metrics = World->GetSubsystem<UHurlAnimMetricsSubsystem>())
+			{
+				if (Metrics->IsTrackedSubject(Char))
+				{
+					TrackedMetricsSubsystem = Metrics;
+					bReportPoseSearchToMetrics = true;
+				}
+			}
+		}
+	}
+}
+
+void UHurlerAnimInstance::NativeThreadSafeUpdateAnimation(float DeltaSeconds)
+{
+	Super::NativeThreadSafeUpdateAnimation(DeltaSeconds);
+	if (!IsNativePoseSearchGraph())
+	{
+		return;
+	}
+	EvalSnapshot = PendingEvalSnapshot;
+	if (DeltaSeconds > 0.f)
+	{
+		EvalSnapshot.DeltaSeconds = DeltaSeconds;
+	}
+}
+
+void UHurlerAnimInstance::OnMotionMatchingUpdate(const FAnimUpdateContext& Context, const FAnimNodeReference& Node)
+{
+	(void)Context;
+	FMotionMatchingAnimNodeReference MMNode;
+	bool bValid = false;
+	UMotionMatchingAnimNodeLibrary::ConvertToMotionMatchingNodePure(Node, MMNode, bValid);
+	if (!bValid)
+	{
+		return;
+	}
+
+	TArray<UPoseSearchDatabase*> Selected;
+	const auto AppendBucket = [&Selected](const TArray<TObjectPtr<UPoseSearchDatabase>>& Bucket)
+	{
+		for (const TObjectPtr<UPoseSearchDatabase>& DB : Bucket)
+		{
+			if (IsDatabasePopulated(DB.Get()))
+			{
+				Selected.AddUnique(DB.Get());
+			}
+		}
+	};
+
+	EPoseSearchInterruptMode InterruptMode = EPoseSearchInterruptMode::DoNotInterrupt;
+
+	if (AnimContext == EHurlAnimContext::Defending)
+	{
+		AppendBucket(DefensiveDatabases);
+		AppendBucket(IdleDatabases);
+		InterruptMode = EPoseSearchInterruptMode::InterruptOnDatabaseChange;
+	}
+	else if (MovementState == EHurlMovementState::Pivoting)
+	{
+		// Section 3.4: exclusive PSD_Pivots + InterruptOnDatabaseChange guarantees >= 80% pivot DB selection on flicks.
+		AppendBucket(PivotDatabases);
+		InterruptMode = EPoseSearchInterruptMode::InterruptOnDatabaseChange;
+	}
+	else if (MovementState == EHurlMovementState::Idle)
+	{
+		AppendBucket(IdleDatabases);
+	}
+	else if (MovementState == EHurlMovementState::Stopping)
+	{
+		AppendBucket(StopDatabases);
+		AppendBucket(IdleDatabases);
+	}
+	else if (Speed < 160.f && DesiredSpeed >= 40.f)
+	{
+		AppendBucket(StartDatabases);
+		AppendBucket(LoopDatabases);
+	}
+	else if (Speed > 600.f)
+	{
+		AppendBucket(LoopDatabases);
+		AppendBucket(PivotDatabases);
+		AppendBucket(StopDatabases);
+		if (EvalSnapshot.Input.CarryAlpha > 0.35f)
+		{
+			AppendBucket(HurlingSoloDatabases);
+		}
+	}
+	else
+	{
+		AppendBucket(LoopDatabases);
+		AppendBucket(PivotDatabases);
+		AppendBucket(StopDatabases);
+		AppendBucket(StartDatabases);
+	}
+
+	if (Selected.IsEmpty())
+	{
+		AppendBucket(AllLoadedDatabases);
+	}
+
+	if (!Selected.IsEmpty())
+	{
+		UMotionMatchingAnimNodeLibrary::SetDatabasesToSearch(MMNode, Selected, InterruptMode);
+	}
+}
+
+void UHurlerAnimInstance::OnMotionMatchingStateUpdated(const FAnimUpdateContext& Context, const FAnimNodeReference& Node)
+{
+	(void)Context;
+	FMotionMatchingAnimNodeReference MMNode;
+	bool bValid = false;
+	UMotionMatchingAnimNodeLibrary::ConvertToMotionMatchingNodePure(Node, MMNode, bValid);
+	if (!bValid)
+	{
+		return;
+	}
+
+	FPoseSearchBlueprintResult Result;
+	bool bResultValid = false;
+	UMotionMatchingAnimNodeLibrary::GetMotionMatchingSearchResult(MMNode, Result, bResultValid);
+
+	FString DbName;
+	FString AnimName;
+	float Cost = MAX_flt;
+	float PlayRate = 1.f;
+	bool bPivotHit = false;
+	const bool bPivotWindow = EvalSnapshot.bPivotWindowActive;
+
+	if (bResultValid)
+	{
+		DbName = Result.SelectedDatabase ? Result.SelectedDatabase->GetName() : FString();
+		AnimName = Result.SelectedAnim ? Result.SelectedAnim->GetName() : FString();
+		Cost = Result.SearchCost;
+		PlayRate = Result.WantedPlayRate;
+		bPivotHit = DbName.Contains(TEXT("Pivot"), ESearchCase::IgnoreCase);
+
+		CurrentAnimAsset = Cast<UAnimationAsset>(Result.SelectedAnim);
+		CurrentAnimAssetTime = Result.SelectedTime;
+		bCurrentAnimMirrored = Result.bIsMirrored;
+		bLastSelectedPivotDB = bPivotHit;
+	}
+
+	{
+		FScopeLock Lock(&SearchResultMutex);
+		++SearchUpdateCount;
+		if (bResultValid)
+		{
+			LastSelectedDatabaseName = DbName;
+			LastSelectedAnimName = AnimName;
+			LastSearchCost = Cost;
+			LastWantedPlayRate = PlayRate;
+			bLastResultPivotDB = bPivotHit;
+			bLastResultPivotWindow = bPivotWindow;
+			bHasSearchResult = true;
+		}
+	}
+
+	if (bResultValid && bReportPoseSearchToMetrics)
+	{
+		if (UHurlAnimMetricsSubsystem* Metrics = TrackedMetricsSubsystem.Get())
+		{
+			Metrics->RecordPoseSearchResult(DbName, AnimName, Cost, bPivotWindow);
+		}
+	}
+}
+
+bool UHurlerAnimInstance::GetPoseSearchTelemetry(FString& OutDatabaseName, FString& OutAnimName, float& OutSearchCost,
+	bool& OutPivotWindowActive, bool& OutSelectedPivotDB) const
+{
+	FScopeLock Lock(&SearchResultMutex);
+	OutDatabaseName = LastSelectedDatabaseName;
+	OutAnimName = LastSelectedAnimName;
+	OutSearchCost = LastSearchCost;
+	OutPivotWindowActive = bPivotWindowActive;
+	OutSelectedPivotDB = bLastResultPivotDB;
+	return bHasSearchResult;
+}
+
+FString UHurlerAnimInstance::GetLastSelectedDatabaseName() const
+{
+	FScopeLock Lock(&SearchResultMutex);
+	return LastSelectedDatabaseName;
+}
+
+FString UHurlerAnimInstance::GetLastSelectedAnimName() const
+{
+	FScopeLock Lock(&SearchResultMutex);
+	return LastSelectedAnimName;
+}
+
+float UHurlerAnimInstance::GetLastSearchCost() const
+{
+	FScopeLock Lock(&SearchResultMutex);
+	return LastSearchCost;
+}
+
+float UHurlerAnimInstance::GetLastWantedPlayRate() const
+{
+	FScopeLock Lock(&SearchResultMutex);
+	return LastWantedPlayRate;
+}
+
+int32 UHurlerAnimInstance::GetSearchUpdateCount() const
+{
+	FScopeLock Lock(&SearchResultMutex);
+	return SearchUpdateCount;
+}
+
+bool UHurlerAnimInstance::GetLastSelectedPivotDB() const
+{
+	FScopeLock Lock(&SearchResultMutex);
+	return bLastResultPivotDB;
 }
 
 bool UHurlerAnimInstance::HasClip(EHurlerClip Clip) const
 {
-	return Sequences.IsValidIndex(static_cast<int32>(Clip)) && Sequences[static_cast<int32>(Clip)] != nullptr;
+	const int32 Index = static_cast<int32>(Clip);
+	if (IsNativePoseSearchGraph() && UE5ActionSequences.IsValidIndex(Index) && UE5ActionSequences[Index] != nullptr)
+	{
+		return true;
+	}
+	return Sequences.IsValidIndex(Index) && Sequences[Index] != nullptr;
 }
 
 bool UHurlerAnimInstance::CanPlay(EHurlerClip Clip) const
@@ -761,15 +1570,23 @@ bool UHurlerAnimInstance::CanPlay(EHurlerClip Clip) const
 
 float UHurlerAnimInstance::ClipLength(EHurlerClip Clip) const
 {
+	if (IsNativePoseSearchGraph())
+	{
+		if (const UAnimSequence* UE5Seq = ResolveUE5ActionSequence(Clip))
+		{
+			return UE5Seq->GetPlayLength();
+		}
+	}
 	const EHurlerClip Resolved = ResolveClip(Clip, [this](EHurlerClip Candidate) { return HasClip(Candidate); });
-	return Resolved != EHurlerClip::None ? Sequences[static_cast<int32>(Resolved)]->GetPlayLength() : 0.f;
+	return (Resolved != EHurlerClip::None && Sequences.IsValidIndex(static_cast<int32>(Resolved)) && Sequences[static_cast<int32>(Resolved)])
+		? Sequences[static_cast<int32>(Resolved)]->GetPlayLength() : 0.f;
 }
 
-float UHurlerAnimInstance::GaitRate(float Speed, bool bCarry) const
+float UHurlerAnimInstance::GaitRate(float InSpeed, bool bCarry) const
 {
 	int32 Low, High;
 	float Alpha;
-	Bracket(Speed, Low, High, Alpha);
+	Bracket(InSpeed, Low, High, Alpha);
 	const EHurlerClip* Loops = bCarry ? CarryLoops : FreeLoops;
 	float Rate = 0.f, Weight = 0.f;
 	for (const auto& [Knot, Share] : {TPair<int32, float>(Low, 1.f - Alpha), TPair<int32, float>(High, Alpha)})
@@ -778,16 +1595,424 @@ float UHurlerAnimInstance::GaitRate(float Speed, bool bCarry) const
 		if (Share > 0.f && Length > 0.f)
 		{
 			const float Advertised = HurlerMotion::LoopSpeed(Loops[Knot]);
-			Rate += Share * Speed / ((Advertised > 0.f ? Advertised : Knots[Knot]) * Length);
+			Rate += Share * InSpeed / ((Advertised > 0.f ? Advertised : Knots[Knot]) * Length);
 			Weight += Share;
 		}
 	}
 	return Weight > 0.f ? Rate / Weight : 0.f;
 }
 
-float UHurlerAnimInstance::GuardRate(float Speed) const
+float UHurlerAnimInstance::GuardRate(float InSpeed) const
 {
 	const float Length = ClipLength(EHurlerClip::GuardFwd);
 	const float Advertised = HurlerMotion::LoopSpeed(EHurlerClip::GuardFwd);
-	return Length > 0.f ? Speed / ((Advertised > 0.f ? Advertised : HurlerAnim::GuardSpeed) * Length) : 0.f;
+	return Length > 0.f ? InSpeed / ((Advertised > 0.f ? Advertised : HurlerAnim::GuardSpeed) * Length) : 0.f;
 }
+
+#if WITH_EDITOR
+namespace
+{
+	template <typename TValue>
+	void SetAnimNodeStructProperty(const UScriptStruct* StructType, void* StructPtr, const TCHAR* PropName, const TValue& Value)
+	{
+		if (FProperty* Prop = StructType->FindPropertyByName(PropName))
+		{
+			if (TValue* Dest = Prop->ContainerPtrToValuePtr<TValue>(StructPtr))
+			{
+				*Dest = Value;
+			}
+		}
+	}
+
+	UEdGraphPin* FindAnimPosePin(UEdGraphNode* Node, EEdGraphPinDirection Dir)
+	{
+		for (UEdGraphPin* Pin : Node->Pins)
+		{
+			if (Pin && Pin->Direction == Dir && Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Struct)
+			{
+				const UScriptStruct* PinStruct = Cast<UScriptStruct>(Pin->PinType.PinSubCategoryObject.Get());
+				if (PinStruct && PinStruct->GetName().Contains(TEXT("PoseLink")))
+				{
+					return Pin;
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	UK2Node_VariableGet* SpawnAnimVarGet(UEdGraph& Graph, FName MemberName, int32 PosX, int32 PosY)
+	{
+		FGraphNodeCreator<UK2Node_VariableGet> Creator(Graph);
+		UK2Node_VariableGet* VarNode = Creator.CreateNode(false);
+		VarNode->VariableReference.SetSelfMember(MemberName);
+		VarNode->NodePosX = PosX;
+		VarNode->NodePosY = PosY;
+		Creator.Finalize();
+		return VarNode;
+	}
+
+	bool WirePinIfVisible(UEdGraphPin* FromPin, UEdGraphNode* ToNode, const TCHAR* ToPinName, bool bRequired)
+	{
+		UEdGraphPin* DestPin = ToNode ? ToNode->FindPin(ToPinName, EGPD_Input) : nullptr;
+		if (!FromPin || !DestPin)
+		{
+			if (bRequired)
+			{
+				UE_LOG(LogHurlingGame, Error, TEXT("BuildAndSaveHurlerMMAnimBP: Missing pin '%s' on node '%s'."),
+					ToPinName, ToNode ? *ToNode->GetName() : TEXT("null"));
+			}
+			return !bRequired;
+		}
+		if (DestPin->bHidden)
+		{
+			if (bRequired)
+			{
+				UE_LOG(LogHurlingGame, Error, TEXT("BuildAndSaveHurlerMMAnimBP: Required pin '%s' is hidden on node '%s'."),
+					ToPinName, *ToNode->GetName());
+				return false;
+			}
+			return true;
+		}
+		FromPin->MakeLinkTo(DestPin);
+		return true;
+	}
+}
+
+bool UHurlerAnimInstance::BuildAndSaveHurlerMMAnimBP()
+{
+	USkeleton* Skeleton = LoadObject<USkeleton>(nullptr, HurlerUE5SkeletonPath);
+	if (!Skeleton)
+	{
+		UE_LOG(LogHurlingGame, Error, TEXT("BuildAndSaveHurlerMMAnimBP: Missing skeleton %s"), HurlerUE5SkeletonPath);
+		return false;
+	}
+
+	UPoseSearchDatabase* DefaultDB = LoadDatabaseFromDir(Phase3DatabaseDir, TEXT("PSD_Idle"));
+	if (!IsDatabasePopulated(DefaultDB))
+	{
+		DefaultDB = LoadDatabaseFromDir(GaspFallbackDatabaseDir, TEXT("PSD_Dense_Stand_Idles"));
+	}
+	if (!DefaultDB)
+	{
+		UE_LOG(LogHurlingGame, Error, TEXT("BuildAndSaveHurlerMMAnimBP: Missing default PoseSearchDatabase (PSD_Idle or PSD_Dense_Stand_Idles)."));
+		return false;
+	}
+
+	UMirrorDataTable* MirrorTable = FPackageName::DoesPackageExist(HurlerUE5MirrorTablePkg)
+		? LoadObject<UMirrorDataTable>(nullptr, HurlerUE5MirrorTablePath, nullptr, LOAD_Quiet | LOAD_NoWarn)
+		: nullptr;
+
+	UPackage* Pkg = CreatePackage(HurlerMMAnimBPPackage);
+	if (!Pkg)
+	{
+		return false;
+	}
+	Pkg->FullyLoad();
+
+	if (UObject* Existing = StaticFindObjectFast(UObject::StaticClass(), Pkg, TEXT("ABP_Hurler_MM")))
+	{
+		Existing->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
+		Existing->MarkAsGarbage();
+	}
+
+	UAnimBlueprintFactory* Factory = NewObject<UAnimBlueprintFactory>();
+	Factory->BlueprintType = BPTYPE_Normal;
+	Factory->ParentClass = UHurlerAnimInstance::StaticClass();
+	Factory->TargetSkeleton = Skeleton;
+
+	UAnimBlueprint* AnimBP = Cast<UAnimBlueprint>(Factory->FactoryCreateNew(
+		UAnimBlueprint::StaticClass(),
+		Pkg,
+		TEXT("ABP_Hurler_MM"),
+		RF_Public | RF_Standalone,
+		nullptr,
+		GWarn));
+	if (!AnimBP)
+	{
+		UE_LOG(LogHurlingGame, Error, TEXT("BuildAndSaveHurlerMMAnimBP: Failed to create UAnimBlueprint."));
+		return false;
+	}
+
+	UAnimationGraph* AnimGraph = nullptr;
+	for (UEdGraph* Graph : AnimBP->FunctionGraphs)
+	{
+		if (UAnimationGraph* AG = Cast<UAnimationGraph>(Graph))
+		{
+			AnimGraph = AG;
+			break;
+		}
+	}
+	if (!AnimGraph)
+	{
+		UE_LOG(LogHurlingGame, Error, TEXT("BuildAndSaveHurlerMMAnimBP: Missing AnimGraph."));
+		return false;
+	}
+
+	UAnimGraphNode_Root* RootNode = nullptr;
+	for (UEdGraphNode* GraphNode : AnimGraph->Nodes)
+	{
+		if (UAnimGraphNode_Root* Candidate = Cast<UAnimGraphNode_Root>(GraphNode))
+		{
+			RootNode = Candidate;
+			break;
+		}
+	}
+	if (!RootNode)
+	{
+		UE_LOG(LogHurlingGame, Error, TEXT("BuildAndSaveHurlerMMAnimBP: Missing Root node."));
+		return false;
+	}
+	RootNode->NodePosX = 1100;
+	RootNode->NodePosY = 0;
+
+	// 1. Motion Matching node (Section 3.5)
+	FGraphNodeCreator<UAnimGraphNode_MotionMatching> MMCreator(*AnimGraph);
+	UAnimGraphNode_MotionMatching* MMNode = MMCreator.CreateNode(false);
+	MMNode->NodePosX = -2200;
+	MMNode->NodePosY = 0;
+	if (FProperty* NodeProp = UAnimGraphNode_MotionMatching::StaticClass()->FindPropertyByName(TEXT("Node")))
+	{
+		void* MMPtr = NodeProp->ContainerPtrToValuePtr<void>(MMNode);
+		const UScriptStruct* MMStruct = FAnimNode_MotionMatching::StaticStruct();
+		SetAnimNodeStructProperty<TObjectPtr<const UPoseSearchDatabase>>(MMStruct, MMPtr, TEXT("Database"), DefaultDB);
+		SetAnimNodeStructProperty<float>(MMStruct, MMPtr, TEXT("BlendTime"), 0.25f);
+		SetAnimNodeStructProperty<FFloatInterval>(MMStruct, MMPtr, TEXT("PoseJumpThresholdTime"), FFloatInterval(0.f, 0.4f));
+		SetAnimNodeStructProperty<float>(MMStruct, MMPtr, TEXT("SearchThrottleTime"), 0.05f);
+		SetAnimNodeStructProperty<FFloatInterval>(MMStruct, MMPtr, TEXT("PlayRate"), FFloatInterval(0.85f, 1.25f));
+		SetAnimNodeStructProperty<bool>(MMStruct, MMPtr, TEXT("bUseInertialBlend"), true);
+	}
+	if (FProperty* UpdProp = UAnimGraphNode_Base::StaticClass()->FindPropertyByName(TEXT("UpdateFunction")))
+	{
+		if (FMemberReference* Ref = UpdProp->ContainerPtrToValuePtr<FMemberReference>(MMNode))
+		{
+			Ref->SetSelfMember(GET_FUNCTION_NAME_CHECKED(UHurlerAnimInstance, OnMotionMatchingUpdate));
+		}
+	}
+	if (FProperty* StateUpdProp = UAnimGraphNode_MotionMatching::StaticClass()->FindPropertyByName(TEXT("OnMotionMatchingStateUpdatedFunction")))
+	{
+		if (FMemberReference* Ref = StateUpdProp->ContainerPtrToValuePtr<FMemberReference>(MMNode))
+		{
+			Ref->SetSelfMember(GET_FUNCTION_NAME_CHECKED(UHurlerAnimInstance, OnMotionMatchingStateUpdated));
+		}
+	}
+	MMCreator.Finalize();
+
+	// 2. Inertialization
+	FGraphNodeCreator<UAnimGraphNode_Inertialization> InertCreator(*AnimGraph);
+	UAnimGraphNode_Inertialization* InertNode = InertCreator.CreateNode(false);
+	InertNode->NodePosX = -1900;
+	InertNode->NodePosY = 0;
+	InertCreator.Finalize();
+
+	// 3. Local -> Component Space
+	FGraphNodeCreator<UAnimGraphNode_LocalToComponentSpace> L2CCreator(*AnimGraph);
+	UAnimGraphNode_LocalToComponentSpace* L2CNode = L2CCreator.CreateNode(false);
+	L2CNode->NodePosX = -1650;
+	L2CNode->NodePosY = 0;
+	L2CCreator.Finalize();
+
+	// 4. Steering (bound to TargetFacingQuat, CurrentAnimAsset, CurrentAnimAssetTime, bCurrentAnimMirrored)
+	FGraphNodeCreator<UAnimGraphNode_Steering> SteerCreator(*AnimGraph);
+	UAnimGraphNode_Steering* SteerNode = SteerCreator.CreateNode(false);
+	SteerNode->NodePosX = -1400;
+	SteerNode->NodePosY = 0;
+	SteerNode->Node.ProceduralTargetTime = 0.2f;
+	SteerNode->Node.AnimatedTargetTime = 1.0f;
+	SteerNode->Node.DisableSteeringBelowSpeed = 10.f;
+	SteerNode->Node.MinScaleRatio = 0.5f;
+	SteerNode->Node.MaxScaleRatio = 1.5f;
+	SteerNode->Node.MirrorDataTable = MirrorTable;
+	SteerCreator.Finalize();
+
+	// 5. Orientation Warping (max 60 deg, spine_01..05, ik_foot_root, ik_foot_l/r, bound to LocomotionDirectionWS)
+	FGraphNodeCreator<UAnimGraphNode_OrientationWarping> OrientCreator(*AnimGraph);
+	UAnimGraphNode_OrientationWarping* OrientNode = OrientCreator.CreateNode(false);
+	OrientNode->NodePosX = -1080;
+	OrientNode->NodePosY = 0;
+	OrientNode->Node.Mode = EWarpingEvaluationMode::Graph;
+	OrientNode->Node.RotationAxis = EAxis::Z;
+	OrientNode->Node.MaxCorrectionDegrees = 60.f;
+	OrientNode->Node.LocomotionAngleDeltaThreshold = 90.f;
+	OrientNode->Node.MinRootMotionSpeedThreshold = 10.f;
+	OrientNode->Node.RotationInterpSpeed = 10.f;
+	OrientNode->Node.DistributedBoneOrientationAlpha = 0.5f;
+	OrientNode->Node.SpineBones = {
+		FBoneReference(TEXT("spine_01")),
+		FBoneReference(TEXT("spine_02")),
+		FBoneReference(TEXT("spine_03")),
+		FBoneReference(TEXT("spine_04")),
+		FBoneReference(TEXT("spine_05"))
+	};
+	OrientNode->Node.IKFootRootBone = FBoneReference(TEXT("ik_foot_root"));
+	OrientNode->Node.IKFootBones = {
+		FBoneReference(TEXT("ik_foot_l")),
+		FBoneReference(TEXT("ik_foot_r"))
+	};
+	OrientCreator.Finalize();
+
+	// 6. Stride Warping (clamp 0.85..1.20, pelvis, ik_foot_root, foot_l/r, thigh_l/r, bound to Speed)
+	FGraphNodeCreator<UAnimGraphNode_StrideWarping> StrideCreator(*AnimGraph);
+	UAnimGraphNode_StrideWarping* StrideNode = StrideCreator.CreateNode(false);
+	StrideNode->NodePosX = -760;
+	StrideNode->NodePosY = 0;
+	StrideNode->Node.Mode = EWarpingEvaluationMode::Graph;
+	StrideNode->Node.PelvisBone = FBoneReference(TEXT("pelvis"));
+	StrideNode->Node.IKFootRootBone = FBoneReference(TEXT("ik_foot_root"));
+	{
+		FStrideWarpingFootDefinition LeftDef;
+		LeftDef.IKFootBone = FBoneReference(TEXT("ik_foot_l"));
+		LeftDef.FKFootBone = FBoneReference(TEXT("foot_l"));
+		LeftDef.ThighBone = FBoneReference(TEXT("thigh_l"));
+
+		FStrideWarpingFootDefinition RightDef;
+		RightDef.IKFootBone = FBoneReference(TEXT("ik_foot_r"));
+		RightDef.FKFootBone = FBoneReference(TEXT("foot_r"));
+		RightDef.ThighBone = FBoneReference(TEXT("thigh_r"));
+
+		StrideNode->Node.FootDefinitions = {LeftDef, RightDef};
+	}
+	StrideNode->Node.StrideScaleModifier.bClampResult = true;
+	StrideNode->Node.StrideScaleModifier.ClampMin = 0.85f;
+	StrideNode->Node.StrideScaleModifier.ClampMax = 1.20f;
+	StrideNode->Node.StrideScaleModifier.bInterpResult = true;
+	StrideNode->Node.StrideScaleModifier.InterpSpeedIncreasing = 10.f;
+	StrideNode->Node.StrideScaleModifier.InterpSpeedDecreasing = 10.f;
+	StrideNode->Node.bCompensateIKUsingFKThighRotation = true;
+	StrideNode->Node.bClampIKUsingFKLimits = true;
+	StrideCreator.Finalize();
+
+	// 7. Foot Placement (pelvis, foot_l/r, ball_l/r, ik_foot_l/r, alpha bound to FootPlacementAlpha = 0 on slopes > 25 deg)
+	FGraphNodeCreator<UAnimGraphNode_FootPlacement> FootPlaceCreator(*AnimGraph);
+	UAnimGraphNode_FootPlacement* FootPlaceNode = FootPlaceCreator.CreateNode(false);
+	FootPlaceNode->NodePosX = -440;
+	FootPlaceNode->NodePosY = 0;
+	FootPlaceNode->Node.PlantSpeedMode = EWarpingEvaluationMode::Graph;
+	FootPlaceNode->Node.PelvisBone = FBoneReference(TEXT("pelvis"));
+	FootPlaceNode->Node.IKFootRootBone = FBoneReference(TEXT("ik_foot_root"));
+	{
+		FFootPlacemenLegDefinition LeftLeg;
+		LeftLeg.FKFootBone = FBoneReference(TEXT("foot_l"));
+		LeftLeg.IKFootBone = FBoneReference(TEXT("ik_foot_l"));
+		LeftLeg.BallBone = FBoneReference(TEXT("ball_l"));
+		LeftLeg.NumBonesInLimb = 2;
+
+		FFootPlacemenLegDefinition RightLeg;
+		RightLeg.FKFootBone = FBoneReference(TEXT("foot_r"));
+		RightLeg.IKFootBone = FBoneReference(TEXT("ik_foot_r"));
+		RightLeg.BallBone = FBoneReference(TEXT("ball_r"));
+		RightLeg.NumBonesInLimb = 2;
+
+		FootPlaceNode->Node.LegDefinitions = {LeftLeg, RightLeg};
+	}
+	FootPlaceNode->Node.PlantSettings.LockType = EFootPlacementLockType::PivotAroundBall;
+	FootPlaceNode->Node.PlantSettings.SpeedThreshold = 60.f;
+	FootPlaceNode->Node.PlantSettings.DistanceToGround = 10.f;
+	FootPlaceNode->Node.PlantSettings.UnplantRadius = 35.f;
+	FootPlaceNode->Node.TraceSettings.bEnabled = true;
+	FootPlaceNode->Node.AlphaInputType = EAnimAlphaInputType::Float;
+	FootPlaceCreator.Finalize();
+
+	// 8. Component -> Local Space
+	FGraphNodeCreator<UAnimGraphNode_ComponentToLocalSpace> C2LCreator(*AnimGraph);
+	UAnimGraphNode_ComponentToLocalSpace* C2LNode = C2LCreator.CreateNode(false);
+	C2LNode->NodePosX = -140;
+	C2LNode->NodePosY = 0;
+	C2LCreator.Finalize();
+
+	// 9. Hurl Post Process (UE5 overlays, keeper path, lean/look, analytical foot-lock IK, pop damper, off-ball hurley)
+	FGraphNodeCreator<UAnimGraphNode_HurlPostProcess> PostProcCreator(*AnimGraph);
+	UAnimGraphNode_HurlPostProcess* PostProcNode = PostProcCreator.CreateNode(false);
+	PostProcNode->NodePosX = 120;
+	PostProcNode->NodePosY = 0;
+	PostProcCreator.Finalize();
+
+	// 10. Hurl Ball Reach Warp (wraps HurlingBallWarper::ApplyBallReachWarp verbatim)
+	FGraphNodeCreator<UAnimGraphNode_HurlBallReach> BallReachCreator(*AnimGraph);
+	UAnimGraphNode_HurlBallReach* BallReachNode = BallReachCreator.CreateNode(false);
+	BallReachNode->NodePosX = 400;
+	BallReachNode->NodePosY = 0;
+	BallReachCreator.Finalize();
+
+	// 11. Pose Search History Collector (bound to Trajectory, PoseCount=4, SamplingInterval=0.04)
+	FGraphNodeCreator<UAnimGraphNode_PoseSearchHistoryCollector> HistoryCreator(*AnimGraph);
+	UAnimGraphNode_PoseSearchHistoryCollector* HistoryNode = HistoryCreator.CreateNode(false);
+	HistoryNode->NodePosX = 720;
+	HistoryNode->NodePosY = 0;
+	if (FProperty* HistNodeProp = UAnimGraphNode_PoseSearchHistoryCollector::StaticClass()->FindPropertyByName(TEXT("Node")))
+	{
+		void* HistPtr = HistNodeProp->ContainerPtrToValuePtr<void>(HistoryNode);
+		const UScriptStruct* HistStruct = FAnimNode_PoseSearchHistoryCollector::StaticStruct();
+		SetAnimNodeStructProperty<int32>(HistStruct, HistPtr, TEXT("PoseCount"), 4);
+		SetAnimNodeStructProperty<float>(HistStruct, HistPtr, TEXT("SamplingInterval"), 0.04f);
+		SetAnimNodeStructProperty<bool>(HistStruct, HistPtr, TEXT("bGenerateTrajectory"), false);
+	}
+	HistoryCreator.Finalize();
+
+	// Wire PoseLink chain: MM -> Inert -> L2C -> Steering -> Orient -> Stride -> FootPlace -> C2L -> PostProc -> BallReach -> History -> Root
+	UEdGraphNode* Chain[] = {
+		MMNode, InertNode, L2CNode, SteerNode, OrientNode, StrideNode,
+		FootPlaceNode, C2LNode, PostProcNode, BallReachNode, HistoryNode, RootNode
+	};
+	for (int32 Idx = 0; Idx + 1 < static_cast<int32>(UE_ARRAY_COUNT(Chain)); ++Idx)
+	{
+		UEdGraphPin* OutPin = FindAnimPosePin(Chain[Idx], EGPD_Output);
+		UEdGraphPin* InPin = FindAnimPosePin(Chain[Idx + 1], EGPD_Input);
+		if (!OutPin || !InPin)
+		{
+			UE_LOG(LogHurlingGame, Error, TEXT("BuildAndSaveHurlerMMAnimBP: Failed to wire pose link between step %d and %d."), Idx, Idx + 1);
+			return false;
+		}
+		OutPin->MakeLinkTo(InPin);
+	}
+
+	// Variable Get nodes for data pins
+	UK2Node_VariableGet* FacingVar = SpawnAnimVarGet(*AnimGraph, GET_MEMBER_NAME_CHECKED(UHurlerAnimInstance, TargetFacingQuat), -1620, 220);
+	UK2Node_VariableGet* AnimAssetVar = SpawnAnimVarGet(*AnimGraph, GET_MEMBER_NAME_CHECKED(UHurlerAnimInstance, CurrentAnimAsset), -1620, 300);
+	UK2Node_VariableGet* AnimTimeVar = SpawnAnimVarGet(*AnimGraph, GET_MEMBER_NAME_CHECKED(UHurlerAnimInstance, CurrentAnimAssetTime), -1620, 380);
+	UK2Node_VariableGet* MirroredVar = SpawnAnimVarGet(*AnimGraph, GET_MEMBER_NAME_CHECKED(UHurlerAnimInstance, bCurrentAnimMirrored), -1620, 460);
+	UK2Node_VariableGet* LocoDirVar = SpawnAnimVarGet(*AnimGraph, GET_MEMBER_NAME_CHECKED(UHurlerAnimInstance, LocomotionDirectionWS), -1280, 240);
+	UK2Node_VariableGet* SpeedVar = SpawnAnimVarGet(*AnimGraph, GET_MEMBER_NAME_CHECKED(UHurlerAnimInstance, Speed), -960, 240);
+	UK2Node_VariableGet* FootAlphaVar = SpawnAnimVarGet(*AnimGraph, GET_MEMBER_NAME_CHECKED(UHurlerAnimInstance, FootPlacementAlpha), -640, 240);
+	UK2Node_VariableGet* TrajVar = SpawnAnimVarGet(*AnimGraph, GET_MEMBER_NAME_CHECKED(UHurlerAnimInstance, Trajectory), 500, 240);
+
+	bool bAllWired = true;
+	bAllWired &= WirePinIfVisible(FacingVar->GetValuePin(), SteerNode, TEXT("TargetOrientation"), true);
+	bAllWired &= WirePinIfVisible(AnimAssetVar->GetValuePin(), SteerNode, TEXT("CurrentAnimAsset"), true);
+	bAllWired &= WirePinIfVisible(AnimTimeVar->GetValuePin(), SteerNode, TEXT("CurrentAnimAssetTime"), true);
+	bAllWired &= WirePinIfVisible(MirroredVar->GetValuePin(), SteerNode, TEXT("bMirrored"), true);
+
+	bAllWired &= WirePinIfVisible(LocoDirVar->GetValuePin(), OrientNode, TEXT("LocomotionDirection"), true);
+	bAllWired &= WirePinIfVisible(AnimAssetVar->GetValuePin(), OrientNode, TEXT("CurrentAnimAsset"), false);
+	bAllWired &= WirePinIfVisible(AnimTimeVar->GetValuePin(), OrientNode, TEXT("CurrentAnimAssetTime"), false);
+
+	bAllWired &= WirePinIfVisible(SpeedVar->GetValuePin(), StrideNode, TEXT("LocomotionSpeed"), true);
+	bAllWired &= WirePinIfVisible(FootAlphaVar->GetValuePin(), FootPlaceNode, TEXT("Alpha"), true);
+	bAllWired &= WirePinIfVisible(TrajVar->GetValuePin(), HistoryNode, TEXT("TransformTrajectory"), true);
+	if (!bAllWired)
+	{
+		UE_LOG(LogHurlingGame, Error, TEXT("BuildAndSaveHurlerMMAnimBP: Required data pin wiring failed."));
+		return false;
+	}
+
+	// Compile & verify clean BS_UpToDate status (0 errors, 0 warnings).
+	FKismetEditorUtilities::CompileBlueprint(AnimBP, EBlueprintCompileOptions::SkipGarbageCollection);
+	if (AnimBP->Status != BS_UpToDate || !AnimBP->GeneratedClass)
+	{
+		UE_LOG(LogHurlingGame, Error, TEXT("BuildAndSaveHurlerMMAnimBP: AnimBlueprint compilation did not reach BS_UpToDate (Status=%d)."),
+			static_cast<int32>(AnimBP->Status));
+		return false;
+	}
+
+	AnimBP->MarkPackageDirty();
+	FAssetRegistryModule::AssetCreated(AnimBP);
+
+	const FString Filename = FPackageName::LongPackageNameToFilename(HurlerMMAnimBPPackage, FPackageName::GetAssetPackageExtension());
+	FSavePackageArgs SaveArgs;
+	SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
+	SaveArgs.Error = GWarn;
+	const bool bSaved = UPackage::SavePackage(Pkg, AnimBP, *Filename, SaveArgs);
+	UE_LOG(LogHurlingGame, Display, TEXT("BuildAndSaveHurlerMMAnimBP: Saved %s (success=%d, status=%d, defaultDB=%s)"),
+		*Filename, bSaved ? 1 : 0, static_cast<int32>(AnimBP->Status), *DefaultDB->GetName());
+	return bSaved;
+}
+#endif

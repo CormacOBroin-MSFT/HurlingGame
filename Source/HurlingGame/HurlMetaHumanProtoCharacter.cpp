@@ -46,6 +46,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "EdGraphSchema_K2.h"
 #include "Factories/AnimBlueprintFactory.h"
+#include "HurlAnimNodes.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Retargeter/IKRetargeter.h"
 #include "UObject/SavePackage.h"
@@ -192,6 +193,12 @@ bool UHurlMetaHumanProtoLib::BuildAndSaveMetaHumanRetargetABP()
 	}
 	RetargetCreator.Finalize();
 
+	FGraphNodeCreator<UAnimGraphNode_HurlMetaHumanFootPin> FootPinCreator(*AnimGraph);
+	UAnimGraphNode_HurlMetaHumanFootPin* FootPinNode = FootPinCreator.CreateNode(false);
+	FootPinNode->NodePosX = -120;
+	FootPinNode->NodePosY = 0;
+	FootPinCreator.Finalize();
+
 	UEdGraphPin* RetargetOut = nullptr;
 	for (UEdGraphPin* Pin : RetargetNode->Pins)
 	{
@@ -199,6 +206,16 @@ bool UHurlMetaHumanProtoLib::BuildAndSaveMetaHumanRetargetABP()
 		{
 			RetargetOut = Pin;
 			break;
+		}
+	}
+	UEdGraphPin* FootPinIn = nullptr;
+	UEdGraphPin* FootPinOut = nullptr;
+	for (UEdGraphPin* Pin : FootPinNode->Pins)
+	{
+		if (Pin && Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Struct)
+		{
+			if (Pin->Direction == EGPD_Input) { FootPinIn = Pin; }
+			else if (Pin->Direction == EGPD_Output) { FootPinOut = Pin; }
 		}
 	}
 	UEdGraphPin* RootIn = nullptr;
@@ -210,12 +227,13 @@ bool UHurlMetaHumanProtoLib::BuildAndSaveMetaHumanRetargetABP()
 			break;
 		}
 	}
-	if (!RetargetOut || !RootIn)
+	if (!RetargetOut || !FootPinIn || !FootPinOut || !RootIn)
 	{
 		UE_LOG(LogHurlingGame, Error, TEXT("BuildAndSaveMetaHumanRetargetABP: Missing PoseLink pins."));
 		return false;
 	}
-	RetargetOut->MakeLinkTo(RootIn);
+	RetargetOut->MakeLinkTo(FootPinIn);
+	FootPinOut->MakeLinkTo(RootIn);
 
 	FKismetEditorUtilities::CompileBlueprint(AnimBP, EBlueprintCompileOptions::SkipGarbageCollection);
 	if (AnimBP->Status == BS_Error || !AnimBP->GeneratedClass)

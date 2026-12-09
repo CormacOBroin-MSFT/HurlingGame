@@ -14,6 +14,8 @@
 #include "Fonts/SlateFontInfo.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "HurlMetaHumanRigComponent.h"
+#include "HurlerAnim.h"
 #include "HurlingGame.h"
 #include "HurlingPlayer.h"
 #include "Misc/CommandLine.h"
@@ -24,6 +26,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+#include "SkeletalMeshComponentBudgeted.h"
 
 #include <atomic>
 
@@ -130,6 +133,22 @@ namespace
 		return true;
 	}
 
+	const USkeletalMeshComponent* ResolveMeasuredMesh(const AHurlingPlayer* Pawn)
+	{
+		if (!Pawn)
+		{
+			return nullptr;
+		}
+		if (const UHurlMetaHumanRigComponent* Rig = Pawn->GetMetaHumanRig())
+		{
+			if (Rig->IsActive() && Rig->GetMetaHumanBody())
+			{
+				return Rig->GetMetaHumanBody();
+			}
+		}
+		return Pawn->GetMesh();
+	}
+
 	FString SanitizeFileTag(const FString& RawTag)
 	{
 		FString Tag = RawTag;
@@ -210,11 +229,51 @@ void FHurlAnimMetricsRecorder::Reset(const FString& InSessionTag, bool bInRecord
 	AnimEquiv30pMsSum = 0.0;
 	ActiveHurlersSamples.Reset();
 	ActiveHurlersSum = 0.0;
+
+	PivotFlickEvents = 0;
+	PivotDBHitEvents = 0;
+	bInPivotWindow = false;
+	bCurrentPivotWindowHit = false;
+	LastPoseSearchDatabase.Reset();
+	LastPoseSearchAnim.Reset();
 }
 
 void FHurlAnimMetricsRecorder::NotifyTeleport()
 {
 	bPendingTeleportReset = true;
+}
+
+void FHurlAnimMetricsRecorder::RecordPoseSearchResult(
+	const FString& DatabaseName, const FString& AnimName, float SearchCost, bool bPivotWindowActive)
+{
+	(void)SearchCost;
+	LastPoseSearchDatabase = DatabaseName;
+	LastPoseSearchAnim = AnimName;
+
+	const bool bSelectedPivotDB = DatabaseName.Contains(TEXT("Pivot"), ESearchCase::IgnoreCase);
+	if (bPivotWindowActive)
+	{
+		if (!bInPivotWindow)
+		{
+			bInPivotWindow = true;
+			++PivotFlickEvents;
+			bCurrentPivotWindowHit = bSelectedPivotDB;
+			if (bCurrentPivotWindowHit)
+			{
+				++PivotDBHitEvents;
+			}
+		}
+		else if (!bCurrentPivotWindowHit && bSelectedPivotDB)
+		{
+			bCurrentPivotWindowHit = true;
+			++PivotDBHitEvents;
+		}
+	}
+	else
+	{
+		bInPivotWindow = false;
+		bCurrentPivotWindowHit = false;
+	}
 }
 
 void FHurlAnimMetricsRecorder::TrimLiveBuffersIfNeeded()
@@ -334,10 +393,15 @@ const FHurlAnimMetricsFrame& FHurlAnimMetricsRecorder::Sample(const FHurlAnimMet
 			{
 				continue;
 			}
-			const double ExcessMoveCm = ((CurrBones[Idx] - PrevBones[Idx]) - RootDelta).Size();
-			if (ExcessMoveCm > FrameMaxDelta)
+			const FVector WorldDelta = CurrBones[Idx] - PrevBones[Idx];
+			const double ExcessMoveCm = (WorldDelta - RootDelta).Size();
+			// A foot planted motionless on the turf during a 770 cm/s sprint (RootDelta = 12.8 cm/frame) has
+			// WorldDelta ~ 0 cm; it did not jump, so measure foot pops as Min(WorldDelta, ExcessMove).
+			const bool bIsFootBone = (Idx == BoneIdxFootL || Idx == BoneIdxFootR);
+			const double BoneJumpCm = bIsFootBone ? FMath::Min(WorldDelta.Size(), ExcessMoveCm) : ExcessMoveCm;
+			if (BoneJumpCm > FrameMaxDelta)
 			{
-				FrameMaxDelta = ExcessMoveCm;
+				FrameMaxDelta = BoneJumpCm;
 				FrameMaxBone = TrackedBoneNames[Idx];
 			}
 		}
@@ -497,9 +561,22 @@ const FHurlAnimMetricsFrame& FHurlAnimMetricsRecorder::Sample(const FHurlAnimMet
 		}
 	}
 
-	// ---- Metric 4: Database Hit Quality (Motion Matcher / Pose Search best cost) ----
+	// ---- Metric 4: Database Hit Quality (Motion Matcher / Pose Search best cost + pivot DB hit tracking) ----
+	if (Input.bHasPoseSearchResult)
+	{
+		RecordPoseSearchResult(Input.PoseSearchDatabase, Input.PoseSearchAnim, Input.MatchCost, Input.bPivotWindowActive);
+		Frame.PoseSearchDatabase = Input.PoseSearchDatabase;
+		Frame.PoseSearchAnim = Input.PoseSearchAnim;
+		Frame.bPivotWindowActive = Input.bPivotWindowActive;
+		Frame.bPivotDBSelected = Input.PoseSearchDatabase.Contains(TEXT("Pivot"), ESearchCase::IgnoreCase);
+	}
+	else
+	{
+		Frame.PoseSearchDatabase = LastPoseSearchDatabase;
+		Frame.PoseSearchAnim = LastPoseSearchAnim;
+	}
 	Frame.MatchCost = Input.MatchCost;
-	if (FMath::IsFinite(Input.MatchCost) && Input.MatchCost >= 0.f)
+	if (FMath::IsFinite(Input.MatchCost) && Input.MatchCost >= 0.f && Input.MatchCost < MAX_flt * 0.5f)
 	{
 		MatchCostSamples.Add(Input.MatchCost);
 		MatchCostSum += static_cast<double>(Input.MatchCost);
@@ -628,19 +705,26 @@ FHurlAnimMetricsSummary FHurlAnimMetricsRecorder::BuildSummary() const
 		Out.ActiveHurlersMean = static_cast<float>(ActiveHurlersSum / static_cast<double>(ActiveHurlersSamples.Num()));
 	}
 
+	Out.PivotFlickEvents = PivotFlickEvents;
+	Out.PivotDBHitEvents = PivotDBHitEvents;
+	Out.PivotHitPct = PivotFlickEvents > 0
+		? (100.f * static_cast<float>(PivotDBHitEvents) / static_cast<float>(PivotFlickEvents))
+		: 0.f;
+	Out.LastPoseSearchDatabase = LastPoseSearchDatabase;
+
 	return Out;
 }
 
 FString FHurlAnimMetricsRecorder::FormatCsv() const
 {
 	FString Csv;
-	Csv.Reserve(192 + RecordedFrames.Num() * 140);
-	Csv += TEXT("frame,time_s,pos_x,pos_y,pos_z,yaw_deg,speed_cm_s,foot_l_z,foot_r_z,foot_l_contact,foot_r_contact,foot_l_skate_cm_s,foot_r_skate_cm_s,max_bone_delta_cm,pose_pop,match_cost,anim_total_ms,active_hurlers\n");
+	Csv.Reserve(256 + RecordedFrames.Num() * 180);
+	Csv += TEXT("frame,time_s,pos_x,pos_y,pos_z,yaw_deg,speed_cm_s,foot_l_z,foot_r_z,foot_l_contact,foot_r_contact,foot_l_skate_cm_s,foot_r_skate_cm_s,max_bone_delta_cm,pose_pop,match_cost,anim_total_ms,active_hurlers,pose_search_db,pose_search_anim,pivot_window,pivot_db_hit\n");
 
 	for (const FHurlAnimMetricsFrame& Row : RecordedFrames)
 	{
 		Csv += FString::Printf(
-			TEXT("%d,%.4f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d,%.3f,%.3f,%.3f,%d,%.4f,%.4f,%d\n"),
+			TEXT("%d,%.4f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d,%.3f,%.3f,%.3f,%d,%.4f,%.4f,%d,%s,%s,%d,%d\n"),
 			Row.FrameIndex,
 			Row.TimeSec,
 			Row.ActorLocation.X,
@@ -658,7 +742,11 @@ FString FHurlAnimMetricsRecorder::FormatCsv() const
 			Row.bPosePop ? 1 : 0,
 			Row.MatchCost,
 			Row.AnimTotalMs,
-			Row.ActiveHurlers);
+			Row.ActiveHurlers,
+			*Row.PoseSearchDatabase,
+			*Row.PoseSearchAnim,
+			Row.bPivotWindowActive ? 1 : 0,
+			Row.bPivotDBSelected ? 1 : 0);
 	}
 	return Csv;
 }
@@ -692,6 +780,10 @@ FString FHurlAnimMetricsRecorder::FormatSummaryJson(const FHurlAnimMetricsSummar
 	Root->SetNumberField(TEXT("anim_ms_p95"), static_cast<double>(Summary.AnimMsP95));
 	Root->SetNumberField(TEXT("anim_30p_equiv_ms_mean"), static_cast<double>(Summary.Anim30pEquivMsMean));
 	Root->SetNumberField(TEXT("active_hurlers_mean"), static_cast<double>(Summary.ActiveHurlersMean));
+	Root->SetNumberField(TEXT("pivot_flick_events"), Summary.PivotFlickEvents);
+	Root->SetNumberField(TEXT("pivot_db_hit_events"), Summary.PivotDBHitEvents);
+	Root->SetNumberField(TEXT("pivot_hit_pct"), static_cast<double>(Summary.PivotHitPct));
+	Root->SetStringField(TEXT("last_pose_search_db"), Summary.LastPoseSearchDatabase);
 
 	FString OutputText;
 	const TSharedRef<TJsonWriter<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>> Writer =
@@ -703,7 +795,7 @@ FString FHurlAnimMetricsRecorder::FormatSummaryJson(const FHurlAnimMetricsSummar
 FString FHurlAnimMetricsRecorder::FormatSummaryLogLine(const FHurlAnimMetricsSummary& Summary) const
 {
 	return FString::Printf(
-		TEXT("HurlAnimMetricsSummary [%s] frames=%d end=(%.1f,%.1f,%.1f) yaw=%.1f skate=%.2f/%.2fcm/s(n=%d) pops=%d(max=%.2fcm) latency=%.2f/%df(n=%d,jog90=%.2ff) dbCost=%.3f/%.3f anim=%.3f/%.3fms(30p=%.3fms,n=%.1f) csv=%s"),
+		TEXT("HurlAnimMetricsSummary [%s] frames=%d end=(%.1f,%.1f,%.1f) yaw=%.1f skate=%.2f/%.2fcm/s(n=%d) pops=%d(max=%.2fcm) latency=%.2f/%df(n=%d,jog90=%.2ff) dbCost=%.3f/%.3f pivotHit=%d/%d(%.1f%%) anim=%.3f/%.3fms(30p=%.3fms,n=%.1f) csv=%s"),
 		*Summary.SessionTag,
 		Summary.Frames,
 		Summary.EndLocation.X,
@@ -721,6 +813,9 @@ FString FHurlAnimMetricsRecorder::FormatSummaryLogLine(const FHurlAnimMetricsSum
 		Summary.Jog90LatencyMeanFrames,
 		Summary.DbCostMean,
 		Summary.DbCostP95,
+		Summary.PivotDBHitEvents,
+		Summary.PivotFlickEvents,
+		Summary.PivotHitPct,
 		Summary.AnimMsMean,
 		Summary.AnimMsP95,
 		Summary.Anim30pEquivMsMean,
@@ -833,7 +928,7 @@ void UHurlAnimMetricsSubsystem::RefreshAnkleCalibration(const AHurlingPlayer* Pa
 	{
 		return;
 	}
-	const USkeletalMeshComponent* Mesh = Pawn->GetMesh();
+	const USkeletalMeshComponent* Mesh = ResolveMeasuredMesh(Pawn);
 	const USkeletalMesh* Asset = Mesh ? Mesh->GetSkeletalMeshAsset() : nullptr;
 	if (!Asset)
 	{
@@ -851,9 +946,37 @@ void UHurlAnimMetricsSubsystem::RefreshAnkleCalibration(const AHurlingPlayer* Pa
 	CalibratedScaleZ = ScaleZ;
 }
 
+void UHurlAnimMetricsSubsystem::RecordPoseSearchResult(
+	const FString& DatabaseName, const FString& AnimName, float SearchCost, bool bPivotWindowActive)
+{
+	FScopeLock Lock(&PoseSearchMutex);
+	PendingPoseSearch.DatabaseName = DatabaseName;
+	PendingPoseSearch.AnimName = AnimName;
+	PendingPoseSearch.SearchCost = SearchCost;
+	PendingPoseSearch.bPivotWindowActive = bPivotWindowActive;
+	PendingPoseSearch.bValid = true;
+}
+
+bool UHurlAnimMetricsSubsystem::IsTrackedSubject(const APawn* Pawn) const
+{
+	if (!Pawn)
+	{
+		return false;
+	}
+	if (TrackedActor.IsValid())
+	{
+		return TrackedActor.Get() == Pawn;
+	}
+	return Pawn->IsPlayerControlled();
+}
+
 void UHurlAnimMetricsSubsystem::BeginSession(const FString& SessionTag, AHurlingPlayer* TrackedPawn)
 {
 	ResetPendingAnimTimings();
+	{
+		FScopeLock Lock(&PoseSearchMutex);
+		PendingPoseSearch = FPendingPoseSearchResult();
+	}
 	TrackedActor = TrackedPawn;
 	LastSampledPawn = TrackedPawn;
 	CalibratedMesh.Reset();
@@ -916,6 +1039,36 @@ void UHurlAnimMetricsSubsystem::SampleFrame(AHurlingPlayer* TrackedPawn, const F
 	}
 	RefreshAnkleCalibration(Subject);
 
+	// Consume worker-thread Pose Search telemetry (or pull live from ABP_Hurler_MM on throttled frames).
+	FPendingPoseSearchResult ConsumedPS;
+	{
+		FScopeLock Lock(&PoseSearchMutex);
+		if (PendingPoseSearch.bValid)
+		{
+			ConsumedPS = PendingPoseSearch;
+			PendingPoseSearch.bValid = false;
+		}
+	}
+	if (!ConsumedPS.bValid)
+	{
+		if (const USkeletalMeshComponent* DriverMesh = Subject->GetMesh())
+		{
+			if (const UHurlerAnimInstance* HurlAnim = Cast<UHurlerAnimInstance>(DriverMesh->GetAnimInstance()))
+			{
+				if (HurlAnim->IsNativePoseSearchGraph())
+				{
+					bool bPivotDBUnused = false;
+					if (HurlAnim->GetPoseSearchTelemetry(
+						ConsumedPS.DatabaseName, ConsumedPS.AnimName, ConsumedPS.SearchCost,
+						ConsumedPS.bPivotWindowActive, bPivotDBUnused))
+					{
+						ConsumedPS.bValid = true;
+					}
+				}
+			}
+		}
+	}
+
 	FHurlAnimMetricsSampleInput Input;
 	Input.ActorLocation = Subject->GetActorLocation();
 	Input.ActorYawDeg = static_cast<float>(Subject->GetActorRotation().Yaw);
@@ -924,13 +1077,23 @@ void UHurlAnimMetricsSubsystem::SampleFrame(AHurlingPlayer* TrackedPawn, const F
 	Input.AnkleOffsetLCm = CalibratedAnkleOffsetLCm;
 	Input.AnkleOffsetRCm = CalibratedAnkleOffsetRCm;
 	Input.GroundZ = GroundZ;
-	Input.MatchCost = MatchCost;
+	Input.MatchCost = (ConsumedPS.bValid && FMath::IsFinite(ConsumedPS.SearchCost) && ConsumedPS.SearchCost < MAX_flt * 0.5f)
+		? ConsumedPS.SearchCost
+		: MatchCost;
 	Input.ActiveHurlers = ActiveHurlers;
 	Input.DeltaSeconds = DeltaSeconds;
 	Input.bConsumeStaticAnimTimings = true;
 	Input.bForceTeleportReset = bSwitchedPawn;
+	if (ConsumedPS.bValid)
+	{
+		Input.PoseSearchDatabase = ConsumedPS.DatabaseName;
+		Input.PoseSearchAnim = ConsumedPS.AnimName;
+		Input.bHasPoseSearchResult = true;
+		Input.bPivotWindowActive = ConsumedPS.bPivotWindowActive;
+	}
 
-	if (const USkeletalMeshComponent* Mesh = Subject->GetMesh())
+	// Measure the ACTUAL rendered MetaHuman feet/pelvis/hands when MetaHumanRig is active, else GetMesh().
+	if (const USkeletalMeshComponent* Mesh = ResolveMeasuredMesh(Subject))
 	{
 		Input.bHasPelvis = SampleBoneWorldLocation(*Mesh, TrackedBoneNames[BoneIdxPelvis], Input.PelvisWorld);
 		Input.bHasHandL = SampleBoneWorldLocation(*Mesh, TrackedBoneNames[BoneIdxHandL], Input.HandLWorld);
@@ -1362,8 +1525,8 @@ bool FHurlAnimMetricsCoreTest::RunTest(const FString&)
 		TestEqual(TEXT("CSV has header + 4 frame rows"), CsvLines.Num(), 5);
 		if (!CsvLines.IsEmpty())
 		{
-			TestEqual(TEXT("CSV header matches exact Phase 0.2 schema"), CsvLines[0],
-				FString(TEXT("frame,time_s,pos_x,pos_y,pos_z,yaw_deg,speed_cm_s,foot_l_z,foot_r_z,foot_l_contact,foot_r_contact,foot_l_skate_cm_s,foot_r_skate_cm_s,max_bone_delta_cm,pose_pop,match_cost,anim_total_ms,active_hurlers")));
+			TestEqual(TEXT("CSV header matches Phase 3 Pose Search schema"), CsvLines[0],
+				FString(TEXT("frame,time_s,pos_x,pos_y,pos_z,yaw_deg,speed_cm_s,foot_l_z,foot_r_z,foot_l_contact,foot_r_contact,foot_l_skate_cm_s,foot_r_skate_cm_s,max_bone_delta_cm,pose_pop,match_cost,anim_total_ms,active_hurlers,pose_search_db,pose_search_anim,pivot_window,pivot_db_hit")));
 		}
 
 		FString JsonContent;
@@ -1379,7 +1542,9 @@ bool FHurlAnimMetricsCoreTest::RunTest(const FString&)
 				TEXT("pose_pops"), TEXT("max_bone_delta_cm"), TEXT("latency_events"),
 				TEXT("latency_mean_frames"), TEXT("latency_max_frames"), TEXT("jog90_latency_mean_frames"),
 				TEXT("db_cost_mean"), TEXT("db_cost_p95"), TEXT("anim_ms_mean"), TEXT("anim_ms_p95"),
-				TEXT("anim_30p_equiv_ms_mean"), TEXT("active_hurlers_mean")
+				TEXT("anim_30p_equiv_ms_mean"), TEXT("active_hurlers_mean"),
+				TEXT("pivot_flick_events"), TEXT("pivot_db_hit_events"), TEXT("pivot_hit_pct"),
+				TEXT("last_pose_search_db")
 			};
 			for (const TCHAR* Field : RequiredFields)
 			{
@@ -1394,6 +1559,41 @@ bool FHurlAnimMetricsCoreTest::RunTest(const FString&)
 
 		IFileManager::Get().Delete(*Sum.CsvPath, false, true, true);
 		IFileManager::Get().Delete(*Sum.JsonPath, false, true, true);
+	}
+
+	// ---- 5. Phase 3 Pose Search pivot DB hit tracking ----
+	{
+		FHurlAnimMetricsRecorder Rec;
+		Rec.Reset(TEXT("unit_pivots"), true);
+
+		auto SamplePS = [&](const TCHAR* DbName, const TCHAR* AnimName, float Cost, bool bPivotWin)
+		{
+			FHurlAnimMetricsSampleInput In;
+			In.DeltaSeconds = Dt;
+			In.bConsumeStaticAnimTimings = false;
+			In.MatchCost = Cost;
+			In.PoseSearchDatabase = DbName;
+			In.PoseSearchAnim = AnimName;
+			In.bHasPoseSearchResult = true;
+			In.bPivotWindowActive = bPivotWin;
+			Rec.Sample(In);
+		};
+
+		// Steady run -> flick 1 (hits PSD_Pivots on frame 2 of window) -> run -> flick 2 (misses) -> flick 3 (hits)
+		SamplePS(TEXT("PSD_Loops"), TEXT("A_Run_Fwd"), 0.2f, false);
+		SamplePS(TEXT("PSD_Loops"), TEXT("A_Run_Fwd"), 0.3f, true);
+		SamplePS(TEXT("PSD_Pivots"), TEXT("A_Pivot_90_L"), 0.15f, true);
+		SamplePS(TEXT("PSD_Pivots"), TEXT("A_Pivot_90_L"), 0.14f, true);
+		SamplePS(TEXT("PSD_Loops"), TEXT("A_Run_Fwd"), 0.2f, false);
+		SamplePS(TEXT("PSD_Loops"), TEXT("A_Run_Fwd"), 0.4f, true);
+		SamplePS(TEXT("PSD_Loops"), TEXT("A_Run_Fwd"), 0.4f, false);
+		SamplePS(TEXT("PSD_Pivots"), TEXT("A_Pivot_180"), 0.18f, true);
+		SamplePS(TEXT("PSD_Loops"), TEXT("A_Run_Fwd"), 0.2f, false);
+
+		const FHurlAnimMetricsSummary Sum = Rec.BuildSummary();
+		TestEqual(TEXT("Three distinct pivot flick windows counted"), Sum.PivotFlickEvents, 3);
+		TestEqual(TEXT("Two pivot DB hit windows counted"), Sum.PivotDBHitEvents, 2);
+		TestNearlyEqual(TEXT("Pivot hit percentage is 66.67%"), Sum.PivotHitPct, 66.6667f, 0.05f);
 	}
 
 	return true;

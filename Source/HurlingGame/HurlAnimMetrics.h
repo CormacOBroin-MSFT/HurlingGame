@@ -1,11 +1,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "HAL/CriticalSection.h"
 #include "HAL/PlatformTime.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "HurlAnimMetrics.generated.h"
 
 class AHurlingPlayer;
+class APawn;
 class UCanvas;
 class UFont;
 class USkeletalMesh;
@@ -40,6 +42,11 @@ struct FHurlAnimMetricsFrame
 	float AnimEvalMs = 0.f;
 	float AnimTotalMs = 0.f;
 	int32 ActiveHurlers = 0;
+
+	FString PoseSearchDatabase;
+	FString PoseSearchAnim;
+	bool bPivotWindowActive = false;
+	bool bPivotDBSelected = false;
 };
 
 // Single completed (or timed-out) stick-change to velocity-turn latency event.
@@ -84,6 +91,11 @@ struct FHurlAnimMetricsSummary
 	float Anim30pEquivMsMean = 0.f;
 	float ActiveHurlersMean = 0.f;
 
+	int32 PivotFlickEvents = 0;
+	int32 PivotDBHitEvents = 0;
+	float PivotHitPct = 0.f;
+	FString LastPoseSearchDatabase;
+
 	FString CsvPath;
 	FString JsonPath;
 	bool bExportedCsv = false;
@@ -126,6 +138,11 @@ struct FHurlAnimMetricsSampleInput
 	double AnimEvalMs = 0.0;
 	bool bConsumeStaticAnimTimings = true;
 	bool bForceTeleportReset = false;
+
+	FString PoseSearchDatabase;
+	FString PoseSearchAnim;
+	bool bHasPoseSearchResult = false;
+	bool bPivotWindowActive = false;
 };
 
 // Pure-C++ stateful evaluator for all 5 Phase 0.2 animation quality metrics plus CSV/JSON export.
@@ -147,6 +164,7 @@ public:
 	void Reset(const FString& InSessionTag = TEXT("session"), bool bInRecordAllFrames = true,
 		const FVector& InStartLocation = FVector::ZeroVector, float InStartYawDeg = 0.f);
 	void NotifyTeleport();
+	void RecordPoseSearchResult(const FString& DatabaseName, const FString& AnimName, float SearchCost, bool bPivotWindowActive);
 
 	const FHurlAnimMetricsFrame& Sample(const FHurlAnimMetricsSampleInput& Input, bool bLogDiagnostics = false);
 	FHurlAnimMetricsSummary BuildSummary() const;
@@ -228,6 +246,13 @@ private:
 	double AnimEquiv30pMsSum = 0.0;
 	TArray<float> ActiveHurlersSamples;
 	double ActiveHurlersSum = 0.0;
+
+	int32 PivotFlickEvents = 0;
+	int32 PivotDBHitEvents = 0;
+	bool bInPivotWindow = false;
+	bool bCurrentPivotWindowHit = false;
+	FString LastPoseSearchDatabase;
+	FString LastPoseSearchAnim;
 };
 
 // World subsystem tracking Phase 0.2 locomotion & animation telemetry:
@@ -283,6 +308,12 @@ public:
 		float MatchCost, int32 ActiveHurlers, float DeltaSeconds);
 	FHurlAnimMetricsSummary FinishAndExport(const FString& OptionalCsvPath = FString());
 
+	// Thread-safe Pose Search telemetry sink (called from ABP_Hurler_MM or SampleFrame).
+	void RecordPoseSearchResult(const FString& DatabaseName, const FString& AnimName, float SearchCost, bool bPivotWindowActive);
+
+	// Returns true when Pawn is the active metrics subject (tracked tape pawn or player-controlled pawn).
+	bool IsTrackedSubject(const APawn* Pawn) const;
+
 	// Marks the next sampled frame as a discontinuity (e.g., drill reset/teleport) so velocity/pops aren't spiked.
 	void NotifyTeleport();
 
@@ -314,4 +345,15 @@ private:
 	float GroundZ = 0.f;
 	bool bSessionActive = false;
 	bool bLiveInitialized = false;
+
+	struct FPendingPoseSearchResult
+	{
+		FString DatabaseName;
+		FString AnimName;
+		float SearchCost = 0.f;
+		bool bPivotWindowActive = false;
+		bool bValid = false;
+	};
+	mutable FCriticalSection PoseSearchMutex;
+	FPendingPoseSearchResult PendingPoseSearch;
 };

@@ -1,13 +1,39 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Animation/AnimExecutionContext.h"
 #include "Animation/AnimInstance.h"
+#include "Animation/AnimNodeReference.h"
+#include "Animation/TrajectoryTypes.h"
+#include "HAL/CriticalSection.h"
 #include "HurlingBallWarper.h"
 #include "HurlingMotionMatcher.h"
+#include "PoseSearch/PoseSearchTrajectoryLibrary.h"
 #include "HurlerAnim.generated.h"
 
 class UAnimSequence;
+class UAnimationAsset;
+class UHurlAnimMetricsSubsystem;
+class UPoseSearchDatabase;
 struct FHurlerAnimProxy;
+
+UENUM(BlueprintType)
+enum class EHurlMovementState : uint8
+{
+	Idle,
+	Moving,
+	Pivoting,
+	Stopping
+};
+
+UENUM(BlueprintType)
+enum class EHurlAnimContext : uint8
+{
+	OffBall,
+	OnBall,
+	Defending,
+	Sprinting
+};
 
 // Every clip the game can play. The asset for X(Id, "Name") is /Game/Ashfield/Hurler/Animation/A_Name, produced by
 // Tools/BuildHurlerMotion.py and Tools/ImportHurlerMotion.py. A missing clip is simply skipped at run time.
@@ -106,20 +132,48 @@ struct FHurlerPoseInput
 
 	// FIFA Active-Touch bounded reach warp onto predicted sliotar intercept.
 	FHurlingReachWarp BallReachWarp;
+
+	// Phase 3 Pose Search gameplay intent inputs (safe defaults preserve all existing callers).
+	FVector DesiredVelocityWS = FVector::ZeroVector; // input direction * max speed (cm/s)
+	float StickDeltaAngleDeg = 0.f;                  // angle between desired input direction and current velocity (deg)
+	bool bCutFlickActive = false;
+	int32 ArchetypeIndex = 0;
+	float FloorSlopeDeg = 0.f;
 };
 
-// A C++-only animation instance: no animation blueprint. The proxy samples the imported clips directly, blends the
-// locomotion loops by speed with shared phase, layers an action over them (upper body, or the whole body when planted),
-// and finishes with a procedural lean and head look.
-UCLASS(Transient)
+// Worker-thread safe snapshot copied in NativeThreadSafeUpdateAnimation for FAnimNode_HurlPostProcess / FAnimNode_HurlBallReach.
+struct FHurlerAnimEvalSnapshot
+{
+	FHurlerPoseInput Input;
+	const UAnimSequence* UE5ActionSeq = nullptr;
+	const UAnimSequence* UE5SkillSeq = nullptr;
+	const UAnimSequence* UE5KeeperIdleSeq = nullptr;
+	const UAnimSequence* UE5KeeperGuardFwdSeq = nullptr;
+	const UAnimSequence* UE5KeeperGuardBackSeq = nullptr;
+	const UAnimSequence* UE5KeeperGuardLeftSeq = nullptr;
+	const UAnimSequence* UE5KeeperGuardRightSeq = nullptr;
+	FVector ActorVelocityWS = FVector::ZeroVector;
+	// Exact MetaHuman-minus-Driver foot offsets in component space (0 when MetaHumanRig inactive).
+	FVector RetargetFootOffsetL_CS = FVector::ZeroVector;
+	FVector RetargetFootOffsetR_CS = FVector::ZeroVector;
+	bool bSlopeAllowsFootPlacement = true;
+	bool bPivotWindowActive = false;
+	float DeltaSeconds = 0.f;
+};
+
+// C++ AnimInstance parent for both the legacy 59-bone proxy (UHurlerAnimInstance::StaticClass() when
+// hurl.Anim.UseLegacyMM == 1) and the Phase 3 native UE 5.8 Pose Search AnimBlueprint (ABP_Hurler_MM on SK_UEFN_Mannequin).
+UCLASS()
 class UHurlerAnimInstance : public UAnimInstance
 {
 	GENERATED_BODY()
 
 public:
+	UHurlerAnimInstance();
+
 	void SetInput(const FHurlerPoseInput& NewInput) { Input = NewInput; }
 	const FHurlerPoseInput& GetInput() const { return Input; }
-	bool HasClips() const { return LoadedClips > 0; }
+	bool HasClips() const { return LoadedClips > 0 || LoadedUE5ActionClips > 0; }
 	bool HasClip(EHurlerClip Clip) const;
 	// True when the clip, or the fallback the proxy would substitute for it, was imported.
 	bool CanPlay(EHurlerClip Clip) const;
@@ -128,11 +182,112 @@ public:
 	float GaitRate(float Speed, bool bCarry) const;
 	float GuardRate(float Speed) const;
 
+	// True when instantiated via a compiled AnimBlueprint subclass (ABP_Hurler_MM), false on the legacy C++-only proxy path.
+	bool IsNativePoseSearchGraph() const { return GetClass() != UHurlerAnimInstance::StaticClass(); }
+
+	// Thread-safe evaluation snapshot populated in NativeThreadSafeUpdateAnimation for custom AnimGraph nodes.
+	const FHurlerAnimEvalSnapshot& GetEvalSnapshot() const { return EvalSnapshot; }
+
+	// Thread-safe Pose Search telemetry read for UHurlAnimMetricsSubsystem.
+	bool GetPoseSearchTelemetry(FString& OutDatabaseName, FString& OutAnimName, float& OutSearchCost,
+		bool& OutPivotWindowActive, bool& OutSelectedPivotDB) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Hurling|Anim", meta = (BlueprintThreadSafe))
+	void OnMotionMatchingUpdate(const FAnimUpdateContext& Context, const FAnimNodeReference& Node);
+
+	UFUNCTION(BlueprintCallable, Category = "Hurling|Anim", meta = (BlueprintThreadSafe))
+	void OnMotionMatchingStateUpdated(const FAnimUpdateContext& Context, const FAnimNodeReference& Node);
+
+	UFUNCTION(BlueprintPure, Category = "Hurling|Anim")
+	FString GetLastSelectedDatabaseName() const;
+
+	UFUNCTION(BlueprintPure, Category = "Hurling|Anim")
+	FString GetLastSelectedAnimName() const;
+
+	UFUNCTION(BlueprintPure, Category = "Hurling|Anim")
+	float GetLastSearchCost() const;
+
+	UFUNCTION(BlueprintPure, Category = "Hurling|Anim")
+	float GetLastWantedPlayRate() const;
+
+	UFUNCTION(BlueprintPure, Category = "Hurling|Anim")
+	int32 GetSearchUpdateCount() const;
+
+	UFUNCTION(BlueprintPure, Category = "Hurling|Anim")
+	int32 GetLoadedDatabaseCount() const { return AllLoadedDatabases.Num(); }
+
+	UFUNCTION(BlueprintPure, Category = "Hurling|Anim")
+	bool GetLastSelectedPivotDB() const;
+
+#if WITH_EDITOR
+	// Builds, compiles (BS_UpToDate, 0 warnings/errors), and saves /Game/Ashfield/Anim/ABP_Hurler_MM.uasset headlessly.
+	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Hurling|Anim")
+	static bool BuildAndSaveHurlerMMAnimBP();
+#endif
+
+	// Graph-exposed inputs bound in ABP_Hurler_MM.
+	UPROPERTY(BlueprintReadOnly, Category = "Hurling|Anim")
+	FTransformTrajectory Trajectory;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Hurling|Anim")
+	EHurlMovementState MovementState = EHurlMovementState::Idle;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Hurling|Anim")
+	EHurlAnimContext AnimContext = EHurlAnimContext::OffBall;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Hurling|Anim")
+	float Speed = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Hurling|Anim")
+	float DesiredSpeed = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Hurling|Anim")
+	float StickDeltaAngleDeg = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Hurling|Anim")
+	FVector LocomotionDirectionWS = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Hurling|Anim")
+	FVector StrideDirectionCS = FVector::ForwardVector;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Hurling|Anim")
+	FQuat TargetFacingQuat = FQuat::Identity;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Hurling|Anim")
+	float FootPlacementAlpha = 1.f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Hurling|Anim")
+	TObjectPtr<UAnimationAsset> CurrentAnimAsset = nullptr;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Hurling|Anim")
+	float CurrentAnimAssetTime = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Hurling|Anim")
+	bool bCurrentAnimMirrored = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Hurling|Anim")
+	bool bIsPivoting = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Hurling|Anim")
+	bool bLastSelectedPivotDB = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Hurling|Anim")
+	TObjectPtr<UPoseSearchDatabase> DefaultDatabase = nullptr;
+
 protected:
 	virtual void NativeInitializeAnimation() override;
+	virtual void NativeUninitializeAnimation() override;
+	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
+	virtual void NativeThreadSafeUpdateAnimation(float DeltaSeconds) override;
 	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;
 
 private:
+	void EnsurePoseSearchDatabasesLoaded();
+	void EnsureUE5ClipsLoaded();
+	const UAnimSequence* ResolveUE5ActionSequence(EHurlerClip Clip) const;
+	const UAnimSequence* ResolveUE5SkillSequence(const UAnimSequence* LegacySkillSeq) const;
+	void UpdateInputPredictedTrajectory(float DeltaSeconds);
+
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UAnimSequence>> Sequences;
 
@@ -144,9 +299,68 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UAnimSequence>> ExtraSequences;
 
+	// Retargeted UE5 action clips (/Game/Ashfield/Anim/UE5/Actions/A_UE5_*) & skill clips (/Game/Ashfield/Anim/UE5/Skills/A_UE5_*).
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UAnimSequence>> UE5ActionSequences;
+
+	UPROPERTY(Transient)
+	TMap<FName, TObjectPtr<UAnimSequence>> UE5SkillSequences;
+
+	// Phase 3 Pose Search databases (with automatic GASP Dense Stand fallback).
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UPoseSearchDatabase>> IdleDatabases;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UPoseSearchDatabase>> StartDatabases;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UPoseSearchDatabase>> LoopDatabases;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UPoseSearchDatabase>> PivotDatabases;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UPoseSearchDatabase>> StopDatabases;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UPoseSearchDatabase>> DefensiveDatabases;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UPoseSearchDatabase>> HurlingSoloDatabases;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UPoseSearchDatabase>> AllLoadedDatabases;
+
 	FHurlerPoseInput Input;
+	FHurlerAnimEvalSnapshot PendingEvalSnapshot;
+	FHurlerAnimEvalSnapshot EvalSnapshot;
 	int32 LoadedClips = 0;
 	int32 LoadedMocapLoops = 0;
+	int32 LoadedUE5ActionClips = 0;
+	int32 LoadedUE5SkillClips = 0;
+
+	FPoseSearchTrajectoryData TrajectoryData;
+	FVector LastTrajectoryPosWS = FVector::ZeroVector;
+	bool bTrajectoryInitialized = false;
+	float PivotHoldTimeRemaining = 0.f;
+	bool bPivotWindowActive = false;
+	float CachedUpdateDeltaSeconds = 0.f;
+	TWeakObjectPtr<const USkeletalMeshComponent> CachedMetaHumanBody;
+
+	// Metrics subsystem pointer cached on the game thread ONLY for the tracked pawn.
+	TWeakObjectPtr<UHurlAnimMetricsSubsystem> TrackedMetricsSubsystem;
+	bool bReportPoseSearchToMetrics = false;
+
+	// Worker-thread updated Pose Search telemetry protected by SearchResultMutex.
+	mutable FCriticalSection SearchResultMutex;
+	FString LastSelectedDatabaseName;
+	FString LastSelectedAnimName;
+	float LastSearchCost = MAX_flt;
+	float LastWantedPlayRate = 1.f;
+	int32 SearchUpdateCount = 0;
+	bool bLastResultPivotDB = false;
+	bool bLastResultPivotWindow = false;
+	bool bHasSearchResult = false;
 
 	friend struct FHurlerAnimProxy;
 };

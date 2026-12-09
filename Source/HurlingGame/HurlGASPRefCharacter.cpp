@@ -32,8 +32,8 @@ namespace
 {
 	TAutoConsoleVariable<int32> CVarUseLegacyMesh(
 		TEXT("hurl.Char.UseLegacyMesh"),
-		1,
-		TEXT("1 = legacy 59-bone Ashfield hurler mesh/skeleton, 0 = MetaHuman UE5 rig (Phase 2+)."),
+		0,
+		TEXT("0 = MetaHuman UE5 rig (default from Phase 3), 1 = legacy 59-bone Ashfield hurler mesh/skeleton."),
 		ECVF_Default);
 
 	constexpr const TCHAR* GaspMeshPath =

@@ -8,6 +8,7 @@
 #include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshSocket.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
@@ -1000,16 +1001,24 @@ bool UHurlMetaHumanRigComponent::GetHurleyBasSocketTransform(FTransform& OutTran
 		return false;
 	}
 
-	if (HurleyMesh->DoesSocketExist(SocketHurleyBas))
+	// Compose from MetaHumanBody's freshly finalized bone transform so SnapBallToHand (which fires inside
+	// OnBoneTransformsFinalizedDelegate BEFORE child StaticMeshComponent transforms update) has zero 1-frame lag.
+	FTransform HurleyWorld = HurleyMesh->GetComponentTransform();
+	if (MetaHumanBody && MetaHumanBody->GetSkeletalMeshAsset())
 	{
-		OutTransform = HurleyMesh->GetSocketTransform(SocketHurleyBas, RTS_World);
-		return IsValidFiniteTransform(OutTransform);
+		const FName AttachSocket = HurleyMesh->GetAttachSocketName();
+		if (AttachSocket != NAME_None && MetaHumanBody->DoesSocketExist(AttachSocket))
+		{
+			HurleyWorld = HurleyMesh->GetRelativeTransform() * MetaHumanBody->GetSocketTransform(AttachSocket, RTS_World);
+		}
 	}
 
-	// SM_AshfieldHurley local frame (HurlerKitHurley.py): origin = grip, +Z toward bas (tip at +69.8 cm),
-	// +Y = bas playing face normal, +X = bas sweep width; sweet spot centre is at local (1.6, 0.0, 59.0) cm.
-	const FTransform LocalBas(FQuat::Identity, FVector(1.6, 0.0, 59.0), FVector::OneVector);
-	OutTransform = LocalBas * HurleyMesh->GetComponentTransform();
+	FTransform LocalBas(FQuat::Identity, FVector(1.8, 0.0, 60.5), FVector::OneVector);
+	if (const UStaticMeshSocket* BasSock = HurleyMesh->GetStaticMesh()->FindSocket(SocketHurleyBas))
+	{
+		LocalBas = FTransform(BasSock->RelativeRotation, BasSock->RelativeLocation, BasSock->RelativeScale);
+	}
+	OutTransform = LocalBas * HurleyWorld;
 	return IsValidFiniteTransform(OutTransform);
 }
 
@@ -1020,15 +1029,22 @@ bool UHurlMetaHumanRigComponent::GetHurleyGripLSocketTransform(FTransform& OutTr
 		return false;
 	}
 
-	if (HurleyMesh->DoesSocketExist(SocketHurleyGripL))
+	FTransform HurleyWorld = HurleyMesh->GetComponentTransform();
+	if (MetaHumanBody && MetaHumanBody->GetSkeletalMeshAsset())
 	{
-		OutTransform = HurleyMesh->GetSocketTransform(SocketHurleyGripL, RTS_World);
-		return IsValidFiniteTransform(OutTransform);
+		const FName AttachSocket = HurleyMesh->GetAttachSocketName();
+		if (AttachSocket != NAME_None && MetaHumanBody->DoesSocketExist(AttachSocket))
+		{
+			HurleyWorld = HurleyMesh->GetRelativeTransform() * MetaHumanBody->GetSocketTransform(AttachSocket, RTS_World);
+		}
 	}
 
-	// Plan Section 2.4: GripL sits ~40% along the shaft from the grip/butt end (butt -22 cm, tip +69.8 cm -> z ~ +15 cm).
-	const FTransform LocalGripL(FQuat::Identity, FVector(0.0, 0.0, 15.0), FVector::OneVector);
-	OutTransform = LocalGripL * HurleyMesh->GetComponentTransform();
+	FTransform LocalGripL(FQuat::Identity, FVector(0.0, 0.0, 14.72), FVector::OneVector);
+	if (const UStaticMeshSocket* GripSock = HurleyMesh->GetStaticMesh()->FindSocket(SocketHurleyGripL))
+	{
+		LocalGripL = FTransform(GripSock->RelativeRotation, GripSock->RelativeLocation, GripSock->RelativeScale);
+	}
+	OutTransform = LocalGripL * HurleyWorld;
 	return IsValidFiniteTransform(OutTransform);
 }
 

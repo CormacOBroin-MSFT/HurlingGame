@@ -63,6 +63,10 @@ public:
 	FColor GetSkinColor() const { return SkinColor; }
 	FColor GetHairColor() const { return HairColor; }
 	USkeletalMesh* GetArchetypeMesh() const;
+	FVector GetCarryHandWorld() const;
+	FVector GetHurleyGripWorld() const;
+	FVector GetHurleyBasWorld() const;
+	FVector GetHurleyBasFaceWorld() const;
 	void NotifyPassCatch(bool bHighField, const FVector& CatchWorld = FVector::ZeroVector);
 	void NotifyHookAttempt(bool bFromBehind);
 	void Pass();
