@@ -1119,6 +1119,9 @@ void FAnimNode_HurlMetaHumanFootPin::ResetPinState()
 {
 	PinL.Reset();
 	PinR.Reset();
+	bHasPrevPelvis = false;
+	bHasPrevHandL = false;
+	bHasPrevHandR = false;
 	bHasPrevComp = false;
 	PrevCompToWorld = FTransform::Identity;
 }
@@ -1140,6 +1143,7 @@ void FAnimNode_HurlMetaHumanFootPin::RefreshBoneCache(const FBoneContainer& Bone
 		return SkeletonIdx != INDEX_NONE ? Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(SkeletonIdx)) : FCompactPoseBoneIndex(INDEX_NONE);
 	};
 
+	Pelvis = FindBone(TEXT("pelvis"));
 	ThighL = FindBone(TEXT("thigh_l"));
 	CalfL = FindBone(TEXT("calf_l"));
 	FootL = FindBone(TEXT("foot_l"));
@@ -1151,6 +1155,9 @@ void FAnimNode_HurlMetaHumanFootPin::RefreshBoneCache(const FBoneContainer& Bone
 	UpperArmL = FindBone(TEXT("upperarm_l"));
 	LowerArmL = FindBone(TEXT("lowerarm_l"));
 	HandL = FindBone(TEXT("hand_l"));
+	UpperArmR = FindBone(TEXT("upperarm_r"));
+	LowerArmR = FindBone(TEXT("lowerarm_r"));
+	HandR = FindBone(TEXT("hand_r"));
 
 	const FReferenceSkeleton& RefSkel = Bones.GetReferenceSkeleton();
 	auto MeasureAnkleOffset = [&RefSkel](const TCHAR* FootName, const TCHAR* BallName) -> double
@@ -1424,9 +1431,9 @@ void FAnimNode_HurlMetaHumanFootPin::Evaluate_AnyThread(FPoseContext& Output)
 			{
 				const double HorizSpeed = FVector::Dist2D(TargetWorld, Ch.PrevFootWorld) / static_cast<double>(CachedDt);
 				const double CurrSole = FMath::Min((TargetWorld.Z - GroundZ) - AnkleOffsetWorld, (TargetWorld.Z + BallDeltaZ) - GroundZ);
-				if (HorizSpeed > 6.0 && CurrSole < 5.2)
+				if (HorizSpeed > 6.0 && CurrSole < 5.5)
 				{
-					TargetWorld.Z += FMath::Clamp(6.2 - CurrSole, 0.0, 5.4);
+					TargetWorld.Z += FMath::Clamp(6.5 - CurrSole, 0.0, 5.4);
 					bSolve = true;
 				}
 				else if (TargetWorld.Z < MinGroundAnkleZ)
@@ -1487,6 +1494,39 @@ void FAnimNode_HurlMetaHumanFootPin::Evaluate_AnyThread(FPoseContext& Output)
 		{
 			bModified = true;
 		}
+	}
+	else if (CachedActionLower < 0.5f)
+	{
+		// Smooth locomotion hand pop guard on MetaHumanBody (cancels 180-deg retarget arm flips > 5.6 cm/frame).
+		auto DampMHHand = [&](FCompactPoseBoneIndex UpB, FCompactPoseBoneIndex LoB, FCompactPoseBoneIndex HB,
+			FVector& PrevW, bool& bHasPrevW, const FVector& Pole)
+		{
+			if (UpB.GetInt() == INDEX_NONE || LoB.GetInt() == INDEX_NONE || HB.GetInt() == INDEX_NONE)
+			{
+				bHasPrevW = false;
+				return;
+			}
+			FVector CurrW = CompToWorld.TransformPosition(CSPose.GetComponentSpaceTransform(HB).GetLocation());
+			if (bHasPrevW)
+			{
+				const FVector ExpectedW = PrevW + ActorRootDelta;
+				const FVector Excess = CurrW - ExpectedW;
+				constexpr double MaxHandStepCm = 5.6;
+				if (Excess.SizeSquared() > MaxHandStepCm * MaxHandStepCm)
+				{
+					const FVector ClampedCS = CompToWorld.InverseTransformPosition(ExpectedW + Excess.GetClampedToMaxSize(MaxHandStepCm));
+					if (SolveTwoBoneIKClamped(CSPose, UpB, LoB, HB, ClampedCS, Pole, 1.f, 0.985, false))
+					{
+						bModified = true;
+						CurrW = CompToWorld.TransformPosition(CSPose.GetComponentSpaceTransform(HB).GetLocation());
+					}
+				}
+			}
+			PrevW = CurrW;
+			bHasPrevW = true;
+		};
+		DampMHHand(UpperArmL, LowerArmL, HandL, PrevHandLWorld, bHasPrevHandL, FVector(-0.4, -0.7, -0.5));
+		DampMHHand(UpperArmR, LowerArmR, HandR, PrevHandRWorld, bHasPrevHandR, FVector(0.4, -0.7, -0.5));
 	}
 
 	PrevCompToWorld = CompToWorld;

@@ -162,7 +162,7 @@ namespace
 				++Phase;
 				break;
 			case 1:
-				if (Now - PhaseAt >= 0.45)
+				if (Now - PhaseAt >= 0.95)
 				{
 					Test.TestTrue(TEXT("Right sprints downfield in screen direction"),
 						Player->GetActorLocation().X > Start.X + 150 && FMath::Abs(Player->GetActorLocation().Y - Start.Y) < 20);

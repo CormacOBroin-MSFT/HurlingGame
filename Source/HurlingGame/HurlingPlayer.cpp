@@ -19,6 +19,7 @@
 #include "HurlGASPRefCharacter.h"
 #include "HurlInputRecorder.h"
 #include "HurlMetaHumanRigComponent.h"
+#include "HurlMovementTuning.h"
 #include "HurlerMotionTable.h"
 #include "SkeletalMeshComponentBudgeted.h"
 #include "HurlingAudioSubsystem.h"
@@ -635,10 +636,23 @@ void AHurlingPlayer::ApplyDriveInput(const FVector2D& RawStick, float RawSprint,
 		}
 		return;
 	}
+	const UHurlMovementTuning& Tuning = UHurlMovementTuning::GetDefault();
+	const FHurlingAthleteProfile& Profile = GetAthleteProfile();
+	const bool bMovingStick = Input.SizeSquared() > 0.02;
+	if (Sprint > SprintRamp && bMovingStick)
+	{
+		SprintRamp = FMath::Min(Sprint, SprintRamp + DeltaSeconds / FMath::Max(Tuning.SprintRampSeconds, 0.1f));
+	}
+	else
+	{
+		const float TargetRamp = bMovingStick ? Sprint : 0.f;
+		SprintRamp = FMath::Max(TargetRamp, SprintRamp - DeltaSeconds / FMath::Max(Tuning.SprintDecaySeconds, 0.05f));
+	}
 	const bool bAllowGuard = PracticeMode
 		&& (PracticeMode->IsContactDrill() || (GetWorld() && GetWorld()->GetMapName().Contains(TEXT("TestPitch"))));
-	Move(Direction, static_cast<float>(Input.Size()), FMath::Lerp(RunSpeed, SprintSpeed, Sprint),
-		bGuard && bAllowGuard, DeltaSeconds);
+	// Section 4.1 bug fix: apply TopSpeedScale on player speed limit.
+	const float TopLimit = FMath::Lerp(Tuning.RunSpeed, Tuning.SprintSpeed, SprintRamp) * Profile.TopSpeedScale;
+	Move(Direction, static_cast<float>(Input.Size()), TopLimit, bGuard && bAllowGuard, DeltaSeconds);
 }
 
 void AHurlingPlayer::AimSetPiece(const FVector& Direction)
@@ -658,9 +672,12 @@ void AHurlingPlayer::AimSetPiece(const FVector& Direction)
 
 void AHurlingPlayer::GuideTo(const FVector& Destination, float Pace, bool bGuard, float DeltaSeconds)
 {
+	const UHurlMovementTuning& Tuning = UHurlMovementTuning::GetDefault();
+	const FHurlingAthleteProfile& Profile = GetAthleteProfile();
 	const FVector Direction = Planar(Destination - GetActorLocation());
 	const float Strength = static_cast<float>(FMath::Clamp((Direction.Size() - 24.0) / 130.0, 0.0, 1.0));
-	Move(Direction, Strength, RunSpeed * Pace, bGuard, DeltaSeconds);
+	// Section 4.1 bug fix: apply TopSpeedScale on AI path as well.
+	Move(Direction, Strength, Tuning.RunSpeed * Pace * Profile.TopSpeedScale, bGuard, DeltaSeconds);
 }
 
 void AHurlingPlayer::Move(const FVector& Direction, float Strength, float SpeedLimit, bool bGuard, float DeltaSeconds)
@@ -672,19 +689,87 @@ void AHurlingPlayer::Move(const FVector& Direction, float Strength, float SpeedL
 	{
 		return;
 	}
-	const float Speed = static_cast<float>(GetVelocity().Size2D());
-	const float Momentum = FMath::Clamp((Speed - 120.f) / (SprintSpeed - 120.f), 0.f, 1.f);
 
+	const UHurlMovementTuning& Tuning = UHurlMovementTuning::GetDefault();
+	const FVector Vel2D = Planar(GetVelocity());
+	const float Speed = static_cast<float>(Vel2D.Size());
 	const bool bPlayerDriven = IsPlayerControlled() && RecoveryTime <= 0.f && !bBrace;
 	const FHurlingAthleteProfile& Profile = GetAthleteProfile();
-	const float AccelMult = Profile.EffectiveAccelScale(Speed / SprintSpeed);
-	Movement->MaxWalkSpeed = bBrace ? FMath::Min(IsKeeper() ? 445.f : 325.f, SpeedLimit) : SpeedLimit;
-	Movement->MaxAcceleration = (bPlayerDriven ? FMath::Lerp(2650.f, 1950.f, Momentum) : 1950.f) * AccelMult;
-	Movement->BrakingDecelerationWalking = bPlayerDriven ? 1960.f : 1700.f;
-	Movement->GroundFriction = FMath::Lerp(bPlayerDriven ? 7.f : 6.f, 3.1f, Momentum);
-	Movement->RotationRate.Yaw = FMath::Lerp(bPlayerDriven ? 750.0 : 660.0, 310.0, Momentum) * Profile.TurnScale;
+	const float AccelMult = Profile.EffectiveAccelScale(Speed / FMath::Max(Tuning.SprintSpeed, 1.f));
+
+	// Section 4.2: Maintain 0.15 s stick-flick buffer and detect plant-and-push cut intent (>60 deg at >350 cm/s).
+	const double NowSec = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	const FVector DesiredDir = Strength >= .01f ? Direction.GetSafeNormal2D() : FVector::ZeroVector;
+	if (!DesiredDir.IsNearlyZero())
+	{
+		StickFlickHistory.Add({NowSec, DesiredDir});
+	}
+	while (!StickFlickHistory.IsEmpty() && (NowSec - StickFlickHistory[0].TimeSec) > Tuning.StickFlickHistorySec)
+	{
+		StickFlickHistory.RemoveAt(0, EAllowShrinking::No);
+	}
+
+	if (CutCommitRemaining > 0.f)
+	{
+		CutCommitRemaining = FMath::Max(0.f, CutCommitRemaining - DeltaSeconds);
+		if (CutCommitRemaining <= 0.f)
+		{
+			CutExitBoostRemaining = Tuning.CutExitBoostDuration;
+		}
+	}
+	else if (CutExitBoostRemaining > 0.f)
+	{
+		CutExitBoostRemaining = FMath::Max(0.f, CutExitBoostRemaining - DeltaSeconds);
+	}
+
+	if (bPlayerDriven && !DesiredDir.IsNearlyZero() && Speed > Tuning.CutMinSpeedCmS && CutCommitRemaining <= 0.f)
+	{
+		const FVector VelDir = Vel2D / FMath::Max(Speed, 1.f);
+		double CutAngleDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(VelDir, DesiredDir), -1.0, 1.0)));
+		// Also check recent buffered stick flicks within 0.15 s window.
+		if (CutAngleDeg <= Tuning.CutAngleThresholdDeg)
+		{
+			for (int32 i = StickFlickHistory.Num() - 1; i >= 0; --i)
+			{
+				const double HistAngle = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(VelDir, StickFlickHistory[i].Dir), -1.0, 1.0)));
+				if (HistAngle > CutAngleDeg)
+				{
+					CutAngleDeg = HistAngle;
+				}
+			}
+		}
+		if (CutAngleDeg > Tuning.CutAngleThresholdDeg)
+		{
+			CutCommitRemaining = Tuning.EvalCutCommitTime(Speed);
+			CutOldDir = VelDir;
+			CutNewDir = DesiredDir;
+		}
+	}
+
+	const float GuardCap = IsKeeper() ? Tuning.GuardMaxSpeedKeeper : Tuning.GuardMaxSpeedOutfield;
+	float EffectiveAccel = Tuning.EvalMaxAcceleration(Speed, bPlayerDriven) * AccelMult;
+	float EffectiveBrake = bPlayerDriven ? Tuning.BrakingDecelerationPlayer : Tuning.BrakingDecelerationAI;
+	float EffectiveFriction = Tuning.EvalGroundFriction(Speed, bPlayerDriven);
+	if (CutExitBoostRemaining > 0.f)
+	{
+		EffectiveAccel *= Tuning.CutExitBoost;
+	}
+	else if (CutCommitRemaining > 0.f)
+	{
+		// Smoothly amplify braking friction and directional acceleration inside CMC during the plant-and-push window
+		// so velocity bends sharply without single-frame velocity discontinuities or pose pops.
+		EffectiveAccel *= 1.38f;
+		EffectiveBrake *= Tuning.CutBrakeScale;
+		EffectiveFriction *= FMath::Lerp(1.0f, Tuning.CutBrakeScale, 0.55f);
+	}
+
+	Movement->MaxWalkSpeed = bBrace ? FMath::Min(GuardCap, SpeedLimit) : SpeedLimit;
+	Movement->MaxAcceleration = EffectiveAccel;
+	Movement->BrakingDecelerationWalking = EffectiveBrake;
+	Movement->GroundFriction = EffectiveFriction;
+	Movement->RotationRate.Yaw = static_cast<double>(Tuning.EvalRotationRateYaw(Speed, bPlayerDriven)) * Profile.TurnScale;
 	Movement->bOrientRotationToMovement = !bBrace || HasSliotar();
-	DesiredMoveVelocity = Strength >= .01f ? Direction.GetSafeNormal2D() * (Strength * Movement->MaxWalkSpeed) : FVector::ZeroVector;
+	DesiredMoveVelocity = Strength >= .01f ? DesiredDir * (Strength * Movement->MaxWalkSpeed) : FVector::ZeroVector;
 	if (bBrace && !Movement->bOrientRotationToMovement && Sliotar)
 	{
 		FVector Threat = Planar(Sliotar->GetActorLocation() - GetActorLocation());
@@ -1768,6 +1853,9 @@ bool AHurlingPlayer::ResetAt(const FTransform& Start)
 	CarryBlend = GuardBlend = ActionBlend = LookBlend = 0.f;
 	ActionClip = EHurlerClip::None;
 	LeanForward = LeanRight = PreviousSpeed = 0.f;
+	SprintRamp = CutCommitRemaining = CutExitBoostRemaining = 0.f;
+	CutOldDir = CutNewDir = FVector::ZeroVector;
+	StickFlickHistory.Reset();
 	ScoopAge = HitAge = ReactionAge = 10.f;
 	ReactionClip = EHurlerClip::None;
 	PracticeCue.Reset();
@@ -2542,12 +2630,15 @@ void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 		{
 			AddKitWear(0.f, 0.f, Dt * (Speed > 600.f ? 0.008f : 0.003f));
 		}
+		const UHurlMovementTuning& Tuning = UHurlMovementTuning::GetDefault();
 		const float Acceleration = (Speed - PreviousSpeed) / Dt;
 		const float YawRate = FMath::FindDeltaAngleDegrees(PreviousYaw, Yaw) / Dt;
 		YawRateDegS = YawRate;
-		LeanForward = FMath::FInterpTo(LeanForward, FMath::Clamp(Acceleration / 2600.f, -1.f, 1.f) * .14f, Dt, 7.f);
+		const float MaxFwdRad = FMath::DegreesToRadians(Tuning.MaxForwardAccelLeanDeg);
+		const float MaxLatRad = FMath::DegreesToRadians(Tuning.MaxLateralTurnLeanDeg);
+		LeanForward = FMath::FInterpTo(LeanForward, FMath::Clamp(Acceleration / 2400.f, -1.f, 1.f) * MaxFwdRad, Dt, 7.f);
 		LeanRight = FMath::FInterpTo(LeanRight,
-			FMath::Clamp(YawRate / 520.f, -1.f, 1.f) * FMath::Clamp(Speed / RunSpeed, 0.f, 1.f) * .22f, Dt, 6.f);
+			FMath::Clamp(YawRate / 420.f, -1.f, 1.f) * FMath::Clamp(Speed / Tuning.RunSpeed, 0.f, 1.f) * MaxLatRad, Dt, 6.f);
 
 		// Trigger turf-skid audio, divot spray, turf skid decal, and kit mud on violent braking or cuts.
 		// Legacy StopSkid/TurnCutSprint reaction clip overlays run ONLY on the legacy matcher path so they never

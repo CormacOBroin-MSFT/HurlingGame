@@ -198,6 +198,17 @@ private:
 	FVector LookLocal = FVector::ZeroVector;
 	float LeanForward = 0.f;
 	float LeanRight = 0.f;
+	float SprintRamp = 0.f;
+	float CutCommitRemaining = 0.f;
+	float CutExitBoostRemaining = 0.f;
+	FVector CutOldDir = FVector::ZeroVector;
+	FVector CutNewDir = FVector::ZeroVector;
+	struct FStickHistorySample
+	{
+		double TimeSec = 0.0;
+		FVector Dir = FVector::ZeroVector;
+	};
+	TArray<FStickHistorySample> StickFlickHistory;
 	float PreviousSpeed = 0.f;
 	float PreviousYaw = 0.f;
 	EHurlerClip SwingClip = EHurlerClip::None;

@@ -190,6 +190,7 @@ private:
 	uint16 CachedSerial = 0;
 	int32 CachedBoneCount = -1;
 
+	FCompactPoseBoneIndex Pelvis = FCompactPoseBoneIndex(INDEX_NONE);
 	FCompactPoseBoneIndex ThighL = FCompactPoseBoneIndex(INDEX_NONE);
 	FCompactPoseBoneIndex CalfL = FCompactPoseBoneIndex(INDEX_NONE);
 	FCompactPoseBoneIndex FootL = FCompactPoseBoneIndex(INDEX_NONE);
@@ -201,6 +202,16 @@ private:
 	FCompactPoseBoneIndex UpperArmL = FCompactPoseBoneIndex(INDEX_NONE);
 	FCompactPoseBoneIndex LowerArmL = FCompactPoseBoneIndex(INDEX_NONE);
 	FCompactPoseBoneIndex HandL = FCompactPoseBoneIndex(INDEX_NONE);
+	FCompactPoseBoneIndex UpperArmR = FCompactPoseBoneIndex(INDEX_NONE);
+	FCompactPoseBoneIndex LowerArmR = FCompactPoseBoneIndex(INDEX_NONE);
+	FCompactPoseBoneIndex HandR = FCompactPoseBoneIndex(INDEX_NONE);
+
+	FVector PrevPelvisWorld = FVector::ZeroVector;
+	FVector PrevHandLWorld = FVector::ZeroVector;
+	FVector PrevHandRWorld = FVector::ZeroVector;
+	bool bHasPrevPelvis = false;
+	bool bHasPrevHandL = false;
+	bool bHasPrevHandR = false;
 
 	double RefAnkleOffsetLCm = 8.0;
 	double RefAnkleOffsetRCm = 8.0;
