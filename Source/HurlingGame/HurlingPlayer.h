@@ -13,6 +13,7 @@ class AHurlingPracticeMode;
 class AHurlingPracticeController;
 class AHurlingSliotar;
 class UCameraComponent;
+class UHurlMetaHumanRigComponent;
 class UMaterialInterface;
 class USkeletalMesh;
 class USpringArmComponent;
@@ -30,6 +31,9 @@ public:
 	void GuideTo(const FVector& Destination, float Pace, bool bGuard, float DeltaSeconds);
 	void SetDrillRole(EHurlerRole InRole, int32 InShirtNumber) { DrillRole = InRole; ShirtNumber = InShirtNumber; }
 	void SetMatchClub(int32 ClubIndex);
+	void ApplyTeamLook();
+	UHurlMetaHumanRigComponent* GetMetaHumanRig() const { return MetaHumanRig; }
+	bool IsUsingMetaHumanRig() const;
 	bool IsHome() const { return DrillRole == EHurlerRole::Captain || DrillRole == EHurlerRole::Support || DrillRole == EHurlerRole::HomeKeeper; }
 	bool IsKeeper() const { return DrillRole == EHurlerRole::Keeper || DrillRole == EHurlerRole::HomeKeeper; }
 	double AttackEnd() const;
@@ -158,6 +162,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> BaseMaterial;
+
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UHurlMetaHumanRigComponent> MetaHumanRig = nullptr;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> KitMaterials;

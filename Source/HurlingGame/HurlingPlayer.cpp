@@ -16,7 +16,10 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "Misc/PackageName.h"
 #include "HurlAnimMetrics.h"
+#include "HurlGASPRefCharacter.h"
+#include "HurlMetaHumanRigComponent.h"
 #include "HurlerMotionTable.h"
+#include "SkeletalMeshComponentBudgeted.h"
 #include "HurlingAudioSubsystem.h"
 #include "HurlingCameraOptics.h"
 #include "HurlingGame.h"
@@ -169,6 +172,7 @@ AHurlingPlayer::AHurlingPlayer()
 	Body->SetSkeletalMesh(HurlingVisuals::Find<USkeletalMesh>(TEXT("Hurler"), TEXT("SK_AshfieldHurler")));
 
 	BaseMaterial = HurlingVisuals::Find<UMaterialInterface>(TEXT("Hurler"), TEXT("M_HurlerTint"));
+	MetaHumanRig = CreateDefaultSubobject<UHurlMetaHumanRigComponent>(TEXT("MetaHumanRig"));
 }
 
 namespace
@@ -336,6 +340,10 @@ void AHurlingPlayer::AddKitWear(float MudDelta, float GrassDelta, float SweatDel
 			if (bSweatChanged) { Mat->SetScalarParameterValue(TEXT("SweatAmount"), SweatAmount); }
 		}
 	}
+	if (MetaHumanRig && MetaHumanRig->IsActive())
+	{
+		MetaHumanRig->SetMudAndWear(MudAmount, GrassStainAmount, SweatAmount);
+	}
 }
 
 void AHurlingPlayer::ResetKitWear()
@@ -350,10 +358,23 @@ void AHurlingPlayer::ResetKitWear()
 			Mat->SetScalarParameterValue(TEXT("SweatAmount"), 0.f);
 		}
 	}
+	if (MetaHumanRig && MetaHumanRig->IsActive())
+	{
+		MetaHumanRig->SetMudAndWear(0.f, 0.f, 0.f);
+	}
+}
+
+bool AHurlingPlayer::IsUsingMetaHumanRig() const
+{
+	return MetaHumanRig != nullptr && MetaHumanRig->IsActive();
 }
 
 USkeletalMesh* AHurlingPlayer::GetArchetypeMesh() const
 {
+	if (MetaHumanRig && MetaHumanRig->IsActive() && MetaHumanRig->GetMetaHumanBody())
+	{
+		return MetaHumanRig->GetMetaHumanBody()->GetSkeletalMeshAsset();
+	}
 	return GetMesh() ? GetMesh()->GetSkeletalMeshAsset() : nullptr;
 }
 
@@ -373,6 +394,11 @@ void AHurlingPlayer::AssignArchetype()
 	{
 		return;
 	}
+	if (!HurlingChar::UseLegacyMesh())
+	{
+		ArchetypeIndex = Desired;
+		return;
+	}
 	USkeletalMesh* Selected = CachedArchetypes[Desired].Get();
 	if (!Selected && !CheckedArchetypes[Desired])
 	{
@@ -388,13 +414,49 @@ void AHurlingPlayer::AssignArchetype()
 	}
 }
 
+void AHurlingPlayer::ApplyTeamLook()
+{
+	AssignArchetype();
+	if (!HurlingChar::UseLegacyMesh() && MetaHumanRig)
+	{
+		// Compute deterministic helmet/skin/hair palette identically for HUD badges and MetaHuman helmet shell.
+		const bool bHome = IsHome();
+		const bool bKeeper = IsKeeper();
+		const HurlingMatch::FClub* Club = MatchClub != INDEX_NONE ? &HurlingMatch::Clubs[MatchClub] : nullptr;
+		const FColor Accent = Club ? Club->Trim : bHome ? FColor(242, 170, 39) : FColor(236, 220, 184);
+		const FColor SkinTones[] = {FColor(196, 138, 114), FColor(214, 158, 132), FColor(168, 116, 88),
+			FColor(202, 144, 116), FColor(146, 98, 74), FColor(222, 170, 148)};
+		const FColor HairTones[] = {FColor(26, 20, 17), FColor(52, 36, 26), FColor(84, 58, 36),
+			FColor(124, 92, 54), FColor(148, 72, 34), FColor(42, 32, 27)};
+		const FColor HelmetPalette[] = {
+			FColor(235, 236, 232), FColor(232, 178, 28), FColor(172, 28, 32), FColor(24, 66, 150),
+			FColor(24, 102, 52),   FColor(26, 30, 36),   FColor(235, 236, 232), Accent
+		};
+		const int32 Seed = ShirtNumber * 7 + (bHome ? 3 : 11) + FMath::Max(MatchClub, 0) * 5;
+		SkinColor = SkinTones[Seed % UE_ARRAY_COUNT(SkinTones)];
+		HairColor = HairTones[(Seed * 3 + 1) % UE_ARRAY_COUNT(HairTones)];
+		HelmetColor = bKeeper ? (bHome ? FColor(235, 236, 232) : FColor(232, 178, 28))
+			: HelmetPalette[(Seed * 5 + ShirtNumber) % UE_ARRAY_COUNT(HelmetPalette)];
+
+		if (!MetaHumanRig->IsActive())
+		{
+			MetaHumanRig->ActivateMetaHumanRig(bHome, bKeeper, ShirtNumber, MatchClub, GetArchetypeIndex(), HelmetColor);
+		}
+		else
+		{
+			MetaHumanRig->RefreshAppearance(bHome, bKeeper, ShirtNumber, MatchClub, GetArchetypeIndex(), HelmetColor);
+		}
+		return;
+	}
+	TintPlayer();
+}
+
 void AHurlingPlayer::SetMatchClub(int32 ClubIndex)
 {
 	if (MatchClub != ClubIndex)
 	{
 		MatchClub = ClubIndex;
-		AssignArchetype();
-		TintPlayer();
+		ApplyTeamLook();
 	}
 }
 
@@ -485,19 +547,28 @@ void AHurlingPlayer::BeginPlay()
 {
 	Super::BeginPlay();
 	ApplyLook();
-	AssignArchetype();
-	TintPlayer();
-	EquipPrototypeGear();
+	ApplyTeamLook();
 	USkeletalMeshComponent* Body = GetMesh();
-	if (const USkeletalMesh* Rig = Body->GetSkeletalMeshAsset())
+	if (MetaHumanRig && MetaHumanRig->IsActive() && MetaHumanRig->GetMetaHumanBody())
 	{
-		SoloFaceInGrip = BasFaceInGripSpace(Rig->GetRefSkeleton());
+		// Driver mesh evaluates after gameplay inputs; MetaHumanBody retargets after driver and fires SnapBallToHand post-pose.
+		Body->AddTickPrerequisiteActor(this);
+		MetaHumanRig->GetMetaHumanBody()->RegisterOnBoneTransformsFinalizedDelegate(
+			FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(this, &AHurlingPlayer::SnapBallToHand));
 	}
-	// Evaluate the pose after this actor has set its animation inputs, and keep the carried sliotar glued to the
-	// freshly evaluated hand.
-	Body->AddTickPrerequisiteActor(this);
-	Body->RegisterOnBoneTransformsFinalizedDelegate(FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(
-		this, &AHurlingPlayer::SnapBallToHand));
+	else
+	{
+		EquipPrototypeGear();
+		if (const USkeletalMesh* Rig = Body->GetSkeletalMeshAsset())
+		{
+			SoloFaceInGrip = BasFaceInGripSpace(Rig->GetRefSkeleton());
+		}
+		// Evaluate the pose after this actor has set its animation inputs, and keep the carried sliotar glued to the
+		// freshly evaluated hand.
+		Body->AddTickPrerequisiteActor(this);
+		Body->RegisterOnBoneTransformsFinalizedDelegate(FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(
+			this, &AHurlingPlayer::SnapBallToHand));
+	}
 	PracticeMode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
 	if (PracticeMode)
 	{
@@ -649,6 +720,17 @@ FVector AHurlingPlayer::SocketWorld(FName Socket) const
 
 FVector AHurlingPlayer::SoloBasPosition() const
 {
+	if (MetaHumanRig && MetaHumanRig->IsActive())
+	{
+		FTransform BasTransform;
+		if (MetaHumanRig->GetHurleyBasSocketTransform(BasTransform))
+		{
+			// On SM_AshfieldHurley, local +Y is the bas playing face normal.
+			const FVector Face = BasTransform.GetUnitAxis(EAxis::Y);
+			const FVector Top = Face.Z >= 0.0 ? Face : -Face;
+			return BasTransform.GetLocation() + Top * (HurlingPractice::BallRadius + 1.5);
+		}
+	}
 	// Either face can support the ball. Account for the wood thickness and the ball's gameplay radius.
 	const FVector Face = GetMesh()->GetSocketTransform(GripSocket).TransformVectorNoScale(SoloFaceInGrip);
 	const FVector Top = Face.Z >= 0.0 ? Face : -Face;
@@ -657,9 +739,35 @@ FVector AHurlingPlayer::SoloBasPosition() const
 
 FVector AHurlingPlayer::CarryPosition() const
 {
-	const USkeletalMeshComponent* Body = GetMesh();
+	const bool bUseMetaHuman = MetaHumanRig && MetaHumanRig->IsActive();
+	const USkeletalMeshComponent* Body = (bUseMetaHuman && MetaHumanRig->GetMetaHumanBody())
+		? static_cast<const USkeletalMeshComponent*>(MetaHumanRig->GetMetaHumanBody())
+		: GetMesh();
 	const FTransform MeshTransform = Body->GetComponentTransform();
-	const FVector Hand = SocketWorld(CarrySocket);
+	FVector Hand = FVector::ZeroVector;
+	if (bUseMetaHuman)
+	{
+		FTransform CarryTransform;
+		Hand = MetaHumanRig->GetBallCarrySocketTransform(CarryTransform)
+			? CarryTransform.GetLocation()
+			: SocketWorld(CarrySocket);
+	}
+	else
+	{
+		Hand = SocketWorld(CarrySocket);
+	}
+	const auto ResolveBasWorld = [this, bUseMetaHuman]() -> FVector
+	{
+		if (bUseMetaHuman)
+		{
+			FTransform BasTransform;
+			if (MetaHumanRig->GetHurleyBasSocketTransform(BasTransform))
+			{
+				return BasTransform.GetLocation();
+			}
+		}
+		return SocketWorld(BasSocket);
+	};
 	if (PracticeMode && (!bReleasePending || StrikeAge < StrikeContactAt))
 	{
 		if (const auto Mark = PracticeMode->GetGroundSetPiece(*this))
@@ -671,10 +779,10 @@ FVector AHurlingPlayer::CarryPosition() const
 	// Strike: the left hand tosses the ball into the hurley's sweet spot, which the clip brings to a known point at contact.
 	if (bReleasePending)
 	{
-		const UHurlerAnimInstance* Anim = Cast<UHurlerAnimInstance>(Body->GetAnimInstance());
+		const UHurlerAnimInstance* Anim = Cast<UHurlerAnimInstance>(GetMesh()->GetAnimInstance());
 		if (StrikeAge >= StrikeContactAt && Anim && Anim->CanPlay(SwingClip))
 		{
-			return bHandPassSwing ? Hand : SocketWorld(BasSocket);
+			return bHandPassSwing ? Hand : ResolveBasWorld();
 		}
 		const FVector ContactPoint = HurlerMotion::ContactPoint(SwingClip, FVector(-20, 70, 100));
 		const FVector ContactWorld = MeshTransform.TransformPosition(ContactPoint);
@@ -724,7 +832,19 @@ FVector AHurlingPlayer::CarryPosition() const
 		{
 			if (Age == Timing.Balance && SoloRhythm.bActive)
 			{
-				const FVector Face = GetMesh()->GetSocketTransform(GripSocket).TransformVectorNoScale(SoloFaceInGrip);
+				FVector Face = FVector::UpVector;
+				if (bUseMetaHuman)
+				{
+					FTransform BasTransform;
+					if (MetaHumanRig->GetHurleyBasSocketTransform(BasTransform))
+					{
+						Face = BasTransform.GetUnitAxis(EAxis::Y);
+					}
+				}
+				else
+				{
+					Face = GetMesh()->GetSocketTransform(GripSocket).TransformVectorNoScale(SoloFaceInGrip);
+				}
 				const FVector Top = Face.Z >= 0.0 ? Face : -Face;
 				// Subtle micro-bounce directly on the flat bas so the sliotar feels alive while staying genuinely balanced on the wood.
 				return Bas + Top * FMath::Min(SoloRhythm.TapHeightCm * 0.03f, 0.65f);
@@ -741,7 +861,7 @@ FVector AHurlingPlayer::CarryPosition() const
 		const float CatchAt = HurlerMotion::EventTime(Clip, TEXT("catch"), 0.f);
 		if (LiftAt > 0.f && ScoopAge < CatchAt)
 		{
-			const FVector Bas = SocketWorld(BasSocket);
+			const FVector Bas = ResolveBasWorld();
 			return ScoopAge < LiftAt ? FMath::Lerp(ScoopOrigin, Bas, Ease(ScoopAge, LiftAt))
 				: FMath::Lerp(Bas, Hand, Ease(ScoopAge - LiftAt, CatchAt - LiftAt));
 		}
@@ -757,7 +877,18 @@ void AHurlingPlayer::SnapBallToHand()
 		{
 			if (StrikeClipTime() <= HurlerMotion::EventTime(SwingClip, TEXT("toss_start"), -1.f))
 			{
-				TossStartLocal = GetMesh()->GetComponentTransform().InverseTransformPosition(SocketWorld(CarrySocket));
+				if (MetaHumanRig && MetaHumanRig->IsActive() && MetaHumanRig->GetMetaHumanBody())
+				{
+					FTransform CarryTx;
+					const FVector HandLoc = MetaHumanRig->GetBallCarrySocketTransform(CarryTx)
+						? CarryTx.GetLocation()
+						: SocketWorld(CarrySocket);
+					TossStartLocal = MetaHumanRig->GetMetaHumanBody()->GetComponentTransform().InverseTransformPosition(HandLoc);
+				}
+				else
+				{
+					TossStartLocal = GetMesh()->GetComponentTransform().InverseTransformPosition(SocketWorld(CarrySocket));
+				}
 			}
 		}
 		const bool bOffHand = SoloAge && *SoloAge >= SoloTiming().Release && *SoloAge < SoloTiming().Catch;
@@ -2037,7 +2168,18 @@ void AHurlingPlayer::BeginStrike()
 	StrikeContactAt = bHandPassSwing ? HandPassContact : HurlerMotion::EventTime(SwingClip, TEXT("contact"), .29f);
 	StrikeEndAt = bHandPassSwing ? HandPassEnd : HurlerMotion::EventTime(SwingClip, TEXT("end"), .72f);
 	bReleasePending = true;
-	TossStartLocal = GetMesh()->GetComponentTransform().InverseTransformPosition(SocketWorld(CarrySocket));
+	if (MetaHumanRig && MetaHumanRig->IsActive() && MetaHumanRig->GetMetaHumanBody())
+	{
+		FTransform CarryTx;
+		const FVector HandLoc = MetaHumanRig->GetBallCarrySocketTransform(CarryTx)
+			? CarryTx.GetLocation()
+			: SocketWorld(CarrySocket);
+		TossStartLocal = MetaHumanRig->GetMetaHumanBody()->GetComponentTransform().InverseTransformPosition(HandLoc);
+	}
+	else
+	{
+		TossStartLocal = GetMesh()->GetComponentTransform().InverseTransformPosition(SocketWorld(CarrySocket));
+	}
 
 	// Layer directional real-mocap skills for hand passes and weak-side / sideline / off-balance strikes,
 	// while keeping straight-ahead strong-side strikes on the exact StrikeFootwork authored clips.

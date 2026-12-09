@@ -14,6 +14,8 @@ param(
     [string] $Map = '/Game/Ashfield/Maps/TestPitch?SoloPractice',
     # Optional override for hurl.Anim.UseLegacyMM (-1 = leave default, 0 = Motion Matching, 1 = Legacy).
     [int] $UseLegacyMM = -1,
+    # Optional override for hurl.Char.UseLegacyMesh (-1 = leave default, 0 = MetaHuman UE5 rig, 1 = Legacy 59-bone).
+    [int] $UseLegacyMesh = -1,
     [int] $Width = 1280,
     [int] $Height = 720,
     [int] $TimeoutSeconds = 300,
@@ -188,8 +190,14 @@ function Invoke-TapeRun {
     $logPath = Join-Path $logsDir "AAATape_${RunLabel}.log"
 
     $execList = @('hurl.Anim.Metrics 1')
+    $cvarIniArgs = @()
     if ($UseLegacyMM -eq 0 -or $UseLegacyMM -eq 1) {
         $execList += "hurl.Anim.UseLegacyMM $UseLegacyMM"
+        $cvarIniArgs += "-ini:Engine:[ConsoleVariables]:hurl.Anim.UseLegacyMM=$UseLegacyMM"
+    }
+    if ($UseLegacyMesh -eq 0 -or $UseLegacyMesh -eq 1) {
+        $execList += "hurl.Char.UseLegacyMesh $UseLegacyMesh"
+        $cvarIniArgs += "-ini:Engine:[ConsoleVariables]:hurl.Char.UseLegacyMesh=$UseLegacyMesh"
     }
     $execCmds = $execList -join ','
 
@@ -197,7 +205,7 @@ function Invoke-TapeRun {
         "`"$project`"",
         "`"$Map`"",
         '-game'
-    )
+    ) + $cvarIniArgs
     if ($VideoDir -or $UseRenderOffScreen) {
         $arguments += @('-RenderOffScreen', '-Windowed', '-ForceRes', "-ResX=$Width", "-ResY=$Height")
     }

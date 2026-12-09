@@ -597,11 +597,13 @@ def prepare_trajectory(bvh: BVHData, spec: dict, ash_leg_len: float):
 
 # --------------------------------------------------------------------------------------------------- retargeting solver
 def _retarget_clip(rig_model: lib.RigModel, bvh: BVHData, pos_60: np.ndarray, rot_60: np.ndarray,
-                   tpose_pos: np.ndarray, tpose_rot: np.ndarray, spec: dict):
+                   tpose_pos: np.ndarray, tpose_rot: np.ndarray, spec: dict,
+                   legacy_pose_clamps: bool = False):
     """Retarget 60 fps Ashfield-space BVH world kinematics onto Ashfield's 59-bone RigModel.
 
-    Preserves 100% of real human pelvis bounce/sway, spinal counter-rotation, hip/knee/ankle kinematics, and left arm
-    swing, while stabilizing the right arm + hurley carry cleanly and enforcing zero foot-floor penetration.
+    Preserves 100% of real human pelvis bounce/sway, spinal counter-rotation, hip/knee/ankle kinematics, and natural
+    arm swing while enforcing zero foot-floor penetration. Legacy retarget-time posture clamps (spine-lean clamp and
+    forced right-arm hurley carry pose) are OFF by default (enable with ``--legacy-pose-clamps``).
     """
     r = rig_model
     ix = r.idx
@@ -673,19 +675,20 @@ def _retarget_clip(rig_model: lib.RigModel, bvh: BVHData, pos_60: np.ndarray, ro
         d_s1 = bvh_delta(f, "LowerBack")
         d_s2 = bvh_delta(f, "Spine")
         d_s3 = bvh_delta(f, "Spine1")
-        # Clamp extreme forward spine pitch (>35 deg) gently so Subject 127 sprint keeps athletic upright chest
-        def clamp_pitch(d_mat, max_deg=34.0):
-            up_v = d_mat @ np.array([0.0, 0.0, 1.0])
-            ang = math.degrees(math.acos(float(np.clip(up_v[2], -1.0, 1.0))))
-            if ang > max_deg:
-                excess = (ang - max_deg) * 0.55
-                axis = lib.unit(np.cross(up_v, np.array([0.0, 0.0, 1.0])))
-                return lib.axis_angle(axis, math.radians(excess)) @ d_mat
-            return d_mat
+        if legacy_pose_clamps:
+            # Legacy retarget-time spine-lean clamp (30-32 deg); OFF by default because posture belongs in AnimGraph
+            def clamp_pitch(d_mat, max_deg=34.0):
+                up_v = d_mat @ np.array([0.0, 0.0, 1.0])
+                ang = math.degrees(math.acos(float(np.clip(up_v[2], -1.0, 1.0))))
+                if ang > max_deg:
+                    excess = (ang - max_deg) * 0.55
+                    axis = lib.unit(np.cross(up_v, np.array([0.0, 0.0, 1.0])))
+                    return lib.axis_angle(axis, math.radians(excess)) @ d_mat
+                return d_mat
 
-        d_s1 = clamp_pitch(d_s1, 30.0)
-        d_s2 = clamp_pitch(d_s2, 32.0)
-        d_s3 = clamp_pitch(d_s3, 32.0)
+            d_s1 = clamp_pitch(d_s1, 30.0)
+            d_s2 = clamp_pitch(d_s2, 32.0)
+            d_s3 = clamp_pitch(d_s3, 32.0)
         st.place(ix["spine_01"], d_s1 @ r.R0[ix["spine_01"]])
         st.place(ix["spine_02"], d_s2 @ r.R0[ix["spine_02"]])
         st.place(ix["spine_03"], d_s3 @ r.R0[ix["spine_03"]])
@@ -794,65 +797,97 @@ def _retarget_clip(rig_model: lib.RigModel, bvh: BVHData, pos_60: np.ndarray, ro
         st.place(lo_l, w_lo_l0 @ lib.axis_angle([0.0, 1.0, 0.0], 0.5 * tw_l))
         st.place(hd_l, w_hd_l)
 
-        # 6. Right Arm + Hurley Stabilization:
-        # Preserve real mocap right-arm swing rhythm in chest space (damped for stick inertia),
-        # keep hurley clear of right leg/torso/ground, and keep wrist comfortable!
+        # 6. Right Arm: authentic mocap arm swing by default; legacy forced hurley carry pose only with --legacy-pose-clamps
         cl_r, up_r, lo_r, hd_r = (ix[f"{n}_r"] for n in ("clavicle", "upperarm", "lowerarm", "hand"))
-        d_cl_r = lib.rot_slerp(p3, bvh_delta(f, "RightShoulder"), 0.35)
-        st.place(cl_r, d_cl_r @ r.R0[cl_r])
-        sh_r = st.head_of(up_r)
+        if legacy_pose_clamps:
+            d_cl_r = lib.rot_slerp(p3, bvh_delta(f, "RightShoulder"), 0.35)
+            st.place(cl_r, d_cl_r @ r.R0[cl_r])
+            sh_r = st.head_of(up_r)
 
-        swing_scale = float(spec.get("hurley_swing_scale", 0.48))
-        rw_delta_c = (bvh_rw_chest[f] - bvh_rw_mean) * swing_scale
-        # Clamp swing delta so right hand stays in comfortable athletic hurley-carry envelope
-        rw_delta_c[0] = float(np.clip(rw_delta_c[0], -7.0, 5.0))   # lateral
-        rw_delta_c[1] = float(np.clip(rw_delta_c[1], -16.0, 14.0)) # fore-aft pump
-        rw_delta_c[2] = float(np.clip(rw_delta_c[2], -8.0, 10.0))  # vertical pump
+            swing_scale = float(spec.get("hurley_swing_scale", 0.48))
+            rw_delta_c = (bvh_rw_chest[f] - bvh_rw_mean) * swing_scale
+            # Clamp swing delta so right hand stays in comfortable athletic hurley-carry envelope
+            rw_delta_c[0] = float(np.clip(rw_delta_c[0], -7.0, 5.0))   # lateral
+            rw_delta_c[1] = float(np.clip(rw_delta_c[1], -16.0, 14.0)) # fore-aft pump
+            rw_delta_c[2] = float(np.clip(rw_delta_c[2], -8.0, 10.0))  # vertical pump
 
-        g_c = hurley_rest_G + rw_delta_c
-        # Guarantee right grip stays cleanly outside right hip/thigh/ribcage (chest space x <= -24 cm)
-        g_c[0] = min(g_c[0], -24.0)
-        g_c[2] = max(g_c[2], 96.0)
+            g_c = hurley_rest_G + rw_delta_c
+            # Guarantee right grip stays cleanly outside right hip/thigh/ribcage (chest space x <= -24 cm)
+            g_c[0] = min(g_c[0], -24.0)
+            g_c[2] = max(g_c[2], 96.0)
 
-        # Subtle natural hurley pitch & yaw follow from fore-aft arm pump (bas tilts slightly up on forward pump)
-        pump_pitch = float(np.clip(-rw_delta_c[1] * 0.75, -14.0, 14.0))
-        pump_yaw = float(np.clip(-rw_delta_c[1] * 0.35, -8.0, 8.0))
-        r_pump = lib.rz(pump_yaw) @ lib.rx(pump_pitch)
-        h_c = lib.unit(r_pump @ hurley_rest_H)
-        f_c = lib.unit(r_pump @ hurley_rest_F)
+            # Subtle natural hurley pitch & yaw follow from fore-aft arm pump (bas tilts slightly up on forward pump)
+            pump_pitch = float(np.clip(-rw_delta_c[1] * 0.75, -14.0, 14.0))
+            pump_yaw = float(np.clip(-rw_delta_c[1] * 0.35, -8.0, 8.0))
+            r_pump = lib.rz(pump_yaw) @ lib.rx(pump_pitch)
+            h_c = lib.unit(r_pump @ hurley_rest_H)
+            f_c = lib.unit(r_pump @ hurley_rest_F)
 
-        g_w = p3 @ g_c + t_chest
-        h_w, f_w = lib.orthonormal(p3 @ h_c, p3 @ f_c)
+            g_w = p3 @ g_c + t_chest
+            h_w, f_w = lib.orthonormal(p3 @ h_c, p3 @ f_c)
 
-        # Ensure hurley bas (g_w + 60 cm * h_w) never dips below 38 cm above ground and clears right leg
-        bas_w = g_w + h_w * lib.HURLEY_SWEET
-        if bas_w[2] < 38.0:
-            # Pitch handle upward slightly to keep bas well clear of turf
-            dz = (38.0 - bas_w[2]) / lib.HURLEY_SWEET
-            h_w = lib.unit(h_w + np.array([0.0, 0.0, dz + 0.05]))
-            h_w, f_w = lib.orthonormal(h_w, f_w)
+            # Ensure hurley bas (g_w + 60 cm * h_w) never dips below 38 cm above ground and clears right leg
+            bas_w = g_w + h_w * lib.HURLEY_SWEET
+            if bas_w[2] < 38.0:
+                # Pitch handle upward slightly to keep bas well clear of turf
+                dz = (38.0 - bas_w[2]) / lib.HURLEY_SWEET
+                h_w = lib.unit(h_w + np.array([0.0, 0.0, dz + 0.05]))
+                h_w, f_w = lib.orthonormal(h_w, f_w)
 
-        o_t = np.column_stack([np.cross(f_w, h_w), f_w, h_w])
-        w_hand_r = o_t @ r.hurley_C.T
-        wrist_r = g_w - w_hand_r @ r.hurley_o
+            o_t = np.column_stack([np.cross(f_w, h_w), f_w, h_w])
+            w_hand_r = o_t @ r.hurley_C.T
+            wrist_r = g_w - w_hand_r @ r.hurley_o
 
-        # Right elbow pole: natural outward-back-down pole with subtle mocap elbow blend
-        elb_r_v = pos_60[f, bidx["RightForeArm"]] - pos_60[f, bidx["RightArm"]]
-        arm_r_ax = lib.unit(pos_60[f, bidx["RightHand"]] - pos_60[f, bidx["RightArm"]])
-        pole_r_mocap = elb_r_v - arm_r_ax * float(elb_r_v @ arm_r_ax)
-        pole_r_base = p3 @ np.array([-0.55, 0.60, -0.58])
-        if np.linalg.norm(pole_r_mocap) > 1e-3:
-            pole_r = lib.unit(0.65 * pole_r_base + 0.35 * lib.unit(pole_r_mocap))
+            # Right elbow pole: natural outward-back-down pole with subtle mocap elbow blend
+            elb_r_v = pos_60[f, bidx["RightForeArm"]] - pos_60[f, bidx["RightArm"]]
+            arm_r_ax = lib.unit(pos_60[f, bidx["RightHand"]] - pos_60[f, bidx["RightArm"]])
+            pole_r_mocap = elb_r_v - arm_r_ax * float(elb_r_v @ arm_r_ax)
+            pole_r_base = p3 @ np.array([-0.55, 0.60, -0.58])
+            if np.linalg.norm(pole_r_mocap) > 1e-3:
+                pole_r = lib.unit(0.65 * pole_r_base + 0.35 * lib.unit(pole_r_mocap))
+            else:
+                pole_r = lib.unit(pole_r_base)
+
+            tu_r, fl_r, hl_r, _, _ = lib.two_bone(sh_r, wrist_r, pole_r, r.l_upper, r.l_fore, reach=0.985)
+            st.place(up_r, lib.frame_from(tu_r, hl_r, r.s_local["upperarm_r"]))
+            w_lo_r0 = lib.frame_from(fl_r, hl_r, r.s_local["lowerarm_r"])
+            q_hr = r.Rel[hd_r].T @ w_lo_r0.T @ w_hand_r
+            tw_r = max(-1.1, min(1.1, lib.twist_about_y(q_hr)))
+            st.place(lo_r, w_lo_r0 @ lib.axis_angle([0.0, 1.0, 0.0], 0.5 * tw_r))
+            st.place(hd_r, w_hand_r)
         else:
-            pole_r = lib.unit(pole_r_base)
+            d_cl_r = lib.rot_slerp(p3, bvh_delta(f, "RightShoulder"), 0.5)
+            st.place(cl_r, d_cl_r @ r.R0[cl_r])
+            sh_r = st.head_of(up_r)
 
-        tu_r, fl_r, hl_r, _, _ = lib.two_bone(sh_r, wrist_r, pole_r, r.l_upper, r.l_fore, reach=0.985)
-        st.place(up_r, lib.frame_from(tu_r, hl_r, r.s_local["upperarm_r"]))
-        w_lo_r0 = lib.frame_from(fl_r, hl_r, r.s_local["lowerarm_r"])
-        q_hr = r.Rel[hd_r].T @ w_lo_r0.T @ w_hand_r
-        tw_r = max(-1.1, min(1.1, lib.twist_about_y(q_hr)))
-        st.place(lo_r, w_lo_r0 @ lib.axis_angle([0.0, 1.0, 0.0], 0.5 * tw_r))
-        st.place(hd_r, w_hand_r)
+            bvh_arm_r_len = (float(np.linalg.norm(bvh.offsets[bidx["RightForeArm"]]))
+                             + float(np.linalg.norm(bvh.offsets[bidx["RightHand"]]))) * (
+                                 (r.l_thigh + r.l_calf) / (
+                                     float(np.linalg.norm(bvh.offsets[bidx["RightLeg"]]))
+                                     + float(np.linalg.norm(bvh.offsets[bidx["RightFoot"]])))
+                             )
+            arm_r_scale = (r.l_upper + r.l_fore) / max(bvh_arm_r_len, 1e-3)
+            wrist_r = sh_r + arm_r_scale * (pos_60[f, bidx["RightHand"]] - pos_60[f, bidx["RightArm"]])
+
+            elb_r_v = pos_60[f, bidx["RightForeArm"]] - pos_60[f, bidx["RightArm"]]
+            arm_r_ax = lib.unit(pos_60[f, bidx["RightHand"]] - pos_60[f, bidx["RightArm"]])
+            pole_r = elb_r_v - arm_r_ax * float(elb_r_v @ arm_r_ax)
+            if np.linalg.norm(pole_r) < 1e-3:
+                pole_r = p3 @ np.array([-0.45, 0.65, -0.60])
+            else:
+                pole_r = lib.unit(pole_r)
+
+            tu_r, fl_r, hl_r, _, _ = lib.two_bone(sh_r, wrist_r, pole_r, r.l_upper, r.l_fore, reach=0.985)
+            st.place(up_r, lib.frame_from(tu_r, hl_r, r.s_local["upperarm_r"]))
+            w_lo_r0 = lib.frame_from(fl_r, hl_r, r.s_local["lowerarm_r"])
+            d_hd_r = bvh_delta(f, "RightHand")
+            w_hd_r = d_hd_r @ r.R0[hd_r]
+            w_hd_r_neut = w_lo_r0 @ r.Rel[hd_r]
+            w_hd_r = lib.rot_slerp(w_hd_r_neut, w_hd_r, 0.55)
+            q_hr = r.Rel[hd_r].T @ w_lo_r0.T @ w_hd_r
+            tw_r = max(-1.0, min(1.0, lib.twist_about_y(q_hr)))
+            st.place(lo_r, w_lo_r0 @ lib.axis_angle([0.0, 1.0, 0.0], 0.5 * tw_r))
+            st.place(hd_r, w_hd_r)
 
         # 7. Fingers: right hand firmly grips hurley (FINGER_GRIP); left hand natural athletic curl
         curl_l = float(spec.get("finger_l_curl", 0.35))
@@ -1151,6 +1186,12 @@ def parse_args():
     parser.add_argument("--out", type=Path, default=REPO / "Saved" / "Fleet" / "W1A_Mocap")
     parser.add_argument("--only", default="", help="Comma-separated clip names to build (e.g. Mocap_Walk,Mocap_Sprint)")
     parser.add_argument("--sheet", action="store_true", help="Render visual QA contact sheet PNG")
+    parser.add_argument(
+        "--legacy-pose-clamps",
+        action="store_true",
+        default=False,
+        help="Re-enable legacy retarget-time spine-lean clamps (30-32 deg) and forced right-arm hurley carry pose (default: False).",
+    )
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     args = parser.parse_args(argv)
     args.out = args.out.resolve()
@@ -1201,7 +1242,10 @@ def main():
 
         bvh = BVHData(Path(src_info["file"]))
         pos_60, rot_60, tpose_pos, tpose_rot, traj_meta = prepare_trajectory(bvh, spec, ash_leg_len)
-        sols = _retarget_clip(rig_model, bvh, pos_60, rot_60, tpose_pos, tpose_rot, spec)
+        sols = _retarget_clip(
+            rig_model, bvh, pos_60, rot_60, tpose_pos, tpose_rot, spec,
+            legacy_pose_clamps=bool(args.legacy_pose_clamps),
+        )
 
         n = len(sols) - 1
         asset_name = f"A_{name}"
@@ -1270,6 +1314,7 @@ def main():
         "fps": int(TARGET_FPS),
         "skeleton": "SK_AshfieldHurler_Skeleton",
         "bone_count": len(rig_model.names),
+        "legacy_pose_clamps": bool(args.legacy_pose_clamps),
         "units": "centimetres",
         "axes": "Blender: -Y forward, +X left, +Z up (UE mesh space: +Y forward, +X left, +Z up)",
         "phase_convention": "cyclic locomotion loops start at frame 0 = left heel contact, right heel contact near 50%",
