@@ -10,7 +10,7 @@ param(
     [string] $Log = '',
     [int] $ResX = 1920,
     [int] $ResY = 1080,
-    [string] $Engine = 'C:\Program Files\Epic Games\UE_5.7'
+    [string] $Engine = 'C:\Program Files\Epic Games\UE_5.8'
 )
 
 # Developer runner for the PitchKit stage project: like Invoke-UnrealPython.ps1 but can render (shader compile

@@ -14,7 +14,7 @@ param(
     # progress from another stage project can be tried in the game without touching the real project's Content.
     [string[]] $Overlay = @(),
     [switch] $PublicContentOnly,
-    [string] $Engine = 'C:\Program Files\Epic Games\UE_5.7'
+    [string] $Engine = 'C:\Program Files\Epic Games\UE_5.8'
 )
 
 # Usage: powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Stage-Ashfield.ps1 -Sync -Build -Test

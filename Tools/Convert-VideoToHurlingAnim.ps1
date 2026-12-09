@@ -39,7 +39,7 @@ param(
     [string] $QASheet = '',
     # Optional explicit paths to Blender 4.5+ and Unreal Engine 5.7.
     [string] $Blender = '',
-    [string] $Engine = 'C:\Program Files\Epic Games\UE_5.7'
+    [string] $Engine = 'C:\Program Files\Epic Games\UE_5.8'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -118,7 +118,7 @@ function Ensure-StageProject([string] $stageDir) {
         $json = @'
 {
 	"FileVersion": 3,
-	"EngineAssociation": "5.7",
+	"EngineAssociation": "5.8",
 	"Category": "Games",
 	"Description": "Isolated staging project for Ashfield Video-to-Hurling-Mocap pipeline.",
 	"Plugins": [

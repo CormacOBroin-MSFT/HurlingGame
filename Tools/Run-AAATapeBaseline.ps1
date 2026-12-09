@@ -20,7 +20,7 @@ param(
     [double] $MaxDeterminismDivergenceCm = 1.0,
     [switch] $KeepFrames,
     [string[]] $ExtraArgs = @(),
-    [string] $Engine = 'C:\Program Files\Epic Games\UE_5.7'
+    [string] $Engine = 'C:\Program Files\Epic Games\UE_5.8'
 )
 
 # Runs deterministic 60 fps Phase 0 input tapes on TestPitch, checks < 1.0 cm repeatability, encodes a 60 fps MP4

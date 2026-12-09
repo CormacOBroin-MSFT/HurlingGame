@@ -306,22 +306,23 @@ AHurlingPitch::FStadiumKit AHurlingPitch::SpawnStadium()
 	{
 		for (const auto& Group : (*Instances)->Values)
 		{
+			const FString Key(Group.Key.ToView());
 			const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
-			if (!Group.Key.StartsWith(TEXT("SM_")) || !Group.Value->TryGetArray(List))
+			if (!Key.StartsWith(TEXT("SM_")) || !Group.Value->TryGetArray(List))
 			{
 				continue;
 			}
-			Placed.Add(Group.Key);
+			Placed.Add(Key);
 			for (const TSharedPtr<FJsonValue>& Item : *List)
 			{
 				const TSharedPtr<FJsonObject>* Instance = nullptr;
 				FVector Location;
 				if (Item->TryGetObject(Instance) && HurlingVenue::ReadVector(**Instance, TEXT("location"), Location))
 				{
-					if (UStaticMeshComponent* Part = SpawnAuthored(TEXT("Stadium/Meshes"), Group.Key,
+					if (UStaticMeshComponent* Part = SpawnAuthored(TEXT("Stadium/Meshes"), Key,
 						FTransform(FRotator(0, (*Instance)->GetNumberField(TEXT("yaw_degrees")), 0), Location)))
 					{
-						if (Group.Key == TEXT("SM_Stadium_Floodlight"))
+						if (Key == TEXT("SM_Stadium_Floodlight"))
 						{
 							Part->SetCastShadow(false);
 						}
@@ -390,7 +391,7 @@ void AHurlingPitch::SpawnSurroundings()
 		{
 			continue;
 		}
-		UStaticMesh* Mesh = HurlingVenue::TryLoad<UStaticMesh>(TEXT("Stadium/Foliage/Meshes"), Pair.Key);
+		UStaticMesh* Mesh = HurlingVenue::TryLoad<UStaticMesh>(TEXT("Stadium/Foliage/Meshes"), FString(Pair.Key.ToView()));
 		if (!Mesh)
 		{
 			continue;

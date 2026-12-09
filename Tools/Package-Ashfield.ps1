@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string] $Engine = 'C:\Program Files\Epic Games\UE_5.7'
+    [string] $Engine = 'C:\Program Files\Epic Games\UE_5.8'
 )
 
 $ErrorActionPreference = 'Stop'

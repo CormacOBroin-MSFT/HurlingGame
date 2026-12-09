@@ -610,7 +610,7 @@ void AHurlingStadiumLiveProps::SpawnExtraSurroundings()
 		{
 			continue;
 		}
-		UStaticMesh* Mesh = HurlingVenue::TryLoad<UStaticMesh>(TEXT("Stadium/Foliage/Meshes"), Pair.Key);
+		UStaticMesh* Mesh = HurlingVenue::TryLoad<UStaticMesh>(TEXT("Stadium/Foliage/Meshes"), FString(Pair.Key.ToView()));
 		if (!Mesh)
 		{
 			continue;
