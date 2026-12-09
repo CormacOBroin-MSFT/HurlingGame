@@ -193,11 +193,20 @@ bool UHurlMetaHumanProtoLib::BuildAndSaveMetaHumanRetargetABP()
 	}
 	RetargetCreator.Finalize();
 
-	FGraphNodeCreator<UAnimGraphNode_HurlMetaHumanFootPin> FootPinCreator(*AnimGraph);
-	UAnimGraphNode_HurlMetaHumanFootPin* FootPinNode = FootPinCreator.CreateNode(false);
+	UClass* FootPinClass = StaticLoadClass(UEdGraphNode::StaticClass(), nullptr,
+		TEXT("/Script/HurlingGameEditor.AnimGraphNode_HurlMetaHumanFootPin"));
+	if (!FootPinClass)
+	{
+		UE_LOG(LogHurlingGame, Error, TEXT("BuildAndSaveMetaHumanRetargetABP: Missing AnimGraphNode_HurlMetaHumanFootPin class."));
+		return false;
+	}
+	UEdGraphNode* FootPinNode = NewObject<UEdGraphNode>(AnimGraph, FootPinClass, NAME_None, RF_Transactional);
+	AnimGraph->AddNode(FootPinNode, false, false);
+	FootPinNode->CreateNewGuid();
+	FootPinNode->PostPlacedNewNode();
+	FootPinNode->AllocateDefaultPins();
 	FootPinNode->NodePosX = -120;
 	FootPinNode->NodePosY = 0;
-	FootPinCreator.Finalize();
 
 	UEdGraphPin* RetargetOut = nullptr;
 	for (UEdGraphPin* Pin : RetargetNode->Pins)

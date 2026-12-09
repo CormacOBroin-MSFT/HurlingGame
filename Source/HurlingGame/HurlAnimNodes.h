@@ -5,10 +5,6 @@
 #include "HurlerAnim.h"
 #include "HurlingBallWarper.h"
 
-#if WITH_EDITOR
-#include "AnimGraphNode_Base.h"
-#endif
-
 #include "HurlAnimNodes.generated.h"
 
 /**
@@ -17,7 +13,7 @@
  * ABP_Hurler_MM's real worker-thread evaluation cost is accurately tracked.
  */
 USTRUCT(BlueprintInternalUseOnly)
-struct FAnimNode_HurlBallReach : public FAnimNode_Base
+struct HURLINGGAME_API FAnimNode_HurlBallReach : public FAnimNode_Base
 {
 	GENERATED_BODY()
 
@@ -43,7 +39,7 @@ private:
  *   D. Interim additive right-arm off-ball hurley silhouette (never overwrites spine or left arm)
  */
 USTRUCT(BlueprintInternalUseOnly)
-struct FAnimNode_HurlPostProcess : public FAnimNode_Base
+struct HURLINGGAME_API FAnimNode_HurlPostProcess : public FAnimNode_Base
 {
 	GENERATED_BODY()
 
@@ -147,7 +143,7 @@ private:
  * offset drift and leg-length mismatch so planted MetaHuman cleats stay pinned at < 3 cm/s with 0 pops.
  */
 USTRUCT(BlueprintInternalUseOnly)
-struct FAnimNode_HurlMetaHumanFootPin : public FAnimNode_Base
+struct HURLINGGAME_API FAnimNode_HurlMetaHumanFootPin : public FAnimNode_Base
 {
 	GENERATED_BODY()
 
@@ -239,52 +235,3 @@ private:
 	bool bHasPrevComp = false;
 	FTransform PrevCompToWorld = FTransform::Identity;
 };
-
-#if WITH_EDITOR
-
-UCLASS(MinimalAPI)
-class UAnimGraphNode_HurlBallReach : public UAnimGraphNode_Base
-{
-	GENERATED_BODY()
-
-public:
-	UPROPERTY(EditAnywhere, Category = Settings)
-	FAnimNode_HurlBallReach Node;
-
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FText GetTooltipText() const override;
-	virtual FString GetNodeCategory() const override;
-};
-
-UCLASS(MinimalAPI)
-class UAnimGraphNode_HurlPostProcess : public UAnimGraphNode_Base
-{
-	GENERATED_BODY()
-
-public:
-	UPROPERTY(EditAnywhere, Category = Settings)
-	FAnimNode_HurlPostProcess Node;
-
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FText GetTooltipText() const override;
-	virtual FString GetNodeCategory() const override;
-};
-
-UCLASS(MinimalAPI)
-class UAnimGraphNode_HurlMetaHumanFootPin : public UAnimGraphNode_Base
-{
-	GENERATED_BODY()
-
-public:
-	UPROPERTY(EditAnywhere, Category = Settings)
-	FAnimNode_HurlMetaHumanFootPin Node;
-
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
-	virtual FText GetTooltipText() const override;
-	virtual FString GetNodeCategory() const override;
-};
-
-#endif // WITH_EDITOR

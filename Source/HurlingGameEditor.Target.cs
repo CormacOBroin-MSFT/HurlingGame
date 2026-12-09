@@ -8,5 +8,6 @@ public class HurlingGameEditorTarget : TargetRules
 		DefaultBuildSettings = BuildSettingsVersion.V7;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_8;
 		ExtraModuleNames.Add("HurlingGame");
+		ExtraModuleNames.Add("HurlingGameEditor");
 	}
 }

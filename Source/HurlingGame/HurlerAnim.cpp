@@ -1959,19 +1959,32 @@ bool UHurlerAnimInstance::BuildAndSaveHurlerMMAnimBP()
 	C2LNode->NodePosY = 0;
 	C2LCreator.Finalize();
 
-	// 9. Hurl Post Process (UE5 overlays, keeper path, lean/look, analytical foot-lock IK, pop damper, off-ball hurley)
-	FGraphNodeCreator<UAnimGraphNode_HurlPostProcess> PostProcCreator(*AnimGraph);
-	UAnimGraphNode_HurlPostProcess* PostProcNode = PostProcCreator.CreateNode(false);
-	PostProcNode->NodePosX = 120;
-	PostProcNode->NodePosY = 0;
-	PostProcCreator.Finalize();
+	const auto SpawnEditorAnimNode = [AnimGraph](const TCHAR* ClassPath, int32 PosX, int32 PosY) -> UEdGraphNode*
+	{
+		UClass* NodeClass = StaticLoadClass(UEdGraphNode::StaticClass(), nullptr, ClassPath);
+		if (!NodeClass)
+		{
+			UE_LOG(LogHurlingGame, Error, TEXT("BuildAndSaveHurlerMMAnimBP: Missing node class %s"), ClassPath);
+			return nullptr;
+		}
+		UEdGraphNode* NewNode = NewObject<UEdGraphNode>(AnimGraph, NodeClass, NAME_None, RF_Transactional);
+		AnimGraph->AddNode(NewNode, false, false);
+		NewNode->CreateNewGuid();
+		NewNode->PostPlacedNewNode();
+		NewNode->AllocateDefaultPins();
+		NewNode->NodePosX = PosX;
+		NewNode->NodePosY = PosY;
+		return NewNode;
+	};
 
+	// 9. Hurl Post Process (UE5 overlays, Phase 5 EHurleyCarry, Phase 7 archetype signatures, lean/look, pop damper)
+	UEdGraphNode* PostProcNode = SpawnEditorAnimNode(TEXT("/Script/HurlingGameEditor.AnimGraphNode_HurlPostProcess"), 120, 0);
 	// 10. Hurl Ball Reach Warp (wraps HurlingBallWarper::ApplyBallReachWarp verbatim)
-	FGraphNodeCreator<UAnimGraphNode_HurlBallReach> BallReachCreator(*AnimGraph);
-	UAnimGraphNode_HurlBallReach* BallReachNode = BallReachCreator.CreateNode(false);
-	BallReachNode->NodePosX = 400;
-	BallReachNode->NodePosY = 0;
-	BallReachCreator.Finalize();
+	UEdGraphNode* BallReachNode = SpawnEditorAnimNode(TEXT("/Script/HurlingGameEditor.AnimGraphNode_HurlBallReach"), 400, 0);
+	if (!PostProcNode || !BallReachNode)
+	{
+		return false;
+	}
 
 	// 11. Pose Search History Collector (bound to Trajectory, PoseCount=4, SamplingInterval=0.04)
 	FGraphNodeCreator<UAnimGraphNode_PoseSearchHistoryCollector> HistoryCreator(*AnimGraph);
