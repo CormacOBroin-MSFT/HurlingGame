@@ -468,6 +468,11 @@ struct FHurlerAnimProxy : public FAnimInstanceProxy
 		Spine[2] = Find(TEXT("spine_03"));
 		Neck = Find(TEXT("neck"));
 		Head = Find(TEXT("head"));
+		UpperArmR = Find(TEXT("upperarm_r"));
+		LowerArmR = Find(TEXT("lowerarm_r"));
+		HandR = Find(TEXT("hand_r"));
+		HurleyGripR = Find(TEXT("hurley_grip_r"));
+		HurleyBasR = Find(TEXT("hurley_bas_r"));
 		UpperBody.Init(0, CachedCount);
 		for (int32 Index = 0; Index < CachedCount; ++Index)
 		{
@@ -504,7 +509,16 @@ struct FHurlerAnimProxy : public FAnimInstanceProxy
 	{
 		const bool bLean = FMath::Abs(Input.LeanForward) > 1e-3f || FMath::Abs(Input.LeanRight) > 1e-3f;
 		const bool bLook = Input.LookWeight > 1e-3f && Head.GetInt() != INDEX_NONE;
-		if (!bLean && !bLook)
+		const float BusyAlpha = FMath::Max(
+			FMath::Max(Input.CarryAlpha, Input.GuardAlpha),
+			FMath::Max(Input.ActionWeight, Input.SkillOverlayWeight));
+		const float OffBallAlpha = (!Input.bKeeper && BusyAlpha < 0.25f
+			&& UpperArmR.GetInt() != INDEX_NONE && LowerArmR.GetInt() != INDEX_NONE
+			&& HandR.GetInt() != INDEX_NONE && HurleyGripR.GetInt() != INDEX_NONE && HurleyBasR.GetInt() != INDEX_NONE)
+			? Ease(1.f - BusyAlpha / 0.25f)
+			: 0.f;
+		const bool bOffBallCarry = OffBallAlpha > 1e-3f;
+		if (!bLean && !bLook && !bOffBallCarry)
 		{
 			return;
 		}
@@ -542,6 +556,77 @@ struct FHurlerAnimProxy : public FAnimInstanceProxy
 				RotateInComponentSpace(Component, Head, FQuat::Slerp(FQuat::Identity, Weighted, 0.65f));
 			}
 		}
+		if (bOffBallCarry)
+		{
+			// Natural off-ball hurling carry: adduct right upper arm closer to torso (clamped for zero
+			// hip/thigh clipping), relax the elevated mocap shoulder/forearm down to athletic waist height,
+			// and distribute downward hurley pitch anatomically across hand_r (wrist ulnar drop) and
+			// hurley_grip_r (relaxed diagonal palm carry) so the bas points forward-down ~25 deg below
+			// horizontal close to the right leg. Modify strictly parent-before-child so FCSPose propagates
+			// every joint cleanly to its descendants.
+			const FTransform UpperArmTM = Component.GetComponentSpaceTransform(UpperArmR);
+			const FTransform LowerBefore = Pose[LowerArmR] * UpperArmTM;
+			const FTransform HandBefore = Pose[HandR] * LowerBefore;
+
+			constexpr double MinSafeHandX = -21.0;
+			const double ArmDrop = FMath::Max(15.0, UpperArmTM.GetLocation().Z - HandBefore.GetLocation().Z);
+			const double MaxSafeAdductDeg = (HandBefore.GetLocation().X < MinSafeHandX)
+				? FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp((MinSafeHandX - HandBefore.GetLocation().X) / ArmDrop, 0.0, 0.5)))
+				: 0.0;
+			const double AdductDeg = FMath::Min(12.0, MaxSafeAdductDeg) * static_cast<double>(OffBallAlpha);
+			const double ShoulderRelaxDeg = -10.0 * static_cast<double>(OffBallAlpha);
+			const FQuat UpperDelta = (FQuat(FVector(0.0, -1.0, 0.0), FMath::DegreesToRadians(AdductDeg))
+				* FQuat(FVector::XAxisVector, FMath::DegreesToRadians(ShoulderRelaxDeg))).GetNormalized();
+			RotateInComponentSpace(Component, UpperArmR, UpperDelta);
+
+			// Relax the elevated mocap forearm downward to hip/waist carry height while keeping a natural elbow bend.
+			const double ForearmRelaxDeg = -18.0 * static_cast<double>(OffBallAlpha);
+			RotateInComponentSpace(Component, LowerArmR, FQuat(FVector::XAxisVector, FMath::DegreesToRadians(ForearmRelaxDeg)));
+
+			const FTransform HandTM = Component.GetComponentSpaceTransform(HandR);
+			const FTransform GripBefore = Pose[HurleyGripR] * HandTM;
+			const FTransform BasBefore = Pose[HurleyBasR] * GripBefore;
+			const FVector ShaftVec = BasBefore.GetLocation() - GripBefore.GetLocation();
+			const double ShaftLen = ShaftVec.Size();
+			if (ShaftLen > 10.0)
+			{
+				const FVector ShaftDir = ShaftVec / ShaftLen;
+				const double CurrentPitchDeg = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(ShaftDir.Z, -1.0, 1.0)));
+				const double MinGroundPitchDeg = FMath::RadiansToDegrees(FMath::Asin(
+					FMath::Clamp((36.0 - GripBefore.GetLocation().Z) / ShaftLen, -0.9, 0.9)));
+				const double TargetPitchDeg = FMath::Max(-25.0, MinGroundPitchDeg);
+				const double TotalPitchDeg = FMath::Clamp(TargetPitchDeg - CurrentPitchDeg, -72.0, 10.0) * static_cast<double>(OffBallAlpha);
+				const double HandPitchDeg = FMath::Clamp(TotalPitchDeg, -28.0, 10.0);
+				const double GripPitchDeg = TotalPitchDeg - HandPitchDeg;
+
+				const FVector ShaftHoriz = FVector(ShaftDir.X, ShaftDir.Y, 0.0).GetSafeNormal();
+				const FVector PitchAxis = ShaftHoriz.IsNearlyZero()
+					? FVector::XAxisVector
+					: FVector::CrossProduct(ShaftHoriz, FVector::ZAxisVector).GetSafeNormal();
+				const FVector SafePitchAxis = PitchAxis.IsNearlyZero() ? FVector::XAxisVector : PitchAxis;
+				const FQuat HandPitchDelta(SafePitchAxis, FMath::DegreesToRadians(HandPitchDeg));
+
+				const FVector PitchedShaft = HandPitchDelta.RotateVector(ShaftDir);
+				const double OutwardYawDeg = FMath::RadiansToDegrees(FMath::Atan2(-PitchedShaft.X, FMath::Max(0.1, PitchedShaft.Y)));
+				const double YawInDeg = FMath::Clamp(OutwardYawDeg - 5.0, 0.0, 12.0) * static_cast<double>(OffBallAlpha);
+				const FQuat YawDelta(FVector(0.0, 0.0, -1.0), FMath::DegreesToRadians(YawInDeg));
+
+				RotateInComponentSpace(Component, HandR, (YawDelta * HandPitchDelta).GetNormalized());
+
+				if (FMath::Abs(GripPitchDeg) > 0.1)
+				{
+					const FTransform GripTM = Component.GetComponentSpaceTransform(HurleyGripR);
+					const FTransform BasAfterHand = Pose[HurleyBasR] * GripTM;
+					const FVector PostShaftDir = (BasAfterHand.GetLocation() - GripTM.GetLocation()).GetSafeNormal();
+					const FVector PostHoriz = FVector(PostShaftDir.X, PostShaftDir.Y, 0.0).GetSafeNormal();
+					const FVector GripAxisRaw = PostHoriz.IsNearlyZero()
+						? FVector::XAxisVector
+						: FVector::CrossProduct(PostHoriz, FVector::ZAxisVector).GetSafeNormal();
+					const FVector GripAxis = GripAxisRaw.IsNearlyZero() ? FVector::XAxisVector : GripAxisRaw;
+					RotateInComponentSpace(Component, HurleyGripR, FQuat(GripAxis, FMath::DegreesToRadians(GripPitchDeg)));
+				}
+			}
+		}
 		FCSPose<FCompactPose>::ConvertComponentPosesToLocalPosesSafe(Component, Pose);
 	}
 
@@ -553,6 +638,11 @@ struct FHurlerAnimProxy : public FAnimInstanceProxy
 	FCompactPoseBoneIndex Spine[3] = {FCompactPoseBoneIndex(INDEX_NONE), FCompactPoseBoneIndex(INDEX_NONE), FCompactPoseBoneIndex(INDEX_NONE)};
 	FCompactPoseBoneIndex Neck = FCompactPoseBoneIndex(INDEX_NONE);
 	FCompactPoseBoneIndex Head = FCompactPoseBoneIndex(INDEX_NONE);
+	FCompactPoseBoneIndex UpperArmR = FCompactPoseBoneIndex(INDEX_NONE);
+	FCompactPoseBoneIndex LowerArmR = FCompactPoseBoneIndex(INDEX_NONE);
+	FCompactPoseBoneIndex HandR = FCompactPoseBoneIndex(INDEX_NONE);
+	FCompactPoseBoneIndex HurleyGripR = FCompactPoseBoneIndex(INDEX_NONE);
+	FCompactPoseBoneIndex HurleyBasR = FCompactPoseBoneIndex(INDEX_NONE);
 	FQuat HeadReferenceRotation = FQuat::Identity;
 	uint16 CachedSerial = 0;
 	int32 CachedCount = -1;

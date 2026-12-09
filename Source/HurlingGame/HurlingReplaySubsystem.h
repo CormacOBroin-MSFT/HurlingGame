@@ -89,8 +89,12 @@ private:
 	void CaptureLiveState();
 	void RestoreLiveState(APlayerController* PreferredPC);
 	void EnsureReplayCamera();
-	void ApplyInterpolatedFrame(double SampleTime, FVector& OutBallPos, FVector& OutStrikerPos);
-	void UpdateReplayCamera(float Progress, const FVector& BallPos, const FVector& StrikerPos, float DeltaSeconds);
+	void ApplyInterpolatedFrame(double SampleTime, FVector& OutBallPos, FVector& OutStrikerPos, FVector& OutPrimarySubjectPos);
+	void UpdateReplayCamera(float Progress, const FVector& BallPos, const FVector& StrikerPos,
+		const FVector& PrimarySubjectPos, float DeltaSeconds);
+	void GatherLensOccluders(TArray<FVector>& OutOccluders) const;
+	FVector ResolveLensOcclusion(const FVector& DesiredCamPos, const FVector& FocusPos,
+		const TArray<FVector>& Occluders) const;
 	void FinishReplay(APlayerController* PreferredPC);
 
 	UPROPERTY(Transient)
@@ -115,9 +119,14 @@ private:
 	double CameraSideSign = -1.0;
 	FVector ReplayFocusPoint = FVector::ZeroVector;
 	FVector SmoothedCamFocus = FVector::ZeroVector;
+	FVector CamAvoidanceOffset = FVector::ZeroVector;
 	bool bCamFocusInitialized = false;
+	bool bFailedOverToBroadcast = false;
+	float ReplayFovBoost = 0.f;
+	float OutOfFrameElapsed = 0.f;
 	float ReplayDofBlend = 0.f;
 	float ReplayDofFocusCm = 1200.f;
+	TArray<FVector> OccluderScratch;
 
 	double ReplayStartTimestamp = 0.0;
 	double ReplayEndTimestamp = 0.0;

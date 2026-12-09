@@ -47,6 +47,7 @@ public:
 	const HurlingMatch::FOptions& GetMatchOptions() const { return MatchOptions; }
 	int32 GetMatchHalf() const { return MatchHalf; }
 	float GetMatchTimeLeft() const { return MatchTimeLeft; }
+	float GetMatchHalfLength() const { return MatchHalfLength; }
 	HurlingMatch::ERestart GetMatchRestart() const { return MatchRestart; }
 	const TCHAR* GetMatchMessage() const { return *MatchMessage; }
 	float GetCarryFraction() const;

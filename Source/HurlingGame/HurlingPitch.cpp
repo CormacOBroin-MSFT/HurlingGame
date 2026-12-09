@@ -318,8 +318,14 @@ AHurlingPitch::FStadiumKit AHurlingPitch::SpawnStadium()
 				FVector Location;
 				if (Item->TryGetObject(Instance) && HurlingVenue::ReadVector(**Instance, TEXT("location"), Location))
 				{
-					SpawnAuthored(TEXT("Stadium/Meshes"), Group.Key,
-						FTransform(FRotator(0, (*Instance)->GetNumberField(TEXT("yaw_degrees")), 0), Location));
+					if (UStaticMeshComponent* Part = SpawnAuthored(TEXT("Stadium/Meshes"), Group.Key,
+						FTransform(FRotator(0, (*Instance)->GetNumberField(TEXT("yaw_degrees")), 0), Location)))
+					{
+						if (Group.Key == TEXT("SM_Stadium_Floodlight"))
+						{
+							Part->SetCastShadow(false);
+						}
+					}
 				}
 			}
 		}
@@ -344,7 +350,16 @@ AHurlingPitch::FStadiumKit AHurlingPitch::SpawnStadium()
 		}
 		HurlingVenue::ReadVector(**Entry, TEXT("location"), Location);
 		const double Yaw = (*Entry)->GetNumberField(TEXT("yaw_degrees"));
-		const bool bSpawned = SpawnAuthored(TEXT("Stadium/Meshes"), Asset, FTransform(FRotator(0, Yaw, 0), Location)) != nullptr;
+		UStaticMeshComponent* Part = SpawnAuthored(TEXT("Stadium/Meshes"), Asset, FTransform(FRotator(0, Yaw, 0), Location));
+		const bool bSpawned = Part != nullptr;
+		// Keep SM_Stadium_MainStand shadowing seated tiers naturally while removing harsh diagonal
+		// roof-truss and near-canopy shadow bands across the playing turf.
+		if (Part && (Asset == TEXT("SM_Stadium_NearTerrace")
+			|| Asset == TEXT("SM_Stadium_MainStandRoof")
+			|| Asset == TEXT("SM_Stadium_MainStandGlass")))
+		{
+			Part->SetCastShadow(false);
+		}
 		// The terrace and its fence are both authored at the +X end.
 		if (bSpawned && (Asset == TEXT("SM_Stadium_EndTerrace") || Asset == TEXT("SM_Stadium_EndFence")))
 		{

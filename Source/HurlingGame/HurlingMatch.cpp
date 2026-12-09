@@ -180,7 +180,7 @@ void AHurlingPracticeMode::ResetMatch(AHurlingPracticeController& Controller)
 			Pitch->GetLiveProps()->UpdateScoreboard(
 				HomeClub.Name, HomeClub.Code, 0, 0, HomeClub.Jersey,
 				AwayClub.Name, AwayClub.Code, 0, 0, AwayClub.Jersey,
-				MatchHalf, MatchTimeLeft);
+				MatchHalf, MatchTimeLeft, MatchHalfLength);
 		}
 		if (Pitch->GetTurfShells())
 		{
@@ -550,7 +550,7 @@ void AHurlingPracticeMode::TickMatch(float DeltaSeconds)
 		Pitch->GetLiveProps()->UpdateScoreboard(
 			HomeClub.Name, HomeClub.Code, HomeScore.Goals, HomeScore.Points, HomeClub.Jersey,
 			AwayClub.Name, AwayClub.Code, AwayScore.Goals, AwayScore.Points, AwayClub.Jersey,
-			MatchHalf, MatchTimeLeft);
+			MatchHalf, MatchTimeLeft, MatchHalfLength);
 	}
 	if (auto* Audio = GetWorld()->GetSubsystem<UHurlingAudioSubsystem>())
 	{

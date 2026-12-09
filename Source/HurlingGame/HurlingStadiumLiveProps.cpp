@@ -12,6 +12,7 @@
 #include "Engine/StaticMesh.h"
 #include "Fonts/SlateFontInfo.h"
 #include "HurlingGame.h"
+#include "HurlingPracticeMode.h"
 #include "HurlingTurfDetailComponent.h"
 #include "HurlingVenue.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -68,7 +69,8 @@ bool AHurlingStadiumLiveProps::FScoreboardState::Matches(const FScoreboardState&
 		&& AwayGoals == Other.AwayGoals
 		&& AwayPoints == Other.AwayPoints
 		&& Half == Other.Half
-		&& TimeLeftWholeSec == Other.TimeLeftWholeSec
+		&& ElapsedWholeSec == Other.ElapsedWholeSec
+		&& AddedMinutes == Other.AddedMinutes
 		&& HomeColor == Other.HomeColor
 		&& AwayColor == Other.AwayColor
 		&& HomeCode == Other.HomeCode
@@ -118,11 +120,11 @@ void AHurlingStadiumLiveProps::BeginPlay()
 		SpawnExtraSurroundings();
 	}
 
-	// Render initial live scoreboard state immediately so match/practice views show an active LED board.
+	// Render initial live scoreboard state immediately so match/practice views show an active LED board at 00:00.
 	UpdateScoreboard(
 		TEXT("ASHFIELD"), TEXT("ASH"), 0, 0, FColor(33, 99, 123),
 		TEXT("KILROSS"), TEXT("KIL"), 0, 0, FColor(154, 43, 35),
-		1, 180.f);
+		1, 180.f, 180.f);
 }
 
 void AHurlingStadiumLiveProps::SetupScoreboard()
@@ -272,8 +274,24 @@ void AHurlingStadiumLiveProps::SetupBurstPools()
 void AHurlingStadiumLiveProps::UpdateScoreboard(
 	const FString& InHomeName, const FString& InHomeCode, int32 InHomeGoals, int32 InHomePoints, const FColor& InHomeColor,
 	const FString& InAwayName, const FString& InAwayCode, int32 InAwayGoals, int32 InAwayPoints, const FColor& InAwayColor,
-	int32 InHalf, float InTimeLeftSec)
+	int32 InHalf, float InTimeLeftSec, float InHalfLengthSec)
 {
+	float EffectiveHalfLengthSec = InHalfLengthSec;
+	if (FMath::IsNearlyEqual(InHalfLengthSec, 180.f))
+	{
+		if (const UWorld* WorldObj = GetWorld())
+		{
+			if (const AHurlingPracticeMode* Mode = WorldObj->GetAuthGameMode<AHurlingPracticeMode>())
+			{
+				EffectiveHalfLengthSec = FMath::Max(1.f, Mode->GetMatchHalfLength());
+			}
+		}
+	}
+
+	const float SafeHalfLength = FMath::Max(1.f, EffectiveHalfLengthSec);
+	const float ElapsedSec = FMath::Max(0.f, SafeHalfLength - InTimeLeftSec);
+	const int32 HalfWholeSec = FMath::Max(1, FMath::RoundToInt(SafeHalfLength));
+
 	FScoreboardState NextState;
 	NextState.HomeName = InHomeName.ToUpper();
 	NextState.HomeCode = InHomeCode.ToUpper();
@@ -286,7 +304,16 @@ void AHurlingStadiumLiveProps::UpdateScoreboard(
 	NextState.AwayPoints = FMath::Max(0, InAwayPoints);
 	NextState.AwayColor = InAwayColor;
 	NextState.Half = FMath::Clamp(InHalf, 0, 4);
-	NextState.TimeLeftWholeSec = FMath::Max(0, FMath::CeilToInt(InTimeLeftSec));
+	if (ElapsedSec > SafeHalfLength + 1e-3f)
+	{
+		NextState.ElapsedWholeSec = HalfWholeSec;
+		NextState.AddedMinutes = FMath::Max(1, FMath::CeilToInt((ElapsedSec - SafeHalfLength) / 60.f));
+	}
+	else
+	{
+		NextState.ElapsedWholeSec = FMath::Clamp(FMath::FloorToInt(ElapsedSec + 1e-3f), 0, HalfWholeSec);
+		NextState.AddedMinutes = 0;
+	}
 	NextState.bValid = true;
 
 	if (ScoreState.Matches(NextState))
@@ -344,8 +371,8 @@ void AHurlingStadiumLiveProps::HandleScoreboardCanvasUpdate(UCanvas* InCanvas, i
 	FillRect(4.f, 4.f, W - 8.f, 48.f, PanelBg);
 	DrawText(TEXT("ASHFIELD PARK"), LedAmber, 18.f, 14.f, 20, true, false);
 
-	const int32 Mins = ScoreState.TimeLeftWholeSec / 60;
-	const int32 Secs = ScoreState.TimeLeftWholeSec % 60;
+	const int32 Mins = ScoreState.ElapsedWholeSec / 60;
+	const int32 Secs = ScoreState.ElapsedWholeSec % 60;
 	FString HalfLabel;
 	if (ScoreState.Half <= 1)
 	{
@@ -359,8 +386,10 @@ void AHurlingStadiumLiveProps::HandleScoreboardCanvasUpdate(UCanvas* InCanvas, i
 	{
 		HalfLabel = TEXT("ET");
 	}
-	const FString ClockStr = FString::Printf(TEXT("%s  %02d:%02d"), *HalfLabel, Mins, Secs);
-	DrawText(ClockStr, LedWhite, W - 115.f, 13.f, 21, true, true);
+	const FString ClockStr = ScoreState.AddedMinutes > 0
+		? FString::Printf(TEXT("%s  %02d:%02d +%d"), *HalfLabel, Mins, Secs, ScoreState.AddedMinutes)
+		: FString::Printf(TEXT("%s  %02d:%02d"), *HalfLabel, Mins, Secs);
+	DrawText(ClockStr, LedWhite, W - 115.f, 13.f, ScoreState.AddedMinutes > 0 ? 18 : 21, true, true);
 
 	// 2. ScoreLeft (Home: x 0..234, y 68..220) & ScoreRight (Away: x 278..512, y 68..220)
 	const auto DrawTeamPanel = [&](float InX0, float InPanelW, const FString& InName, const FString& InCode,

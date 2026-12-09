@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "Fonts/SlateFontInfo.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #include "HurlAnimMetrics.h"
 #include "HurlingPlayer.h"
 #include "HurlingPortraitRig.h"
@@ -20,6 +21,12 @@
 
 namespace
 {
+	TAutoConsoleVariable<int32> CVarHurlDebugHUD(
+		TEXT("hurl.Debug.HUD"),
+		0,
+		TEXT("Show debug HUD telemetry (wind/speed pill) during normal match play (0 = hidden, 1 = visible)."),
+		ECVF_Default);
+
 	const FLinearColor DarkGlass(0.03f, 0.045f, 0.055f, 0.86f);
 	const FLinearColor ScoreBg(0.055f, 0.065f, 0.075f, 0.94f);
 	const FLinearColor ClockBg(0.93f, 0.94f, 0.92f, 0.96f);
@@ -292,7 +299,22 @@ void AHurlingHUD::DrawHUD()
 		const auto& AwayClub = Options.Club(false);
 		const auto& HomeScore = Mode->GetMatchScore(true);
 		const auto& AwayScore = Mode->GetMatchScore(false);
-		const int32 Remaining = FMath::CeilToInt(Mode->GetMatchTimeLeft());
+		const float HalfLengthSec = FMath::Max(1.f, Mode->GetMatchHalfLength());
+		const float ElapsedSec = FMath::Max(0.f, HalfLengthSec - Mode->GetMatchTimeLeft());
+		const int32 HalfWholeSec = FMath::Max(1, FMath::RoundToInt(HalfLengthSec));
+		FString ClockText;
+		if (ElapsedSec > HalfLengthSec + 1e-3f)
+		{
+			const int32 AddedMinutes = FMath::Max(1, FMath::CeilToInt((ElapsedSec - HalfLengthSec) / 60.f));
+			ClockText = FString::Printf(TEXT("H%d   %02d:%02d +%d"),
+				Mode->GetMatchHalf(), HalfWholeSec / 60, HalfWholeSec % 60, AddedMinutes);
+		}
+		else
+		{
+			const int32 ElapsedWholeSec = FMath::Clamp(FMath::FloorToInt(ElapsedSec + 1e-3f), 0, HalfWholeSec);
+			ClockText = FString::Printf(TEXT("H%d   %02d:%02d"),
+				Mode->GetMatchHalf(), ElapsedWholeSec / 60, ElapsedWholeSec % 60);
+		}
 
 		const float BugW = 206.f * S;
 		const float RowH = 29.f * S;
@@ -321,17 +343,19 @@ void AHurlingHUD::DrawHUD()
 			White, Margin + BadgeW + (BugW - BadgeW) * 0.5f, Row2Y + 4 * S, 15, true, true);
 		Box(Margin, Row2Y, BugW, 1.f * S, FLinearColor(0.f, 0.f, 0.f, 0.35f));
 
-		// Row 3: Crisp TV white clock strip
+		// Row 3: Crisp TV white GAA count-up clock strip
 		const float ClockY = Row2Y + RowH;
 		Box(Margin, ClockY, BugW, ClockH, ClockBg);
-		DrawLabel(FString::Printf(TEXT("H%d   %02d:%02d"), Mode->GetMatchHalf(), Remaining / 60, Remaining % 60),
-			DarkText, Margin + BugW * 0.5f, ClockY + 4 * S, 12, true, true, false);
+		DrawLabel(ClockText, DarkText, Margin + BugW * 0.5f, ClockY + 4 * S, 12, true, true, false);
 
-		// Compact wind pill tucked cleanly beneath the scorebug
-		const float WindY = ClockY + ClockH + 6 * S;
-		Box(Margin, WindY, 114 * S, 22 * S, FLinearColor(0.03f, 0.045f, 0.055f, 0.68f));
-		DrawLabel(FString::Printf(TEXT("%.1f m/s"), Wind.Size2D() / 100.0), Quiet, Margin + 10 * S, WindY + 3 * S, 10, true);
-		DrawWindArrow(Margin + 94 * S, WindY + 11 * S);
+		// Compact wind/speed telemetry pill hidden during normal broadcast play unless hurl.Debug.HUD != 0
+		if (CVarHurlDebugHUD.GetValueOnGameThread() != 0)
+		{
+			const float WindY = ClockY + ClockH + 6 * S;
+			Box(Margin, WindY, 114 * S, 22 * S, FLinearColor(0.03f, 0.045f, 0.055f, 0.68f));
+			DrawLabel(FString::Printf(TEXT("%.1f m/s"), Wind.Size2D() / 100.0), Quiet, Margin + 10 * S, WindY + 3 * S, 10, true);
+			DrawWindArrow(Margin + 94 * S, WindY + 11 * S);
+		}
 
 		// Top-Right minimal camera badge
 		if (PracticeController)

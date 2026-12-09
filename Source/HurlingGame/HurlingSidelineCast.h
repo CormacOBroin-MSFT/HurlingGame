@@ -43,6 +43,9 @@ public:
 	FVector GetRefereeLocation() const;
 	int32 GetUmpireCount() const { return Umpires.Num(); }
 
+	// Returns world chest/head locations of all 4 umpires, the match referee, and broadcast camera operators.
+	void GetCharacterLocations(TArray<FVector>& OutLocations) const;
+
 private:
 	struct FUmpireRig
 	{
@@ -59,6 +62,7 @@ private:
 
 	struct FCameraRig
 	{
+		TObjectPtr<USceneComponent> OperatorComponent = nullptr;
 		TObjectPtr<USceneComponent> HeadPivot = nullptr;
 		FVector GimbalLocation = FVector::ZeroVector;
 		double BaseYaw = 90.0;

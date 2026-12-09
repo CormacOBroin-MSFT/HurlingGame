@@ -459,11 +459,41 @@ namespace
 			PC.GetPlayerViewPoint(Location, Rotation);
 			const UCameraComponent* Lens = Player.FindComponentByClass<UCameraComponent>();
 			const FVector FromPlayer = Location - Player.GetActorLocation();
-			Test.TestTrue(FString::Printf(TEXT("Midfield framing stays side-on from the low gantry (%s, pitch %.1f, FOV %.1f)"),
+			const FVector Feet = Player.GetActorLocation() - FVector(0.0, 0.0, HurlingPractice::CapsuleHalfHeight);
+			const FVector Head = Feet + FVector(0.0, 0.0, 184.5);
+			double ScreenHeightPct = 0.0;
+			int32 ViewW = 0, ViewH = 0;
+			PC.GetViewportSize(ViewW, ViewH);
+			FVector2D ScreenFeet = FVector2D::ZeroVector;
+			FVector2D ScreenHead = FVector2D::ZeroVector;
+			if (ViewW > 0 && ViewH > 0
+				&& PC.ProjectWorldLocationToScreen(Feet, ScreenFeet, true)
+				&& PC.ProjectWorldLocationToScreen(Head, ScreenHead, true))
+			{
+				ScreenHeightPct = 100.0 * (ScreenFeet.Y - ScreenHead.Y) / static_cast<double>(ViewH);
+			}
+			else if (Lens)
+			{
+				const double Aspect = (ViewW > 0 && ViewH > 0)
+					? static_cast<double>(ViewW) / static_cast<double>(ViewH)
+					: static_cast<double>(Lens->AspectRatio);
+				const auto ProjectY = [&](const FVector& Point)
+				{
+					const FVector Relative = Rotation.UnrotateVector(Point - Location);
+					const double HalfHeight = Relative.X * FMath::Tan(FMath::DegreesToRadians(Lens->FieldOfView * .5)) / Aspect;
+					return .5 - .5 * Relative.Z / HalfHeight;
+				};
+				ScreenHeightPct = 100.0 * (ProjectY(Feet) - ProjectY(Head));
+			}
+			Test.AddInfo(FString::Printf(TEXT("Broadcast CheckCamera: FromPlayer=%s, pitch=%.1f, FOV=%.1f, playerHeight=%.2f%% (viewport=%dx%d)"),
+				*FromPlayer.ToCompactString(), Rotation.Pitch, Lens ? Lens->FieldOfView : 0.f, ScreenHeightPct, ViewW, ViewH));
+			Test.TestTrue(FString::Printf(TEXT("Midfield framing stays side-on from the tightened broadcast gantry (%s, pitch %.1f, FOV %.1f)"),
 				*FromPlayer.ToCompactString(), Rotation.Pitch, Lens ? Lens->FieldOfView : 0.f),
-				Lens && Lens->FieldOfView >= 45.f && Lens->FieldOfView <= 53.f
-				&& FMath::IsNearlyEqual(Rotation.Yaw, HurlingPractice::BroadcastYaw, 3.0) && Rotation.Pitch > -18 && Rotation.Pitch < -10
-				&& FromPlayer.Y > 2450 && FromPlayer.Z > 640 && FromPlayer.Z < 1050);
+				Lens && Lens->FieldOfView >= 40.f && Lens->FieldOfView <= 46.f
+				&& FMath::IsNearlyEqual(Rotation.Yaw, HurlingPractice::BroadcastYaw, 3.0) && Rotation.Pitch >= -28.0 && Rotation.Pitch <= -21.0
+				&& FromPlayer.Y > 2100 && FromPlayer.Y < 2750 && FromPlayer.Z > 980 && FromPlayer.Z < 1380);
+			Test.TestTrue(FString::Printf(TEXT("Broadcast midfield player screen height stays within 11-15%% (measured %.2f%%)"),
+				ScreenHeightPct), ScreenHeightPct >= 11.0 && ScreenHeightPct <= 15.0);
 		}
 
 		void Send(const FKey& Key, EInputEvent Event, float AnalogValue = 0.f) const
@@ -1368,6 +1398,35 @@ namespace
 						Step, Pace), Step > 30.0 && Pace > 100.0 && Pace < 410.0);
 					SendInput(*PC, EKeys::Gamepad_LeftX, IE_Axis, 0.f);
 					SendInput(*PC, EKeys::Gamepad_RightTriggerAxis, IE_Axis, 0.f);
+					PhaseAt = Now;
+					Phase = 5;
+				}
+				break;
+			}
+			case 5:
+			{
+				const UHurlerAnimInstance* Anim = Cast<UHurlerAnimInstance>(Body->GetAnimInstance());
+				const bool bSettledOffBall = Anim && !Player->HasSliotar()
+					&& Anim->GetInput().CarryAlpha < 0.05f
+					&& Anim->GetInput().GuardAlpha < 0.05f
+					&& Anim->GetInput().ActionWeight < 0.05f
+					&& Anim->GetInput().SkillOverlayWeight < 0.05f;
+				if ((bSettledOffBall && Now - PhaseAt >= 0.45) || Now - PhaseAt >= 2.2)
+				{
+					const FTransform MeshInv = Body->GetComponentTransform().Inverse();
+					const FVector HandCS = MeshInv.TransformPosition(Body->GetSocketLocation(TEXT("hand_r")));
+					const FVector GripCS = MeshInv.TransformPosition(Body->GetSocketLocation(TEXT("hurley_grip_r")));
+					const FVector BasCS = MeshInv.TransformPosition(Body->GetSocketLocation(Bas));
+					const FVector ShaftDir = (BasCS - GripCS).GetSafeNormal();
+					const double PitchDeg = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(ShaftDir.Z, -1.0, 1.0)));
+					Test.AddInfo(FString::Printf(
+						TEXT("Off-ball hurley carry: hand=%s, bas=%s, shaft=%s, pitch=%.1f deg"),
+						*HandCS.ToCompactString(), *BasCS.ToCompactString(), *ShaftDir.ToCompactString(), PitchDeg));
+					Test.TestTrue(FString::Printf(
+						TEXT("Off-ball hurley carry angles forward-down clear of leg and turf (pitch %.1f deg, handX %.1f, basX %.1f, basZ %.1f)"),
+						PitchDeg, HandCS.X, BasCS.X, BasCS.Z),
+						bSettledOffBall && PitchDeg <= -18.0 && PitchDeg >= -35.0
+						&& ShaftDir.Y > 0.65 && HandCS.X <= -17.0 && BasCS.X <= -17.0 && BasCS.Z >= 34.0);
 					return true;
 				}
 				break;

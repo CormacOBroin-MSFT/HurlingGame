@@ -1757,6 +1757,16 @@ void AHurlingPlayer::UpdateCamera(float DeltaSeconds)
 		BasePitch -= 4.0;
 		Yaw += 24.0 * Attack;
 	}
+	// 21:9 ultrawide zoom compensation: pull distance in smoothly on wide viewports so the controlled
+	// player stays crisp at 11-14% screen height instead of showing extra empty sideline grass.
+	if (ViewController)
+	{
+		const double ViewportAspect = CameraAspect(*ViewController, *BroadcastCamera);
+		if (ViewportAspect > 1.90)
+		{
+			Distance *= static_cast<float>(FMath::Clamp(1.778 / ViewportAspect, 0.74, 1.0));
+		}
+	}
 
 	bool bLiveShot = false;
 	bool bPuckOut = false;
@@ -1805,8 +1815,8 @@ void AHurlingPlayer::UpdateCamera(float DeltaSeconds)
 				// Leave room for the net and separate the uprights when the ball approaches the goal mouth.
 				const double Separation = FMath::Clamp((Offset.Size2D() - 850.0) / 3000.0, 0.0, 1.0);
 				const double Widen = FMath::Max(Separation, .63 * NearGoal);
-				Distance += 850.f * Widen;
-				Fov += 7.f * Widen;
+				Distance += 1050.f * static_cast<float>(Widen);
+				Fov += 8.f * static_cast<float>(Widen);
 				Yaw += 15.0 * NearGoal * ShotEnd;
 				Lead.X = FMath::Lerp(Lead.X, ShotEnd * (GoalLine - 240.0) - Player.X, .60 * NearGoal);
 			}

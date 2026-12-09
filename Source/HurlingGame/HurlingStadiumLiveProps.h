@@ -29,12 +29,12 @@ public:
 	AHurlingStadiumLiveProps();
 
 	// Updates the 3D electronic scoreboard; re-renders CanvasRenderTarget2D only when score, team info, half, or
-	// integer clock second changes (zero per-frame cost).
+	// integer count-up clock second changes (zero per-frame cost).
 	UFUNCTION(BlueprintCallable, Category = "Ashfield|Stadium")
 	void UpdateScoreboard(
 		const FString& InHomeName, const FString& InHomeCode, int32 InHomeGoals, int32 InHomePoints, const FColor& InHomeColor,
 		const FString& InAwayName, const FString& InAwayCode, int32 InAwayGoals, int32 InAwayPoints, const FColor& InAwayColor,
-		int32 InHalf, float InTimeLeftSec);
+		int32 InHalf, float InTimeLeftSec, float InHalfLengthSec = 180.f);
 
 	// Emits a ballistic spray of 3D grass blades & dark Irish loam divots from ground strikes, tackles, or heavy bounces.
 	UFUNCTION(BlueprintCallable, Category = "Ashfield|VFX")
@@ -75,7 +75,8 @@ private:
 		FColor AwayColor = FColor(154, 43, 35);
 
 		int32 Half = 1;
-		int32 TimeLeftWholeSec = 180;
+		int32 ElapsedWholeSec = 0;
+		int32 AddedMinutes = 0;
 		bool bValid = false;
 
 		bool Matches(const FScoreboardState& Other) const;

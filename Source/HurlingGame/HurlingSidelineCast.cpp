@@ -134,6 +134,36 @@ FVector AHurlingSidelineCast::GetRefereeLocation() const
 	return RefereePivot ? RefereePivot->GetComponentLocation() : RefereePosition;
 }
 
+void AHurlingSidelineCast::GetCharacterLocations(TArray<FVector>& OutLocations) const
+{
+	OutLocations.Reset();
+	OutLocations.Reserve(Umpires.Num() + BroadcastCameras.Num() + 1);
+	const FVector ChestHeadOffset(0.0, 0.0, 145.0);
+
+	for (const FUmpireRig& Ump : Umpires)
+	{
+		if (Ump.Root)
+		{
+			OutLocations.Add(Ump.Root->GetComponentLocation() + ChestHeadOffset);
+		}
+	}
+	if (RefereePivot)
+	{
+		OutLocations.Add(RefereePivot->GetComponentLocation() + ChestHeadOffset);
+	}
+	for (const FCameraRig& Cam : BroadcastCameras)
+	{
+		if (Cam.OperatorComponent)
+		{
+			OutLocations.Add(Cam.OperatorComponent->GetComponentLocation() + ChestHeadOffset);
+		}
+		else if (Cam.HeadPivot)
+		{
+			OutLocations.Add(Cam.HeadPivot->GetComponentLocation());
+		}
+	}
+}
+
 UStaticMesh* AHurlingSidelineCast::LoadCastMesh(const FString& PrimaryFolder, const FString& FallbackFolder,
 	const FString& MeshName, const FString& FallbackName) const
 {
@@ -442,7 +472,7 @@ void AHurlingSidelineCast::BuildCastFromData()
 				(*Entry)->GetStringField(TEXT("mesh")), (*Entry)->GetStringField(TEXT("fallback_mesh")));
 			UMaterialInstanceDynamic* OpMat = CreateRoleMaterial(MaterialFolder,
 				(*Entry)->GetStringField(TEXT("material")), FColor(42, 46, 52), Phase, this);
-			AddZeroCollisionMesh(RootComponent, *FString::Printf(TEXT("%s_Op_%d"), *Id, ++SpawnedPartCounter),
+			UStaticMeshComponent* OpComp = AddZeroCollisionMesh(RootComponent, *FString::Printf(TEXT("%s_Op_%d"), *Id, ++SpawnedPartCounter),
 				OpMesh, OpMat, FTransform(FRotator(0.0, FacingYaw - 90.0, 0.0), OpLoc));
 
 			if (TripodMesh)
@@ -478,6 +508,7 @@ void AHurlingSidelineCast::BuildCastFromData()
 			}
 
 			FCameraRig CamRig;
+			CamRig.OperatorComponent = OpComp;
 			CamRig.HeadPivot = HeadPivot;
 			CamRig.GimbalLocation = GimbalPos;
 			CamRig.BaseYaw = FacingYaw;
