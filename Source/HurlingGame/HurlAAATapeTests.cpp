@@ -2,12 +2,14 @@
 
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerInput.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HurlAnimMetrics.h"
+#include "HurlGASPRefCharacter.h"
 #include "HurlInputRecorder.h"
 #include "HurlingGame.h"
 #include "HurlingPlayer.h"
@@ -161,14 +163,16 @@ namespace
 
 			FString ResolvedPackage;
 			UClass* GaspClass = FindMigratedGASPCharacterClass(ResolvedPackage);
+			if (!GaspClass && FPackageName::DoesPackageExist(TEXT("/Game/ThirdParty/GASP/ABP_GASP_CMC_Ref")))
+			{
+				GaspClass = AHurlGASPRefCharacter::StaticClass();
+				ResolvedPackage = TEXT("/Game/ThirdParty/GASP/ABP_GASP_CMC_Ref (AHurlGASPRefCharacter)");
+			}
 			if (!GaspClass)
 			{
 				UE_LOG(LogHurlingGame, Warning,
-					TEXT("hurl.Debug.SpawnGASPRef: No GASP character Blueprint found under /Game/ThirdParty/GASP/ ")
-					TEXT("(searched BP_SandboxCharacter_CMC, BP_SandboxCharacter, and ACharacter-derived Blueprints). ")
-					TEXT("Install UE 5.8 + Epic's Game Animation Sample Project (Fab) to e.g. C:\\UE\\GASP_5_8, ")
-					TEXT("then run: python Tools\\MigrateGASP.py --gasp-dir C:\\UE\\GASP_5_8 --dry-run ")
-					TEXT("(and re-run without --dry-run via Tools\\Invoke-UnrealPython.ps1 to migrate into Content\\ThirdParty\\GASP\\)."));
+					TEXT("hurl.Debug.SpawnGASPRef: No GASP character found under /Game/ThirdParty/GASP/ ")
+					TEXT("(checked ABP_GASP_CMC_Ref / BP_SandboxCharacter_CMC). Migrate GASP into Content\\ThirdParty\\GASP\\ first."));
 				return;
 			}
 
@@ -581,6 +585,149 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlAAASliceCarryTest, "HurlingGame.AAA.SliceC
 bool FHurlAAASliceCarryTest::RunTest(const FString&)
 {
 	return EnqueueAAATapeTest(*this, TEXT("slice_carry"), /*bCheckDeterminism=*/false);
+}
+
+namespace
+{
+	class FRunGASPRefLatentCommand final : public IAutomationLatentCommand
+	{
+	public:
+		FRunGASPRefLatentCommand(FAutomationTestBase& InTest, APlayerController& InPC)
+			: Test(InTest), PC(&InPC), Deadline(FPlatformTime::Seconds() + 30.0)
+		{
+		}
+
+		bool Update() override
+		{
+			if (!PC.IsValid() || !PC->GetWorld() || FPlatformTime::Seconds() > Deadline)
+			{
+				Test.AddError(TEXT("HurlingGame.AAA.GASPRefSpawnAndMove timed out."));
+				Cleanup();
+				return true;
+			}
+
+			UWorld* World = PC->GetWorld();
+			if (!RefChar.IsValid())
+			{
+				PC->ConsoleCommand(TEXT("hurl.Debug.SpawnGASPRef"), /*bWriteToLog=*/false);
+				for (TActorIterator<AHurlGASPRefCharacter> It(World); It; ++It)
+				{
+					if (IsValid(*It) && It->ActorHasTag(GaspRefActorTag))
+					{
+						RefChar = *It;
+						break;
+					}
+				}
+				if (!Test.TestTrue(TEXT("hurl.Debug.SpawnGASPRef spawns AHurlGASPRefCharacter"), RefChar.IsValid()))
+				{
+					return true;
+				}
+				StartLoc = RefChar->GetActorLocation();
+				return false;
+			}
+
+			AHurlGASPRefCharacter* Gasp = RefChar.Get();
+			UHurlGASPAnimInstance* Anim = Cast<UHurlGASPAnimInstance>(Gasp->GetMesh() ? Gasp->GetMesh()->GetAnimInstance() : nullptr);
+			if (!Test.TestNotNull(TEXT("GASP Ref pawn uses UHurlGASPAnimInstance (ABP_GASP_CMC_Ref)"), Anim))
+			{
+				Cleanup();
+				return true;
+			}
+
+			++Frame;
+			if (Frame <= 15)
+			{
+				Gasp->SetSprint(false);
+				Gasp->SetMoveInput(FVector2D::ZeroVector);
+			}
+			else if (Frame <= 55)
+			{
+				Gasp->SetSprint(false);
+				Gasp->SetMoveInput(FVector2D(1.0, 0.0));
+			}
+			else if (Frame <= 90)
+			{
+				Gasp->SetSprint(true);
+				Gasp->SetMoveInput(FVector2D(1.0, 0.0));
+			}
+			else if (Frame <= 125)
+			{
+				Gasp->SetSprint(false);
+				Gasp->SetMoveInput(FVector2D(0.0, 1.0));
+			}
+			else if (Frame <= 155)
+			{
+				Gasp->SetSprint(false);
+				Gasp->SetMoveInput(FVector2D::ZeroVector);
+			}
+
+			const FString DBName = Anim->GetLastSelectedDatabaseName();
+			const FString AnimName = Anim->GetLastSelectedAnimName();
+			if (!DBName.IsEmpty())
+			{
+				SeenDatabases.Add(DBName);
+			}
+			if (!AnimName.IsEmpty())
+			{
+				SeenAnims.Add(AnimName);
+			}
+
+			if (Frame >= 155)
+			{
+				const double TravelCm = FVector::Dist2D(StartLoc, Gasp->GetActorLocation());
+				UE_LOG(LogHurlingGame, Display,
+					TEXT("HurlingGame.AAA.GASPRefSpawnAndMove: loadedDBs=%d updates=%d seenDBs=%d seenAnims=%d travel=%.1fcm lastDB=%s lastAnim=%s playRate=%.2f"),
+					Anim->GetLoadedDatabaseCount(), Anim->GetSearchUpdateCount(), SeenDatabases.Num(), SeenAnims.Num(),
+					TravelCm, *DBName, *AnimName, Anim->GetLastPlayRate());
+
+				Test.TestTrue(TEXT("GASP Ref loaded >= 10 Dense Pose Search databases"), Anim->GetLoadedDatabaseCount() >= 10);
+				Test.TestTrue(TEXT("Native UE 5.8 Pose Search executed updates"), Anim->GetSearchUpdateCount() > 10);
+				Test.TestTrue(TEXT("Native Pose Search selected >= 2 distinct GASP databases"), SeenDatabases.Num() >= 2);
+				Test.TestTrue(TEXT("Native Pose Search selected >= 2 distinct GASP anims"), SeenAnims.Num() >= 2);
+				Test.TestTrue(TEXT("GASP Ref CMC character moved > 500 cm"), TravelCm > 500.0);
+				Cleanup();
+				return true;
+			}
+			return false;
+		}
+
+	private:
+		void Cleanup()
+		{
+			if (RefChar.IsValid())
+			{
+				RefChar->Destroy();
+				RefChar.Reset();
+			}
+		}
+
+		FAutomationTestBase& Test;
+		TWeakObjectPtr<APlayerController> PC;
+		TWeakObjectPtr<AHurlGASPRefCharacter> RefChar;
+		FVector StartLoc = FVector::ZeroVector;
+		int32 Frame = 0;
+		double Deadline = 0.0;
+		TSet<FString> SeenDatabases;
+		TSet<FString> SeenAnims;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlAAAGASPRefTest, "HurlingGame.AAA.GASPRefSpawnAndMove",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FHurlAAAGASPRefTest::RunTest(const FString&)
+{
+	AHurlingPracticeController* PC = nullptr;
+	AHurlingPracticeMode* Mode = nullptr;
+	UHurlInputRecorder* Recorder = nullptr;
+	UHurlAnimMetricsSubsystem* Metrics = nullptr;
+	if (!FindStandaloneClientTestWorld(PC, Mode, Recorder, Metrics))
+	{
+		AddError(TEXT("Run HurlingGame.AAA.GASPRefSpawnAndMove in the standalone client game world."));
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FRunGASPRefLatentCommand(*this, *PC));
+	return true;
 }
 
 #endif
