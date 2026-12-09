@@ -136,6 +136,9 @@ private:
 	// Tracked world positions for inter-frame pop damping: 0=pelvis, 1=foot_l, 2=foot_r, 3=hand_l, 4=hand_r.
 	FVector PrevTrackedWorld[5] = {};
 	bool bHasPrevTracked[5] = {};
+
+	// Phase 5 smooth 0.2 s inertialized blend weights across the 6 EHurleyCarry states.
+	float CarryStateWeights[6] = {1.f, 0.f, 0.f, 0.f, 0.f, 0.f};
 };
 
 /**
@@ -225,8 +228,12 @@ private:
 	bool bCachedInStrikePlantWindow = false;
 	bool bWasStrikePlant = false;
 	float CachedStrikeGuideAlpha = 0.f;
+	float CachedLeftHandGripIKAlpha = 0.f;
+	float SmoothedLeftHandGripIKAlpha = 0.f;
 	FVector CachedStrikeGuideTargetWS = FVector::ZeroVector;
+	FVector CachedHurleyBasWS = FVector::ZeroVector;
 	bool bHasStrikeGuideTarget = false;
+	bool bHasHurleyBasWS = false;
 	double CachedGroundZ = 0.0;
 	bool bCachedEnabled = true;
 	bool bHasPrevComp = false;

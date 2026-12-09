@@ -11,11 +11,15 @@
 #include "HurlAnimMetrics.h"
 #include "HurlGASPRefCharacter.h"
 #include "HurlInputRecorder.h"
+#include "HurlMetaHumanRigComponent.h"
+#include "HurlerAnim.h"
 #include "HurlingGame.h"
 #include "HurlingPlayer.h"
 #include "HurlingPractice.h"
 #include "HurlingPracticeController.h"
 #include "HurlingPracticeMode.h"
+#include "HurlingSliotar.h"
+#include "SkeletalMeshComponentBudgeted.h"
 #include "InputKeyEventArgs.h"
 #include "Misc/App.h"
 #include "Misc/PackageName.h"
@@ -727,6 +731,170 @@ bool FHurlAAAGASPRefTest::RunTest(const FString&)
 		return false;
 	}
 	ADD_LATENT_AUTOMATION_COMMAND(FRunGASPRefLatentCommand(*this, *PC));
+	return true;
+}
+
+namespace
+{
+	// Phase 5 Acceptance: verifies spine_03 yaw range with BallCarry is within 15% of off-ball running
+	// (no upper-body spine freeze!) and zero hurley-thigh clipping.
+	class FCheckPhase5HurleyCarry final : public IAutomationLatentCommand
+	{
+	public:
+		FCheckPhase5HurleyCarry(FAutomationTestBase& InTest, AHurlingPracticeController& InPC, AHurlingPracticeMode& InMode)
+			: Test(InTest), PC(&InPC), Mode(&InMode), Deadline(FPlatformTime::Seconds() + 30.0)
+		{
+		}
+
+		bool Update() override
+		{
+			if (!PC.IsValid() || !Mode.IsValid() || FPlatformTime::Seconds() > Deadline)
+			{
+				Test.AddError(TEXT("Phase5HurleyCarry timed out."));
+				Cleanup();
+				return true;
+			}
+			AHurlingPracticeController* Ctrl = PC.Get();
+			AHurlingPracticeMode* Practice = Mode.Get();
+			AHurlingPlayer* Player = Cast<AHurlingPlayer>(Ctrl->GetPawn());
+			AHurlingSliotar* Ball = Practice->GetSliotar();
+			if (!Player || !Ball)
+			{
+				return false;
+			}
+
+			const auto SampleSpineYawAndClearance = [Player](double& MinYaw, double& MaxYaw, double& MinThighClearCm)
+			{
+				const UHurlMetaHumanRigComponent* MHRig = Player->GetMetaHumanRig();
+				const USkeletalMeshComponent* Visual = (MHRig && MHRig->IsActive() && MHRig->GetMetaHumanBody())
+					? static_cast<const USkeletalMeshComponent*>(MHRig->GetMetaHumanBody())
+					: Player->GetMesh();
+				if (!Visual || !Visual->GetSkeletalMeshAsset())
+				{
+					return;
+				}
+				const FTransform PelvisW = Visual->GetSocketTransform(TEXT("pelvis"), RTS_World);
+				const FTransform Spine3W = Visual->GetSocketTransform(TEXT("spine_03"), RTS_World);
+				const FRotator RelRot = PelvisW.InverseTransformRotation(Spine3W.GetRotation()).Rotator();
+				const double RelYaw = FMath::UnwindDegrees(RelRot.Yaw);
+				MinYaw = FMath::Min(MinYaw, RelYaw);
+				MaxYaw = FMath::Max(MaxYaw, RelYaw);
+
+				const FVector GripW = Player->GetHurleyGripWorld();
+				const FVector BasW = Player->GetHurleyBasWorld();
+				const FVector ThighR = Visual->GetSocketLocation(TEXT("thigh_r"));
+				const FVector CalfR = Visual->GetSocketLocation(TEXT("calf_r"));
+				FVector P1, P2;
+				FMath::SegmentDistToSegmentSafe(GripW, BasW, ThighR, CalfR, P1, P2);
+				MinThighClearCm = FMath::Min(MinThighClearCm, FVector::Dist(P1, P2));
+			};
+
+			if (Phase == 0)
+			{
+				Practice->SetDrill(*Ctrl, EPracticeDrill::Solo);
+				Player->ResetAt(FTransform(FVector(0.0, 0.0, HurlingPractice::CapsuleHalfHeight + 2.0)));
+				Ball->PlaceLoose(FVector(0.0, -3900.0, 6.5)); // Off-ball run (OneHandRun)
+				Ctrl->InputKey(FInputKeyEventArgs(nullptr, FInputDeviceId::CreateFromInternalId(0), EKeys::Gamepad_LeftX, IE_Axis, 0.f, false, FPlatformTime::Cycles64()));
+				PhaseFrames = 0;
+				Phase = 1;
+				return false;
+			}
+			if (Phase == 1)
+			{
+				++PhaseFrames;
+				if (PhaseFrames == 20)
+				{
+					Ctrl->InputKey(FInputKeyEventArgs(nullptr, FInputDeviceId::CreateFromInternalId(0), EKeys::Gamepad_LeftX, IE_Axis, 1.f, false, FPlatformTime::Cycles64()));
+				}
+				if (PhaseFrames > 40)
+				{
+					SampleSpineYawAndClearance(OffBallMinYaw, OffBallMaxYaw, MinThighClearCm);
+				}
+				if (PhaseFrames >= 120)
+				{
+					Ctrl->InputKey(FInputKeyEventArgs(nullptr, FInputDeviceId::CreateFromInternalId(0), EKeys::Gamepad_LeftX, IE_Axis, 0.f, false, FPlatformTime::Cycles64()));
+					Player->ResetAt(FTransform(FVector(0.0, 0.0, HurlingPractice::CapsuleHalfHeight + 2.0)));
+					Ball->GiveTo(*Player); // BallCarry run
+					PhaseFrames = 0;
+					Phase = 2;
+				}
+				return false;
+			}
+			if (Phase == 2)
+			{
+				++PhaseFrames;
+				if (PhaseFrames == 20)
+				{
+					Ctrl->InputKey(FInputKeyEventArgs(nullptr, FInputDeviceId::CreateFromInternalId(0), EKeys::Gamepad_LeftX, IE_Axis, 1.f, false, FPlatformTime::Cycles64()));
+				}
+				if (PhaseFrames > 40)
+				{
+					SampleSpineYawAndClearance(CarryMinYaw, CarryMaxYaw, MinThighClearCm);
+				}
+				if (PhaseFrames >= 120)
+				{
+					const double OffBallRange = FMath::Max(0.0, OffBallMaxYaw - OffBallMinYaw);
+					const double CarryRange = FMath::Max(0.0, CarryMaxYaw - CarryMinYaw);
+					const double RelDiffPct = (OffBallRange > 0.5)
+						? (FMath::Abs(CarryRange - OffBallRange) / OffBallRange * 100.0)
+						: 0.0;
+					UE_LOG(LogHurlingGame, Display,
+						TEXT("Phase5HurleyCarry: offBallSpine03Yaw=%.2f deg carrySpine03Yaw=%.2f deg diff=%.1f%% minThighClear=%.1f cm"),
+						OffBallRange, CarryRange, RelDiffPct, MinThighClearCm);
+
+					Test.TestTrue(FString::Printf(TEXT("spine_03 yaw range with BallCarry is within 15%% of off-ball (off=%.2f, carry=%.2f, diff=%.1f%%)"),
+						OffBallRange, CarryRange, RelDiffPct), RelDiffPct <= 15.0);
+					Test.TestTrue(FString::Printf(TEXT("Hurley stays clear of thigh capsule (min clearance %.1f cm)"), MinThighClearCm),
+						MinThighClearCm > 4.0);
+					Cleanup();
+					return true;
+				}
+				return false;
+			}
+			Cleanup();
+			return true;
+		}
+
+	private:
+		void Cleanup()
+		{
+			if (PC.IsValid())
+			{
+				PC->InputKey(FInputKeyEventArgs(nullptr, FInputDeviceId::CreateFromInternalId(0), EKeys::Gamepad_LeftX, IE_Axis, 0.f, false, FPlatformTime::Cycles64()));
+				if (Mode.IsValid())
+				{
+					Mode->SetDrill(*PC, EPracticeDrill::Solo);
+				}
+			}
+		}
+
+		FAutomationTestBase& Test;
+		TWeakObjectPtr<AHurlingPracticeController> PC;
+		TWeakObjectPtr<AHurlingPracticeMode> Mode;
+		double Deadline = 0.0;
+		int32 Phase = 0;
+		int32 PhaseFrames = 0;
+		double OffBallMinYaw = 999.0, OffBallMaxYaw = -999.0;
+		double CarryMinYaw = 999.0, CarryMaxYaw = -999.0;
+		double MinThighClearCm = 999.0;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlAAAPhase5HurleyCarryTest, "HurlingGame.AAA.Phase5HurleyCarry",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FHurlAAAPhase5HurleyCarryTest::RunTest(const FString&)
+{
+	AHurlingPracticeController* PC = nullptr;
+	AHurlingPracticeMode* Mode = nullptr;
+	UHurlInputRecorder* Recorder = nullptr;
+	UHurlAnimMetricsSubsystem* Metrics = nullptr;
+	if (!FindStandaloneClientTestWorld(PC, Mode, Recorder, Metrics))
+	{
+		AddError(TEXT("Run HurlingGame.AAA.Phase5HurleyCarry in the standalone client game world."));
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckPhase5HurleyCarry(*this, *PC, *Mode));
 	return true;
 }
 

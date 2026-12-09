@@ -539,6 +539,34 @@ void FAnimNode_HurlPostProcess::Evaluate_AnyThread(FPoseContext& Output)
 	{
 		Output.Pose[FCompactPoseBoneIndex(0)].AddToTranslation(FVector(0.0, Input.StrikeForwardCorrection, 0.0));
 	}
+
+	// Phase 5: Advance 0.2 s smooth EHurleyCarry weights before CS init so DefendHook's additive -10 cm
+	// pelvis crouch drop applies in local pose space and propagates cleanly to all children with 0 pose pops.
+	const int32 ActiveCarryIdx = FMath::Clamp(static_cast<int32>(Input.HurleyCarryState), 0, 5);
+	const float CarryBlendSpeed = (Dt > 1e-5f) ? (Dt / 0.20f) : 1.f;
+	float CarryWeightSum = 0.f;
+	for (int32 s = 0; s < 6; ++s)
+	{
+		const float TargetW = (s == ActiveCarryIdx) ? 1.f : 0.f;
+		CarryStateWeights[s] = FMath::FInterpConstantTo(CarryStateWeights[s], TargetW, 1.f, CarryBlendSpeed);
+		CarryWeightSum += CarryStateWeights[s];
+	}
+	if (CarryWeightSum > 1e-4f)
+	{
+		for (int32 s = 0; s < 6; ++s)
+		{
+			CarryStateWeights[s] /= CarryWeightSum;
+		}
+	}
+	const float ActionBusy = FMath::Max(Input.ActionWeight, Input.SkillOverlayWeight);
+	const float CarryLayerAlpha = (!Input.bKeeper && ActionBusy < 0.85f)
+		? SmoothStep01(FMath::Clamp((0.85f - ActionBusy) / 0.35f, 0.f, 1.f))
+		: 0.f;
+	const float WDefendPre = CarryStateWeights[static_cast<int32>(EHurleyCarry::DefendHook)] * CarryLayerAlpha;
+	if (WDefendPre > 1e-3f && Pelvis.GetInt() != INDEX_NONE)
+	{
+		Output.Pose[Pelvis].AddToTranslation(FVector(0.0, 0.0, -10.0 * static_cast<double>(WDefendPre)));
+	}
 	Output.Pose.NormalizeRotations();
 
 	// ---------------------------------------------------------------------------------------------------------------
@@ -608,15 +636,19 @@ void FAnimNode_HurlPostProcess::Evaluate_AnyThread(FPoseContext& Output)
 		}
 	}
 
-	// ---- Stage D: Interim Natural Off-Ball Hurley Silhouette (right arm ONLY; NEVER overwrites spine or left arm) ----
-	const float BusyAlpha = FMath::Max(
-		FMath::Max(Input.CarryAlpha, Input.GuardAlpha),
-		FMath::Max(Input.ActionWeight, Input.SkillOverlayWeight));
-	if (!Input.bKeeper && BusyAlpha < 0.25f
-		&& UpperArmR.GetInt() != INDEX_NONE && LowerArmR.GetInt() != INDEX_NONE && HandR.GetInt() != INDEX_NONE)
+	// ---- Stage D: Phase 5 Mesh-Space Additive EHurleyCarry Upper-Body System (Section 5.1 & 5.2) ----
+	// Base pose stays 100% Motion Matching: spine_01..05 yaw counter-rotation is NEVER overwritten.
+	if (CarryLayerAlpha > 1e-3f && UpperArmR.GetInt() != INDEX_NONE && LowerArmR.GetInt() != INDEX_NONE && HandR.GetInt() != INDEX_NONE)
 	{
-		const float OffBallAlpha = SmoothStep01(1.f - BusyAlpha / 0.25f);
-		if (OffBallAlpha > 1e-3f)
+		const float WOneHand  = CarryStateWeights[static_cast<int32>(EHurleyCarry::OneHandRun)] * CarryLayerAlpha;
+		const float WSprint   = CarryStateWeights[static_cast<int32>(EHurleyCarry::SprintPump)] * CarryLayerAlpha;
+		const float WTwoHand  = CarryStateWeights[static_cast<int32>(EHurleyCarry::TwoHandReady)] * CarryLayerAlpha;
+		const float WBall     = CarryStateWeights[static_cast<int32>(EHurleyCarry::BallCarry)] * CarryLayerAlpha;
+		const float WDefend   = WDefendPre;
+
+		// Right arm & wrist additive hurley carry pose (never touches spine_01..05!).
+		const float RightArmW = FMath::Clamp(WOneHand + WSprint + WTwoHand + WBall + WDefend, 0.f, 1.f);
+		if (RightArmW > 1e-3f)
 		{
 			const FTransform UpperTM = CSPose.GetComponentSpaceTransform(UpperArmR);
 			const FTransform HandTM = CSPose.GetComponentSpaceTransform(HandR);
@@ -625,26 +657,60 @@ void FAnimNode_HurlPostProcess::Evaluate_AnyThread(FPoseContext& Output)
 			const double MaxSafeAdductDeg = (HandTM.GetLocation().X < MinSafeHandX)
 				? FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp((MinSafeHandX - HandTM.GetLocation().X) / ArmDrop, 0.0, 0.45)))
 				: 0.0;
-			const double AdductDeg = FMath::Min(10.0, MaxSafeAdductDeg) * static_cast<double>(OffBallAlpha);
-			const double ShoulderRelaxDeg = -8.0 * static_cast<double>(OffBallAlpha);
+
+			// SprintPump: subtle opposite-knee-timed hip pump; OneHandRun: relaxed adduction close to leg.
+			const double PumpWave = FMath::Sin(static_cast<double>(Input.GaitPhase) * 2.0 * PI);
+			const double AdductDeg = FMath::Min(10.0, MaxSafeAdductDeg) * static_cast<double>(WOneHand + WSprint + WBall)
+				+ 4.0 * static_cast<double>(WTwoHand + WDefend);
+			const double ShoulderPitchDeg = -8.0 * static_cast<double>(WOneHand + WBall)
+				+ (-12.0 + 9.0 * PumpWave) * static_cast<double>(WSprint)
+				+ 12.0 * static_cast<double>(WTwoHand)
+				+ 18.0 * static_cast<double>(WDefend);
+
 			const FQuat UpperDelta = (FQuat(FVector(0.0, -1.0, 0.0), FMath::DegreesToRadians(AdductDeg))
-				* FQuat(FVector::XAxisVector, FMath::DegreesToRadians(ShoulderRelaxDeg))).GetNormalized();
+				* FQuat(FVector::XAxisVector, FMath::DegreesToRadians(ShoulderPitchDeg))).GetNormalized();
 			RotateBoneCS(CSPose, UpperArmR, UpperDelta);
 
-			const double ForearmLiftDeg = -4.0 * static_cast<double>(OffBallAlpha);
-			RotateBoneCS(CSPose, LowerArmR, FQuat(FVector::XAxisVector, FMath::DegreesToRadians(ForearmLiftDeg)));
+			const double ForearmDeg = -4.0 * static_cast<double>(WOneHand)
+				+ (-8.0 + 6.0 * PumpWave) * static_cast<double>(WSprint)
+				+ 16.0 * static_cast<double>(WTwoHand + WDefend)
+				+ 6.0 * static_cast<double>(WBall);
+			RotateBoneCS(CSPose, LowerArmR, FQuat(FVector::XAxisVector, FMath::DegreesToRadians(ForearmDeg)));
 
-			// Smoothly align the right wrist toward an athletic forward-down carry (~25 deg below horizontal, clear of leg & turf)
-			// using the exact HurleyGrip_R socket local +Z shaft direction on hand_r.
+			// Compute weighted target hurley shaft direction in component space (+Y forward, -X right, +Z up).
 			static const FVector HurleyShaftInHandR = FRotator(25.4483, -70.5396, -51.7657).Quaternion().GetAxisZ().GetSafeNormal();
-			const FTransform PostHandTM = CSPose.GetComponentSpaceTransform(HandR);
-			const FVector CurrShaftCS = PostHandTM.TransformVectorNoScale(HurleyShaftInHandR).GetSafeNormal();
-			const FVector TargetShaftCS = FVector(-0.10, 0.89, -0.44).GetSafeNormal();
-			const FQuat AlignDelta = FQuat::Slerp(
-				FQuat::Identity,
-				FQuat::FindBetweenNormals(CurrShaftCS, TargetShaftCS),
-				0.82f * OffBallAlpha);
-			RotateBoneCS(CSPose, HandR, AlignDelta);
+			const FVector DirOneHand  = FVector(-0.10, 0.89, -0.44).GetSafeNormal(); // ~26 deg forward-down beside right leg
+			const FVector DirSprint   = FVector(-0.14, 0.86, -0.49).GetSafeNormal(); // low by hip, swinging with opposite knee
+			const FVector DirTwoHand  = FVector(0.68, 0.56, -0.47).GetSafeNormal();  // ~45 deg across body, bas at knee height
+			const FVector DirBall     = FVector(-0.08, 0.90, -0.42).GetSafeNormal(); // ready to solo
+			const FVector DirDefend   = FVector(0.32, 0.82, -0.48).GetSafeNormal();  // out front ~30 cm off ground
+
+			const FVector BlendedDir = (DirOneHand * WOneHand
+				+ DirSprint * WSprint
+				+ DirTwoHand * WTwoHand
+				+ DirBall * WBall
+				+ DirDefend * WDefend).GetSafeNormal();
+
+			if (!BlendedDir.IsNearlyZero())
+			{
+				const FTransform PostHandTM = CSPose.GetComponentSpaceTransform(HandR);
+				const FVector CurrShaftCS = PostHandTM.TransformVectorNoScale(HurleyShaftInHandR).GetSafeNormal();
+				const FQuat AlignDelta = FQuat::Slerp(
+					FQuat::Identity,
+					FQuat::FindBetweenNormals(CurrShaftCS, BlendedDir),
+					0.82f * RightArmW);
+				RotateBoneCS(CSPose, HandR, AlignDelta);
+			}
+			bModifiedCS = true;
+		}
+
+		// 3. BallCarry: additive left-arm bend holding sliotar close to chest while keeping spine_01..05 100% Motion Matched!
+		if (WBall > 1e-3f && UpperArmL.GetInt() != INDEX_NONE && LowerArmL.GetInt() != INDEX_NONE)
+		{
+			RotateBoneCS(CSPose, UpperArmL, FQuat(FVector::XAxisVector, FMath::DegreesToRadians(18.0 * static_cast<double>(WBall))));
+			RotateBoneCS(CSPose, LowerArmL,
+				(FQuat(FVector(0.0, 0.0, 1.0), FMath::DegreesToRadians(-28.0 * static_cast<double>(WBall)))
+				 * FQuat(FVector::XAxisVector, FMath::DegreesToRadians(38.0 * static_cast<double>(WBall)))).GetNormalized());
 			bModifiedCS = true;
 		}
 	}
@@ -1247,11 +1313,17 @@ void FAnimNode_HurlMetaHumanFootPin::Update_AnyThread(const FAnimationUpdateCont
 					const float ReleaseT = (DriverIn.Action != EHurlerClip::None) ? HurlerMotion::EventTime(DriverIn.Action, TEXT("lead_release"), -1.f) : -1.f;
 					bCachedInStrikePlantWindow = (DriverIn.ActionLower > 0.9f && PlantT >= 0.f && ReleaseT > PlantT
 						&& DriverIn.ActionTime >= PlantT && DriverIn.ActionTime <= ReleaseT);
-					if (CachedStrikeGuideAlpha > 0.01f)
+					const bool bWantTwoHandIK = !DriverIn.bKeeper && DriverIn.ActionWeight < 0.35f
+						&& (DriverIn.HurleyCarryState == EHurleyCarry::TwoHandReady
+							|| DriverIn.HurleyCarryState == EHurleyCarry::DefendHook);
+					CachedLeftHandGripIKAlpha = bWantTwoHandIK ? 1.f : 0.f;
+					bHasStrikeGuideTarget = false;
+					bHasHurleyBasWS = false;
+					if (const AHurlingPlayer* Hurler = Cast<AHurlingPlayer>(SkelComp->GetOwner()))
 					{
-						if (const AHurlingPlayer* Hurler = Cast<AHurlingPlayer>(SkelComp->GetOwner()))
+						if (const UHurlMetaHumanRigComponent* MHRig = Hurler->GetMetaHumanRig(); MHRig && MHRig->IsActive())
 						{
-							if (const UHurlMetaHumanRigComponent* MHRig = Hurler->GetMetaHumanRig(); MHRig && MHRig->IsActive())
+							if (CachedStrikeGuideAlpha > 0.01f || CachedLeftHandGripIKAlpha > 0.01f || SmoothedLeftHandGripIKAlpha > 0.01f)
 							{
 								FTransform GripLWorld;
 								if (MHRig->GetHurleyGripLSocketTransform(GripLWorld))
@@ -1260,11 +1332,13 @@ void FAnimNode_HurlMetaHumanFootPin::Update_AnyThread(const FAnimationUpdateCont
 									bHasStrikeGuideTarget = true;
 								}
 							}
+							FTransform BasWorld;
+							if (MHRig->GetHurleyBasSocketTransform(BasWorld))
+							{
+								CachedHurleyBasWS = BasWorld.GetLocation();
+								bHasHurleyBasWS = true;
+							}
 						}
-					}
-					else
-					{
-						bHasStrikeGuideTarget = false;
 					}
 				}
 			}
@@ -1485,17 +1559,62 @@ void FAnimNode_HurlMetaHumanFootPin::Evaluate_AnyThread(FPoseContext& Output)
 	ProcessPin(PinR, ThighR, CalfR, FootR, BallR, RefAnkleOffsetRCm);
 	bWasStrikePlant = bCachedInStrikePlantWindow;
 
-	// During full two-handed hurley strikes, guide left hand smoothly onto the hurley GripL socket.
-	if (bHasStrikeGuideTarget && CachedStrikeGuideAlpha > 0.01f
+	// Phase 5.2: Hurley-to-thigh capsule collision clearance (<= 5 cm lateral IK correction if bas clips either thigh).
+	if (bHasHurleyBasWS && CachedActionLower < 0.5f
+		&& UpperArmR.GetInt() != INDEX_NONE && LowerArmR.GetInt() != INDEX_NONE && HandR.GetInt() != INDEX_NONE
+		&& ThighR.GetInt() != INDEX_NONE && CalfR.GetInt() != INDEX_NONE
+		&& ThighL.GetInt() != INDEX_NONE && CalfL.GetInt() != INDEX_NONE)
+	{
+		const FVector HandRW = CompToWorld.TransformPosition(CSPose.GetComponentSpaceTransform(HandR).GetLocation());
+		const FVector ThighRW = CompToWorld.TransformPosition(CSPose.GetComponentSpaceTransform(ThighR).GetLocation());
+		const FVector KneeRW = CompToWorld.TransformPosition(CSPose.GetComponentSpaceTransform(CalfR).GetLocation());
+		const FVector ThighLW = CompToWorld.TransformPosition(CSPose.GetComponentSpaceTransform(ThighL).GetLocation());
+		const FVector KneeLW = CompToWorld.TransformPosition(CSPose.GetComponentSpaceTransform(CalfL).GetLocation());
+
+		constexpr double ThighClearanceRadiusCm = 10.5;
+		FVector PushOutW = FVector::ZeroVector;
+		auto CheckThigh = [&](const FVector& SegA, const FVector& SegB)
+		{
+			FVector ClosestShaft = FVector::ZeroVector;
+			FVector ClosestThigh = FVector::ZeroVector;
+			FMath::SegmentDistToSegmentSafe(HandRW, CachedHurleyBasWS, SegA, SegB, ClosestShaft, ClosestThigh);
+			const FVector Away = ClosestShaft - ClosestThigh;
+			const double Dist = Away.Size();
+			if (Dist < ThighClearanceRadiusCm)
+			{
+				const FVector Dir = Dist > 0.1 ? (Away / Dist) : CompToWorld.TransformVectorNoScale(FVector(-1.0, 0.25, 0.0)).GetSafeNormal();
+				PushOutW += Dir * (ThighClearanceRadiusCm - Dist);
+			}
+		};
+		CheckThigh(ThighRW, KneeRW);
+		CheckThigh(ThighLW, KneeLW);
+		if (!PushOutW.IsNearlyZero(0.05))
+		{
+			const FVector ClampedPushW = PushOutW.GetClampedToMaxSize(5.0);
+			const FVector TargetHandRCS = CompToWorld.InverseTransformPosition(HandRW + ClampedPushW);
+			if (SolveTwoBoneIKClamped(CSPose, UpperArmR, LowerArmR, HandR, TargetHandRCS, FVector(0.4, -0.7, -0.5), 1.f, 0.985, false))
+			{
+				bModified = true;
+			}
+		}
+	}
+
+	// Phase 5.2: Left-Hand Two-Bone IK to GripL socket (alpha 1.0 in TwoHandReady/DefendHook, smooth 0.2s blend;
+	// also active during two-handed hurley strikes).
+	const float BlendRate = (CachedDt > 1e-5f) ? (CachedDt / 0.20f) : 1.f;
+	SmoothedLeftHandGripIKAlpha = FMath::FInterpConstantTo(SmoothedLeftHandGripIKAlpha, CachedLeftHandGripIKAlpha, 1.f, BlendRate);
+	const float EffectiveLeftIKAlpha = FMath::Max(CachedStrikeGuideAlpha, SmoothedLeftHandGripIKAlpha);
+
+	if (bHasStrikeGuideTarget && EffectiveLeftIKAlpha > 0.01f
 		&& UpperArmL.GetInt() != INDEX_NONE && LowerArmL.GetInt() != INDEX_NONE && HandL.GetInt() != INDEX_NONE)
 	{
 		const FVector TargetCS = CompToWorld.InverseTransformPosition(CachedStrikeGuideTargetWS);
-		if (SolveTwoBoneIKClamped(CSPose, UpperArmL, LowerArmL, HandL, TargetCS, FVector(-0.5, -0.4, -0.75), CachedStrikeGuideAlpha, 0.985, false))
+		if (SolveTwoBoneIKClamped(CSPose, UpperArmL, LowerArmL, HandL, TargetCS, FVector(-0.5, -0.4, -0.75), EffectiveLeftIKAlpha, 0.985, false))
 		{
 			bModified = true;
 		}
 	}
-	else if (CachedActionLower < 0.5f)
+	if (CachedActionLower < 0.5f)
 	{
 		// Smooth locomotion hand pop guard on MetaHumanBody (cancels 180-deg retarget arm flips > 5.6 cm/frame).
 		auto DampMHHand = [&](FCompactPoseBoneIndex UpB, FCompactPoseBoneIndex LoB, FCompactPoseBoneIndex HB,

@@ -2841,5 +2841,30 @@ void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 		const auto Keys = HurlerMotion::StrikeTravel(SwingClip);
 		Input.StrikeForwardCorrection = HurlerMotion::TravelDistance(Keys, StrikeContactAt) - HurlerMotion::TravelDistance(Keys, StrikeAge);
 	}
+	if (SoloAge.IsSet())
+	{
+		Input.HurleyCarryState = EHurleyCarry::Solo;
+	}
+	else if (IsGuarding())
+	{
+		Input.HurleyCarryState = EHurleyCarry::DefendHook;
+	}
+	else if (HasSliotar())
+	{
+		Input.HurleyCarryState = EHurleyCarry::BallCarry;
+	}
+	else if (Sliotar && FVector::DistSquared2D(GetActorLocation(), Sliotar->GetActorLocation()) < FMath::Square(850.0)
+		&& Sliotar->GetState() != ESliotarState::Carried)
+	{
+		Input.HurleyCarryState = EHurleyCarry::TwoHandReady;
+	}
+	else if (Speed > 590.f)
+	{
+		Input.HurleyCarryState = EHurleyCarry::SprintPump;
+	}
+	else
+	{
+		Input.HurleyCarryState = EHurleyCarry::OneHandRun;
+	}
 	Anim->SetInput(Input);
 }

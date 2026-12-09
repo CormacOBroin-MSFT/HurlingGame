@@ -83,6 +83,18 @@ namespace HurlerAnim
 	inline constexpr float GuardSpeed = 325.f;
 }
 
+// Phase 5 upper-body mesh-space additive hurley carry state (Plan Section 5.2).
+UENUM(BlueprintType)
+enum class EHurleyCarry : uint8
+{
+	OneHandRun   UMETA(DisplayName = "One-Hand Run"),
+	SprintPump   UMETA(DisplayName = "Sprint Pump"),
+	TwoHandReady UMETA(DisplayName = "Two-Hand Ready"),
+	BallCarry    UMETA(DisplayName = "Ball Carry"),
+	Solo         UMETA(DisplayName = "Solo"),
+	DefendHook   UMETA(DisplayName = "Defend Hook")
+};
+
 // Everything the animation needs from gameplay. Written on the game thread, copied into the proxy before each update;
 // all smoothing happens before it gets here so evaluation is a pure function of this struct.
 struct FHurlerPoseInput
@@ -139,6 +151,7 @@ struct FHurlerPoseInput
 	bool bCutFlickActive = false;
 	int32 ArchetypeIndex = 0;
 	float FloorSlopeDeg = 0.f;
+	EHurleyCarry HurleyCarryState = EHurleyCarry::OneHandRun;
 };
 
 // Worker-thread safe snapshot copied in NativeThreadSafeUpdateAnimation for FAnimNode_HurlPostProcess / FAnimNode_HurlBallReach.
