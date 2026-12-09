@@ -26,7 +26,7 @@ class AHurlingPlayer final : public ACharacter
 
 public:
 	AHurlingPlayer();
-	void ApplyDriveInput(const FVector2D& RawStick, float RawSprint, bool bGuard, float DeltaSeconds);
+	void ApplyDriveInput(const FVector2D& RawStick, float RawSprint, bool bGuard, float DeltaSeconds, bool bSolo = false);
 	void GuideTo(const FVector& Destination, float Pace, bool bGuard, float DeltaSeconds);
 	void SetDrillRole(EHurlerRole InRole, int32 InShirtNumber) { DrillRole = InRole; ShirtNumber = InShirtNumber; }
 	void SetMatchClub(int32 ClubIndex);
@@ -48,7 +48,13 @@ public:
 	const FHurlingFeintState& GetFeintState() const { return FeintState; }
 	FName GetActiveSkillId() const { return ActiveSkillEntry ? ActiveSkillEntry->Id : NAME_None; }
 	bool TryStrikeFeint();
-	void TickJostleWith(AHurlingPlayer& Defender, float DeltaSeconds);
+	bool TryJumpCatch(const FVector& TargetWorld = FVector::ZeroVector);
+	bool IsHighFieldLeaping() const { return HighFieldLeapRemaining > 0.08f; }
+	bool IsHighBallOverhead(FVector* OutInterceptWorld = nullptr) const;
+	bool TickJostleWith(AHurlingPlayer& Defender, float DeltaSeconds);
+	bool TickAIPokePressure(float DeltaSeconds, float TelegraphSec, float CooldownSec);
+	void ResetAIPokePressure() { AIPressCloseTime = 0.f; }
+	HurlingPractice::EStrikeStance GetCurrentStrikeStance() const;
 	FColor GetHelmetColor() const { return HelmetColor; }
 	FColor GetSkinColor() const { return SkinColor; }
 	FColor GetHairColor() const { return HairColor; }
@@ -101,7 +107,7 @@ private:
 	virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
 
 	void BeginSoloInput();
-	void ReleaseSoloInput() { bSoloHeld = false; }
+	void ReleaseSoloInput() { bSoloHeld = false; if (!bSoloInputHeld) { bSoloSuppressedUntilRelease = false; } }
 	void AdvanceSolo(float DeltaSeconds);
 	void ResetSolo();
 	FVector SoloBasPosition() const;
@@ -193,7 +199,15 @@ private:
 	TOptional<float> SoloAge;
 	float AISoloHoldRemaining = 0.f;
 	bool bSoloHeld = false;
+	bool bSoloInputHeld = false;
+	bool bSoloSuppressedUntilRelease = false;
 	bool bSoloBasContact = false;
+	bool bStrikeFromSolo = false;
+	float StrikeLaunchSpeed = 0.f;
+	float HighFieldLeapRemaining = 0.f;
+	float JumpCatchCooldown = 0.f;
+	float AITackleCooldown = 0.f;
+	float AIPressCloseTime = 0.f;
 	float StrikeAge = 0.f;
 	ESwing QueuedSwing = ESwing::None;
 	ESwing Swing = ESwing::None;

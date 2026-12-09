@@ -109,12 +109,14 @@ namespace HurlingMatch
 		double PointRange;
 		double PressRange;
 		float ChasePace;
+		float TackleCooldown;
+		float TackleTelegraph;
 	};
 
 	inline constexpr FAIProfile AIProfiles[] = {
-		{.31f, 3400.0, 420.0, 1.04f},
-		{.22f, 4600.0, 570.0, 1.13f},
-		{.15f, 5300.0, 720.0, 1.22f},
+		{.31f, 3400.0, 420.0, 1.04f, 1.55f, 0.32f},
+		{.22f, 4600.0, 570.0, 1.13f, 1.20f, 0.24f},
+		{.15f, 5300.0, 720.0, 1.22f, 0.95f, 0.18f},
 	};
 	static_assert(UE_ARRAY_COUNT(AIProfiles) == static_cast<int32>(EDifficulty::Count));
 

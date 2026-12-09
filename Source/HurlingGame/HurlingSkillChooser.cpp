@@ -136,7 +136,7 @@ EHurlingHeightBand FHurlingSkillLibrary::ClassifyHeightBand(float BallHeightCm)
 	{
 		return EHurlingHeightBand::Low;
 	}
-	if (BallHeightCm < 165.f)
+	if (BallHeightCm < 190.f)
 	{
 		return EHurlingHeightBand::Mid;
 	}

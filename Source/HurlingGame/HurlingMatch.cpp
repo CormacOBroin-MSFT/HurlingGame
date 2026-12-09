@@ -754,14 +754,23 @@ void AHurlingPracticeMode::GuideMatchSide(bool bHome, const FVector& Ball, AHurl
 			if (Carrier)
 			{
 				const double GapSq = FVector::DistSquared2D(Position, Ball);
+				bool bJostleDispossessed = false;
 				if (GapSq < FMath::Square(FHurlingJostleState::EngageDistanceCm))
 				{
-					Carrier->TickJostleWith(*Player, DeltaSeconds);
+					bJostleDispossessed = Carrier->TickJostleWith(*Player, DeltaSeconds);
 				}
-				if (GapSq < FMath::Square(154.0))
+				if (!bJostleDispossessed && GapSq < FMath::Square(144.0))
 				{
-					Player->StartContact(EContact::Poke);
+					Player->TickAIPokePressure(DeltaSeconds, AI.TackleTelegraph, AI.TackleCooldown);
 				}
+				else
+				{
+					Player->ResetAIPokePressure();
+				}
+			}
+			else
+			{
+				Player->ResetAIPokePressure();
 			}
 			continue;
 		}

@@ -95,6 +95,7 @@ void AHurlingSliotar::GiveTo(AHurlingPlayer& Player)
 	PuckOutFlightOrigin.Reset();
 	PassReceiver.Reset();
 	Dispossessed.Reset();
+	LastTackler.Reset();
 	bPracticeGatePass = false;
 	bNetContactPending = false;
 	NetContactAt.Reset();
@@ -124,6 +125,7 @@ void AHurlingSliotar::PlaceLoose(const FVector& Position)
 	Launcher.Reset();
 	PassReceiver.Reset();
 	Dispossessed.Reset();
+	LastTackler.Reset();
 	LastTouch.Reset();
 	bLastTouchWasHandPass = false;
 	SpilledAt = -1.0;
@@ -220,9 +222,10 @@ void AHurlingSliotar::Strike(const FVector& Velocity, float Power, bool bGoalAtt
 	Launch(ESliotarState::Shot, Velocity);
 }
 
-void AHurlingSliotar::KnockLoose(const FVector& Position, const FVector& Velocity)
+void AHurlingSliotar::KnockLoose(const FVector& Position, const FVector& Velocity, AHurlingPlayer* Tackler)
 {
 	Dispossessed = Carrier;
+	LastTackler = Tackler;
 	if (AHurlingPlayer* PreviousCarrier = Carrier.Get())
 	{
 		PreviousCarrier->LoseSliotar();
@@ -260,7 +263,8 @@ bool AHurlingSliotar::HasRecentNetContact() const
 
 bool AHurlingSliotar::CanCollect(const AHurlingPlayer& Player) const
 {
-	const double Delay = Dispossessed.Get() == &Player ? .46 : .13;
+	const double Delay = Dispossessed.Get() == &Player ? DispossessedPickupLockout
+		: LastTackler.Get() == &Player ? TacklerPickupDelay : ThirdPartyPickupDelay;
 	return State == ESliotarState::Loose && GetWorld()->GetTimeSeconds() - SpilledAt >= Delay;
 }
 

@@ -371,5 +371,6 @@ void AHurlingPracticeController::PostProcessInput(float DeltaTime, bool bGamePau
 	const float Sprint = PlayerInput->IsPressed(EKeys::LeftShift) ? 1.f : PlayerInput->GetRawKeyValue(EKeys::Gamepad_RightTriggerAxis);
 	const bool bGuard = PlayerInput->IsPressed(EKeys::Q) || (PlayerInput->IsPressed(EKeys::Gamepad_LeftShoulder)
 		&& (!SwitchPressAt || GetWorld()->GetTimeSeconds() - *SwitchPressAt >= GuardHoldTime));
-	Hurler->ApplyDriveInput(Stick, Sprint, bGuard, DeltaTime);
+	const bool bSolo = PlayerInput->IsPressed(EKeys::Gamepad_RightShoulder) || PlayerInput->IsPressed(EKeys::SpaceBar);
+	Hurler->ApplyDriveInput(Stick, Sprint, bGuard, DeltaTime, bSolo);
 }

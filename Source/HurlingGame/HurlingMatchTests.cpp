@@ -1047,7 +1047,7 @@ bool FHurlingMatchFIFAKinestheticsTest::RunTest(const FString&)
 	TestTrue(TEXT("Skill Chooser selects distinct Strong-Right vs Weak-Left running strikes"),
 		RightStrike && LeftStrike && RightStrike->Id != LeftStrike->Id && RightStrike->GetSequence() && LeftStrike->GetSequence());
 
-	FHurlingSkillQuery HighCatchQ; HighCatchQ.Category = TEXT("Catch"); HighCatchQ.BallHeightCm = 185.f;
+	FHurlingSkillQuery HighCatchQ; HighCatchQ.Category = TEXT("Catch"); HighCatchQ.BallHeightCm = 215.f;
 	FHurlingSkillQuery LowCatchQ;  LowCatchQ.Category = TEXT("Catch");  LowCatchQ.BallHeightCm = 45.f;
 	const FHurlingSkillEntry* HighCatch = SkillLib.ChooseSkill(HighCatchQ);
 	const FHurlingSkillEntry* LowCatch = SkillLib.ChooseSkill(LowCatchQ);
@@ -1127,6 +1127,165 @@ bool FHurlingMatchFIFAKinestheticsTest::RunTest(const FString&)
 	};
 	ADD_LATENT_AUTOMATION_COMMAND(FCheckLiveFeint(*this, *PC));
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlingMatchPlaytestFixesTest, "Hurling.Match.PlaytestFixes",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FHurlingMatchPlaytestFixesTest::RunTest(const FString&)
+{
+	auto* PC = PrepareMatchTest();
+	if (!PC)
+	{
+		AddError(TEXT("Run this playtest regression test in the game's standalone client."));
+		return false;
+	}
+
+	class FCheckPlaytestFixes final : public IAutomationLatentCommand
+	{
+	public:
+		FCheckPlaytestFixes(FAutomationTestBase& InTest, AHurlingPracticeController& InPC)
+			: Test(InTest), Controller(&InPC) {}
+
+		bool Update() override
+		{
+			using namespace HurlingPractice;
+			auto* PC = Controller.Get();
+			auto* Mode = PC ? PC->GetWorld()->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
+			auto* Player = PC ? Cast<AHurlingPlayer>(PC->GetPawn()) : nullptr;
+			if (!Mode || !Player || !Mode->GetSliotar() || FPlatformTime::Seconds() > Deadline)
+			{
+				if (PC)
+				{
+					SendMatchInput(*PC, EKeys::Gamepad_RightShoulder, IE_Released);
+				}
+				Test.AddError(FString::Printf(TEXT("PlaytestFixes timed out in phase %d."), Phase));
+				return true;
+			}
+			AHurlingSliotar& Ball = *Mode->GetSliotar();
+			const double Now = PC->GetWorld()->GetTimeSeconds();
+			if (Phase == 0)
+			{
+				if (Mode->IsPlayStopped()) { return false; }
+				// Move other players away so we test each mechanic cleanly without interference.
+				int32 Idx = 0;
+				for (bool bSide : {true, false})
+				{
+					for (AHurlingPlayer* Other : Mode->GetMatchTeam(bSide))
+					{
+						if (IsValid(Other) && Other != Player)
+						{
+							Other->ResetAt(FTransform(FVector(-5200 + 200 * (Idx++ % 15), bSide ? 3500 : -3500, CapsuleHalfHeight + 2.0)));
+						}
+					}
+				}
+				Player->ResetAt(FTransform(FVector(-1200, 0, CapsuleHalfHeight + 2.0)));
+
+				// 1A. Normal pass at Z = 155 cm is caught on the ground — NEVER triggers jump catch.
+				AHurlingPlayer* Passer = Mode->GetMatchTeam(true)[10].Get();
+				Passer->ResetAt(FTransform(FVector(-2200, 0, CapsuleHalfHeight + 2.0)));
+				Ball.GiveTo(*Passer);
+				Ball.Pass(FVector(1600, 0, 0), Player, false, false);
+				const bool bNormalCaught = Mode->ContestFlight(FVector(-1260, 0, 155), FVector(-1180, 0, 155));
+				Test.TestTrue(TEXT("Normal chest/shoulder pass (155 cm) is caught cleanly on the ground"),
+					bNormalCaught && Ball.GetCarrier() == Player && !Player->IsHighFieldLeaping()
+					&& Player->GetActiveSkillId() != TEXT("Skill_Catch_HighLeap"));
+
+				// 1B. Overhead pass at Z = 220 cm sails over a standing player (cannot catch without jumping!).
+				Ball.GiveTo(*Passer);
+				Ball.Pass(FVector(1600, 0, 0), Player, false, false);
+				const bool bStandingHigh = Mode->ContestFlight(FVector(-1260, 0, 220), FVector(-1180, 0, 220));
+				Test.TestFalse(TEXT("High overhead pass (220 cm) passes over a flat-footed standing player"), bStandingHigh);
+
+				// 1C. Leaping anticipatorily BEFORE arrival lets the player field the 220 cm high ball!
+				Test.TestTrue(TEXT("TryJumpCatch initiates an anticipatory high-fielding leap"), Player->TryJumpCatch(FVector(-1200, 0, 220)));
+				const bool bLeapCaught = Mode->ContestFlight(FVector(-1260, 0, 220), FVector(-1180, 0, 220));
+				Test.TestTrue(TEXT("Leaping BEFORE contact catches the 220 cm high pass cleanly"),
+					bLeapCaught && Ball.GetCarrier() == Player && Player->IsHighFieldLeaping());
+
+				// 2. Tackle dispossession: victim loses ball & cannot immediately regain; tackler also has delay.
+				Player->ResetAt(FTransform(FVector(-1200, 0, CapsuleHalfHeight + 2.0)));
+				AHurlingPlayer* Tackler = Mode->GetMatchTeam(false)[6].Get();
+				Tackler->ResetAt(FTransform(FRotator(0, 180, 0), FVector(-1080, 0, CapsuleHalfHeight + 2.0)));
+				Ball.GiveTo(*Player);
+				Mode->ResolveContact(*Tackler, EContact::Poke, FVector(-300, 0, 0));
+				Test.TestTrue(TEXT("Tackle dispossesses carrier and blocks instant regain for BOTH victim and tackler"),
+					Ball.GetState() == ESliotarState::Loose && !Ball.CanCollect(*Player) && !Ball.CanCollect(*Tackler));
+
+				// 3. Stance-scaled strikes: planted strike launches faster than a solo/sprint strike.
+				Tackler->ResetAt(FTransform(FVector(-4800, -3500, CapsuleHalfHeight + 2.0)));
+				Passer->ResetAt(FTransform(FVector(-4800, 3500, CapsuleHalfHeight + 2.0)));
+				Player->ResetAt(FTransform(FVector(-1200, 0, CapsuleHalfHeight + 2.0)));
+				Ball.GiveTo(*Player);
+				Player->TryAIShot(FVector(1, 0, 0), 1.f, false);
+				At = Now;
+				++Phase;
+			}
+			else if (Phase == 1)
+			{
+				if (Ball.GetLastShot().Number >= 1)
+				{
+					PlantedSpeed = Ball.GetLastShot().SpeedMetresPerSecond;
+					Test.TestTrue(FString::Printf(TEXT("Planted full-power strike launches at long-range bomb speed (%.1f m/s)"), PlantedSpeed),
+						PlantedSpeed >= 34.0);
+					// 4. Continuous held RB across loose-ball pickup automatically enters balanced solo!
+					Player->ResetAt(FTransform(FVector(-1200, 0, CapsuleHalfHeight + 2.0)));
+					SendMatchInput(*PC, EKeys::Gamepad_RightShoulder, IE_Pressed);
+					Ball.PlaceLoose(FVector(-1155, 0, BallRadius));
+					At = Now;
+					++Phase;
+				}
+			}
+			else if (Phase == 2)
+			{
+				if (Ball.GetCarrier() == Player && Ball.GetState() == ESliotarState::Solo)
+				{
+					Test.TestTrue(TEXT("Holding RB continuously across a loose-ball pickup automatically enters solo on the bas"), true);
+					// Press & release B directly while STILL holding RB to verify seamless solo-to-strike + lower solo speed!
+					Player->BeginShot();
+					Player->EndShot();
+					At = Now;
+					++Phase;
+				}
+				else if (Now - At > 2.2)
+				{
+					Test.AddError(FString::Printf(TEXT("Continuous held RB did not auto-enter solo after pickup (carrier=%d state=%d)."),
+						Ball.GetCarrier() == Player, static_cast<int32>(Ball.GetState())));
+					SendMatchInput(*PC, EKeys::Gamepad_RightShoulder, IE_Released);
+					return true;
+				}
+			}
+			else if (Phase == 3)
+			{
+				if (Ball.GetLastShot().Number >= 2)
+				{
+					const double SoloSpeed = Ball.GetLastShot().SpeedMetresPerSecond;
+					Test.TestTrue(FString::Printf(TEXT("Solo-to-strike fires smoothly while RB was held and has shorter range than planted (solo %.1f vs planted %.1f m/s)"),
+						SoloSpeed, PlantedSpeed), SoloSpeed > 18.0 && SoloSpeed < PlantedSpeed - 4.0);
+					SendMatchInput(*PC, EKeys::Gamepad_RightShoulder, IE_Released);
+					return true;
+				}
+				else if (Now - At > 1.5)
+				{
+					Test.AddError(TEXT("Strike directly from balanced solo (with RB held) did not fire."));
+					SendMatchInput(*PC, EKeys::Gamepad_RightShoulder, IE_Released);
+					return true;
+				}
+			}
+			return false;
+		}
+
+	private:
+		FAutomationTestBase& Test;
+		TWeakObjectPtr<AHurlingPracticeController> Controller;
+		const double Deadline = FPlatformTime::Seconds() + 14.0;
+		double At = 0.0;
+		double PlantedSpeed = 0.0;
+		int32 Phase = 0;
+	};
+
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckPlaytestFixes(*this, *PC));
 	return true;
 }
 

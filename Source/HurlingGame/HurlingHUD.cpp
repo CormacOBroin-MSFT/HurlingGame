@@ -233,7 +233,7 @@ void AHurlingHUD::DrawHUD()
 			DrawLabel(TEXT("CONTROLLER"), Gold, X + 26 * S, GuideY + 4 * S, 10, true);
 			DrawLabel(TEXT("LS Move   •   RT Sprint   •   Hold RB Solo on bas   •   D-pad L/R Camera"), White, X + 26 * S, GuideY + 26 * S, 11);
 			DrawLabel(TEXT("A Pass / Hand pass   •   B Point shot   •   LB + B Goal   •   B then A Feint"), Quiet, X + 26 * S, GuideY + 48 * S, 11);
-			DrawLabel(TEXT("X Scoop / Tackle   •   Y Shoulder   •   Hold LB Guard / Shield"), Quiet, X + 26 * S, GuideY + 70 * S, 11);
+			DrawLabel(TEXT("X Scoop / Jump catch / Tackle   •   Y Shoulder   •   Hold LB Guard"), Quiet, X + 26 * S, GuideY + 70 * S, 11);
 			DrawLabel(TEXT("Tap LB Switch nearest   •   R3 + RS + Tap LB Pick teammate   •   Menu Pause"), Quiet, X + 26 * S, GuideY + 92 * S, 11);
 		}
 		return;
@@ -516,9 +516,17 @@ void AHurlingHUD::DrawHUD()
 		if (bCharging)
 		{
 			const bool bGoal = Player->IsGoalModifierHeld() || SetPiece == HurlingMatch::ERestart::Penalty;
-			DrawLabel(bGoal ? TEXT("GOAL SHOT") : TEXT("POINT SHOT"), bGoal ? Rival : Gold, MeterX, MeterY, 9, true);
+			const HurlingPractice::EStrikeStance Stance = Player->GetCurrentStrikeStance();
+			const TCHAR* StanceTag = Stance == HurlingPractice::EStrikeStance::Planted ? TEXT("PLANTED LONG")
+				: Stance == HurlingPractice::EStrikeStance::SoloRun ? TEXT("SOLO / SPRINT") : TEXT("ON THE RUN");
+			DrawLabel(FString::Printf(TEXT("%s  •  %s"), bGoal ? TEXT("GOAL SHOT") : TEXT("POINT SHOT"), StanceTag),
+				bGoal ? Rival : Gold, MeterX, MeterY, 8, true);
 			Box(MeterX, MeterY + 15 * S, MeterW, 7 * S, FLinearColor(0.12f, 0.16f, 0.18f, 0.95f));
 			Box(MeterX, MeterY + 15 * S, MeterW * Player->GetShotPower(), 7 * S, bGoal ? Rival : Gold);
+		}
+		else if (!Player->HasSliotar() && Player->IsHighBallOverhead())
+		{
+			DrawLabel(TEXT("X  JUMP CATCH"), Gold, MeterX, MeterY + 4 * S, 10, true);
 		}
 		else if (Player->HasSliotar() && State == ESliotarState::Solo)
 		{

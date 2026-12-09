@@ -35,7 +35,11 @@ public:
 	void MoveWithCarrier(const AHurlingPlayer& Player, bool bSolo, bool bBasContact = false);
 	void Pass(const FVector& Velocity, AHurlingPlayer* Receiver = nullptr, bool bCountPracticeGate = true, bool bHandPass = false);
 	void Strike(const FVector& Velocity, float Power, bool bGoalAttempt);
-	void KnockLoose(const FVector& Position, const FVector& Velocity);
+	static constexpr double DispossessedPickupLockout = 1.15;
+	static constexpr double TacklerPickupDelay = 0.42;
+	static constexpr double ThirdPartyPickupDelay = 0.18;
+
+	void KnockLoose(const FVector& Position, const FVector& Velocity, AHurlingPlayer* Tackler = nullptr);
 	void ParryShot(const FVector& Position, const FVector& Velocity);
 	void ClearHistory();
 	bool CanCollect(const AHurlingPlayer& Player) const;
@@ -95,6 +99,7 @@ private:
 	TWeakObjectPtr<AHurlingPlayer> Launcher;
 	TWeakObjectPtr<AHurlingPlayer> PassReceiver;
 	TWeakObjectPtr<AHurlingPlayer> Dispossessed;
+	TWeakObjectPtr<AHurlingPlayer> LastTackler;
 	bool bPracticeGatePass = false;
 	bool bNetContactPending = false;
 	TWeakObjectPtr<AHurlingPlayer> LastTouch;

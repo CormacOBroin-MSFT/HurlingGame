@@ -17,6 +17,8 @@ namespace HurlingPractice
 	inline constexpr double KeeperLine = GoalLine - 95.0;
 	inline constexpr double BallRadius = 6.5;
 	inline constexpr double CapsuleHalfHeight = 91.0;
+	inline constexpr double StandingCatchCeilingZ = 188.0;
+	inline constexpr double HighFieldCeilingZ = 258.0;
 	inline constexpr double BroadcastYaw = -90.0;
 	inline const FVector ScreenUp(0, -1, 0);
 	inline const FVector ScreenRight(1, 0, 0);
@@ -38,6 +40,7 @@ namespace HurlingPractice
 
 	enum class EContact : uint8 { None, Poke, Shoulder };
 	enum class EShotNet : uint8 { None, Goal, Backstop };
+	enum class EStrikeStance : uint8 { Planted, Running, SoloRun };
 
 	struct FContest
 	{

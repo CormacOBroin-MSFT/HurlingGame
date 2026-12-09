@@ -426,7 +426,7 @@ void AHurlingPracticeMode::LinkPass(AHurlingPlayer& Passer, AHurlingPlayer* Runn
 	const double Distance = FVector::Dist2D(Origin, Runner->GetActorLocation());
 	const double Flight = FMath::Clamp(Distance / (bHandPass ? 1550.0 : 1950.0), .22, 1.28);
 	const FVector Running = FVector(Runner->GetVelocity().X, Runner->GetVelocity().Y, 0);
-	const FVector Target = OnPitch(Runner->GetActorLocation() + Running * Flight + FVector(0, 0, 34));
+	const FVector Target = OnPitch(Runner->GetActorLocation() + Running * Flight + FVector(0, 0, 26));
 	PassRunTarget = OnPitch(Target + Running.GetSafeNormal2D() * 105);
 	FVector Velocity = (Target - Origin) / Flight;
 	Velocity.Z -= .5 * GetWorld()->GetGravityZ() * Flight;
@@ -601,13 +601,15 @@ void AHurlingPracticeMode::ResolveContact(AHurlingPlayer& Initiator, HurlingPrac
 		const FVector FootAt = Opponent->GetActorLocation() - FVector(0.0, 0.0, HurlingPractice::CapsuleHalfHeight - 4.0);
 		Pitch->GetLiveProps()->SpawnTurfBurst(FootAt, (Toward + FVector(0.0, 0.0, 0.45)).GetSafeNormal(), 12);
 	}
-	Opponent->ReceiveContact(Toward * (bPoke ? 85.0 : bShoulder ? 435.0 : 235.0),
-		bPoke ? .18f : bShoulder ? .29f : .16f);
+	Opponent->ReceiveContact(Toward * (bPoke ? 125.0 : bShoulder ? 455.0 : 235.0),
+		bSpill ? (bPoke ? .52f : .68f) : (bPoke ? .22f : .18f));
 	if (bSpill)
 	{
 		Sliotar->MarkTouch(Initiator);
 		const FVector Sideways = FVector::CrossProduct(FVector::UpVector, Toward);
-		Sliotar->KnockLoose(Sliotar->GetActorLocation(), Toward * 350.0 + Sideways * 315.0 + FVector(0, 0, 85));
+		Sliotar->KnockLoose(Sliotar->GetActorLocation(), Toward * 480.0 + Sideways * 410.0 + FVector(0, 0, 145), &Initiator);
+		// Tackler commits briefly to the follow-through instead of vacuum-stealing on frame 1.
+		Initiator.ReceiveContact(-Toward * 60.0, .14f);
 	}
 	if (Initiator.IsHome())
 	{
@@ -636,11 +638,56 @@ bool AHurlingPracticeMode::ContestFlight(const FVector& Previous, const FVector&
 	const FVector Step = Current - Previous;
 	const FVector Inbound = -Step.GetSafeNormal2D();
 	AHurlingPlayer* Receiver = Sliotar->GetReceiver();
-	TOptional<double> First = Receiver
-		? FlightEntry(Previous, Step, Receiver->GetActorLocation() + FVector(0, 0, 33), 113.0) : TOptional<double>();
-	if (First && !CanPlayPuckOut(*Receiver, Previous + Step * *First))
+	TOptional<double> First;
+	if (Receiver)
 	{
-		First.Reset();
+		const bool bLeaping = Receiver->IsHighFieldLeaping();
+		const FVector CatchCentre = Receiver->GetActorLocation() + FVector(0, 0, bLeaping ? 96.0 : 26.0);
+		const double CatchRadius = bLeaping ? 126.0 : 108.0;
+		const double CeilingZ = bLeaping ? HighFieldCeilingZ : StandingCatchCeilingZ;
+		First = FlightEntry(Previous, Step, CatchCentre, CatchRadius);
+		if (First)
+		{
+			const FVector HitAt = Previous + Step * *First;
+			if (HitAt.Z > CeilingZ || !CanPlayPuckOut(*Receiver, HitAt))
+			{
+				First.Reset();
+			}
+		}
+	}
+	// Allow any other actively high-fielding (leaping) hurler to pluck a high airborne pass out of the sky!
+	if (!First && Sliotar->GetState() == ESliotarState::Pass)
+	{
+		const auto TryLeapContest = [&](AHurlingPlayer* Candidate)
+		{
+			if (!IsValid(Candidate) || Candidate == Sender || Candidate->IsKeeper() || !Candidate->IsHighFieldLeaping())
+			{
+				return;
+			}
+			const TOptional<double> LeapHit = FlightEntry(Previous, Step, Candidate->GetActorLocation() + FVector(0, 0, 96.0), 124.0);
+			if (LeapHit && (!First || *LeapHit < *First))
+			{
+				const FVector HitAt = Previous + Step * *LeapHit;
+				if (HitAt.Z <= HighFieldCeilingZ && CanPlayPuckOut(*Candidate, HitAt))
+				{
+					First = LeapHit;
+					Receiver = Candidate;
+				}
+			}
+		};
+		if (IsMatch())
+		{
+			for (bool bSide : {true, false})
+			{
+				for (AHurlingPlayer* Candidate : GetMatchTeam(bSide)) { TryLeapContest(Candidate); }
+			}
+		}
+		else
+		{
+			TryLeapContest(Captain);
+			TryLeapContest(Teammate);
+			for (AHurlingPlayer* Defender : Defenders) { TryLeapContest(Defender); }
+		}
 	}
 	AHurlingPlayer* Blocker = nullptr;
 
@@ -724,8 +771,9 @@ bool AHurlingPracticeMode::ContestFlight(const FVector& Previous, const FVector&
 	if (Receiver && First.IsSet())
 	{
 		const FVector CatchAt = Previous + Step * *First;
+		const bool bWasLeaping = Receiver->IsHighFieldLeaping();
 		Sliotar->GiveTo(*Receiver);
-		Receiver->NotifyPassCatch(CatchAt.Z > 128.0, CatchAt);
+		Receiver->NotifyPassCatch(bWasLeaping, CatchAt);
 		++Contest.Links;
 		OnCollection(*Receiver);
 		if (Receiver->IsHome())
