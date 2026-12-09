@@ -400,9 +400,12 @@ void AHurlingHUD::DrawHUD()
 				DrawLabel(PassStatus, Quiet, Margin + 14 * S, Margin + 60 * S, 10);
 			}
 		}
-		const float WindY = Margin + (bFirstTouch ? 62.f : 86.f) * S;
-		DrawLabel(FString::Printf(TEXT("WIND  %.1f m/s"), Wind.Size2D() / 100.0), Quiet, Margin + 14 * S, WindY, 10, true);
-		DrawWindArrow(Margin + 136 * S, WindY + 8 * S);
+		if (CVarHurlDebugHUD.GetValueOnGameThread() != 0)
+		{
+			const float WindY = Margin + (bFirstTouch ? 62.f : 86.f) * S;
+			DrawLabel(FString::Printf(TEXT("WIND  %.1f m/s"), Wind.Size2D() / 100.0), Quiet, Margin + 14 * S, WindY, 10, true);
+			DrawWindArrow(Margin + 136 * S, WindY + 8 * S);
+		}
 	}
 
 	if (!Ball)

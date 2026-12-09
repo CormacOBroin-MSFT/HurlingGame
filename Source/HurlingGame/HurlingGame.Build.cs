@@ -19,7 +19,8 @@ public class HurlingGame : ModuleRules
 			PrivateDependencyModuleNames.AddRange(new[]
 			{
 				"UnrealEd", "Kismet", "BlueprintGraph", "AnimGraph",
-				"PoseSearchEditor", "AnimationWarpingEditor", "BlendStackEditor", "ChooserEditor"
+				"PoseSearchEditor", "AnimationWarpingEditor", "BlendStackEditor", "ChooserEditor",
+				"IKRigDeveloper"
 			});
 		}
 	}
