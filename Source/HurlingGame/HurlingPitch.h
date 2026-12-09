@@ -7,6 +7,7 @@
 class AHurlingSidelineCast;
 class AHurlingStadiumLiveProps;
 class AHurlingTurfShellActor;
+class APostProcessVolume;
 class UAudioComponent;
 class UDirectionalLightComponent;
 class UExponentialHeightFogComponent;
@@ -15,9 +16,17 @@ class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class USkyAtmosphereComponent;
 class USkyLightComponent;
+class USpotLightComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 class UVolumetricCloudComponent;
+
+UENUM(BlueprintType)
+enum class EHurlLightingPreset : uint8
+{
+	SummerAfternoon = 0,
+	FloodlitEvening = 1
+};
 
 UCLASS()
 class AHurlingPitch final : public AActor
@@ -28,6 +37,10 @@ public:
 	AHurlingPitch();
 	void ShowPracticeMarkers(bool bShowStart, bool bShowGates);
 	void ReactToScore(double ScoringEnd = 1.0);
+	UFUNCTION(BlueprintCallable, Category = "Lighting")
+	void ApplyLightingPreset(EHurlLightingPreset Preset);
+	UFUNCTION(BlueprintPure, Category = "Lighting")
+	EHurlLightingPreset GetLightingPreset() const { return CurrentLightingPreset; }
 	AHurlingStadiumLiveProps* GetLiveProps() const { return LiveProps; }
 	AHurlingSidelineCast* GetSidelineCast() const { return SidelineCast; }
 	AHurlingTurfShellActor* GetTurfShells() const { return TurfShells; }
@@ -38,6 +51,10 @@ private:
 	void BindLevelLighting();
 	// Applies UHurlingLookSettings to the sun, sky, clouds, haze and the authored turf.
 	void ApplyLook();
+	void EnsureFloodlightBanks();
+	void ApplyFixedManualExposure(float ExposureBias, bool bEveningMode);
+	void SyncCameraExposure();
+	void SyncTurfStripeWidth();
 	UInstancedStaticMeshComponent& MakeBatch(FName Name, FColor Colour, bool bBlocksPlay = false,
 		UStaticMesh* Shape = nullptr, UMaterialInterface* Material = nullptr);
 	void BuildEndMarkings(UInstancedStaticMeshComponent& Lines, double End);
@@ -125,6 +142,17 @@ private:
 	UPROPERTY()
 	TObjectPtr<AHurlingTurfShellActor> TurfShells;
 
+	UPROPERTY()
+	TObjectPtr<APostProcessVolume> LevelPostProcess;
+
+	UPROPERTY()
+	TArray<TObjectPtr<USpotLightComponent>> FloodlightBeams;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> FloodlightLampMaterials;
+
+	EHurlLightingPreset CurrentLightingPreset = EHurlLightingPreset::SummerAfternoon;
+	float ActiveExposureBias = -0.62f;
 	FTimerHandle CrowdReactionTimer;
 	int32 AuthoredParts = 0;
 	bool bShowPassGates = true;

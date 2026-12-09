@@ -169,20 +169,43 @@ class UHurlArchetypeAnimProfile : public UDataAsset
 public:
 	static constexpr int32 ArchetypeCount = FHurlingAthleteProfile::ArchetypeCount;
 
+	UHurlArchetypeAnimProfile();
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hurling|Archetype")
 	FHurlArchetypeAnimData Data;
 
-	/** Canonical Section 2.2 archetype profile by index [0..5]. */
+	/** All 6 canonical AcceleRATE archetype movement signature profiles (Phase 7). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hurling|Archetype")
+	TArray<FHurlArchetypeAnimData> Profiles;
+
+	/** Returns /Game/Ashfield/Data/DA_HurlArchetypeAnimProfile if present, else the CDO with verified defaults. */
+	static const UHurlArchetypeAnimProfile& GetDefault();
+
+	/** Canonical Section 2.2 / Phase 7 archetype profile by index [0..5]. Safe on animation worker threads. */
 	static const FHurlArchetypeAnimData& GetDefaultProfile(int32 ArchetypeIndex);
 
-	/** Canonical Section 2.2 archetype profile by AcceleRATE enum. */
+	/** Canonical Section 2.2 / Phase 7 archetype profile by AcceleRATE enum. */
 	static const FHurlArchetypeAnimData& GetDefaultProfile(EAthleteAccelerateStyle Style);
 
-	/** Canonical Section 2.2 archetype profile by name (Controlled, Powerhouse, Explosive, Lengthy, Agile, Anchored). */
+	/** Canonical Section 2.2 / Phase 7 archetype profile by name (Controlled, Powerhouse, Explosive, Lengthy, Agile, Anchored). */
 	static const FHurlArchetypeAnimData& GetDefaultProfileByName(FName StyleName);
 
 	/** Maps archetype style name to index [0..5], returning INDEX_NONE if unrecognized. */
 	static int32 FindArchetypeIndexByName(const FString& StyleName);
+
+	/** Phase 7 stride-length scale bias for Stride Warping / Chooser consumers (bounded 0.90..1.10). */
+	UFUNCTION(BlueprintPure, Category = "Hurling|Archetype")
+	static float GetArchetypeStrideScale(int32 ArchetypeIndex);
+
+	/** Phase 7 Chooser column key ("Controlled", "Powerhouse", "Explosive", "Lengthy", "Agile", "Anchored"). */
+	UFUNCTION(BlueprintPure, Category = "Hurling|Archetype")
+	static FName GetArchetypeChooserKey(int32 ArchetypeIndex);
+
+#if WITH_EDITOR
+	/** Saves /Game/Ashfield/Data/DA_HurlArchetypeAnimProfile.uasset with all 6 subtle AcceleRATE profiles. */
+	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Hurling|Archetype")
+	static bool SaveDefaultAsset();
+#endif
 };
 
 /**

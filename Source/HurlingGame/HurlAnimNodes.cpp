@@ -7,6 +7,7 @@
 #include "BoneContainer.h"
 #include "BonePose.h"
 #include "HurlAnimMetrics.h"
+#include "HurlArchetypeAnimProfile.h"
 #include "HurlerMotionTable.h"
 #include "HurlMetaHumanRigComponent.h"
 #include "HurlingPlayer.h"
@@ -567,21 +568,34 @@ void FAnimNode_HurlPostProcess::Evaluate_AnyThread(FPoseContext& Output)
 	{
 		Output.Pose[Pelvis].AddToTranslation(FVector(0.0, 0.0, -10.0 * static_cast<double>(WDefendPre)));
 	}
+
+	// Phase 7: Subtle archetype movement signature (PelvisCrouchOffsetCm in local space before CSPose.InitPose
+	// so leg IK cleanly absorbs the -3 cm Agile/Explosive crouch or +1 cm Lengthy lift with 0 pose pops).
+	const FHurlArchetypeAnimData& ArchProfile = UHurlArchetypeAnimProfile::GetDefaultProfile(Input.ArchetypeIndex);
+	const float ArchStanceAlpha = CarryLayerAlpha * FMath::Lerp(0.45f, 1.0f, SmoothStep01(FMath::Clamp(Input.Speed / 400.f, 0.f, 1.f)));
+	const float ArchRunAlpha = CarryLayerAlpha * SmoothStep01(FMath::Clamp((Input.Speed - 120.f) / 380.f, 0.f, 1.f));
+	const float ArchPelvisCm = FMath::Clamp(ArchProfile.PelvisCrouchOffsetCm, -4.f, 4.f) * ArchStanceAlpha;
+	if (FMath::Abs(ArchPelvisCm) > 1e-3f && Pelvis.GetInt() != INDEX_NONE)
+	{
+		Output.Pose[Pelvis].AddToTranslation(FVector(0.0, 0.0, static_cast<double>(ArchPelvisCm)));
+	}
 	Output.Pose.NormalizeRotations();
 
 	// ---------------------------------------------------------------------------------------------------------------
-	// Component-space post-processes: B (Lean + Look), D (Off-ball right-arm hurley), C (Foot-Lock IK + Pop Damper)
+	// Component-space post-processes: B (Lean + Look), P7 (Archetype Signature), D (Off-ball hurley), C (Foot-Lock IK)
 	// ---------------------------------------------------------------------------------------------------------------
 	FCSPose<FCompactPose> CSPose;
 	CSPose.InitPose(Output.Pose);
 	bool bModifiedCS = false;
 
-	// ---- Stage B: Procedural Lean (spine_01..05) & Head Look (neck_01, neck_02, head) ----
-	const bool bLean = (FMath::Abs(Input.LeanForward) > 1e-3f || FMath::Abs(Input.LeanRight) > 1e-3f)
+	// ---- Stage B: Procedural Lean (spine_01..05, including Phase 7 ±4 deg SpineLeanOffsetDeg) & Head Look ----
+	const float ArchSpineLeanRad = FMath::DegreesToRadians(FMath::Clamp(ArchProfile.SpineLeanOffsetDeg, -4.f, 4.f)) * ArchStanceAlpha;
+	const float TotalLeanForward = Input.LeanForward + ArchSpineLeanRad;
+	const bool bLean = (FMath::Abs(TotalLeanForward) > 1e-3f || FMath::Abs(Input.LeanRight) > 1e-3f)
 		&& Spine[0].GetInt() != INDEX_NONE;
 	if (bLean)
 	{
-		const FVector Tilted = FVector(-FMath::Sin(Input.LeanRight), FMath::Sin(Input.LeanForward), 1.0).GetSafeNormal();
+		const FVector Tilted = FVector(-FMath::Sin(Input.LeanRight), FMath::Sin(TotalLeanForward), 1.0).GetSafeNormal();
 		const FQuat LeanQuat = FQuat::FindBetweenNormals(FVector::ZAxisVector, Tilted);
 		static constexpr float RawSpineShare[5] = {0.28f, 0.24f, 0.20f, 0.16f, 0.12f};
 		float ValidSum = 0.f;
@@ -633,6 +647,55 @@ void FAnimNode_HurlPostProcess::Evaluate_AnyThread(FPoseContext& Output)
 				RotateBoneCS(CSPose, Head, FQuat::Slerp(FQuat::Identity, Weighted, 0.65f));
 			}
 			bModifiedCS = true;
+		}
+	}
+
+	// ---- Phase 7 Subtle Shoulder Sway & Arm Swing Signature on clavicle_l/r & upperarm_l/r during running ----
+	if (ArchRunAlpha > 1e-3f)
+	{
+		const float SwayBias = FMath::Clamp(ArchProfile.ShoulderSwayScale, 0.85f, 1.15f) - 1.f;
+		const float ArmBias = FMath::Clamp(ArchProfile.ArmSwingScale, 0.85f, 1.15f) - 1.f;
+		const double GaitWave = FMath::Sin(static_cast<double>(Input.GaitPhase) * 2.0 * PI);
+
+		if (FMath::Abs(SwayBias) > 1e-4f)
+		{
+			const FCompactPoseBoneIndex ClavicleL = FindCompactBone(Bones, TEXT("clavicle_l"));
+			const FCompactPoseBoneIndex ClavicleR = FindCompactBone(Bones, TEXT("clavicle_r"));
+			const double SwayYawDeg = static_cast<double>(SwayBias) * 14.0 * static_cast<double>(ArchRunAlpha) * GaitWave;
+			const double SwayRollDeg = static_cast<double>(SwayBias) * 8.0 * static_cast<double>(ArchRunAlpha) * GaitWave;
+			if (ClavicleL.GetInt() != INDEX_NONE)
+			{
+				const FQuat ClavLDelta = (FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(SwayYawDeg))
+					* FQuat(FVector::YAxisVector, FMath::DegreesToRadians(SwayRollDeg))).GetNormalized();
+				RotateBoneCS(CSPose, ClavicleL, ClavLDelta);
+				bModifiedCS = true;
+			}
+			if (ClavicleR.GetInt() != INDEX_NONE)
+			{
+				const FQuat ClavRDelta = (FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(SwayYawDeg))
+					* FQuat(FVector::YAxisVector, FMath::DegreesToRadians(-SwayRollDeg))).GetNormalized();
+				RotateBoneCS(CSPose, ClavicleR, ClavRDelta);
+				bModifiedCS = true;
+			}
+		}
+
+		if (FMath::Abs(ArmBias) > 1e-4f)
+		{
+			const float TwoHandActive = FMath::Clamp(
+				CarryStateWeights[static_cast<int32>(EHurleyCarry::TwoHandReady)]
+				+ CarryStateWeights[static_cast<int32>(EHurleyCarry::DefendHook)], 0.f, 1.f);
+			const float LeftArmFree = (1.f - FMath::Clamp(Input.CarryAlpha, 0.f, 1.f)) * (1.f - TwoHandActive);
+			const double SwingDeg = static_cast<double>(ArmBias) * 26.0 * static_cast<double>(ArchRunAlpha) * GaitWave;
+			if (UpperArmL.GetInt() != INDEX_NONE && LeftArmFree > 1e-3f)
+			{
+				RotateBoneCS(CSPose, UpperArmL, FQuat(FVector::XAxisVector, FMath::DegreesToRadians(SwingDeg * static_cast<double>(LeftArmFree))));
+				bModifiedCS = true;
+			}
+			if (UpperArmR.GetInt() != INDEX_NONE)
+			{
+				RotateBoneCS(CSPose, UpperArmR, FQuat(FVector::XAxisVector, FMath::DegreesToRadians(-SwingDeg * 0.70)));
+				bModifiedCS = true;
+			}
 		}
 	}
 

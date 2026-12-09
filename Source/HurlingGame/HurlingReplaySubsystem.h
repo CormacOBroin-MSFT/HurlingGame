@@ -10,6 +10,16 @@ class ACameraActor;
 class AHurlingPlayer;
 class APlayerController;
 
+/** Section 8.4: 3 replay camera angles, all enforcing Section 8.0.3 framing & 150 cm lens clearance. */
+UENUM(BlueprintType)
+enum class EHurlReplayCamAngle : uint8
+{
+	Broadcast   UMETA(DisplayName = "Broadcast"),
+	LowTracking UMETA(DisplayName = "Low Tracking"),
+	BehindGoal  UMETA(DisplayName = "Behind Goal"),
+	Count       UMETA(Hidden)
+};
+
 struct FReplayPlayerSnapshot
 {
 	TWeakObjectPtr<AHurlingPlayer> Player;
@@ -27,16 +37,21 @@ struct FReplayFrame
 	TArray<FReplayPlayerSnapshot> Players;
 };
 
-// Lightweight circular-buffer instant replay subsystem for goals and points.
-// Captures ~6.5 s of 60 Hz match snapshots and plays back a slow-motion cinematic low-angle arc
-// before cleanly restoring pre-replay live actor transforms, physics, animation poses, and camera.
+// Circular-buffer instant replay subsystem (Plan Section 8.4):
+// Captures a full 12.0 s match history (360 frames @ 30 Hz, up to 724 frames @ 60 Hz) and plays back
+// across 3 replay camera angles (Broadcast, LowTracking, BehindGoal) obeying Section 8.0.3 framing
+// (central-60% subject framing + Broadcast failover) and 150 cm character/umpire lens occlusion clearance.
 UCLASS()
 class UHurlingReplaySubsystem final : public UWorldSubsystem
 {
 	GENERATED_BODY()
 
 public:
-	static constexpr int32 MaxFrames = 390;
+	static constexpr double MaxBufferedSeconds = 12.0;
+	static constexpr int32 NominalSampleHz = 30;
+	static constexpr int32 MinFramesAt30Hz = 360;
+	static constexpr int32 MaxFrames = 724;
+	static constexpr double MinLensClearanceCm = 150.0;
 
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	virtual void Deinitialize() override;
@@ -56,9 +71,30 @@ public:
 	FString GetReplayBannerText() const;
 	float GetReplayProgress() const;
 
+	// ---- Section 8.4: 3-Angle Replay Camera Controls ----
+	void SetReplayCameraAngle(EHurlReplayCamAngle Angle, bool bLockOverride = true);
+	void ClearReplayCameraOverride();
+	EHurlReplayCamAngle CycleReplayCameraAngle();
+	EHurlReplayCamAngle GetActiveReplayCameraAngle() const { return ActiveCameraAngle; }
+	bool IsReplayCameraAngleLocked() const { return bCameraAngleLocked; }
+	bool HasFailedOverToBroadcast() const { return bFailedOverToBroadcast; }
+	FVector GetReplayCameraLocation() const;
+	FRotator GetReplayCameraRotation() const;
+
+	static const TCHAR* GetReplayCameraAngleName(EHurlReplayCamAngle Angle);
+	static bool ParseReplayCameraAngle(const FString& Token, EHurlReplayCamAngle& OutAngle);
+	static bool IsSubjectInCentral60Frame(const FVector& CamPos, const FRotator& CamRot,
+		float HorizontalFovDeg, const FVector& SubjectWorld);
+	static FVector ComputeReplayAnglePosition(EHurlReplayCamAngle Angle, float Progress,
+		const FVector& BallPos, const FVector& StrikerPos,
+		bool bGoal, double ScoringEnd, double SideSign);
+	FVector ResolveLensOcclusionForTest(const FVector& DesiredCamPos, const FVector& FocusPos,
+		const TArray<FVector>& Occluders) const;
+
 	void SetAllowInAutomation(bool bAllow) { bAllowInAutomation = bAllow; }
 	bool GetAllowInAutomation() const { return bAllowInAutomation; }
 	int32 GetBufferedFrameCount() const { return BufferedCount; }
+	double GetBufferedDurationSeconds() const;
 
 private:
 	struct FSavedPlayerState
@@ -101,6 +137,7 @@ private:
 	TObjectPtr<ACameraActor> ReplayCamera;
 
 	TArray<FReplayFrame> RingBuffer;
+	int32 HeadCursor = 0;
 	int32 WriteCursor = 0;
 	int32 BufferedCount = 0;
 	double RecordClock = 0.0;
@@ -117,6 +154,9 @@ private:
 	bool bReplayGoal = false;
 	double ReplayScoringEnd = 1.0;
 	double CameraSideSign = -1.0;
+	EHurlReplayCamAngle ActiveCameraAngle = EHurlReplayCamAngle::LowTracking;
+	int32 NextCycleAngleIndex = 0;
+	bool bCameraAngleLocked = false;
 	FVector ReplayFocusPoint = FVector::ZeroVector;
 	FVector SmoothedCamFocus = FVector::ZeroVector;
 	FVector CamAvoidanceOffset = FVector::ZeroVector;

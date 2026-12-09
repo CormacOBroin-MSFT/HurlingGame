@@ -1,5 +1,6 @@
 #include "HurlingPitch.h"
 
+#include "Camera/CameraComponent.h"
 #include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/DirectionalLightComponent.h"
@@ -8,15 +9,19 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Components/VolumetricCloudComponent.h"
 #include "Engine/DirectionalLight.h"
+#include "Engine/Engine.h"
 #include "Engine/ExponentialHeightFog.h"
+#include "Engine/PostProcessVolume.h"
 #include "Engine/SkyLight.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/TextureCube.h"
 #include "EngineUtils.h"
+#include "GameFramework/GameModeBase.h"
 #include "HAL/IConsoleManager.h"
 #include "HurlingCameraOptics.h"
 #include "HurlingGame.h"
@@ -28,7 +33,9 @@
 #include "HurlingTurfShellActor.h"
 #include "HurlingVenue.h"
 #include "HurlingVisuals.h"
+#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/CommandLine.h"
 #include "Sound/SoundBase.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
@@ -36,6 +43,90 @@
 namespace
 {
 	constexpr double ApronDepth = 5500.0;
+	constexpr float PitchMowingStripeWidthCm = 580.f;
+	constexpr float FloodlitColorTempK = 5600.f;
+	constexpr float FloodlitExposureBias = -0.58f;
+
+	TAutoConsoleVariable<int32> CVarHurlLightingPreset(
+		TEXT("hurl.Lighting.Preset"),
+		0,
+		TEXT("Ashfield stadium lighting preset: 0 = Summer Afternoon (default), 1 = Floodlit Evening (MegaLights)."),
+		ECVF_Default);
+
+	void OnLightingPresetCVarChanged(IConsoleVariable* Var)
+	{
+		if (!Var || !GEngine)
+		{
+			return;
+		}
+		const EHurlLightingPreset Requested = (Var->GetInt() == 1)
+			? EHurlLightingPreset::FloodlitEvening
+			: EHurlLightingPreset::SummerAfternoon;
+		for (const FWorldContext& Context : GEngine->GetWorldContexts())
+		{
+			UWorld* World = Context.World();
+			if (!World || !World->IsGameWorld())
+			{
+				continue;
+			}
+			for (TActorIterator<AHurlingPitch> It(World); It; ++It)
+			{
+				if (It->GetLightingPreset() != Requested)
+				{
+					It->ApplyLightingPreset(Requested);
+				}
+			}
+		}
+	}
+
+	bool ShouldStartFloodlit(const UWorld* World)
+	{
+		if (World)
+		{
+			if (World->URL.HasOption(TEXT("Floodlit")))
+			{
+				return true;
+			}
+			if (const AGameModeBase* GM = World->GetAuthGameMode())
+			{
+				if (UGameplayStatics::HasOption(GM->OptionsString, TEXT("Floodlit")))
+				{
+					return true;
+				}
+			}
+		}
+		if (FParse::Param(FCommandLine::Get(), TEXT("Floodlit")))
+		{
+			return true;
+		}
+		return CVarHurlLightingPreset.GetValueOnGameThread() == 1;
+	}
+
+	void ConfigureManualExposureSettings(FPostProcessSettings& PP, float ExposureBias, bool bEveningMode, const UHurlingLookSettings& Look)
+	{
+		// Lock fixed manual exposure (EV100) across both lighting presets so fast broadcast pans never flicker.
+		PP.bOverride_AutoExposureMethod = true;
+		PP.AutoExposureMethod = EAutoExposureMethod::AEM_Manual;
+		PP.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
+		PP.AutoExposureApplyPhysicalCameraExposure = false;
+		PP.bOverride_AutoExposureMinBrightness = true;
+		PP.AutoExposureMinBrightness = 1.0f;
+		PP.bOverride_AutoExposureMaxBrightness = true;
+		PP.AutoExposureMaxBrightness = 1.0f;
+		PP.bOverride_AutoExposureBias = true;
+		PP.AutoExposureBias = ExposureBias;
+
+		// Engage UE 5.8 MegaLights stochastic area-shadow sampling for the 4 elevated stadium floodlight banks.
+		PP.bOverride_bMegaLights = true;
+		PP.bMegaLights = bEveningMode;
+
+		PP.bOverride_WhiteTemp = true;
+		PP.WhiteTemp = bEveningMode ? 6200.f : 6450.f;
+		PP.bOverride_BloomIntensity = true;
+		PP.BloomIntensity = bEveningMode ? 0.16f : FMath::Clamp(Look.Bloom, 0.f, 0.22f);
+		PP.bOverride_BloomThreshold = true;
+		PP.BloomThreshold = bEveningMode ? 1.35f : HurlingCameraOptics::DefaultBloomThreshold;
+	}
 
 	void Box(UInstancedStaticMeshComponent& Batch, const FVector& Centre, const FVector& Size)
 	{
@@ -238,6 +329,297 @@ void AHurlingPitch::BindLevelLighting()
 		Haze = It->GetComponent();
 		break;
 	}
+	for (TActorIterator<APostProcessVolume> It(World); It; ++It)
+	{
+		if (It->bUnbound)
+		{
+			LevelPostProcess = *It;
+			break;
+		}
+	}
+	if (!LevelPostProcess)
+	{
+		FActorSpawnParameters Spawn;
+		Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Spawn.Owner = this;
+		LevelPostProcess = World->SpawnActor<APostProcessVolume>(FVector::ZeroVector, FRotator::ZeroRotator, Spawn);
+		if (LevelPostProcess)
+		{
+			LevelPostProcess->bUnbound = true;
+			LevelPostProcess->Priority = 10.f;
+		}
+	}
+}
+
+void AHurlingPitch::SyncTurfStripeWidth()
+{
+	if (TurfInstance)
+	{
+		TurfInstance->SetScalarParameterValue(TEXT("StripeWidth"), PitchMowingStripeWidthCm);
+	}
+	if (TurfShells && TurfShells->GetTurfShellMesh())
+	{
+		if (auto* ShellMID = Cast<UMaterialInstanceDynamic>(TurfShells->GetTurfShellMesh()->GetMaterial(0)))
+		{
+			ShellMID->SetScalarParameterValue(TEXT("StripeWidth"), PitchMowingStripeWidthCm);
+		}
+	}
+}
+
+void AHurlingPitch::EnsureFloodlightBanks()
+{
+	if (!FloodlightBeams.IsEmpty())
+	{
+		return;
+	}
+
+	struct FBeamSpec
+	{
+		const TCHAR* Suffix;
+		double TargetSignX;
+		double TargetSignY;
+		float IntensityCd;
+		float AttenuationCm;
+		float InnerConeDeg;
+		float OuterConeDeg;
+		float SourceRadiusCm;
+	};
+
+	// 4 elevated stadium floodlight banks at (+/-5600, +/-5200, 3400) x 3 aimed wide-beam stadium spotlights
+	// = 12 MegaLights area-shadowed 5600K luminaires delivering crisp, uniform broadcast lux across all 145 x 85 m.
+	static constexpr FBeamSpec BeamSpecs[] = {
+		{TEXT("Midfield"),  1100.0, -1050.0, 27500.f, 19500.f, 22.f, 44.f, 85.f},
+		{TEXT("OwnHalf"),   4100.0,   450.0, 16000.f, 16500.f, 24.f, 46.f, 80.f},
+		{TEXT("Goalmouth"), 6850.0,  -300.0, 19500.f, 17500.f, 20.f, 42.f, 75.f},
+	};
+
+	int32 BankIndex = 0;
+	for (const double Sx : {-1.0, 1.0})
+	{
+		for (const double Sy : {-1.0, 1.0})
+		{
+			const FVector BankPos(Sx * 5600.0, Sy * 5200.0, 3400.0);
+			for (const FBeamSpec& Spec : BeamSpecs)
+			{
+				const FVector Target(
+					Sx * Spec.TargetSignX,
+					Sy * Spec.TargetSignY,
+					0.0);
+				const FRotator AimRot = (Target - BankPos).Rotation();
+				const FName BeamName(*FString::Printf(TEXT("FloodlightBank%d_%s"), BankIndex, Spec.Suffix));
+
+				auto* Spot = NewObject<USpotLightComponent>(this, BeamName);
+				AddInstanceComponent(Spot);
+				Spot->SetupAttachment(RootComponent);
+				Spot->SetMobility(EComponentMobility::Movable);
+				Spot->SetRelativeLocationAndRotation(BankPos, AimRot);
+				Spot->SetIntensityUnits(ELightUnits::Candelas);
+				Spot->SetUseInverseSquaredFalloff(true);
+				Spot->SetIntensity(Spec.IntensityCd);
+				Spot->bUseTemperature = true;
+				Spot->SetTemperature(FloodlitColorTempK);
+				Spot->SetLightColor(FLinearColor::White);
+				Spot->SetAttenuationRadius(Spec.AttenuationCm);
+				Spot->SetInnerConeAngle(Spec.InnerConeDeg);
+				Spot->SetOuterConeAngle(Spec.OuterConeDeg);
+				Spot->SetSourceRadius(Spec.SourceRadiusCm);
+				Spot->SetCastShadows(true);
+				Spot->SetCastVolumetricShadow(false);
+				Spot->SetAffectGlobalIllumination(true);
+				Spot->bAllowMegaLights = true;
+				Spot->MegaLightsShadowMethod = EMegaLightsShadowMethod::Default;
+				Spot->SetVisibility(false);
+				Spot->RegisterComponent();
+				FloodlightBeams.Add(Spot);
+			}
+			++BankIndex;
+		}
+	}
+}
+
+void AHurlingPitch::ApplyFixedManualExposure(float ExposureBias, bool bEveningMode)
+{
+	ActiveExposureBias = ExposureBias;
+	const UHurlingLookSettings& Look = *GetDefault<UHurlingLookSettings>();
+
+	if (LevelPostProcess)
+	{
+		LevelPostProcess->bUnbound = true;
+		LevelPostProcess->Priority = 10.f;
+		ConfigureManualExposureSettings(LevelPostProcess->Settings, ExposureBias, bEveningMode, Look);
+	}
+
+	SyncCameraExposure();
+}
+
+void AHurlingPitch::SyncCameraExposure()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	const UHurlingLookSettings& Look = *GetDefault<UHurlingLookSettings>();
+	const bool bEveningMode = (CurrentLightingPreset == EHurlLightingPreset::FloodlitEvening);
+
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		if (UCameraComponent* Cam = It->FindComponentByClass<UCameraComponent>())
+		{
+			if (Cam->PostProcessBlendWeight > 0.f)
+			{
+				ConfigureManualExposureSettings(Cam->PostProcessSettings, ActiveExposureBias, bEveningMode, Look);
+			}
+		}
+	}
+}
+
+void AHurlingPitch::ApplyLightingPreset(EHurlLightingPreset Preset)
+{
+	CurrentLightingPreset = Preset;
+	const UHurlingLookSettings& Look = *GetDefault<UHurlingLookSettings>();
+	const bool bEvening = (Preset == EHurlLightingPreset::FloodlitEvening);
+
+	if (bEvening)
+	{
+		EnsureFloodlightBanks();
+
+		// 1. Low 4-degree warm sunset rim feeding SkyAtmosphere twilight horizon without fighting floodlight shadows.
+		if (Sun)
+		{
+			Sun->SetWorldRotation(FRotator(-4.0f, 74.0f, 0.0f));
+			Sun->SetIntensity(0.75f);
+			Sun->SetLightColor(FColor(255, 162, 102));
+			Sun->SetLightSourceAngle(2.0f);
+			Sun->SetAtmosphereSunLight(true);
+			Sun->SetForwardShadingPriority(1);
+			Sun->SetCastShadows(false);
+			Sun->bCastCloudShadows = false;
+			Sun->MarkRenderStateDirty();
+		}
+
+		// 2. Deep twilight/evening sky dome with rich cobalt-indigo zenith and subtle warm sunset rim.
+		if (Atmosphere)
+		{
+			Atmosphere->SetMultiScatteringFactor(1.05f);
+			Atmosphere->SetRayleighScatteringScale(0.055f);
+			Atmosphere->SetMieScatteringScale(0.012f);
+			Atmosphere->SetMieAnisotropy(0.80f);
+			Atmosphere->SetSkyLuminanceFactor(FLinearColor(0.38f, 0.62f, 1.45f, 1.0f));
+			Atmosphere->SetHeightFogContribution(1.0f);
+			Atmosphere->SetAerialPespectiveViewDistanceScale(0.75f);
+		}
+
+		// 3. Dusk stratocumulus cloud deck catching subtle twilight tones.
+		if (Clouds)
+		{
+			Clouds->SetLayerBottomAltitude(3.0f);
+			Clouds->SetLayerHeight(5.2f);
+			Clouds->SetGroundAlbedo(FColor(24, 34, 32, 255));
+			Clouds->SetSkyLightCloudBottomOcclusion(0.25f);
+			if (UMaterialInterface* Deck = Clouds->GetMaterial())
+			{
+				UMaterialInstanceDynamic* Weather = Cast<UMaterialInstanceDynamic>(Deck);
+				if (!Weather)
+				{
+					Weather = UMaterialInstanceDynamic::Create(Deck, Clouds);
+					Clouds->SetMaterial(Weather);
+				}
+				if (Weather)
+				{
+					Weather->SetScalarParameterValue(TEXT("StormClouds"), 0.0f);
+					Weather->SetScalarParameterValue(TEXT("Cloud_GlobalCoverage"), -0.18f);
+					Weather->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"), 0.0045f);
+					Weather->SetVectorParameterValue(TEXT("Cloud_AlbedoColor"), FLinearColor(0.16f, 0.22f, 0.38f, 0.5f));
+					Weather->SetVectorParameterValue(TEXT("Multiscatter_Controls"), FLinearColor(0.45f, 0.22f, 0.14f, 1.0f));
+				}
+			}
+		}
+
+		// 4. Deep evening twilight ambient skylight (captures live twilight dome + subtle emerald turf bounce).
+		if (SkyFill)
+		{
+			SkyFill->SourceType = SLS_CapturedScene;
+			SkyFill->SetRealTimeCaptureEnabled(true);
+			SkyFill->SetIntensity(0.15f);
+			SkyFill->SetLightColor(FLinearColor(0.36f, 0.50f, 0.90f, 1.0f));
+			SkyFill->bLowerHemisphereIsBlack = false;
+			SkyFill->SetLowerHemisphereColor(FLinearColor(0.04f, 0.08f, 0.05f, 1.0f));
+			SkyFill->bCloudAmbientOcclusion = false;
+			SkyFill->RecaptureSky();
+			SkyFill->MarkRenderStateDirty();
+		}
+
+		// 5. Crisp cool evening stadium atmosphere haze.
+		if (Haze)
+		{
+			Haze->SetFogDensity(0.00048f);
+			Haze->SetFogHeightFalloff(0.22f);
+			Haze->SetStartDistance(3000.f);
+			Haze->SetFogMaxOpacity(0.40f);
+			Haze->SetFogInscatteringColor(FLinearColor(0.04f, 0.07f, 0.16f, 1.0f));
+			Haze->SetDirectionalInscatteringColor(FLinearColor(0.42f, 0.24f, 0.14f, 1.0f));
+			Haze->SetDirectionalInscatteringExponent(8.f);
+			Haze->SetDirectionalInscatteringStartDistance(4500.f);
+		}
+
+		// 6. Ignite all 4 elevated stadium floodlight banks (12 MegaLights 5600K beams) & emissive pylon lamp faces.
+		for (USpotLightComponent* Spot : FloodlightBeams)
+		{
+			if (Spot)
+			{
+				Spot->bAllowMegaLights = true;
+				Spot->SetVisibility(true);
+				Spot->MarkRenderStateDirty();
+			}
+		}
+		for (UMaterialInstanceDynamic* LampMID : FloodlightLampMaterials)
+		{
+			if (LampMID)
+			{
+				LampMID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.95f, 0.98f, 1.0f, 1.0f));
+				LampMID->SetScalarParameterValue(TEXT("Intensity"), 48.f);
+			}
+		}
+
+		// 7. Lock fixed manual exposure for broadcast-ready evening pitch illumination with zero pan flicker.
+		ApplyFixedManualExposure(FloodlitExposureBias, /*bEveningMode=*/true);
+		UE_LOG(LogHurlingGame, Display,
+			TEXT("Ashfield lighting preset applied: FloodlitEvening (4 elevated banks / %d MegaLights 5600K beams, fixed EV100 bias %.2f)."),
+			FloodlightBeams.Num(), FloodlitExposureBias);
+	}
+	else
+	{
+		// Summer Afternoon: 42 deg directional sun, Sky Atmosphere, Volumetric Clouds, crisp daylight fill.
+		HurlingCameraOptics::ConfigureDaylightRig(Sun, SkyFill, Haze, Clouds, Look, Atmosphere);
+		if (Sun)
+		{
+			Sun->SetCastShadows(true);
+			Sun->MarkRenderStateDirty();
+		}
+
+		for (USpotLightComponent* Spot : FloodlightBeams)
+		{
+			if (Spot)
+			{
+				Spot->SetVisibility(false);
+				Spot->MarkRenderStateDirty();
+			}
+		}
+		for (UMaterialInstanceDynamic* LampMID : FloodlightLampMaterials)
+		{
+			if (LampMID)
+			{
+				LampMID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.85f, 0.88f, 0.90f, 1.0f));
+				LampMID->SetScalarParameterValue(TEXT("Intensity"), 1.5f);
+			}
+		}
+
+		ApplyFixedManualExposure(Look.ExposureBias, /*bEveningMode=*/false);
+		UE_LOG(LogHurlingGame, Display,
+			TEXT("Ashfield lighting preset applied: SummerAfternoon (Sun %.1f deg, fixed EV100 bias %.2f)."),
+			Look.SunElevation, Look.ExposureBias);
+	}
 }
 
 void AHurlingPitch::ApplyLook()
@@ -247,6 +629,7 @@ void AHurlingPitch::ApplyLook()
 
 	if (TurfInstance)
 	{
+		TurfInstance->SetScalarParameterValue(TEXT("StripeWidth"), PitchMowingStripeWidthCm);
 		TurfInstance->SetScalarParameterValue(TEXT("StripeContrast"), Look.StripeContrast);
 		TurfInstance->SetScalarParameterValue(TEXT("WearAmount"), Look.WearAmount);
 		TurfInstance->SetScalarParameterValue(TEXT("Patchiness"), Look.Patchiness);
@@ -259,6 +642,7 @@ void AHurlingPitch::ApplyLook()
 	{
 		TurfShells->ApplyLookSettings();
 	}
+	SyncTurfStripeWidth();
 	if (LiveProps && LiveProps->GetTurfDetail())
 	{
 		LiveProps->GetTurfDetail()->ApplyLookSettings();
@@ -325,6 +709,17 @@ AHurlingPitch::FStadiumKit AHurlingPitch::SpawnStadium()
 						if (Key == TEXT("SM_Stadium_Floodlight"))
 						{
 							Part->SetCastShadow(false);
+							const TArray<FName> SlotNames = Part->GetMaterialSlotNames();
+							for (int32 SlotIdx = 0; SlotIdx < SlotNames.Num(); ++SlotIdx)
+							{
+								if (SlotNames[SlotIdx].ToString().Contains(TEXT("LampFace"), ESearchCase::IgnoreCase))
+								{
+									if (UMaterialInstanceDynamic* LampMID = Part->CreateDynamicMaterialInstance(SlotIdx))
+									{
+										FloodlightLampMaterials.Add(LampMID);
+									}
+								}
+							}
 						}
 					}
 				}
@@ -728,6 +1123,22 @@ void AHurlingPitch::BeginPlay()
 	}
 	BindLevelLighting();
 	ApplyLook();
+
+	static bool bLightingCallbackRegistered = false;
+	if (!bLightingCallbackRegistered)
+	{
+		bLightingCallbackRegistered = true;
+		if (IConsoleVariable* PresetVar = CVarHurlLightingPreset.AsVariable())
+		{
+			PresetVar->SetOnChangedCallback(FConsoleVariableDelegate::CreateStatic(&OnLightingPresetCVarChanged));
+		}
+	}
+
+	const EHurlLightingPreset InitialPreset = ShouldStartFloodlit(GetWorld())
+		? EHurlLightingPreset::FloodlitEvening
+		: EHurlLightingPreset::SummerAfternoon;
+	ApplyLightingPreset(InitialPreset);
+	GetWorldTimerManager().SetTimerForNextTick(this, &AHurlingPitch::SyncCameraExposure);
 
 	auto& Apron = MakeBatch(TEXT("Apron"), FColor(103, 113, 108));
 	Box(Apron, FVector(0, 0, -15), FVector(2 * (StandFrontX + ApronDepth), 2 * (StandFrontY + ApronDepth), 26));

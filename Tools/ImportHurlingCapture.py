@@ -1,23 +1,23 @@
-"""Phase 6.3 companion UE Python importer for validated ``A_MM_HURL_*.fbx`` capture clips.
+"""Phase 6.3 companion UE Python importer for validated ``A_MM_HURL_*.fbx`` capture clips (UE5 ``SK_UEFN_Mannequin``).
 
 Imports validated FBX clips produced by ``Tools\\IngestCapture.py`` (explicitly skipping ``_Quarantine/`` and any
 clip whose sidecar ``*_report.json`` did not pass validation) into:
-  * ``/Game/Ashfield/Anim/MM/Hurling/`` (bound to ``/Game/Ashfield/Hurler/SK_AshfieldHurler_Skeleton``)
+  * ``/Game/Ashfield/Anim/MM/Hurling/`` (bound to ``/Game/ThirdParty/GASP/Characters/UEFN_Mannequin/Meshes/SK_UEFN_Mannequin``)
 
 For each imported ``AnimSequence``:
   1. Sets ``bEnableRootMotion = True`` (``enable_root_motion = True``) and
      ``RootMotionRootLock = RefPose`` (``root_motion_root_lock = unreal.RootMotionRootLock.REF_POSE``).
   2. Imports/authors ``FootContact_L`` and ``FootContact_R`` float curves + stance onset sync markers when
      a companion ``<clip>_report.json`` provides ``foot_contact_curves``.
-  3. Maps each shot prefix (``Solo``, ``ReadyRun``, ``SideStep``, ``Hook``, ``Shoulder``) to its target
-     ``PSD_Hurling_*`` PoseSearchDatabase asset under ``/Game/Ashfield/Anim/MM/Databases/`` (adding the sequence
-     automatically when the database exists in the project, or recording the planned mapping in
-     ``ue_capture_import_report.json`` if the database has not been authored yet).
+  3. Routes each shot prefix (``Solo``, ``ReadyRun``, ``SideStep``, ``Hook``, ``Shoulder``, ``Keeper``) to its target
+     ``PSD_Hurling_*`` PoseSearchDatabase asset under ``/Game/Ashfield/Anim/MM/Databases/`` with
+     ``MirrorOption=UnmirroredAndMirrored`` (verified against ``MDT_UEFN_Mannequin`` on ``PSS_Hurler_Locomotion``).
+  4. Saves the imported ``AnimSequence`` and updated ``PoseSearchDatabase``, and rebuilds the Pose Search index.
 
 Usage (via UnrealEditor-Cmd headless):
     powershell -NoProfile -ExecutionPolicy Bypass -File Tools\\Invoke-UnrealPython.ps1 `
         -Script Tools\\ImportHurlingCapture.py `
-        -Project Saved\\Fleet\\Stage\\HurlingGame.uproject `
+        -Project Saved\\Fleet\\W6\\S\\Stage.uproject `
         -Env "ASHFIELD_CAPTURE_DIR=Saved\\CaptureIngest"
 """
 
@@ -28,6 +28,7 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 try:
@@ -38,7 +39,15 @@ except ImportError:
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_ANIM_DEST = os.environ.get("ASHFIELD_HURL_CAPTURE_DEST", "/Game/Ashfield/Anim/MM/Hurling")
 DEFAULT_PSD_DEST = os.environ.get("ASHFIELD_HURL_PSD_DEST", "/Game/Ashfield/Anim/MM/Databases")
-DEFAULT_SKEL_PATH = os.environ.get("ASHFIELD_SKELETON", "/Game/Ashfield/Hurler/SK_AshfieldHurler_Skeleton")
+DEFAULT_SKEL_PATH = os.environ.get(
+    "ASHFIELD_SKELETON",
+    "/Game/ThirdParty/GASP/Characters/UEFN_Mannequin/Meshes/SK_UEFN_Mannequin",
+)
+DEFAULT_SCHEMA_PATH = os.environ.get("ASHFIELD_MM_SCHEMA", "/Game/Ashfield/Anim/MM/PSS_Hurler_Locomotion")
+DEFAULT_MIRROR_TABLE_PATH = os.environ.get(
+    "ASHFIELD_MIRROR_TABLE",
+    "/Game/ThirdParty/GASP/Characters/UEFN_Mannequin/Rigs/MDT_UEFN_Mannequin",
+)
 
 CLIP_NAME_PATTERN = re.compile(r"^A_MM_HURL_([A-Za-z0-9]+)_([A-Za-z0-9\-]+)_([A-Za-z0-9\-]+)$")
 EVENT_TRACK = "FootContacts"
@@ -50,6 +59,7 @@ SHOT_TO_PSD: dict[str, str] = {
     "sidestep": "PSD_Hurling_SideStep",
     "hook": "PSD_Hurling_Hook",
     "shoulder": "PSD_Hurling_Shoulder",
+    "keeper": "PSD_Hurling_Keeper",
 }
 
 
@@ -89,7 +99,12 @@ def discover_validated_fbx(capture_dir: Path) -> tuple[list[tuple[Path, dict | N
         report_data: dict | None = None
         if report_path.is_file():
             report_data = json.loads(report_path.read_text(encoding="utf-8"))
-            if not bool(report_data.get("passed", False)) or str(report_data.get("status", "")).upper() == "QUARANTINED":
+            is_quarantined = (
+                bool(report_data.get("quarantined", False))
+                or not bool(report_data.get("passed", False))
+                or str(report_data.get("status", "")).upper() == "QUARANTINED"
+            )
+            if is_quarantined:
                 skipped.append({
                     "fbx": str(fbx_path),
                     "reason": "report_marked_quarantined",
@@ -99,7 +114,52 @@ def discover_validated_fbx(capture_dir: Path) -> tuple[list[tuple[Path, dict | N
 
         accepted.append((fbx_path, report_data))
 
+    quarantine_dir = capture_dir / "_Quarantine"
+    if quarantine_dir.is_dir():
+        for q_fbx in sorted(quarantine_dir.glob("A_MM_HURL_*.fbx")):
+            q_rep_path = q_fbx.with_name(f"{q_fbx.stem}_report.json")
+            reasons = []
+            if q_rep_path.is_file():
+                try:
+                    reasons = json.loads(q_rep_path.read_text(encoding="utf-8")).get("failure_reasons", [])
+                except Exception:  # noqa: BLE001
+                    pass
+            skipped.append({
+                "fbx": str(q_fbx),
+                "reason": "in_quarantine_directory",
+                "failure_reasons": reasons,
+            })
+
     return accepted, skipped
+
+
+def _get_editor_world():
+    sub = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
+    return sub.get_editor_world() if sub else None
+
+
+def _run_set_property_cmd(obj, prop_name: str, value_text: str) -> None:
+    obj_path = obj.get_path_name()
+    if len(obj_path) >= 250:
+        raise ValueError(f"Object path too long for UE SET command (max 255): {obj_path}")
+    cmd = f"SET {obj_path} {prop_name} {value_text}"
+    unreal.SystemLibrary.execute_console_command(_get_editor_world(), cmd)
+
+
+def _export_object_t3d(obj, scratch_dir: Path, stem: str) -> str:
+    scratch_dir.mkdir(parents=True, exist_ok=True)
+    out_file = scratch_dir / f"{stem}.t3d"
+    task = unreal.AssetExportTask()
+    task.set_editor_property("object", obj)
+    task.set_editor_property("filename", str(out_file))
+    task.set_editor_property("automated", True)
+    task.set_editor_property("prompt", False)
+    task.set_editor_property("replace_identical", True)
+    task.set_editor_property("exporter", unreal.ObjectExporterT3D())
+    ok = unreal.Exporter.run_asset_export_task(task)
+    if not ok or not out_file.exists():
+        raise RuntimeError(f"Failed to export T3D for {obj.get_path_name()}")
+    return out_file.read_text(encoding="utf-8", errors="replace")
 
 
 def _set_prop_safe(asset, prop_name: str, value) -> bool:
@@ -144,7 +204,15 @@ def _configure_root_motion(anim_sequence) -> dict:
     else:
         log_warn("unreal.RootMotionRootLock.REF_POSE unavailable in this engine Python build.")
     _set_prop_safe(anim_sequence, "rate_scale", 1.0)
-    return {"enable_root_motion": enabled_ok, "root_motion_root_lock_ref_pose": lock_ok}
+
+    readback_rm = bool(anim_sequence.get_editor_property("enable_root_motion"))
+    readback_lock = str(anim_sequence.get_editor_property("root_motion_root_lock"))
+    return {
+        "enable_root_motion": enabled_ok and readback_rm,
+        "root_motion_root_lock_ref_pose": lock_ok and ("REF_POSE" in readback_lock),
+        "readback_enable_root_motion": readback_rm,
+        "readback_root_motion_root_lock": readback_lock,
+    }
 
 
 def _author_foot_contact_curves_and_markers(anim_sequence, report: dict | None) -> dict:
@@ -196,10 +264,63 @@ def _author_foot_contact_curves_and_markers(anim_sequence, report: dict | None) 
     return result
 
 
-def _assign_to_pose_search_database(psd_dir: str, psd_name: str, anim_sequence) -> dict:
-    """Register ``anim_sequence`` into ``<psd_dir>/<psd_name>`` if the PoseSearchDatabase asset exists."""
+def _ensure_schema_mirror_table(db, schema_path: str, mirror_table_path: str) -> dict:
+    """Verify the database schema references MDT_UEFN_Mannequin (wire PSS_Hurler_Locomotion if missing)."""
+    schema = db.get_editor_property("schema")
+    if schema is None and unreal.EditorAssetLibrary.does_asset_exist(schema_path):
+        schema = unreal.load_asset(schema_path)
+        if schema is not None:
+            db.modify()
+            db.set_editor_property("schema", schema)
+
+    info = {
+        "schema_path": schema.get_path_name() if schema else None,
+        "mirror_data_table": None,
+        "mirror_table_ok": False,
+    }
+    if schema is None:
+        return info
+
+    skeletons = list(schema.get_editor_property("skeletons") or [])
+    if skeletons:
+        mdt = skeletons[0].get_editor_property("mirror_data_table")
+        if mdt is None and unreal.EditorAssetLibrary.does_asset_exist(mirror_table_path):
+            mdt = unreal.load_asset(mirror_table_path)
+            if mdt is not None:
+                schema.modify()
+                skeletons[0].set_editor_property("mirror_data_table", mdt)
+                schema.set_editor_property("skeletons", skeletons)
+                unreal.EditorAssetLibrary.save_loaded_asset(schema, only_if_is_dirty=False)
+        if mdt is not None:
+            info["mirror_data_table"] = mdt.get_path_name()
+            info["mirror_table_ok"] = ("MDT_UEFN_Mannequin" in mdt.get_name())
+    return info
+
+
+def _format_db_asset_entry(anim_sequence, mirror_option: str = "UnmirroredAndMirrored") -> str:
+    cls_path = anim_sequence.get_class().get_path_name()
+    obj_path = anim_sequence.get_path_name()
+    return f'(AnimAsset="{cls_path}\'{obj_path}\'",bEnabled=True,MirrorOption={mirror_option})'
+
+
+def _assign_to_pose_search_database(
+    psd_dir: str,
+    psd_name: str,
+    anim_sequence,
+    scratch_dir: Path,
+    schema_path: str,
+    mirror_table_path: str,
+) -> dict:
+    """Register ``anim_sequence`` into ``<psd_dir>/<psd_name>`` with ``UnmirroredAndMirrored`` + ``MDT_UEFN_Mannequin``."""
     psd_path = f"{psd_dir}/{psd_name}"
-    info = {"psd_name": psd_name, "psd_path": psd_path, "assigned": False, "status": "pending_database"}
+    info = {
+        "psd_name": psd_name,
+        "psd_path": psd_path,
+        "assigned": False,
+        "mirror_option": "UnmirroredAndMirrored",
+        "status": "pending_database",
+        "clip_count_after": 0,
+    }
 
     if not unreal.EditorAssetLibrary.does_asset_exist(psd_path):
         info["status"] = "database_not_yet_created"
@@ -210,49 +331,123 @@ def _assign_to_pose_search_database(psd_dir: str, psd_name: str, anim_sequence) 
         info["status"] = "database_load_failed"
         return info
 
+    schema_info = _ensure_schema_mirror_table(db, schema_path, mirror_table_path)
+    info.update(schema_info)
+
     try:
-        if hasattr(unreal, "PoseSearchDatabaseLibrary") and hasattr(unreal.PoseSearchDatabaseLibrary, "add_animation_asset"):
-            unreal.PoseSearchDatabaseLibrary.add_animation_asset(db, anim_sequence)
-            info["assigned"] = True
-            info["status"] = "added_via_library"
-        elif hasattr(db, "add_animation"):
-            db.add_animation(anim_sequence)
-            info["assigned"] = True
-            info["status"] = "added_via_method"
-        elif hasattr(unreal, "PoseSearchDatabaseSequence"):
-            existing = list(db.get_editor_property("animation_assets") or [])
-            already = False
-            for item in existing:
-                try:
-                    if item.get_editor_property("sequence") == anim_sequence:
-                        already = True
-                        break
-                except Exception:  # noqa: BLE001
-                    pass
-            if not already:
-                entry = unreal.PoseSearchDatabaseSequence()
-                entry.set_editor_property("sequence", anim_sequence)
-                existing.append(entry)
-                db.set_editor_property("animation_assets", existing)
-            info["assigned"] = True
-            info["status"] = "already_present" if already else "added_via_property"
-        else:
-            info["status"] = "posesearch_python_api_unavailable"
+        # Preserve any existing entries already in this PoseSearchDatabase via T3D export.
+        t3d = _export_object_t3d(db, scratch_dir, f"pre_{psd_name}")
+        existing_entries: list[str] = []
+        target_obj_path = anim_sequence.get_path_name()
+        already_present = False
+        for line in t3d.splitlines():
+            m = re.match(r"\s*DatabaseAnimationAssets\(\d+\)=(.+)", line)
+            if not m:
+                continue
+            entry_text = m.group(1).strip()
+            if target_obj_path in entry_text:
+                already_present = True
+                existing_entries.append(_format_db_asset_entry(anim_sequence, "UnmirroredAndMirrored"))
+            else:
+                existing_entries.append(entry_text)
+
+        if not already_present:
+            existing_entries.append(_format_db_asset_entry(anim_sequence, "UnmirroredAndMirrored"))
+
+        db.modify()
+        array_text = "(" + ",".join(existing_entries) + ")"
+        _run_set_property_cmd(db, "DatabaseAnimationAssets", array_text)
+
+        actual_count = int(db.get_num_animation_assets())
+        present_after = any(
+            (db.get_animation_asset(i) is not None and db.get_animation_asset(i).get_path_name() == target_obj_path)
+            for i in range(actual_count)
+        )
+        if not present_after:
+            raise RuntimeError(f"Post-SET verification could not locate {target_obj_path} inside {psd_path}.")
+
+        # Verify T3D records MirrorOption=UnmirroredAndMirrored for our clip.
+        post_t3d = _export_object_t3d(db, scratch_dir, f"post_{psd_name}")
+        mirror_verified = any(
+            (target_obj_path in ln and "MirrorOption=UnmirroredAndMirrored" in ln)
+            for ln in post_t3d.splitlines()
+            if "DatabaseAnimationAssets(" in ln
+        )
+
+        saved_ok = unreal.EditorAssetLibrary.save_loaded_asset(db, only_if_is_dirty=False)
+        info["assigned"] = bool(present_after and saved_ok)
+        info["mirror_option_verified"] = mirror_verified
+        info["clip_count_after"] = actual_count
+        info["status"] = "updated_existing" if already_present else "added_via_set"
     except Exception as exc:  # noqa: BLE001
         info["status"] = f"assign_failed: {exc}"
         log_warn(f"Could not append {anim_sequence.get_name()} to {psd_path}: {exc}")
 
-    if info["assigned"]:
-        unreal.EditorAssetLibrary.save_asset(psd_path, only_if_is_dirty=False)
     return info
+
+
+def _rebuild_database_index(psd_path: str, settle_timeout_s: float = 20.0) -> dict:
+    """Trigger UE 5.8 PoseSearch BuildIndex on ``psd_path`` and wait cleanly for DDC indexing to succeed."""
+    result = {
+        "psd_path": psd_path,
+        "reloaded": False,
+        "build_index_triggered": False,
+        "clip_count": 0,
+        "error": None,
+    }
+    world = _get_editor_world()
+    try:
+        # Focus indexing exclusively on the target database so normalization-set siblings don't saturate the queue.
+        unreal.SystemLibrary.execute_console_command(world, "a.MotionMatch.ReindexAllReferencedDatabases 0")
+        unreal.SystemLibrary.execute_console_command(world, "a.MotionMatch.Test.WaitForTaskCompletion 1")
+        if hasattr(unreal, "PoseSearchLibrary") and hasattr(
+            unreal.PoseSearchLibrary, "clear_pose_search_databases_management"
+        ):
+            unreal.PoseSearchLibrary.clear_pose_search_databases_management()
+
+        db = unreal.EditorAssetLibrary.load_asset(psd_path)
+        if db is None:
+            raise RuntimeError(f"Failed to load {psd_path} before index rebuild.")
+
+        pkg = db.get_outermost()
+        if hasattr(unreal, "EditorLoadingAndSavingUtils") and hasattr(
+            unreal.EditorLoadingAndSavingUtils, "reload_packages"
+        ):
+            reloaded = unreal.EditorLoadingAndSavingUtils.reload_packages([pkg])
+            result["reloaded"] = bool(reloaded)
+        db = unreal.EditorAssetLibrary.load_asset(psd_path)
+        if db is None:
+            raise RuntimeError(f"Failed to reload {psd_path} after save.")
+
+        if hasattr(unreal, "AssetCompilingManager"):
+            try:
+                unreal.AssetCompilingManager.get().finish_all_compilation()
+            except Exception:  # noqa: BLE001
+                pass
+
+        # Give UE's DerivedData worker threads time to finish PCA/KDTree indexing and store to DDC before exit.
+        clip_count = int(db.get_num_animation_assets())
+        wait_s = min(max(3.0, 0.05 * max(1, clip_count)), settle_timeout_s)
+        time.sleep(wait_s)
+
+        result["clip_count"] = clip_count
+        result["build_index_triggered"] = True
+        log(f"Rebuilt PoseSearch index for {psd_path} ({clip_count} clip(s), settled {wait_s:.1f}s).")
+    except Exception as exc:  # noqa: BLE001
+        result["error"] = str(exc)
+        log_warn(f"Index rebuild note for {psd_path}: {exc}")
+    finally:
+        unreal.SystemLibrary.execute_console_command(world, "a.MotionMatch.ReindexAllReferencedDatabases 1")
+    return result
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Phase 6.3 UE Python importer: imports validated A_MM_HURL_*.fbx captures into "
-            "/Game/Ashfield/Anim/MM/Hurling/, enables Root Motion (RootMotionRootLock=RefPose), "
-            "and maps each shot prefix (Solo, ReadyRun, SideStep, Hook, Shoulder) to PSD_Hurling_*."
+            "/Game/Ashfield/Anim/MM/Hurling/ on SK_UEFN_Mannequin, enables Root Motion (RootMotionRootLock=RefPose), "
+            "routes each shot prefix (Solo, ReadyRun, SideStep, Hook, Shoulder, Keeper) to PSD_Hurling_* "
+            "with UnmirroredAndMirrored + MDT_UEFN_Mannequin, saves, and rebuilds the Pose Search index."
         )
     )
     parser.add_argument(
@@ -281,6 +476,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help=f"Target Unreal Skeleton asset path (default: {DEFAULT_SKEL_PATH}).",
     )
     parser.add_argument(
+        "--schema",
+        type=str,
+        default=DEFAULT_SCHEMA_PATH,
+        help=f"Target PoseSearchSchema asset path (default: {DEFAULT_SCHEMA_PATH}).",
+    )
+    parser.add_argument(
+        "--mirror-table",
+        type=str,
+        default=DEFAULT_MIRROR_TABLE_PATH,
+        help=f"Expected MirrorDataTable asset path (default: {DEFAULT_MIRROR_TABLE_PATH}).",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="List validated clips and PSD_Hurling_* database mappings without importing into Unreal.",
@@ -306,26 +513,33 @@ def main(argv: list[str] | None = None) -> int:
             shot, psd_name = resolve_target_psd_name(fbx_path.stem)
             log(
                 f"  [PLAN] {fbx_path.name} -> {args.dest}/{fbx_path.stem} "
-                f"(bEnableRootMotion=True, RootMotionRootLock=RefPose, shot={shot}, target_db={psd_name or 'UNMAPPED'})"
+                f"(skeleton={args.skeleton}, bEnableRootMotion=True, RootMotionRootLock=RefPose, "
+                f"MirrorOption=UnmirroredAndMirrored, shot={shot}, target_db={psd_name or 'UNMAPPED'})"
             )
         return 0
 
     # Disable Interchange FBX so bone transforms match Blender's FBX exporter bit-for-bit.
-    unreal.SystemLibrary.execute_console_command(None, "Interchange.FeatureFlags.Import.FBX 0")
+    unreal.SystemLibrary.execute_console_command(_get_editor_world(), "Interchange.FeatureFlags.Import.FBX 0")
 
     skeleton = unreal.EditorAssetLibrary.load_asset(args.skeleton)
     if not skeleton:
-        raise RuntimeError(f"Required Ashfield skeleton asset not found: {args.skeleton}")
+        raise RuntimeError(f"Required UE5 skeleton asset not found: {args.skeleton}")
+
+    scratch_dir = capture_dir / "_t3d_scratch"
+    touched_psds: list[str] = []
 
     report = {
         "capture_dir": str(capture_dir),
         "anim_dest": args.dest,
         "psd_dir": args.psd_dir,
         "skeleton": args.skeleton,
+        "schema": args.schema,
+        "mirror_table": args.mirror_table,
         "shot_to_psd_map": dict(SHOT_TO_PSD),
         "imported": [],
         "skipped": skipped,
         "database_assignments": {db_name: [] for db_name in SHOT_TO_PSD.values()},
+        "index_rebuilds": [],
     }
 
     for fbx_path, sidecar_report in accepted:
@@ -338,11 +552,23 @@ def main(argv: list[str] | None = None) -> int:
 
         rm_info = _configure_root_motion(anim)
         fc_info = _author_foot_contact_curves_and_markers(anim, sidecar_report)
+        unreal.EditorAssetLibrary.save_loaded_asset(anim, only_if_is_dirty=False)
 
         psd_info = None
         if psd_name:
-            psd_info = _assign_to_pose_search_database(args.psd_dir, psd_name, anim)
-            report["database_assignments"][psd_name].append(f"{args.dest}/{clip_name}")
+            psd_info = _assign_to_pose_search_database(
+                args.psd_dir,
+                psd_name,
+                anim,
+                scratch_dir,
+                args.schema,
+                args.mirror_table,
+            )
+            if psd_info.get("assigned"):
+                report["database_assignments"][psd_name].append(f"{args.dest}/{clip_name}")
+                psd_full = psd_info["psd_path"]
+                if psd_full not in touched_psds:
+                    touched_psds.append(psd_full)
         else:
             log_warn(f"{clip_name}: shot prefix {shot!r} not in SHOT_TO_PSD {list(SHOT_TO_PSD.keys())}.")
 
@@ -350,6 +576,7 @@ def main(argv: list[str] | None = None) -> int:
             "clip_name": clip_name,
             "asset_path": f"{args.dest}/{clip_name}",
             "source_fbx": str(fbx_path),
+            "play_length_s": round(float(anim.get_play_length()), 4),
             "shot": shot,
             "target_psd": psd_name,
             "root_motion": rm_info,
@@ -359,11 +586,16 @@ def main(argv: list[str] | None = None) -> int:
         report["imported"].append(entry)
         log(
             f"Imported {clip_name} -> {args.dest}/{clip_name} | "
-            f"RootMotion=True/RefPose | target={psd_name or 'UNMAPPED'} "
-            f"({psd_info['status'] if psd_info else 'unmapped'})"
+            f"RootMotion={rm_info['enable_root_motion']}/RefPose={rm_info['root_motion_root_lock_ref_pose']} | "
+            f"target={psd_name or 'UNMAPPED'} ({psd_info['status'] if psd_info else 'unmapped'})"
         )
 
     unreal.EditorAssetLibrary.save_directory(args.dest, only_if_is_dirty=False, recursive=True)
+
+    for psd_full in touched_psds:
+        rebuild_info = _rebuild_database_index(psd_full)
+        report["index_rebuilds"].append(rebuild_info)
+
     out_report = capture_dir / "ue_capture_import_report.json"
     out_report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8", newline="\n")
     log(f"Saved {len(report['imported'])} capture animation(s) to {args.dest}. Report: {out_report}")

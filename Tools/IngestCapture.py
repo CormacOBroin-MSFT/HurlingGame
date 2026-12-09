@@ -1,17 +1,25 @@
 """Phase 6.3 headless motion-capture ingest, root-motion extraction, foot-contact & quarantine pipeline.
 
-Runs headless inside Blender 4.5.17 with ``Art\\AshfieldHurlerRig.blend`` OR standalone with ``--validate-only``:
+Runs headless inside Blender 4.5.17 (default ``--skeleton ue5`` targeting ``SK_UEFN_Mannequin`` with
+``--factory-startup``, OR ``--skeleton legacy`` with ``Art\\AshfieldHurlerRig.blend``) OR standalone with
+``--validate-only``:
 
-    # Full headless Blender ingest + retarget + root-motion + foot-contact curves + export + validation:
+    # UE5 SK_UEFN_Mannequin ingest (default --skeleton ue5; no .blend required):
+    blender --background --factory-startup --python-exit-code 1 --python Tools\\IngestCapture.py -- \\
+        --in A_MM_HURL_Solo_Run_Take01.fbx --shot Solo --variant Run --take Take01 --out Saved\\CaptureIngest
+
+    # Legacy 59-bone SK_AshfieldHurler_Skeleton ingest:
     blender --background --python-exit-code 1 Art\\AshfieldHurlerRig.blend --python Tools\\IngestCapture.py -- \\
-        --in RawCapture.fbx --shot Solo --variant RunFwd --take 01 --out Saved\\CaptureIngest
+        --skeleton legacy --in RawCapture.fbx --shot Solo --variant RunFwd --take 01 --out Saved\\CaptureIngest
 
     # Standalone report validation & quarantine enforcement (no Blender required):
     python Tools\\IngestCapture.py --validate-only --in Saved\\CaptureIngest --out Saved\\CaptureIngest
 
 Pipeline steps per capture clip:
-  1. Retargets input FBX onto the 59-bone ``SK_AshfieldHurler_Skeleton`` (supports native Ashfield FBX as well
-     as Mixamo, UE Mannequin, CMU/MotionBuilder, and Rokoko/Move.ai/OptiTrack naming conventions).
+  1. Targets ``SK_UEFN_Mannequin`` (``--skeleton ue5``, default) or legacy 59-bone ``SK_AshfieldHurler_Skeleton``
+     (``--skeleton legacy``), preserving native UE5 bone hierarchies (``root``, ``pelvis``, ``spine_01..05``,
+     ``neck_01..02``, ``ik_foot_*``, ``ik_hand_*``, fingers, twists) or cross-retargeting from Mixamo / CMU /
+     Rokoko / Move.ai / OptiTrack when ``--reference-fbx`` is supplied.
   2. Automatically trims leading/trailing static T-pose / A-pose calibration frames.
   3. Extracts TRUE root motion: ``root`` = pelvis projected onto ground plane ``Z = 0`` with smooth facing yaw
      derived from hips, aligning frame 0 to origin ``(0, 0, 0)`` facing canonical ``-Y`` (UE ``+Y``) while
@@ -22,7 +30,7 @@ Pipeline steps per capture clip:
   5. Exports ``A_MM_HURL_<Shot>_<Variant>_<Take>.fbx`` and ``A_MM_HURL_<Shot>_<Variant>_<Take>_report.json``.
   6. Validates raw foot skate (cm/s mean/p95), root speed range (min/max/mean cm/s), and max per-frame joint
      velocity (flagging glitches ``> 1800 cm/s``), automatically routing failing clips into ``<out>/_Quarantine/``
-     with exact ``failure_reasons``.
+     with exact ``failure_reasons`` and ``quarantined: true``.
 """
 
 from __future__ import annotations
@@ -30,6 +38,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -61,14 +70,52 @@ DEFAULT_MAX_SKATE_P95_CM_S = 45.0
 DEFAULT_MAX_ROOT_SPEED_CM_S = 1400.0
 DEFAULT_MIN_FRAMES = 12
 
-# Canonical mapping from Ashfield 59-bone skeleton names to common mocap FBX aliases (lowercased, stripped of prefixes).
+UE5_SKELETON_ASSET = "/Game/ThirdParty/GASP/Characters/UEFN_Mannequin/Meshes/SK_UEFN_Mannequin"
+LEGACY_SKELETON_ASSET = "/Game/Ashfield/Hurler/SK_AshfieldHurler_Skeleton"
+
+UE5_CONTRACT_BONES: tuple[str, ...] = (
+    "root",
+    "pelvis",
+    "spine_01",
+    "spine_02",
+    "spine_03",
+    "spine_04",
+    "spine_05",
+    "neck_01",
+    "neck_02",
+    "head",
+    "clavicle_l",
+    "upperarm_l",
+    "lowerarm_l",
+    "hand_l",
+    "clavicle_r",
+    "upperarm_r",
+    "lowerarm_r",
+    "hand_r",
+    "thigh_l",
+    "calf_l",
+    "foot_l",
+    "ball_l",
+    "thigh_r",
+    "calf_r",
+    "foot_r",
+    "ball_r",
+)
+
+CLIP_NAME_RE = re.compile(r"^A_MM_HURL_([A-Za-z0-9]+)_([A-Za-z0-9\-]+)_([A-Za-z0-9\-]+)$")
+
+# Canonical mapping from UE5 / Ashfield skeleton names to common mocap FBX aliases (lowercased, stripped of prefixes).
 BONE_ALIASES: dict[str, tuple[str, ...]] = {
     "root": ("root", "armature", "reference"),
     "pelvis": ("pelvis", "hips", "hip", "mixamorig:hips", "root_hips"),
     "spine_01": ("spine_01", "spine", "spine1", "lowerback", "abdomen"),
     "spine_02": ("spine_02", "spine1", "spine2", "upperback", "chest"),
     "spine_03": ("spine_03", "spine2", "spine3", "chest", "upperchest"),
+    "spine_04": ("spine_04", "spine3", "spine_03", "upperchest", "chest"),
+    "spine_05": ("spine_05", "spine4", "spine_03", "upperchest"),
     "neck": ("neck", "neck_01", "neck1"),
+    "neck_01": ("neck_01", "neck", "neck1"),
+    "neck_02": ("neck_02", "neck2", "neck_01", "neck"),
     "head": ("head", "head_01"),
     "clavicle_l": ("clavicle_l", "leftshoulder", "l_clavicle", "shoulder_l", "clavicle.l"),
     "upperarm_l": ("upperarm_l", "leftarm", "l_upperarm", "upper_arm_l", "upperarm.l", "arm_l"),
@@ -88,7 +135,28 @@ BONE_ALIASES: dict[str, tuple[str, ...]] = {
     "ball_r": ("ball_r", "righttoebase", "righttoe", "r_toe", "toe_r", "ball.r"),
 }
 
-HELPER_BONES = frozenset({"jaw", "eye_l", "eye_r", "ball_carry_l", "hurley_grip_r", "hurley_bas_r"})
+HELPER_BONES = frozenset({
+    "jaw", "eye_l", "eye_r", "ball_carry_l", "hurley_grip_r", "hurley_bas_r",
+    "attach", "weapon_l", "weapon_r",
+})
+
+UE5_FBX_EXPORT_COMMON = dict(
+    axis_forward="-Y",
+    axis_up="Z",
+    apply_scale_options="FBX_SCALE_NONE",
+    global_scale=1.0,
+    apply_unit_scale=True,
+    bake_space_transform=False,
+    use_selection=True,
+    add_leaf_bones=False,
+    primary_bone_axis="Y",
+    secondary_bone_axis="X",
+    use_armature_deform_only=False,
+    mesh_smooth_type="FACE",
+    use_mesh_modifiers=True,
+    path_mode="AUTO",
+    embed_textures=False,
+)
 
 
 def log(msg: str) -> None:
@@ -805,7 +873,7 @@ def _bake_action_on_ashfield_rig(
 
     if target_arm.animation_data is None:
         target_arm.animation_data_create()
-    target_arm.animation_data.action = action
+    target_arm.animation_data.action = None
 
     # Ensure custom properties exist on the armature for FBX curve export.
     target_arm["foot_contact_l"] = 0.0
@@ -875,6 +943,11 @@ def _bake_action_on_ashfield_rig(
     # Write foot-contact custom animation curves onto the armature action.
     _put_fcurve('["foot_contact_l"]', 0, "FootContacts", contact_l)
     _put_fcurve('["foot_contact_r"]', 0, "FootContacts", contact_r)
+
+    # Bind action AFTER fcurves exist so Blender 4.5 slotted actions attach slots[0] cleanly.
+    target_arm.animation_data.action = action
+    if hasattr(target_arm.animation_data, "action_slot") and hasattr(action, "slots") and len(action.slots) > 0:
+        target_arm.animation_data.action_slot = action.slots[0]
 
     return action
 
@@ -962,8 +1035,11 @@ def ingest_single_fbx_blender(
         allow_in_place_skate=args.allow_in_place_skate,
     )
     report["passed"] = passed
+    report["quarantined"] = not passed
     report["status"] = "PASSED" if passed else "QUARANTINED"
     report["failure_reasons"] = failures
+    report["skeleton"] = "legacy"
+    report["target_skeleton_asset"] = LEGACY_SKELETON_ASSET
 
     out_dir.mkdir(parents=True, exist_ok=True)
     exported_fbx: Path | None = None
@@ -1003,6 +1079,547 @@ def ingest_single_fbx_blender(
 
     log(
         f"  [{report['status']:<11}] {clip_name} | {final_frames}f ({report['duration_s']:.2f}s) | "
+        f"trim=(-{trimmed_leading}/-{trimmed_trailing}) | "
+        f"root_spd={report['root_speed_min_cm_s']:.1f}/{report['root_speed_mean_cm_s']:.1f}/{report['root_speed_max_cm_s']:.1f} cm/s | "
+        f"skate={report['foot_skate_mean_cm_s']:.1f}/p95={report['foot_skate_p95_cm_s']:.1f} cm/s "
+        f"(contacts L:{report['contact_samples_l']} R:{report['contact_samples_r']}) | "
+        f"max_jvel={report['max_joint_velocity_cm_s']:.1f} cm/s ({report['max_joint_velocity_bone']}@{report['max_joint_velocity_frame']})"
+    )
+    if failures:
+        for reason in failures:
+            log(f"    QUARANTINE REASON: {reason}")
+    log(f"  Report: {final_report}")
+    if final_fbx:
+        log(f"  FBX:    {final_fbx}")
+
+    return report
+
+
+# --------------------------------------------------------------------------------------------- UE5 SK_UEFN_Mannequin ingest
+def _configure_cm_scene(fps: float) -> None:
+    scene = bpy.context.scene
+    scene.unit_settings.system = "METRIC"
+    scene.unit_settings.scale_length = 0.01
+    scene.unit_settings.length_unit = "CENTIMETERS"
+    scene.render.fps = max(1, int(round(fps)))
+    scene.render.fps_base = 1.0
+
+
+def _extract_root_motion_and_align_ue5(
+    world_frames: list[dict[str, Matrix]],
+    target_arm,
+    has_root_bone: bool,
+) -> tuple[list[dict[str, Matrix]], list[tuple[float, float, float]], list[float], float]:
+    """Extract true ground-plane root motion on UE5 SK_UEFN_Mannequin (Z=0 pelvis projection + smoothed hip yaw)."""
+    rest_root = target_arm.data.bones["root"].matrix_local.copy() if has_root_bone else Matrix.Identity(4)
+    n = len(world_frames)
+
+    raw_px = [float(fr["pelvis"].translation.x) for fr in world_frames]
+    raw_py = [float(fr["pelvis"].translation.y) for fr in world_frames]
+    raw_yaws = [
+        _compute_hip_yaw_rad(
+            fr["pelvis"],
+            tuple(fr["thigh_l"].translation) if "thigh_l" in fr else None,
+            tuple(fr["thigh_r"].translation) if "thigh_r" in fr else None,
+        )
+        for fr in world_frames
+    ]
+    unwrapped_yaws = _unwrap_angles(raw_yaws)
+    smooth_yaws = _gaussian_smooth_list(unwrapped_yaws, sigma=1.5)
+
+    origin_x, origin_y = raw_px[0], raw_py[0]
+    yaw0 = smooth_yaws[0]
+    align_rot = Matrix.Rotation(-yaw0, 4, "Z")
+
+    rest_foot_l_z = float(target_arm.data.bones["foot_l"].head_local.z)
+    rest_ball_l_z = float(target_arm.data.bones["ball_l"].head_local.z)
+    rest_foot_r_z = float(target_arm.data.bones["foot_r"].head_local.z)
+    rest_ball_r_z = float(target_arm.data.bones["ball_r"].head_local.z)
+    ankle_off_l = max(0.0, rest_foot_l_z - rest_ball_l_z)
+    ankle_off_r = max(0.0, rest_foot_r_z - rest_ball_r_z)
+
+    min_soles: list[float] = []
+    for fr in world_frames:
+        sl = min(float(fr["ball_l"].translation.z), float(fr["foot_l"].translation.z) - ankle_off_l)
+        sr = min(float(fr["ball_r"].translation.z), float(fr["foot_r"].translation.z) - ankle_off_r)
+        min_soles.append(min(sl, sr))
+    p5_sole = _percentile(min_soles, 5.0)
+    ground_z_offset = -p5_sole if (p5_sole < -0.5 or p5_sole > 5.0) else 0.0
+
+    aligned_frames: list[dict[str, Matrix]] = []
+    root_positions: list[tuple[float, float, float]] = []
+    root_yaws_deg: list[float] = []
+
+    for f in range(n):
+        fr_in = world_frames[f]
+        fr_out: dict[str, Matrix] = {}
+
+        for bname, mat in fr_in.items():
+            if bname == "root":
+                continue
+            shifted_loc = Vector((
+                mat.translation.x - origin_x,
+                mat.translation.y - origin_y,
+                mat.translation.z + ground_z_offset,
+            ))
+            aligned_loc = align_rot @ shifted_loc
+            aligned_rot = align_rot @ mat.to_3x3().to_4x4()
+            fr_out[bname] = Matrix.Translation(aligned_loc) @ aligned_rot
+
+        pel_aligned = fr_out["pelvis"].translation
+        root_loc = Vector((pel_aligned.x, pel_aligned.y, 0.0))
+        rel_yaw = smooth_yaws[f] - yaw0
+        fr_out["root"] = Matrix.Translation(root_loc) @ Matrix.Rotation(rel_yaw, 4, "Z") @ rest_root
+
+        aligned_frames.append(fr_out)
+        root_positions.append((float(root_loc.x), float(root_loc.y), 0.0))
+        root_yaws_deg.append(math.degrees(rel_yaw))
+
+    return aligned_frames, root_positions, root_yaws_deg, ground_z_offset
+
+
+def _ensure_ue5_root_bone(target_arm) -> None:
+    """Ensure ``target_arm`` is named ``Armature`` with an explicit identity ``root`` edit bone for UE5 FBX import.
+
+    UE exports ``AnimSequence`` with ``root`` as the top FBX node, which Blender imports as an Armature object named
+    ``root`` with no ``root`` edit bone. Re-exporting an Armature object named ``root`` causes UE's FBX importer to
+    drop the Armature container and lose the ``root`` animation track. Naming the Armature object ``Armature`` and
+    promoting an explicit identity ``root`` edit bone (parent of ``pelvis``, ``ik_foot_root``, ``ik_hand_root``, etc.)
+    matches UE's canonical ``SK_UEFN_Mannequin`` skeleton contract bit-for-bit.
+    """
+    target_arm.name = "Armature"
+    if "root" in target_arm.data.bones:
+        target_arm.data.bones["root"].use_deform = True
+        return
+
+    bpy.ops.object.select_all(action="DESELECT")
+    target_arm.select_set(True)
+    bpy.context.view_layer.objects.active = target_arm
+    bpy.ops.object.mode_set(mode="EDIT")
+    edit_bones = target_arm.data.edit_bones
+    top_level = [eb for eb in edit_bones if eb.parent is None]
+
+    root_eb = edit_bones.new("root")
+    root_eb.head = Vector((0.0, 0.0, 0.0))
+    root_eb.tail = Vector((0.0, 10.0, 0.0))
+    root_eb.roll = 0.0
+    root_eb.use_deform = True
+
+    for eb in top_level:
+        eb.use_connect = False
+        eb.parent = root_eb
+
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+
+def _bake_action_on_ue5_rig(
+    target_arm,
+    action_name: str,
+    aligned_frames: list[dict[str, Matrix]],
+    root_positions: list[tuple[float, float, float]],
+    root_yaws_deg: list[float],
+    contact_l: list[float],
+    contact_r: list[float],
+):
+    """Write a sign-continuous UE5 SK_UEFN_Mannequin Blender Action with true root motion + foot-contact curves."""
+    _ensure_ue5_root_bone(target_arm)
+
+    old = bpy.data.actions.get(action_name)
+    if old is not None:
+        bpy.data.actions.remove(old)
+
+    action = bpy.data.actions.new(action_name)
+    action.use_fake_user = True
+    n = len(aligned_frames)
+
+    if target_arm.animation_data is None:
+        target_arm.animation_data_create()
+    target_arm.animation_data.action = None
+
+    target_arm["foot_contact_l"] = 0.0
+    target_arm["foot_contact_r"] = 0.0
+
+    target_arm.location = (0.0, 0.0, 0.0)
+    target_arm.rotation_mode = "XYZ"
+    target_arm.rotation_euler = (0.0, 0.0, 0.0)
+    target_arm.scale = (1.0, 1.0, 1.0)
+
+    for pb in target_arm.pose.bones:
+        pb.rotation_mode = "QUATERNION"
+        pb.location = (0.0, 0.0, 0.0)
+        pb.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+        pb.scale = (1.0, 1.0, 1.0)
+
+    bones = [b.name for b in target_arm.data.bones]
+    parent_of = {b.name: (b.parent.name if b.parent else None) for b in target_arm.data.bones}
+    rel_rest_inv: dict[str, Matrix] = {}
+    for b in target_arm.data.bones:
+        if b.parent:
+            rel_rest_inv[b.name] = (b.parent.matrix_local.inverted() @ b.matrix_local).inverted()
+        else:
+            rel_rest_inv[b.name] = b.matrix_local.inverted()
+
+    rest_root = target_arm.data.bones["root"].matrix_local.copy()
+    bone_locs: dict[str, list[tuple[float, float, float]]] = {b: [] for b in bones}
+    bone_quats: dict[str, list[tuple[float, float, float, float]]] = {b: [] for b in bones}
+    prev_q: dict[str, Quaternion] = {}
+
+    for f_idx, fr in enumerate(aligned_frames):
+        # Author root matrix using target_arm's actual root rest matrix so basis aligns identically.
+        rx, ry, rz = root_positions[f_idx]
+        root_world = Matrix.Translation((rx, ry, rz)) @ Matrix.Rotation(math.radians(root_yaws_deg[f_idx]), 4, "Z") @ rest_root
+        for bname in bones:
+            if bname == "root":
+                basis = rel_rest_inv["root"] @ root_world
+            else:
+                p_name = parent_of[bname]
+                parent_mat = root_world if p_name == "root" else fr[p_name]
+                basis = rel_rest_inv[bname] @ (parent_mat.inverted() @ fr[bname])
+            loc, quat, _ = basis.decompose()
+            quat.normalize()
+            if bname in prev_q and prev_q[bname].dot(quat) < 0.0:
+                quat = -quat
+            prev_q[bname] = quat.copy()
+            bone_locs[bname].append((float(loc.x), float(loc.y), float(loc.z)))
+            bone_quats[bname].append((float(quat.w), float(quat.x), float(quat.y), float(quat.z)))
+
+    def _put_fcurve(data_path: str, index: int, group: str | None, values: list[float]) -> None:
+        fc = action.fcurves.new(data_path=data_path, index=index, action_group=group or "")
+        span = (max(values) - min(values)) if values else 0.0
+        key_count = n if span > 1e-7 else 1
+        fc.keyframe_points.add(key_count)
+        coords: list[float] = []
+        for f in range(key_count):
+            coords.append(float(f))
+            coords.append(float(values[f]))
+        fc.keyframe_points.foreach_set("co", coords)
+        for kp in fc.keyframe_points:
+            kp.interpolation = "LINEAR"
+        fc.update()
+
+    for bname in bones:
+        qs = bone_quats[bname]
+        for idx in range(4):
+            _put_fcurve(f'pose.bones["{bname}"].rotation_quaternion', idx, bname, [q[idx] for q in qs])
+        ls = bone_locs[bname]
+        max_loc = max(max(abs(v[0]), abs(v[1]), abs(v[2])) for v in ls)
+        if bname in ("root", "pelvis", "ik_foot_root", "ik_hand_root") or max_loc > 1e-4:
+            for idx in range(3):
+                _put_fcurve(f'pose.bones["{bname}"].location', idx, bname, [v[idx] for v in ls])
+
+    _put_fcurve('["foot_contact_l"]', 0, "FootContacts", contact_l)
+    _put_fcurve('["foot_contact_r"]', 0, "FootContacts", contact_r)
+
+    # Bind action AFTER fcurves exist so Blender 4.5 slotted actions attach slots[0] cleanly.
+    target_arm.animation_data.action = action
+    if hasattr(target_arm.animation_data, "action_slot") and hasattr(action, "slots") and len(action.slots) > 0:
+        target_arm.animation_data.action_slot = action.slots[0]
+    bpy.context.scene.frame_set(0)
+    bpy.context.view_layer.update()
+    return action
+
+
+def ingest_single_fbx_ue5_blender(
+    fbx_path: Path,
+    shot: str,
+    variant: str,
+    take: str,
+    out_dir: Path,
+    args: argparse.Namespace,
+) -> dict:
+    """Ingest, root-motion extract, foot-contact author, validate, and export/quarantine one FBX on SK_UEFN_Mannequin."""
+    _configure_cm_scene(args.fps)
+    clip_name = build_clip_name(shot, variant, take)
+    log(f"Ingesting (UE5 SK_UEFN_Mannequin) {fbx_path.name} -> {clip_name}")
+
+    before_objs = set(bpy.data.objects)
+    before_actions = set(bpy.data.actions)
+
+    bpy.ops.import_scene.fbx(
+        filepath=str(fbx_path),
+        use_anim=True,
+        ignore_leaf_bones=False,
+        automatic_bone_orientation=False,
+    )
+
+    new_objs = [o for o in bpy.data.objects if o not in before_objs]
+    new_actions = [a for a in bpy.data.actions if a not in before_actions]
+    src_arms = [o for o in new_objs if o.type == "ARMATURE"]
+    if not src_arms:
+        for obj in new_objs:
+            bpy.data.objects.remove(obj, do_unlink=True)
+        raise RuntimeError(f"No armature found in imported FBX: {fbx_path}")
+
+    src_arm = src_arms[0]
+    src_action = src_arm.animation_data.action if (src_arm.animation_data and src_arm.animation_data.action) else None
+    if src_action is None and new_actions:
+        src_action = new_actions[0]
+        if src_arm.animation_data is None:
+            src_arm.animation_data_create()
+        src_arm.animation_data.action = src_action
+    if src_action is None:
+        for obj in new_objs:
+            bpy.data.objects.remove(obj, do_unlink=True)
+        raise RuntimeError(f"No animation action found in imported FBX: {fbx_path}")
+
+    scene = bpy.context.scene
+    src_fps = float(scene.render.fps) / max(float(scene.render.fps_base), 1e-6)
+    f_start = int(round(src_action.frame_range[0]))
+    f_end = int(round(src_action.frame_range[1]))
+    if f_end <= f_start:
+        f_end = f_start + 1
+
+    src_bone_names = [b.name for b in src_arm.data.bones]
+    ue5_non_root_contract = [b for b in UE5_CONTRACT_BONES if b != "root"]
+    is_native_ue5 = all(b in src_bone_names for b in ue5_non_root_contract)
+
+    ref_objs: list = []
+    ref_actions: list = []
+    if is_native_ue5:
+        target_arm = src_arm
+        target_bones = list(src_bone_names)
+        bone_map = {b: b for b in target_bones}
+    else:
+        if args.reference_fbx is None or not Path(args.reference_fbx).is_file():
+            for obj in new_objs:
+                bpy.data.objects.remove(obj, do_unlink=True)
+            raise RuntimeError(
+                f"Input FBX {fbx_path.name} is not natively on SK_UEFN_Mannequin (missing UE5 contract bones). "
+                "Supply --reference-fbx <SK_UEFN_Mannequin.fbx> for cross-skeleton UE5 retargeting, "
+                "or pass --skeleton legacy for Art\\AshfieldHurlerRig.blend."
+            )
+        ref_before_objs = set(bpy.data.objects)
+        ref_before_actions = set(bpy.data.actions)
+        bpy.ops.import_scene.fbx(
+            filepath=str(Path(args.reference_fbx).resolve()),
+            use_anim=False,
+            ignore_leaf_bones=False,
+            automatic_bone_orientation=False,
+        )
+        ref_objs = [o for o in bpy.data.objects if o not in ref_before_objs]
+        ref_actions = [a for a in bpy.data.actions if a not in ref_before_actions]
+        ref_arms = [o for o in ref_objs if o.type == "ARMATURE"]
+        if not ref_arms:
+            raise RuntimeError(f"No armature found in --reference-fbx: {args.reference_fbx}")
+        target_arm = ref_arms[0]
+        target_bones = [b.name for b in target_arm.data.bones]
+        bone_map, _ = _build_bone_map(src_bone_names, target_bones)
+
+    has_root_bone = "root" in target_arm.data.bones
+
+    pelvis_src_name = bone_map.get("pelvis")
+    if not pelvis_src_name:
+        raise RuntimeError(f"Could not find pelvis/hips bone in source skeleton: {src_bone_names[:20]}")
+
+    scene.frame_set(f_start)
+    bpy.context.view_layer.update()
+    pelvis_h = abs((src_arm.matrix_world @ src_arm.pose.bones[pelvis_src_name].head).z)
+    unit_scale = 100.0 if (0.2 < pelvis_h < 3.0) else 1.0
+
+    rest_mats_target = {b.name: b.matrix_local.copy() for b in target_arm.data.bones}
+    leg_scale = 1.0
+    if not is_native_ue5 and all(k in bone_map for k in ("thigh_l", "calf_l", "foot_l")):
+        ue5_leg_len = (
+            (rest_mats_target["thigh_l"].translation - rest_mats_target["calf_l"].translation).length
+            + (rest_mats_target["calf_l"].translation - rest_mats_target["foot_l"].translation).length
+        )
+        tl = (src_arm.matrix_world @ src_arm.data.bones[bone_map["thigh_l"]].head_local) * unit_scale
+        cl = (src_arm.matrix_world @ src_arm.data.bones[bone_map["calf_l"]].head_local) * unit_scale
+        fl = (src_arm.matrix_world @ src_arm.data.bones[bone_map["foot_l"]].head_local) * unit_scale
+        src_leg_len = (tl - cl).length + (cl - fl).length
+        if src_leg_len > 10.0:
+            leg_scale = ue5_leg_len / src_leg_len
+
+    total_pos_scale = unit_scale * leg_scale
+
+    src_rest_world_rot: dict[str, Matrix] = {}
+    if not is_native_ue5:
+        src_arm_rot = src_arm.matrix_world.to_3x3().normalized()
+        for tgt_name, src_name in bone_map.items():
+            b_rest = src_arm.data.bones[src_name].matrix_local.to_3x3().normalized()
+            src_rest_world_rot[tgt_name] = (src_arm_rot @ b_rest).to_4x4()
+
+    parent_of = {b.name: (b.parent.name if b.parent else None) for b in target_arm.data.bones}
+    rel_rest = {}
+    for b in target_arm.data.bones:
+        if b.parent:
+            rel_rest[b.name] = b.parent.matrix_local.inverted() @ b.matrix_local
+        else:
+            rel_rest[b.name] = b.matrix_local.copy()
+
+    duration_s = (f_end - f_start) / max(src_fps, 1.0)
+    out_frames = max(2, int(round(duration_s * args.fps)) + 1)
+    sample_times = [f_start + (i / float(out_frames - 1)) * (f_end - f_start) for i in range(out_frames)]
+
+    world_frames: list[dict[str, Matrix]] = []
+    for sample_f in sample_times:
+        f_int = int(math.floor(sample_f))
+        subframe = float(sample_f - f_int)
+        scene.frame_set(f_int, subframe=subframe)
+        bpy.context.view_layer.update()
+
+        mw = src_arm.matrix_world
+        frame_mats: dict[str, Matrix] = {}
+
+        if is_native_ue5:
+            for bname in target_bones:
+                pb = src_arm.pose.bones[bname]
+                m = mw @ pb.matrix
+                loc, rot, _ = m.decompose()
+                frame_mats[bname] = Matrix.Translation(loc * unit_scale) @ rot.to_matrix().to_4x4()
+            if not has_root_bone:
+                rm_loc, rm_rot, _ = mw.decompose()
+                frame_mats["root"] = Matrix.Translation(rm_loc * unit_scale) @ rm_rot.to_matrix().to_4x4()
+        else:
+            for bname in target_bones:
+                if bname == "root":
+                    frame_mats["root"] = rest_mats_target["root"].copy()
+                    continue
+                p_name = parent_of[bname]
+                if bname == "pelvis":
+                    pb = src_arm.pose.bones[bone_map["pelvis"]]
+                    m_src = mw @ pb.matrix
+                    p_loc = m_src.translation * total_pos_scale
+                    r_src = m_src.to_3x3().normalized().to_4x4()
+                    r_delta = r_src @ src_rest_world_rot["pelvis"].inverted()
+                    r_tgt = r_delta @ rest_mats_target["pelvis"].to_3x3().to_4x4()
+                    frame_mats["pelvis"] = Matrix.Translation(p_loc) @ r_tgt
+                    continue
+                parent_mat = frame_mats[p_name] if p_name is not None else Matrix.Identity(4)
+                default_mat = parent_mat @ rel_rest[bname]
+                if bname in HELPER_BONES or bname not in bone_map:
+                    frame_mats[bname] = default_mat
+                else:
+                    pb = src_arm.pose.bones[bone_map[bname]]
+                    m_src = mw @ pb.matrix
+                    r_src = m_src.to_3x3().normalized().to_4x4()
+                    r_delta = r_src @ src_rest_world_rot[bname].inverted()
+                    r_tgt = r_delta @ rest_mats_target[bname].to_3x3().to_4x4()
+                    frame_mats[bname] = Matrix.Translation(default_mat.translation) @ r_tgt
+            if not has_root_bone:
+                frame_mats["root"] = Matrix.Identity(4)
+
+        world_frames.append(frame_mats)
+
+    import_meta = {
+        "source_fps": round(src_fps, 3),
+        "source_frame_range": [f_start, f_end],
+        "source_bone_count": len(src_bone_names),
+        "target_bone_count": len(target_bones) + (0 if has_root_bone else 1),
+        "mapped_bone_count": len(bone_map),
+        "native_ue5_skeleton": is_native_ue5,
+        "root_is_armature_object": not has_root_bone,
+        "unit_scale_applied": round(unit_scale, 4),
+        "leg_scale_applied": round(leg_scale, 4),
+    }
+
+    original_frames = len(world_frames)
+    trim_start, trim_end = 0, original_frames - 1
+    if not args.no_trim and original_frames > args.min_frames + 4:
+        pelvis_series = [tuple(fr["pelvis"].translation) for fr in world_frames]
+        joint_series = {
+            j: [tuple(fr[j].translation) for fr in world_frames]
+            for j in ("pelvis", "upperarm_l", "lowerarm_l", "hand_l", "upperarm_r", "lowerarm_r", "hand_r", "foot_l", "foot_r")
+            if j in world_frames[0]
+        }
+        trim_start, trim_end = _detect_static_calibration_pose(pelvis_series, joint_series, args.fps)
+        world_frames = world_frames[trim_start:trim_end + 1]
+
+    trimmed_leading = trim_start
+    trimmed_trailing = (original_frames - 1) - trim_end
+    final_frames = len(world_frames)
+
+    aligned_frames, root_positions, root_yaws_deg, ground_z_offset = _extract_root_motion_and_align_ue5(
+        world_frames, target_arm, has_root_bone
+    )
+    metrics = _compute_metrics_and_contacts(
+        aligned_frames, root_positions, root_yaws_deg, target_arm, args.fps
+    )
+
+    missing_contract = [b for b in UE5_CONTRACT_BONES if b not in aligned_frames[0]]
+    report = {
+        "schema_version": 2,
+        "skeleton": "ue5",
+        "target_skeleton_asset": UE5_SKELETON_ASSET,
+        "clip_name": clip_name,
+        "shot": _sanitize_token(shot),
+        "variant": _sanitize_token(variant),
+        "take": _sanitize_token(take),
+        "source_fbx": str(fbx_path.resolve()),
+        "fps": args.fps,
+        "original_frames": original_frames,
+        "trimmed_leading_frames": trimmed_leading,
+        "trimmed_trailing_frames": trimmed_trailing,
+        "final_frames": final_frames,
+        "duration_s": round(max(0, final_frames - 1) / max(args.fps, 1.0), 4),
+        "ground_z_offset_applied_cm": round(ground_z_offset, 3),
+        "skeleton_bone_count": len(target_bones) + (0 if has_root_bone else 1),
+        "missing_contract_bones": missing_contract,
+        "root_motion_extracted": True,
+        "root_start_cm": [round(v, 3) for v in root_positions[0]],
+        "root_end_cm": [round(v, 3) for v in root_positions[-1]],
+        "import_meta": import_meta,
+        **metrics,
+    }
+
+    passed, failures = evaluate_validation_report(
+        report,
+        max_joint_vel_cm_s=args.max_joint_vel_cm_s,
+        max_skate_p95_cm_s=args.max_skate_p95_cm_s,
+        max_root_speed_cm_s=args.max_root_speed_cm_s,
+        min_frames=args.min_frames,
+        allow_in_place_skate=args.allow_in_place_skate,
+    )
+    report["passed"] = passed
+    report["quarantined"] = not passed
+    report["status"] = "PASSED" if passed else "QUARANTINED"
+    report["failure_reasons"] = failures
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    exported_fbx: Path | None = None
+    baked_action = None
+    if not args.validate_only:
+        _configure_cm_scene(args.fps)
+        baked_action = _bake_action_on_ue5_rig(
+            target_arm,
+            clip_name,
+            aligned_frames,
+            root_positions,
+            root_yaws_deg,
+            metrics["foot_contact_curves"]["foot_contact_l"],
+            metrics["foot_contact_curves"]["foot_contact_r"],
+        )
+        exported_fbx = out_dir / f"{clip_name}.fbx"
+        scene.frame_start, scene.frame_end = 0, final_frames - 1
+        bpy.ops.object.select_all(action="DESELECT")
+        target_arm.select_set(True)
+        bpy.context.view_layer.objects.active = target_arm
+        bpy.ops.export_scene.fbx(
+            filepath=str(exported_fbx),
+            object_types={"ARMATURE"},
+            use_custom_props=True,
+            bake_anim=True,
+            bake_anim_use_all_actions=False,
+            bake_anim_use_nla_strips=False,
+            bake_anim_force_startend_keying=True,
+            bake_anim_step=1.0,
+            bake_anim_simplify_factor=0.0,
+            **UE5_FBX_EXPORT_COMMON,
+        )
+
+    # Clean up temporary imported objects/actions so batch ingest runs cleanly.
+    for obj in [*new_objs, *ref_objs]:
+        if obj.name in bpy.data.objects:
+            bpy.data.objects.remove(obj, do_unlink=True)
+    for act in [*new_actions, *ref_actions, *([baked_action] if baked_action is not None else [])]:
+        if act.name in bpy.data.actions and act.users == 0:
+            bpy.data.actions.remove(act)
+
+    report_path = out_dir / f"{clip_name}_report.json"
+    final_fbx, final_report = route_clip_artifacts(exported_fbx, report_path, report, out_dir)
+
+    log(
+        f"  [{report['status']:<11}] {clip_name} (UE5) | {final_frames}f ({report['duration_s']:.2f}s) | "
         f"trim=(-{trimmed_leading}/-{trimmed_trailing}) | "
         f"root_spd={report['root_speed_min_cm_s']:.1f}/{report['root_speed_mean_cm_s']:.1f}/{report['root_speed_max_cm_s']:.1f} cm/s | "
         f"skate={report['foot_skate_mean_cm_s']:.1f}/p95={report['foot_skate_p95_cm_s']:.1f} cm/s "
@@ -1065,6 +1682,7 @@ def validate_only_standalone(in_path: Path, out_dir: Path, args: argparse.Namesp
             allow_in_place_skate=args.allow_in_place_skate,
         )
         report["passed"] = passed
+        report["quarantined"] = not passed
         report["status"] = "PASSED" if passed else "QUARANTINED"
         report["failure_reasons"] = failures
 
@@ -1079,12 +1697,47 @@ def validate_only_standalone(in_path: Path, out_dir: Path, args: argparse.Namesp
     return results
 
 
+def _resolve_clip_tokens(fbx_file: Path, idx: int, total_files: int, args: argparse.Namespace) -> tuple[str, str, str]:
+    """Resolve ``(shot, variant, take)`` from explicit CLI args or an ``A_MM_HURL_<Shot>_<Variant>_<Take>`` stem."""
+    match = CLIP_NAME_RE.match(fbx_file.stem)
+    shot = args.shot if args.shot is not None else (match.group(1) if match else "Solo")
+    variant = args.variant if args.variant is not None else (match.group(2) if match else "Base")
+    if args.take is not None:
+        base_take = args.take
+    elif match:
+        base_take = match.group(3)
+    else:
+        base_take = "Take01"
+
+    if total_files == 1 or (match and args.take is None):
+        return shot, variant, base_take
+
+    try:
+        base_num = int(base_take)
+        take_label = f"{base_num + idx:02d}"
+    except ValueError:
+        take_label = f"{base_take}_{idx + 1:02d}"
+    return shot, variant, take_label
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Phase 6.3 headless capture ingest + root-motion extraction + foot-contact curve generator "
-            "+ validation & quarantine pipeline for Ashfield Hurling."
+            "+ validation & quarantine pipeline for Ashfield Hurling (default: UE5 SK_UEFN_Mannequin)."
         )
+    )
+    parser.add_argument(
+        "--skeleton",
+        choices=("ue5", "legacy"),
+        default="ue5",
+        help="Target skeleton contract: 'ue5' (SK_UEFN_Mannequin, default) or 'legacy' (59-bone SK_AshfieldHurler_Skeleton).",
+    )
+    parser.add_argument(
+        "--reference-fbx",
+        type=Path,
+        default=None,
+        help="Optional UE5 SK_UEFN_Mannequin reference FBX when retargeting non-UE5 mocap with --skeleton ue5.",
     )
     parser.add_argument(
         "--in",
@@ -1096,20 +1749,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--shot",
         type=str,
-        default="Solo",
-        help="Hurling shot prefix (e.g. Solo, ReadyRun, SideStep, Hook, Shoulder).",
+        default=None,
+        help="Hurling shot prefix (Solo, ReadyRun, SideStep, Hook, Shoulder, Keeper). Auto-parsed from A_MM_HURL_* if omitted.",
     )
     parser.add_argument(
         "--variant",
         type=str,
-        default="Base",
-        help="Shot variant descriptor (e.g. RunFwd, Cut90L, CatchHigh).",
+        default=None,
+        help="Shot variant descriptor (e.g. Run, Cut90L, CatchHigh). Auto-parsed from A_MM_HURL_* if omitted.",
     )
     parser.add_argument(
         "--take",
         type=str,
-        default="01",
-        help="Take identifier (e.g. 01). Auto-incremented when --in is a directory of multiple FBX files.",
+        default=None,
+        help="Take identifier (e.g. Take01). Auto-parsed from A_MM_HURL_* or auto-incremented for directories.",
     )
     parser.add_argument(
         "--out",
@@ -1175,8 +1828,8 @@ def main(argv: list[str] | None = None) -> int:
         raise RuntimeError(
             "IngestCapture.py requires Blender 4.5.17 for FBX retargeting & export (unless --validate-only is used).\n"
             "Run via:\n"
-            "  blender --background --python-exit-code 1 Art\\AshfieldHurlerRig.blend --python Tools\\IngestCapture.py -- "
-            "--in <fbx_or_dir> --shot <Shot> --variant <Variant> --take <Take> --out <dir>"
+            "  blender --background --factory-startup --python-exit-code 1 --python Tools\\IngestCapture.py -- "
+            "--skeleton ue5 --in <fbx_or_dir> --shot <Shot> --variant <Variant> --take <Take> --out <dir>"
         )
 
     if in_path.is_file():
@@ -1193,22 +1846,19 @@ def main(argv: list[str] | None = None) -> int:
 
     reports: list[dict] = []
     for idx, fbx_file in enumerate(fbx_files):
-        if len(fbx_files) == 1:
-            take_label = args.take
+        shot_label, variant_label, take_label = _resolve_clip_tokens(fbx_file, idx, len(fbx_files), args)
+        if args.skeleton == "ue5":
+            rep = ingest_single_fbx_ue5_blender(fbx_file, shot_label, variant_label, take_label, out_dir, args)
         else:
-            try:
-                base_num = int(args.take)
-                take_label = f"{base_num + idx:02d}"
-            except ValueError:
-                take_label = f"{args.take}_{idx + 1:02d}"
-
-        rep = ingest_single_fbx_blender(fbx_file, args.shot, args.variant, take_label, out_dir, args)
+            rep = ingest_single_fbx_blender(fbx_file, shot_label, variant_label, take_label, out_dir, args)
         reports.append(rep)
 
     passed_count = sum(1 for r in reports if r.get("passed"))
     quarantined_count = len(reports) - passed_count
     batch_summary = {
-        "schema_version": 1,
+        "schema_version": 2,
+        "skeleton": args.skeleton,
+        "target_skeleton_asset": UE5_SKELETON_ASSET if args.skeleton == "ue5" else LEGACY_SKELETON_ASSET,
         "total_clips": len(reports),
         "passed": passed_count,
         "quarantined": quarantined_count,
@@ -1216,10 +1866,13 @@ def main(argv: list[str] | None = None) -> int:
             {
                 "clip_name": r["clip_name"],
                 "status": r["status"],
+                "quarantined": r["quarantined"],
                 "frames": r["final_frames"],
                 "foot_skate_mean_cm_s": r["foot_skate_mean_cm_s"],
                 "foot_skate_p95_cm_s": r["foot_skate_p95_cm_s"],
                 "root_speed_mean_cm_s": r["root_speed_mean_cm_s"],
+                "root_speed_min_cm_s": r["root_speed_min_cm_s"],
+                "root_speed_max_cm_s": r["root_speed_max_cm_s"],
                 "max_joint_velocity_cm_s": r["max_joint_velocity_cm_s"],
                 "failure_reasons": r["failure_reasons"],
                 "output_fbx": r.get("output_fbx"),

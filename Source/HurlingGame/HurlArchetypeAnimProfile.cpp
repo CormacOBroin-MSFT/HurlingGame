@@ -5,9 +5,18 @@
 #include "HurlingGame.h"
 #include "HurlingMatch.h"
 #include "HurlingVenue.h"
+#include "Misc/PackageName.h"
+
+#if WITH_EDITOR
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "UObject/SavePackage.h"
+#endif
 
 namespace
 {
+	constexpr const TCHAR* ArchetypeProfilePkg = TEXT("/Game/Ashfield/Data/DA_HurlArchetypeAnimProfile");
+	constexpr const TCHAR* ArchetypeProfileObj = TEXT("/Game/Ashfield/Data/DA_HurlArchetypeAnimProfile.DA_HurlArchetypeAnimProfile");
+
 	const TArray<FHurlArchetypeAnimData>& BuiltInArchetypes()
 	{
 		static const TArray<FHurlArchetypeAnimData> Profiles = []()
@@ -46,9 +55,9 @@ namespace
 				P.DefaultHurleyLengthCm = 88.f;
 				P.StrideLengthBias = 0.98f;
 				P.SpineLeanOffsetDeg = 1.5f;
-				P.ShoulderSwayScale = 1.07f;
+				P.ShoulderSwayScale = 1.08f;
 				P.ArmSwingScale = 0.96f;
-				P.PelvisCrouchOffsetCm = -1.4f;
+				P.PelvisCrouchOffsetCm = -1.5f;
 			}
 
 			// 2: Explosive (Lean Corner-Forward) - shorter (0.96), lean (width 0.94), hurley 82 cm
@@ -63,10 +72,10 @@ namespace
 				P.WidthScale = 0.94f;
 				P.DefaultHurleyLengthCm = 82.f;
 				P.StrideLengthBias = 0.95f;
-				P.SpineLeanOffsetDeg = 2.4f;
-				P.ShoulderSwayScale = 0.95f;
-				P.ArmSwingScale = 1.08f;
-				P.PelvisCrouchOffsetCm = -2.2f;
+				P.SpineLeanOffsetDeg = 2.6f;
+				P.ShoulderSwayScale = 0.94f;
+				P.ArmSwingScale = 1.09f;
+				P.PelvisCrouchOffsetCm = -3.0f;
 			}
 
 			// 3: Lengthy (Tall Half-Back) - tall (1.05), lean (width 0.96), hurley 90 cm
@@ -80,11 +89,11 @@ namespace
 				P.HeightScale = 1.05f;
 				P.WidthScale = 0.96f;
 				P.DefaultHurleyLengthCm = 90.f;
-				P.StrideLengthBias = 1.06f;
-				P.SpineLeanOffsetDeg = -1.0f;
+				P.StrideLengthBias = 1.07f;
+				P.SpineLeanOffsetDeg = -1.2f;
 				P.ShoulderSwayScale = 0.96f;
 				P.ArmSwingScale = 1.04f;
-				P.PelvisCrouchOffsetCm = 0.8f;
+				P.PelvisCrouchOffsetCm = 1.0f;
 			}
 
 			// 4: Agile (Compact Wing-Forward) - shorter (0.97), athletic (width 0.98), hurley 83 cm
@@ -99,10 +108,10 @@ namespace
 				P.WidthScale = 0.98f;
 				P.DefaultHurleyLengthCm = 83.f;
 				P.StrideLengthBias = 0.96f;
-				P.SpineLeanOffsetDeg = 1.8f;
-				P.ShoulderSwayScale = 1.03f;
-				P.ArmSwingScale = 1.05f;
-				P.PelvisCrouchOffsetCm = -1.8f;
+				P.SpineLeanOffsetDeg = 2.0f;
+				P.ShoulderSwayScale = 1.04f;
+				P.ArmSwingScale = 1.06f;
+				P.PelvisCrouchOffsetCm = -2.8f;
 			}
 
 			// 5: Anchored (Veteran Keeper/Centrefield) - tall (1.04), heavier (width 1.06), hurley 91 cm
@@ -117,9 +126,9 @@ namespace
 				P.WidthScale = 1.06f;
 				P.DefaultHurleyLengthCm = 91.f;
 				P.StrideLengthBias = 1.03f;
-				P.SpineLeanOffsetDeg = -1.2f;
+				P.SpineLeanOffsetDeg = -1.4f;
 				P.ShoulderSwayScale = 1.06f;
-				P.ArmSwingScale = 0.96f;
+				P.ArmSwingScale = 0.95f;
 				P.PelvisCrouchOffsetCm = -0.8f;
 			}
 
@@ -246,10 +255,38 @@ namespace
 	}
 }
 
+UHurlArchetypeAnimProfile::UHurlArchetypeAnimProfile()
+{
+	Profiles = BuiltInArchetypes();
+	if (Profiles.Num() > 0)
+	{
+		Data = Profiles[0];
+	}
+}
+
+const UHurlArchetypeAnimProfile& UHurlArchetypeAnimProfile::GetDefault()
+{
+	static TWeakObjectPtr<const UHurlArchetypeAnimProfile> CachedAsset;
+	if (const UHurlArchetypeAnimProfile* Valid = CachedAsset.Get())
+	{
+		return *Valid;
+	}
+	if (IsInGameThread() && FPackageName::DoesPackageExist(ArchetypeProfilePkg))
+	{
+		if (const UHurlArchetypeAnimProfile* Loaded = LoadObject<UHurlArchetypeAnimProfile>(
+			nullptr, ArchetypeProfileObj, nullptr, LOAD_Quiet | LOAD_NoWarn))
+		{
+			CachedAsset = Loaded;
+			return *Loaded;
+		}
+	}
+	return *::GetDefault<UHurlArchetypeAnimProfile>();
+}
+
 const FHurlArchetypeAnimData& UHurlArchetypeAnimProfile::GetDefaultProfile(int32 ArchetypeIndex)
 {
-	const TArray<FHurlArchetypeAnimData>& Profiles = BuiltInArchetypes();
-	return Profiles[FMath::Clamp(ArchetypeIndex, 0, ArchetypeCount - 1)];
+	const TArray<FHurlArchetypeAnimData>& BuiltIns = BuiltInArchetypes();
+	return BuiltIns[FMath::Clamp(ArchetypeIndex, 0, ArchetypeCount - 1)];
 }
 
 const FHurlArchetypeAnimData& UHurlArchetypeAnimProfile::GetDefaultProfile(EAthleteAccelerateStyle Style)
@@ -259,8 +296,8 @@ const FHurlArchetypeAnimData& UHurlArchetypeAnimProfile::GetDefaultProfile(EAthl
 
 int32 UHurlArchetypeAnimProfile::FindArchetypeIndexByName(const FString& StyleName)
 {
-	const TArray<FHurlArchetypeAnimData>& Profiles = BuiltInArchetypes();
-	for (const FHurlArchetypeAnimData& Entry : Profiles)
+	const TArray<FHurlArchetypeAnimData>& BuiltIns = BuiltInArchetypes();
+	for (const FHurlArchetypeAnimData& Entry : BuiltIns)
 	{
 		if (StyleName.Equals(Entry.ArchetypeName.ToString(), ESearchCase::IgnoreCase))
 		{
@@ -275,6 +312,55 @@ const FHurlArchetypeAnimData& UHurlArchetypeAnimProfile::GetDefaultProfileByName
 	const int32 Found = FindArchetypeIndexByName(StyleName.ToString());
 	return GetDefaultProfile(Found != INDEX_NONE ? Found : 0);
 }
+
+float UHurlArchetypeAnimProfile::GetArchetypeStrideScale(int32 ArchetypeIndex)
+{
+	return FMath::Clamp(GetDefaultProfile(ArchetypeIndex).StrideLengthBias, 0.90f, 1.10f);
+}
+
+FName UHurlArchetypeAnimProfile::GetArchetypeChooserKey(int32 ArchetypeIndex)
+{
+	return GetDefaultProfile(ArchetypeIndex).ArchetypeName;
+}
+
+#if WITH_EDITOR
+bool UHurlArchetypeAnimProfile::SaveDefaultAsset()
+{
+	UPackage* Pkg = CreatePackage(ArchetypeProfilePkg);
+	if (!Pkg)
+	{
+		return false;
+	}
+	Pkg->FullyLoad();
+
+	UHurlArchetypeAnimProfile* Asset = FindObject<UHurlArchetypeAnimProfile>(Pkg, TEXT("DA_HurlArchetypeAnimProfile"));
+	if (!Asset)
+	{
+		Asset = NewObject<UHurlArchetypeAnimProfile>(Pkg, TEXT("DA_HurlArchetypeAnimProfile"), RF_Public | RF_Standalone);
+	}
+	if (!Asset)
+	{
+		return false;
+	}
+
+	Asset->Profiles = BuiltInArchetypes();
+	if (Asset->Profiles.Num() > 0)
+	{
+		Asset->Data = Asset->Profiles[0];
+	}
+
+	Asset->MarkPackageDirty();
+	FAssetRegistryModule::AssetCreated(Asset);
+	const FString Filename = FPackageName::LongPackageNameToFilename(ArchetypeProfilePkg, FPackageName::GetAssetPackageExtension());
+	FSavePackageArgs SaveArgs;
+	SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
+	SaveArgs.Error = GWarn;
+	const bool bSaved = UPackage::SavePackage(Pkg, Asset, *Filename, SaveArgs);
+	UE_LOG(LogHurlingGame, Display, TEXT("UHurlArchetypeAnimProfile::SaveDefaultAsset -> %s (profiles=%d saved=%d)"),
+		*Filename, Asset->Profiles.Num(), bSaved ? 1 : 0);
+	return bSaved;
+}
+#endif
 
 FHurlMetaHumanRoster& FHurlMetaHumanRoster::Get()
 {

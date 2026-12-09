@@ -718,6 +718,19 @@ namespace
 		const FString ObjPath = FString::Printf(TEXT("%s.%s"), *PkgPath, AssetName);
 		return LoadObject<UPoseSearchDatabase>(nullptr, *ObjPath, nullptr, LOAD_Quiet | LOAD_NoWarn);
 	}
+
+	UPoseSearchDatabase* FindPopulatedDatabaseByName(
+		const TArray<TObjectPtr<UPoseSearchDatabase>>& Databases, const TCHAR* AssetName)
+	{
+		for (const TObjectPtr<UPoseSearchDatabase>& DB : Databases)
+		{
+			if (IsDatabasePopulated(DB.Get()) && DB->GetName().Equals(AssetName, ESearchCase::IgnoreCase))
+			{
+				return DB.Get();
+			}
+		}
+		return nullptr;
+	}
 }
 
 UHurlerAnimInstance::UHurlerAnimInstance()
@@ -888,6 +901,13 @@ void UHurlerAnimInstance::EnsurePoseSearchDatabasesLoaded()
 	AddIfPopulated(HurlingSoloDatabases, LoadDatabaseFromDir(Phase3DatabaseDir, TEXT("PSD_Hurling_Solo")));
 	AddIfPopulated(LoopDatabases, LoadDatabaseFromDir(Phase3DatabaseDir, TEXT("PSD_Hurling_ReadyRun")));
 	AddIfPopulated(PivotDatabases, LoadDatabaseFromDir(Phase3DatabaseDir, TEXT("PSD_Hurling_SideStep")));
+	if (UPoseSearchDatabase* KeeperDB = LoadDatabaseFromDir(Phase3DatabaseDir, TEXT("PSD_Hurling_Keeper")))
+	{
+		if (IsDatabasePopulated(KeeperDB))
+		{
+			AllLoadedDatabases.AddUnique(KeeperDB);
+		}
+	}
 
 	if (!DefaultDatabase && !IdleDatabases.IsEmpty())
 	{
@@ -1263,8 +1283,11 @@ void UHurlerAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 		TargetFacingQuat = FQuat::Identity;
 	}
 
+	const bool bKeeperOnPoseSearch = Input.bKeeper
+		&& (FindPopulatedDatabaseByName(AllLoadedDatabases, TEXT("PSD_Hurling_Keeper")) != nullptr);
 	const bool bSlopeAllowsFootPlacement = Input.FloorSlopeDeg <= 25.f;
-	FootPlacementAlpha = (bSlopeAllowsFootPlacement && !Input.bKeeper && Input.ActionLower < 0.5f && Input.SkillOverlayLower < 0.5f)
+	FootPlacementAlpha = (bSlopeAllowsFootPlacement && (!Input.bKeeper || bKeeperOnPoseSearch)
+		&& Input.ActionLower < 0.5f && Input.SkillOverlayLower < 0.5f)
 		? 1.f : 0.f;
 
 	UpdateInputPredictedTrajectory(ClampedDt);
@@ -1315,16 +1338,19 @@ void UHurlerAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	}
 
 	// Prepare worker-thread snapshot on GT (all UObject lookups stay strictly on GT).
+	// When PSD_Hurling_Keeper is populated, keepers run directly on Pose Search (no legacy KeeperSet base overwrite),
+	// while save/block/gather/clear overlays (UE5ActionSeq / UE5SkillSeq) layer seamlessly on top.
 	PendingEvalSnapshot.Input = Input;
 	PendingEvalSnapshot.UE5ActionSeq = (Input.Action != EHurlerClip::None && Input.ActionWeight > 0.01f)
 		? ResolveUE5ActionSequence(Input.Action) : nullptr;
 	PendingEvalSnapshot.UE5SkillSeq = (Input.SkillOverlaySeq != nullptr && Input.SkillOverlayWeight > 0.01f)
 		? ResolveUE5SkillSequence(Input.SkillOverlaySeq) : nullptr;
-	PendingEvalSnapshot.UE5KeeperIdleSeq = Input.bKeeper ? ResolveUE5ActionSequence(EHurlerClip::KeeperSet) : nullptr;
-	PendingEvalSnapshot.UE5KeeperGuardFwdSeq = Input.bKeeper ? ResolveUE5ActionSequence(EHurlerClip::GuardFwd) : nullptr;
-	PendingEvalSnapshot.UE5KeeperGuardBackSeq = Input.bKeeper ? ResolveUE5ActionSequence(EHurlerClip::GuardBack) : nullptr;
-	PendingEvalSnapshot.UE5KeeperGuardLeftSeq = Input.bKeeper ? ResolveUE5ActionSequence(EHurlerClip::GuardLeft) : nullptr;
-	PendingEvalSnapshot.UE5KeeperGuardRightSeq = Input.bKeeper ? ResolveUE5ActionSequence(EHurlerClip::GuardRight) : nullptr;
+	const bool bUseLegacyKeeperBase = Input.bKeeper && !bKeeperOnPoseSearch;
+	PendingEvalSnapshot.UE5KeeperIdleSeq = bUseLegacyKeeperBase ? ResolveUE5ActionSequence(EHurlerClip::KeeperSet) : nullptr;
+	PendingEvalSnapshot.UE5KeeperGuardFwdSeq = bUseLegacyKeeperBase ? ResolveUE5ActionSequence(EHurlerClip::GuardFwd) : nullptr;
+	PendingEvalSnapshot.UE5KeeperGuardBackSeq = bUseLegacyKeeperBase ? ResolveUE5ActionSequence(EHurlerClip::GuardBack) : nullptr;
+	PendingEvalSnapshot.UE5KeeperGuardLeftSeq = bUseLegacyKeeperBase ? ResolveUE5ActionSequence(EHurlerClip::GuardLeft) : nullptr;
+	PendingEvalSnapshot.UE5KeeperGuardRightSeq = bUseLegacyKeeperBase ? ResolveUE5ActionSequence(EHurlerClip::GuardRight) : nullptr;
 	PendingEvalSnapshot.ActorVelocityWS = VelWS;
 	PendingEvalSnapshot.RetargetFootOffsetL_CS = RetargetOffsetL_CS;
 	PendingEvalSnapshot.RetargetFootOffsetR_CS = RetargetOffsetR_CS;
@@ -1390,7 +1416,21 @@ void UHurlerAnimInstance::OnMotionMatchingUpdate(const FAnimUpdateContext& Conte
 
 	EPoseSearchInterruptMode InterruptMode = EPoseSearchInterruptMode::DoNotInterrupt;
 
-	if (AnimContext == EHurlAnimContext::Defending)
+	if (EvalSnapshot.Input.bKeeper)
+	{
+		if (UPoseSearchDatabase* KeeperDB = FindPopulatedDatabaseByName(AllLoadedDatabases, TEXT("PSD_Hurling_Keeper")))
+		{
+			Selected.AddUnique(KeeperDB);
+			AppendBucket(IdleDatabases);
+			InterruptMode = EPoseSearchInterruptMode::InterruptOnDatabaseChange;
+		}
+	}
+
+	if (!Selected.IsEmpty())
+	{
+		// Keeper Pose Search routed to PSD_Hurling_Keeper (+ PSD_Idle).
+	}
+	else if (AnimContext == EHurlAnimContext::Defending)
 	{
 		AppendBucket(DefensiveDatabases);
 		AppendBucket(IdleDatabases);
