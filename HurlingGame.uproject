@@ -48,6 +48,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "AnimationLocomotionLibrary",
+			"Enabled": true
+		},
+		{
 			"Name": "Chooser",
 			"Enabled": true
 		},
