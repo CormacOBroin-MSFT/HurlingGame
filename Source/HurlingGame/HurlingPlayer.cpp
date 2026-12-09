@@ -316,9 +316,10 @@ void AHurlingPlayer::TintPlayer()
 
 void AHurlingPlayer::AddKitWear(float MudDelta, float GrassDelta, float SweatDelta)
 {
-	const float NextMud = FMath::Clamp(MudAmount + MudDelta, 0.f, 1.f);
-	const float NextGrass = FMath::Clamp(GrassStainAmount + GrassDelta, 0.f, 1.f);
-	const float NextSweat = FMath::Clamp(SweatAmount + SweatDelta, 0.f, 1.f);
+	// Keep kit wear gradual and subtle so Home & Away jerseys stay unmistakable throughout the match.
+	const float NextMud = FMath::Clamp(MudAmount + MudDelta * 0.20f, 0.f, 0.30f);
+	const float NextGrass = FMath::Clamp(GrassStainAmount + GrassDelta * 0.20f, 0.f, 0.30f);
+	const float NextSweat = FMath::Clamp(SweatAmount + SweatDelta * 0.50f, 0.f, 0.65f);
 	const bool bMudChanged = FMath::Abs(NextMud - MudAmount) > 0.005f;
 	const bool bGrassChanged = FMath::Abs(NextGrass - GrassStainAmount) > 0.005f;
 	MudAmount = NextMud;

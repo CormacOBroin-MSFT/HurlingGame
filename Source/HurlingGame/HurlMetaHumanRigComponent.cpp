@@ -299,7 +299,7 @@ void UHurlMetaHumanRigComponent::SetupDriverMesh()
 	DriverMesh->SetCastShadow(false);
 	DriverMesh->SetCastHiddenShadow(false);
 	DriverMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
-	DriverMesh->bEnableUpdateRateOptimizations = true;
+	DriverMesh->bEnableUpdateRateOptimizations = false;
 
 	if (USkeletalMesh* DriverAsset = LoadAssetIfExists<USkeletalMesh>(MHDriverMeshPkg, MHDriverMeshPath))
 	{
@@ -334,7 +334,7 @@ void UHurlMetaHumanRigComponent::SpawnRigComponents()
 		Comp->SetCanEverAffectNavigation(false);
 		Comp->SetGenerateOverlapEvents(false);
 		Comp->SetCastShadow(true);
-		Comp->bEnableUpdateRateOptimizations = true;
+		Comp->bEnableUpdateRateOptimizations = false;
 		Comp->RegisterComponent();
 	};
 
@@ -600,20 +600,54 @@ void UHurlMetaHumanRigComponent::ApplyFaceVariation()
 				}
 				if (MID)
 				{
-					// Modulate skin brightness, subtle tint, age roughness & stubble cavity depth.
-					const float StubbleDarken = 1.0f - PlayerProfile.StubbleAmount * 0.08f;
-					const float EffectiveBrightness = FMath::Clamp(PlayerProfile.SkinBrightness * StubbleDarken, 0.52f, 1.22f);
-					const float BaseMinRough = FMath::Lerp(0.30f, 0.44f, PlayerProfile.AgeFactor);
-					const float BaseMaxRough = FMath::Lerp(0.56f, 0.72f, PlayerProfile.AgeFactor);
-					const float CavityPower = FMath::Lerp(0.85f, 1.35f, FMath::Max(PlayerProfile.AgeFactor, PlayerProfile.StubbleAmount));
+					// Remap Kellan's dark-brown baked skin albedo (melanin ~0.80) across the full roster melanin range
+					// (0.08 fair Irish -> 0.45 olive -> 0.80 deep warm) while preserving pores, normals, and SSS.
+					const float M = FMath::Clamp(PlayerProfile.Melanin, 0.06f, 0.90f);
+					const float FairT = FMath::Clamp((0.80f - M) / 0.72f, 0.0f, 1.0f);
+					const float FairCurve = FMath::Pow(FairT, 1.35f);
 
-					SetScalarParamIfPresent(MID, TEXT("BaseColor_Brightness"), EffectiveBrightness);
-					SetVectorParamIfPresent(MID, TEXT("BaseColor_ColorCorrect"), PlayerProfile.SkinTint);
-					SetScalarParamIfPresent(MID, TEXT("BaseColor_ColorCorrect"), EffectiveBrightness);
+					// Linear RGB lift: dark skin has steeper R:G:B ratio (~4:1.7:1) than fair skin (~2.2:1.4:1),
+					// so lift G and B proportionally more as Melanin drops to avoid orange/saturated skin.
+					const float StubbleDarken = 1.0f - PlayerProfile.StubbleAmount * 0.04f;
+					const float BaseBright = FMath::Lerp(0.95f, 4.90f, FairCurve) * StubbleDarken;
+					FLinearColor ToneCorrect(
+						FMath::Lerp(1.00f, 1.00f, FairCurve),
+						FMath::Lerp(1.00f, 1.34f, FairCurve),
+						FMath::Lerp(1.00f, 1.68f, FairCurve),
+						1.0f);
+
+					if (PlayerProfile.Undertone.Contains(TEXT("cool_rosy"), ESearchCase::IgnoreCase))
+					{
+						ToneCorrect.R *= 1.06f; ToneCorrect.G *= 0.98f; ToneCorrect.B *= 1.05f;
+					}
+					else if (PlayerProfile.Undertone.Contains(TEXT("ruddy"), ESearchCase::IgnoreCase))
+					{
+						ToneCorrect.R *= 1.09f; ToneCorrect.G *= 0.93f; ToneCorrect.B *= 0.92f;
+					}
+					else if (PlayerProfile.Undertone.Contains(TEXT("warm_fair"), ESearchCase::IgnoreCase)
+						|| PlayerProfile.Undertone.Contains(TEXT("warm_golden"), ESearchCase::IgnoreCase))
+					{
+						ToneCorrect.R *= 1.03f; ToneCorrect.G *= 1.01f; ToneCorrect.B *= 0.91f;
+					}
+					else if (PlayerProfile.Undertone.Contains(TEXT("olive"), ESearchCase::IgnoreCase))
+					{
+						ToneCorrect.R *= 0.96f; ToneCorrect.G *= 1.03f; ToneCorrect.B *= 0.88f;
+					}
+					else if (PlayerProfile.Undertone.Contains(TEXT("bronze"), ESearchCase::IgnoreCase))
+					{
+						ToneCorrect.R *= 1.04f; ToneCorrect.G *= 0.97f; ToneCorrect.B *= 0.86f;
+					}
+
+					const float BaseMinRough = FMath::Lerp(0.32f, 0.46f, PlayerProfile.AgeFactor);
+					const float BaseMaxRough = FMath::Lerp(0.58f, 0.74f, PlayerProfile.AgeFactor);
+					const float CavityPower = FMath::Lerp(0.85f, 1.25f, FMath::Max(PlayerProfile.AgeFactor, PlayerProfile.StubbleAmount));
+
+					SetScalarParamIfPresent(MID, TEXT("BaseColor_Brightness"), BaseBright);
+					SetVectorParamIfPresent(MID, TEXT("BaseColor_ColorCorrect"), ToneCorrect);
 					SetScalarParamIfPresent(MID, TEXT("MinRoughness"), BaseMinRough);
 					SetScalarParamIfPresent(MID, TEXT("MaxRoughness"), BaseMaxRough);
 					SetScalarParamIfPresent(MID, TEXT("CavityMapPower"), CavityPower);
-					SetVectorParamIfPresent(MID, TEXT("Color"), PlayerProfile.SkinTint * EffectiveBrightness);
+					SetVectorParamIfPresent(MID, TEXT("Color"), ToneCorrect * BaseBright);
 					FaceSkinMIDs.Add(MID);
 				}
 			}
@@ -1085,29 +1119,22 @@ void UHurlMetaHumanRigComponent::ApplyBudgetState(
 		}
 	}
 
-	const bool bTickChanged = !FMath::IsNearlyEqual(ActiveTickInterval, TickIntervalSec, 1e-4f) || (bActiveFullRate != bFullAnimRate);
+	const bool bTickChanged = !FMath::IsNearlyEqual(ActiveTickInterval, 0.f, 1e-4f) || !bActiveFullRate;
 	if (bTickChanged)
 	{
-		ActiveTickInterval = TickIntervalSec;
-		bActiveFullRate = bFullAnimRate;
+		ActiveTickInterval = 0.f;
+		bActiveFullRate = true;
 
 		ACharacter* OwnerChar = Cast<ACharacter>(GetOwner());
 		if (USkeletalMeshComponent* DriverMesh = OwnerChar ? OwnerChar->GetMesh() : nullptr)
 		{
-			DriverMesh->SetComponentTickInterval(TickIntervalSec);
-			DriverMesh->bEnableUpdateRateOptimizations = true;
+			DriverMesh->SetComponentTickInterval(0.f);
+			DriverMesh->bEnableUpdateRateOptimizations = false;
+			DriverMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 		}
-		MetaHumanBody->SetComponentTickInterval(TickIntervalSec);
-		if (!bBudgetAllocatorRegistered)
-		{
-			MetaHumanBody->bEnableUpdateRateOptimizations = true;
-		}
-
-		// Keep headless/priority rigs always ticking; distant off-ball players can skip bone refresh when offscreen.
-		const bool bAlwaysRefresh = bFullAnimRate || !FApp::CanEverRender();
-		MetaHumanBody->VisibilityBasedAnimTickOption = bAlwaysRefresh
-			? EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones
-			: EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+		MetaHumanBody->SetComponentTickInterval(0.f);
+		MetaHumanBody->bEnableUpdateRateOptimizations = false;
+		MetaHumanBody->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 	}
 
 	if (BudgetAllocator && MetaHumanBody->IsRegistered())
@@ -1117,13 +1144,12 @@ void UHurlMetaHumanRigComponent::ApplyBudgetState(
 			BudgetAllocator->RegisterComponent(MetaHumanBody);
 			bBudgetAllocatorRegistered = true;
 		}
-		const bool bTickNotRendered = bFullAnimRate || !FApp::CanEverRender();
 		BudgetAllocator->SetComponentSignificance(
 			MetaHumanBody,
-			Significance,
-			/*bNeverSkip=*/bFullAnimRate,
-			/*bTickEvenIfNotRendered=*/bTickNotRendered,
-			/*bAllowReducedWork=*/!bFullAnimRate,
+			FMath::Max(Significance, 1.0f),
+			/*bNeverSkip=*/true,
+			/*bTickEvenIfNotRendered=*/true,
+			/*bAllowReducedWork=*/false,
 			/*bForceInterpolate=*/false);
 	}
 }
@@ -1206,14 +1232,14 @@ void UHurlPerformanceBudgetSubsystem::EnsureAllocatorConfigured()
 	if (IAnimationBudgetAllocator* BudgetAllocator = IAnimationBudgetAllocator::Get(WorldObj))
 	{
 		FAnimationBudgetAllocatorParameters Params;
-		Params.BudgetInMs = 2.0f; // Phase 0.2/2.3 target: <= 2.0 ms anim game-thread equivalent across 30 players.
-		Params.MinQuality = 0.25f;
-		Params.MaxTickRate = 4;
-		Params.InterpolationMaxRate = 3;
-		Params.MaxInterpolatedComponents = 20;
-		Params.MaxTickedOffsreenComponents = 6;
-		Params.AutoCalculatedSignificanceMaxDistance = 12000.f;
-		Params.AutoCalculatedSignificanceMaxDistanceSqr = 12000.f * 12000.f;
+		Params.BudgetInMs = 8.0f;
+		Params.MinQuality = 1.0f;
+		Params.MaxTickRate = 1;
+		Params.InterpolationMaxRate = 1;
+		Params.MaxInterpolatedComponents = 0;
+		Params.MaxTickedOffsreenComponents = 30;
+		Params.AutoCalculatedSignificanceMaxDistance = 25000.f;
+		Params.AutoCalculatedSignificanceMaxDistanceSqr = 25000.f * 25000.f;
 		BudgetAllocator->SetParameters(Params);
 		BudgetAllocator->SetEnabled(true);
 		bAllocatorConfigured = true;

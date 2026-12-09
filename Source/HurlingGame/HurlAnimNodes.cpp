@@ -707,10 +707,11 @@ void FAnimNode_HurlPostProcess::Evaluate_AnyThread(FPoseContext& Output)
 		const float WSprint   = CarryStateWeights[static_cast<int32>(EHurleyCarry::SprintPump)] * CarryLayerAlpha;
 		const float WTwoHand  = CarryStateWeights[static_cast<int32>(EHurleyCarry::TwoHandReady)] * CarryLayerAlpha;
 		const float WBall     = CarryStateWeights[static_cast<int32>(EHurleyCarry::BallCarry)] * CarryLayerAlpha;
+		const float WSolo     = CarryStateWeights[static_cast<int32>(EHurleyCarry::Solo)] * CarryLayerAlpha;
 		const float WDefend   = WDefendPre;
 
 		// Right arm & wrist additive hurley carry pose (never touches spine_01..05!).
-		const float RightArmW = FMath::Clamp(WOneHand + WSprint + WTwoHand + WBall + WDefend, 0.f, 1.f);
+		const float RightArmW = FMath::Clamp(WOneHand + WSprint + WTwoHand + WBall + WSolo + WDefend, 0.f, 1.f);
 		if (RightArmW > 1e-3f)
 		{
 			const FTransform UpperTM = CSPose.GetComponentSpaceTransform(UpperArmR);
@@ -721,14 +722,17 @@ void FAnimNode_HurlPostProcess::Evaluate_AnyThread(FPoseContext& Output)
 				? FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp((MinSafeHandX - HandTM.GetLocation().X) / ArmDrop, 0.0, 0.45)))
 				: 0.0;
 
-			// SprintPump: subtle opposite-knee-timed hip pump; OneHandRun: relaxed adduction close to leg.
+			// SprintPump: subtle opposite-knee-timed hip pump; OneHandRun: relaxed adduction close to leg;
+			// Solo: raise forearm to mid-height (waist/navel level) with hurley held parallel to the ground.
 			const double PumpWave = FMath::Sin(static_cast<double>(Input.GaitPhase) * 2.0 * PI);
 			const double AdductDeg = FMath::Min(10.0, MaxSafeAdductDeg) * static_cast<double>(WOneHand + WSprint + WBall)
-				+ 4.0 * static_cast<double>(WTwoHand + WDefend);
+				+ 4.0 * static_cast<double>(WTwoHand + WDefend)
+				- 6.0 * static_cast<double>(WSolo);
 			const double ShoulderPitchDeg = -8.0 * static_cast<double>(WOneHand + WBall)
 				+ (-12.0 + 9.0 * PumpWave) * static_cast<double>(WSprint)
 				+ 12.0 * static_cast<double>(WTwoHand)
-				+ 18.0 * static_cast<double>(WDefend);
+				+ 18.0 * static_cast<double>(WDefend)
+				+ 22.0 * static_cast<double>(WSolo);
 
 			const FQuat UpperDelta = (FQuat(FVector(0.0, -1.0, 0.0), FMath::DegreesToRadians(AdductDeg))
 				* FQuat(FVector::XAxisVector, FMath::DegreesToRadians(ShoulderPitchDeg))).GetNormalized();
@@ -737,32 +741,47 @@ void FAnimNode_HurlPostProcess::Evaluate_AnyThread(FPoseContext& Output)
 			const double ForearmDeg = -4.0 * static_cast<double>(WOneHand)
 				+ (-8.0 + 6.0 * PumpWave) * static_cast<double>(WSprint)
 				+ 16.0 * static_cast<double>(WTwoHand + WDefend)
-				+ 6.0 * static_cast<double>(WBall);
+				+ 6.0 * static_cast<double>(WBall)
+				+ 62.0 * static_cast<double>(WSolo);
 			RotateBoneCS(CSPose, LowerArmR, FQuat(FVector::XAxisVector, FMath::DegreesToRadians(ForearmDeg)));
 
 			// Compute weighted target hurley shaft direction in component space (+Y forward, -X right, +Z up).
-			static const FVector HurleyShaftInHandR = FRotator(25.4483, -70.5396, -51.7657).Quaternion().GetAxisZ().GetSafeNormal();
+			static const FQuat HurleyGripQ = FRotator(25.4483, -70.5396, -51.7657).Quaternion();
+			static const FVector HurleyShaftInHandR = HurleyGripQ.GetAxisZ().GetSafeNormal();
+			static const FVector HurleyFaceInHandR = HurleyGripQ.GetAxisY().GetSafeNormal();
 			const FVector DirOneHand  = FVector(-0.10, 0.89, -0.44).GetSafeNormal(); // ~26 deg forward-down beside right leg
 			const FVector DirSprint   = FVector(-0.14, 0.86, -0.49).GetSafeNormal(); // low by hip, swinging with opposite knee
 			const FVector DirTwoHand  = FVector(0.68, 0.56, -0.47).GetSafeNormal();  // ~45 deg across body, bas at knee height
 			const FVector DirBall     = FVector(-0.08, 0.90, -0.42).GetSafeNormal(); // ready to solo
+			const FVector DirSolo     = FVector(0.24, 0.97, 0.01).GetSafeNormal();   // parallel to the ground at mid-height!
 			const FVector DirDefend   = FVector(0.32, 0.82, -0.48).GetSafeNormal();  // out front ~30 cm off ground
 
 			const FVector BlendedDir = (DirOneHand * WOneHand
 				+ DirSprint * WSprint
 				+ DirTwoHand * WTwoHand
 				+ DirBall * WBall
+				+ DirSolo * WSolo
 				+ DirDefend * WDefend).GetSafeNormal();
 
 			if (!BlendedDir.IsNearlyZero())
 			{
 				const FTransform PostHandTM = CSPose.GetComponentSpaceTransform(HandR);
 				const FVector CurrShaftCS = PostHandTM.TransformVectorNoScale(HurleyShaftInHandR).GetSafeNormal();
-				const FQuat AlignDelta = FQuat::Slerp(
-					FQuat::Identity,
-					FQuat::FindBetweenNormals(CurrShaftCS, BlendedDir),
-					0.82f * RightArmW);
-				RotateBoneCS(CSPose, HandR, AlignDelta);
+				FQuat AlignDelta = FQuat::FindBetweenNormals(CurrShaftCS, BlendedDir);
+				if (WSolo > 0.05f)
+				{
+					// Roll the wrist around the horizontal shaft so the flat face of the bas points straight up (+Z).
+					const FVector RotFaceCS = AlignDelta.RotateVector(PostHandTM.TransformVectorNoScale(HurleyFaceInHandR)).GetSafeNormal();
+					const FVector FaceProj = (RotFaceCS - BlendedDir * FVector::DotProduct(RotFaceCS, BlendedDir)).GetSafeNormal();
+					const FVector UpProj = (FVector::UpVector - BlendedDir * FVector::DotProduct(FVector::UpVector, BlendedDir)).GetSafeNormal();
+					if (!FaceProj.IsNearlyZero() && !UpProj.IsNearlyZero())
+					{
+						const FQuat RollToUp = FQuat::FindBetweenNormals(FaceProj, UpProj);
+						AlignDelta = (FQuat::Slerp(FQuat::Identity, RollToUp, WSolo) * AlignDelta).GetNormalized();
+					}
+				}
+				const float AlignStrength = FMath::Lerp(0.82f, 0.96f, WSolo) * RightArmW;
+				RotateBoneCS(CSPose, HandR, FQuat::Slerp(FQuat::Identity, AlignDelta, AlignStrength));
 			}
 			bModifiedCS = true;
 		}

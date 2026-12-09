@@ -123,6 +123,13 @@ struct FHurlMetaHumanPlayerProfile
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "MetaHuman|Face")
 	float SkinBrightness = 1.0f;
 
+	/** Normalized 0 = fair Irish, 0.45 = olive, 0.80 = deep warm (remaps Kellan's baked albedo). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "MetaHuman|Face")
+	float Melanin = 0.25f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "MetaHuman|Face")
+	FString Undertone = TEXT("neutral");
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "MetaHuman|Face")
 	float IrisU = 0.25f;
 

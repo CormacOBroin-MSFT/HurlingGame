@@ -418,6 +418,13 @@ FHurlMetaHumanPlayerProfile FHurlMetaHumanRoster::BuildDeterministicFallback(
 	const float BrightnessVar = FMath::Lerp(0.76f, 1.14f, HashUnit(Seed, 4));
 	Out.SkinTint = SkinPalettes[SkinIdx];
 	Out.SkinBrightness = FMath::Clamp(BrightnessVar * (0.65f + 0.35f * Out.SkinTint.R), 0.58f, 1.18f);
+	static const float FallbackMelanin[] = { 0.10f, 0.15f, 0.24f, 0.42f, 0.62f, 0.78f, 0.26f, 0.34f };
+	static const TCHAR* FallbackUndertone[] = {
+		TEXT("cool_rosy"), TEXT("neutral"), TEXT("warm_fair"), TEXT("olive"),
+		TEXT("bronze"), TEXT("deep_warm"), TEXT("ruddy_irish"), TEXT("warm_golden")
+	};
+	Out.Melanin = FallbackMelanin[SkinIdx % UE_ARRAY_COUNT(FallbackMelanin)];
+	Out.Undertone = FallbackUndertone[SkinIdx % UE_ARRAY_COUNT(FallbackUndertone)];
 
 	// Distinct eye colour coordinates (blue, green, hazel, grey, brown).
 	static const FVector2D EyeCoords[] = {
@@ -548,6 +555,15 @@ bool FHurlMetaHumanRoster::ReloadFromDisk()
 			if (Obj.TryGetNumberField(TEXT("skin_brightness"), Num))
 			{
 				Profile.SkinBrightness = FMath::Clamp(static_cast<float>(Num), 0.55f, 1.25f);
+			}
+			if (Obj.TryGetNumberField(TEXT("melanin"), Num))
+			{
+				Profile.Melanin = FMath::Clamp(static_cast<float>(Num), 0.05f, 0.95f);
+			}
+			FString UndertoneStr;
+			if (Obj.TryGetStringField(TEXT("undertone"), UndertoneStr))
+			{
+				Profile.Undertone = UndertoneStr;
 			}
 
 			FString EyeStr;

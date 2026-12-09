@@ -81,18 +81,18 @@ public:
 	static constexpr double LookAheadSeconds = 0.40;
 	static constexpr double MaxLookAheadCm = 1500.0;
 
-	static constexpr double MinBroadcastHeightCm = 1350.0;
-	static constexpr double DefaultBroadcastHeightCm = 1450.0;
-	static constexpr double MaxBroadcastHeightCm = 1550.0;
+	static constexpr double MinBroadcastHeightCm = 950.0;
+	static constexpr double DefaultBroadcastHeightCm = 1120.0;
+	static constexpr double MaxBroadcastHeightCm = 1350.0;
 
-	static constexpr double MinSidelineDistanceCm = 2720.0;
-	static constexpr double DefaultSidelineDistance16x9Cm = 3200.0;
-	static constexpr double DefaultSidelineDistance21x9Cm = 2820.0;
-	static constexpr double MaxSidelineDistanceCm = 3600.0;
+	static constexpr double MinSidelineDistanceCm = 2850.0;
+	static constexpr double DefaultSidelineDistance16x9Cm = 3350.0;
+	static constexpr double DefaultSidelineDistance21x9Cm = 3000.0;
+	static constexpr double MaxSidelineDistanceCm = 4100.0;
 
-	static constexpr float MinBroadcastFovDeg = 30.f;
-	static constexpr float DefaultBroadcastFovDeg = 38.f;
-	static constexpr float MaxBroadcastFovDeg = 40.f;
+	static constexpr float MinBroadcastFovDeg = 44.f;
+	static constexpr float DefaultBroadcastFovDeg = 52.f;
+	static constexpr float MaxBroadcastFovDeg = 60.f;
 	static constexpr float ImpactFovPunchDeg = -3.0f;
 
 	AHurlBroadcastCamera();

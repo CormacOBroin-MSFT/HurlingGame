@@ -48,11 +48,10 @@ UHurlingTurfDetailComponent::UHurlingTurfDetailComponent()
 void UHurlingTurfDetailComponent::BeginPlay()
 {
 	Super::BeginPlay();
-	InitializeBatches();
-	if (bInitialized)
-	{
-		UpdateFocus(FVector::ZeroVector);
-	}
+	// 4K Quixel Megascans turf + 6-layer volumetric turf shells now cover the entire pitch seamlessly;
+	// keep the legacy 11 m camera-ring grass clumps off by default to eliminate visible mid-pitch draw-distance pop-in.
+	SetComponentTickEnabled(false);
+	return;
 }
 
 void UHurlingTurfDetailComponent::InitializeBatches()

@@ -559,8 +559,8 @@ bool FHurlPhase78PresentationTest::RunTest(const FString&)
 		// 2D. 16:9 vs 21:9 ultrawide sideline scaling & console parser
 		const double Dist16x9 = AHurlBroadcastCamera::ComputeSidelineDistanceForAspect(16.f / 9.f);
 		const double Dist21x9 = AHurlBroadcastCamera::ComputeSidelineDistanceForAspect(21.f / 9.f);
-		TestTrue(TEXT("Sideline pullback scales tighter for 21:9 ultrawide within [2720..3600] cm"),
-			Dist16x9 >= 2720.0 && Dist16x9 <= 3600.0 && Dist21x9 >= 2720.0 && Dist21x9 < Dist16x9);
+		TestTrue(TEXT("Sideline pullback scales tighter for 21:9 ultrawide within [2850..4100] cm"),
+			Dist16x9 >= 2850.0 && Dist16x9 <= 4100.0 && Dist21x9 >= 2850.0 && Dist21x9 < Dist16x9);
 
 		EHurlBroadcastCamMode ParsedMode = EHurlBroadcastCamMode::Broadcast;
 		TestTrue(TEXT("ParseCameraMode parses broadcast/pro/playerlock"),
@@ -587,13 +587,13 @@ bool FHurlPhase78PresentationTest::RunTest(const FString&)
 				Cam->SetCameraMode(EHurlBroadcastCamMode::Broadcast);
 				Cam->UpdateTracking(LiveIn, 1.f / 60.f);
 				const FVector BroadcastPos = Cam->GetActorLocation();
-				TestTrue(TEXT("Broadcast cam sits elevated 1350..1550 cm high and 2720..3600 cm back"),
-					BroadcastPos.Z >= 1350.0 && BroadcastPos.Z <= 1550.0
-					&& (BroadcastPos.Y - Cam->GetLastDesiredFocus().Y) >= 2720.0
-					&& (BroadcastPos.Y - Cam->GetLastDesiredFocus().Y) <= 3600.0);
-				TestTrue(TEXT("Default Broadcast FOV is 38 deg"), FMath::IsNearlyEqual(Cam->GetCurrentFovDeg(), 38.f, 0.1f));
+				TestTrue(TEXT("Broadcast cam sits elevated 950..1350 cm high and 2850..4100 cm back"),
+					BroadcastPos.Z >= 950.0 && BroadcastPos.Z <= 1350.0
+					&& (BroadcastPos.Y - Cam->GetLastDesiredFocus().Y) >= 2850.0
+					&& (BroadcastPos.Y - Cam->GetLastDesiredFocus().Y) <= 4100.0);
+				TestTrue(TEXT("Default Broadcast FOV is 52 deg"), FMath::IsNearlyEqual(Cam->GetCurrentFovDeg(), 52.f, 0.1f));
 
-				// Impact FOV punch (-3 deg -> ~35 deg)
+				// Impact FOV punch (-3 deg -> ~49 deg)
 				LiveIn.bSnapImmediately = false;
 				Cam->TriggerImpactPunch(1.f);
 				float MinPunchedFov = Cam->GetCurrentFovDeg();
@@ -603,13 +603,13 @@ bool FHurlPhase78PresentationTest::RunTest(const FString&)
 					MinPunchedFov = FMath::Min(MinPunchedFov, Cam->GetCurrentFovDeg());
 				}
 				TestTrue(FString::Printf(TEXT("TriggerImpactPunch punches Broadcast FOV by ~-3 deg (min=%.2f)"), MinPunchedFov),
-					MinPunchedFov <= 35.4f && MinPunchedFov >= 34.8f);
+					MinPunchedFov <= 49.4f && MinPunchedFov >= 48.8f);
 				for (int32 Step = 0; Step < 120; ++Step)
 				{
 					Cam->UpdateTracking(LiveIn, 1.f / 60.f);
 				}
-				TestTrue(TEXT("Impact FOV punch recovers smoothly back to 38 deg"),
-					FMath::IsNearlyEqual(Cam->GetCurrentFovDeg(), 38.f, 0.25f));
+				TestTrue(TEXT("Impact FOV punch recovers smoothly back to 52 deg"),
+					FMath::IsNearlyEqual(Cam->GetCurrentFovDeg(), 52.f, 0.25f));
 
 				// Alternative camera modes: EndOnPro & PlayerLock
 				LiveIn.bSnapImmediately = true;
