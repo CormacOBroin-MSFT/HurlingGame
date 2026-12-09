@@ -83,9 +83,9 @@ def import_tex(path, dest_folder, kind):
 TURF_CLUMP_COLOR_HLSL = """
 float2 P = WorldPos.xy;
 float2 macroUV = saturate(P / float2(16200.0, 10200.0) + 0.5);
-float4 mac = TexMacro.Sample(TexMacroSampler, macroUV);
-float4 v1 = TexVar.Sample(TexVarSampler, P / 410.0);
-float4 v2 = TexVar.Sample(TexVarSampler, P / 1370.0 + 0.37);
+float4 mac = TexMacro.SampleGrad(TexMacroSampler, macroUV, float2(0.0, 0.0), float2(0.0, 0.0));
+float4 v1 = TexVar.SampleGrad(TexVarSampler, P / 410.0, float2(0.0, 0.0), float2(0.0, 0.0));
+float4 v2 = TexVar.SampleGrad(TexVarSampler, P / 1370.0 + 0.37, float2(0.0, 0.0), float2(0.0, 0.0));
 
 // Base grass reflectance matched to T_Grass_BC linear mean (pre-GrassTint!) + subtle per-blade warmth
 float bladeVar = (VCol.b - 0.5) * 0.16;

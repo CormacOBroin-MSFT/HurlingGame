@@ -111,13 +111,13 @@ namespace HurlingCameraOptics
 		// 4. Telephoto broadcast Depth of Field.
 		ApplyDepthOfFieldState(PP, bCloseUpOrReplay ? 1.f : 0.f, FocusDistanceCm);
 
-		// 5. Lumen Hardware Ray-Traced quality overrides (Hit-Lighting GI + Reflections).
+		// 5. Lumen Hardware Ray-Traced quality overrides (balanced for locked 60+ fps at 1440p RTX).
 		PP.bOverride_LumenFinalGatherQuality = true;
-		PP.LumenFinalGatherQuality = 1.5f;
+		PP.LumenFinalGatherQuality = 1.0f;
 		PP.bOverride_LumenReflectionQuality = true;
-		PP.LumenReflectionQuality = 1.5f;
+		PP.LumenReflectionQuality = 1.0f;
 		PP.bOverride_LumenSceneLightingQuality = true;
-		PP.LumenSceneLightingQuality = 1.25f;
+		PP.LumenSceneLightingQuality = 1.0f;
 		PP.bOverride_LumenDiffuseColorBoost = true;
 		PP.LumenDiffuseColorBoost = 1.08f;
 		PP.bOverride_LumenSkylightLeaking = true;
