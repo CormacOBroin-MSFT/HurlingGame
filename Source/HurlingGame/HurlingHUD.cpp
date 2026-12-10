@@ -16,7 +16,10 @@
 #include "HurlingPracticeMode.h"
 #include "HurlingReplaySubsystem.h"
 #include "HurlingSliotar.h"
+#include "MatchCameraDirector.h"
+#include "MatchCameraSettings.h"
 #include "Misc/App.h"
+#include "SliotarStateComponent.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -784,5 +787,107 @@ void AHurlingHUD::DrawHUD()
 		Metrics && Metrics->IsMetricsOverlayEnabled())
 	{
 		Metrics->DrawOverlay(Canvas, ActiveFont, S);
+	}
+
+	// ---- Step 3: Hurling Camera & Ball-Tracking Debug Overlay (hurling.CamDebug 1) ----
+	if (UMatchCameraDirector::IsDebugOverlayEnabled())
+	{
+		if (const UMatchCameraDirector* CamDir = GetWorld()->GetSubsystem<UMatchCameraDirector>())
+		{
+			const UMatchCameraSettings& CamCfg = UMatchCameraSettings::GetDefault();
+			const FMatchCameraDirectorOutput& Out = CamDir->GetLastOutput();
+			const USliotarStateComponent* SliotarState = CamDir->GetBoundStateComponent();
+
+			auto DrawZoneRect = [&](float MinU, float MinV, float MaxU, float MaxV, const FLinearColor& Col, float Thick, const TCHAR* Tag)
+			{
+				const float X0 = MinU * Width, Y0 = MinV * Height;
+				const float X1 = MaxU * Width, Y1 = MaxV * Height;
+				DrawLine(X0, Y0, X1, Y0, Col, Thick);
+				DrawLine(X1, Y0, X1, Y1, Col, Thick);
+				DrawLine(X1, Y1, X0, Y1, Col, Thick);
+				DrawLine(X0, Y1, X0, Y0, Col, Thick);
+				DrawLabel(Tag, Col, X0 + 6 * S, Y0 + 4 * S, 9, true);
+			};
+
+			// Dead zone (central 30% x 25%), Soft zone (central 70% x 60%), Hard Safe Frame (8-10% margin)
+			const float DzW = CamCfg.DeadZoneWidthFrac * 0.5f, DzH = CamCfg.DeadZoneHeightFrac * 0.5f;
+			const float SzW = CamCfg.SoftZoneWidthFrac * 0.5f, SzH = CamCfg.SoftZoneHeightFrac * 0.5f;
+			const float Sm = CamCfg.SafeFrameMarginFrac;
+			DrawZoneRect(Sm, Sm, 1.f - Sm, 1.f - Sm, FLinearColor(0.95f, 0.28f, 0.25f, 0.72f), 1.8f * S, TEXT("SAFE FRAME"));
+			DrawZoneRect(0.5f - SzW, 0.5f - SzH, 0.5f + SzW, 0.5f + SzH, FLinearColor(0.98f, 0.74f, 0.20f, 0.60f), 1.4f * S, TEXT("SOFT ZONE"));
+			DrawZoneRect(0.5f - DzW, 0.5f - DzH, 0.5f + DzW, 0.5f + DzH, FLinearColor(0.28f, 0.90f, 0.48f, 0.65f), 1.4f * S, TEXT("DEAD ZONE"));
+
+			// On-screen crosshairs for smoothed focus (blue) and ball (gold/red if outside safe frame)
+			const float Fx = static_cast<float>(CamDir->LastFocusScreenUV.X) * Width;
+			const float Fy = static_cast<float>(CamDir->LastFocusScreenUV.Y) * Height;
+			Box(Fx - 4 * S, Fy - 4 * S, 8 * S, 8 * S, FLinearColor(0.25f, 0.60f, 1.f, 0.95f));
+
+			// Left Telemetry Panel
+			const float PanW = 356.f * S;
+			const float PanH = 198.f * S;
+			const float PanX = Margin;
+			const float PanY = Margin + 104.f * S;
+			Box(PanX, PanY, PanW, PanH, FLinearColor(0.02f, 0.03f, 0.04f, 0.84f));
+			Box(PanX, PanY, 4 * S, PanH, FLinearColor(0.28f, 0.86f, 0.98f, 0.95f));
+
+			const TCHAR* BallStateStr = SliotarState ? USliotarStateComponent::GetBallStateName(SliotarState->GetBallState()) : TEXT("None");
+			const int32 OwnerNum = SliotarState && SliotarState->GetOwnerPlayer() ? SliotarState->GetOwnerPlayer()->GetShirtNumber() : 0;
+			const int32 LastTouchNum = SliotarState && SliotarState->GetLastTouchPlayer() ? SliotarState->GetLastTouchPlayer()->GetShirtNumber() : 0;
+			const int32 PendingNum = Out.PendingOwner.IsValid() ? Out.PendingOwner->GetShirtNumber() : 0;
+
+			float RowY = PanY + 8 * S;
+			const float StepY = 17 * S;
+			DrawLabel(TEXT("CAM DEBUG (hurling.CamDebug 1)"), FLinearColor(0.35f, 0.88f, 1.f, 1.f), PanX + 12 * S, RowY, 10, true); RowY += StepY;
+			DrawLabel(FString::Printf(TEXT("Mode: %s (from %s, blend %.0f%%)"),
+				UMatchCameraSettings::GetModeName(Out.Mode),
+				UMatchCameraSettings::GetModeName(Out.PreviousMode),
+				Out.ModeBlendAlpha * 100.f), White, PanX + 12 * S, RowY, 9); RowY += StepY;
+			DrawLabel(FString::Printf(TEXT("Ball: %s  |  Owner: #%d  |  LastTouch: #%d"), BallStateStr, OwnerNum, LastTouchNum),
+				White, PanX + 12 * S, RowY, 9); RowY += StepY;
+			DrawLabel(FString::Printf(TEXT("Pending Owner: #%d  |  Hysteresis: %.2fs"), PendingNum, Out.PendingHysteresisRemainingSec),
+				PendingNum > 0 ? Gold : Quiet, PanX + 12 * S, RowY, 9); RowY += StepY;
+			DrawLabel(FString::Printf(TEXT("Weights  B:%.2f  L:%.2f  C:%.2f  G:%.2f"),
+				Out.WeightBall, Out.WeightLanding, Out.WeightCarrier, Out.WeightGoal),
+				Mint, PanX + 12 * S, RowY, 9); RowY += StepY;
+			DrawLabel(FString::Printf(TEXT("FOV: %.1f deg  |  YawSpeed: %.1f deg/s"), CamDir->LastCameraFovDeg, CamDir->LastYawSpeedDegS),
+				White, PanX + 12 * S, RowY, 9); RowY += StepY;
+			DrawLabel(FString::Printf(TEXT("Ball UV: (%.2f, %.2f)  |  SafeBreaks: %d"),
+				CamDir->LastBallScreenUV.X, CamDir->LastBallScreenUV.Y, CamDir->TotalSafeFrameBreaks),
+				CamDir->TotalSafeFrameBreaks > 0 ? Rival : Mint, PanX + 12 * S, RowY, 9); RowY += StepY;
+			if (SliotarState && SliotarState->GetPrediction().bValid)
+			{
+				const FSliotarFlightPrediction& P = SliotarState->GetPrediction();
+				DrawLabel(FString::Printf(TEXT("Pred: %s  |  Dist %.1fm  |  T-Land %.2fs"),
+					FSliotarPredictor::GetOutcomeName(P.Outcome),
+					P.HorizontalDistanceCm / 100.f,
+					P.GetRemainingTime(GetWorld()->GetTimeSeconds())),
+					Gold, PanX + 12 * S, RowY, 9);
+			}
+			else
+			{
+				DrawLabel(TEXT("Pred: inactive"), Quiet, PanX + 12 * S, RowY, 9);
+			}
+
+			// Right Event Ticker (last 10 events with timestamps)
+			if (SliotarState)
+			{
+				const TArray<FSliotarEventRecord>& Events = SliotarState->GetRecentEvents();
+				const float EvW = 304.f * S;
+				const float EvH = (26.f + FMath::Max(1, Events.Num()) * 16.f) * S;
+				const float EvX = Width - Margin - EvW;
+				const float EvY = Margin + 42.f * S;
+				Box(EvX, EvY, EvW, EvH, FLinearColor(0.02f, 0.03f, 0.04f, 0.80f));
+				Box(EvX + EvW - 4 * S, EvY, 4 * S, EvH, Gold);
+				float EY = EvY + 6 * S;
+				DrawLabel(TEXT("EVENT TICKER (LAST 10)"), Gold, EvX + 10 * S, EY, 9, true); EY += 16 * S;
+				for (int32 I = Events.Num() - 1; I >= 0; --I)
+				{
+					const FSliotarEventRecord& Ev = Events[I];
+					DrawLabel(FString::Printf(TEXT("[%6.2fs] %s  %s"), Ev.TimestampSec, *Ev.Name, *Ev.Detail),
+						White, EvX + 10 * S, EY, 8);
+					EY += 16 * S;
+				}
+			}
+		}
 	}
 }

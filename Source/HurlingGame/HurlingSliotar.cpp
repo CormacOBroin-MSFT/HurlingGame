@@ -14,6 +14,8 @@
 #include "HurlingVisuals.h"
 #include "Kismet/GameplayStatics.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
+#include "SliotarPredictor.h"
+#include "SliotarStateComponent.h"
 #include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -41,6 +43,8 @@ AHurlingSliotar::AHurlingSliotar()
 	Mesh->SetNotifyRigidBodyCollision(true);
 	Mesh->SetLinearDamping(0.015f);
 	Mesh->SetAngularDamping(0.55f);
+
+	StateComponent = CreateDefaultSubobject<USliotarStateComponent>(TEXT("SliotarState"));
 }
 
 void AHurlingSliotar::BeginPlay()
@@ -64,6 +68,7 @@ void AHurlingSliotar::BeginPlay()
 		Visual->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Visual->SetCanEverAffectNavigation(false);
 		Visual->RegisterComponent();
+		LeatherVisual = Visual;
 		Mesh->SetVisibility(false);
 	}
 	UPhysicalMaterial* Leather = NewObject<UPhysicalMaterial>(this, TEXT("SliotarLeather"));
@@ -76,6 +81,8 @@ void AHurlingSliotar::BeginPlay()
 
 void AHurlingSliotar::GiveTo(AHurlingPlayer& Player)
 {
+	const bool bWasInAir = (State == ESliotarState::Pass || State == ESliotarState::Shot)
+		&& GetActorLocation().Z > 45.0;
 	if (!IsInPossession())
 	{
 		if (State == ESliotarState::Shot && LastShot.Result == HurlingPractice::EResult::Unresolved)
@@ -103,6 +110,10 @@ void AHurlingSliotar::GiveTo(AHurlingPlayer& Player)
 	SpilledAt = -1.0;
 	MoveWithCarrier(Player, false);
 	PreviousBallLocation = GetActorLocation();
+	if (StateComponent)
+	{
+		StateComponent->NotifyPossessionGained(&Player, bWasInAir);
+	}
 }
 
 void AHurlingSliotar::MoveWithCarrier(const AHurlingPlayer& Player, bool bSolo, bool bBasContact)
@@ -115,6 +126,10 @@ void AHurlingSliotar::MoveWithCarrier(const AHurlingPlayer& Player, bool bSolo, 
 	}
 	State = bSolo ? ESliotarState::Solo : ESliotarState::Carried;
 	SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
+	if (StateComponent)
+	{
+		StateComponent->NotifySoloState(const_cast<AHurlingPlayer*>(&Player), bSolo);
+	}
 }
 
 void AHurlingSliotar::PlaceLoose(const FVector& Position)
@@ -134,6 +149,10 @@ void AHurlingSliotar::PlaceLoose(const FVector& Position)
 	SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
 	Launch(ESliotarState::Loose, FVector::ZeroVector);
 	Mesh->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
+	if (StateComponent)
+	{
+		StateComponent->NotifyLoose(Position, nullptr);
+	}
 }
 
 void AHurlingSliotar::Launch(ESliotarState NextState, const FVector& Velocity)
@@ -186,7 +205,13 @@ void AHurlingSliotar::Pass(const FVector& Velocity, AHurlingPlayer* Receiver, bo
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, HurleySound, GetActorLocation(), .64f, 1.03f);
 	}
+	AHurlingPlayer* Striker = Carrier.Get();
+	const FVector Origin = GetActorLocation();
 	Launch(ESliotarState::Pass, Velocity);
+	if (StateComponent)
+	{
+		StateComponent->NotifyStrike(Striker, Receiver, Origin, Velocity, PuckOutFlightOrigin.IsSet(), bHandPass);
+	}
 }
 
 void AHurlingSliotar::Strike(const FVector& Velocity, float Power, bool bGoalAttempt)
@@ -226,11 +251,17 @@ void AHurlingSliotar::Strike(const FVector& Velocity, float Power, bool bGoalAtt
 			}
 		}
 	}
+	AHurlingPlayer* Striker = Carrier.Get();
 	Launch(ESliotarState::Shot, Velocity);
+	if (StateComponent)
+	{
+		StateComponent->NotifyStrike(Striker, nullptr, ShotOrigin, Velocity, PuckOutFlightOrigin.IsSet(), false);
+	}
 }
 
 void AHurlingSliotar::KnockLoose(const FVector& Position, const FVector& Velocity, AHurlingPlayer* Tackler)
 {
+	const bool bWasInFlight = (State == ESliotarState::Shot || State == ESliotarState::Pass);
 	Dispossessed = Carrier;
 	LastTackler = Tackler;
 	if (AHurlingPlayer* PreviousCarrier = Carrier.Get())
@@ -249,6 +280,17 @@ void AHurlingSliotar::KnockLoose(const FVector& Position, const FVector& Velocit
 	}
 	SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
 	Launch(ESliotarState::Loose, Velocity);
+	if (StateComponent)
+	{
+		if (bWasInFlight && Velocity.Size() > 250.0)
+		{
+			StateComponent->NotifyDeflect(Tackler, Position, Velocity);
+		}
+		else
+		{
+			StateComponent->NotifyLoose(Position, Tackler);
+		}
+	}
 }
 
 void AHurlingSliotar::ParryShot(const FVector& Position, const FVector& Velocity)
@@ -297,6 +339,10 @@ void AHurlingSliotar::AnnounceScore(bool bGoal, double End)
 	if (State == ESliotarState::Shot && LastShot.Result == HurlingPractice::EResult::Unresolved)
 	{
 		LastShot.Result = bGoal ? HurlingPractice::EResult::Goal : HurlingPractice::EResult::Point;
+	}
+	if (StateComponent)
+	{
+		StateComponent->NotifyScore(bGoal, End);
 	}
 	if (ScoreSound)
 	{
@@ -380,9 +426,35 @@ void AHurlingSliotar::Tick(float DeltaSeconds)
 	else if (bTraceFlight)
 	{
 		const FVector WindAcceleration = HurlingPractice::WindAt(Now) * .064;
-		Mesh->AddForce(WindAcceleration, NAME_None, true);
+		const FVector Vel = GetFlightVelocity();
+		const double Speed = Vel.Size();
+		const FVector QuadDrag = (Speed > 1e-3)
+			? (-FSliotarPredictor::DefaultQuadraticDragCm * Speed * Vel)
+			: FVector::ZeroVector;
+		Mesh->AddForce(WindAcceleration + QuadDrag, NAME_None, true);
 	}
 	const FVector Current = GetActorLocation();
+	if (StateComponent)
+	{
+		StateComponent->UpdatePostPhysicsState(Current, GetFlightVelocity(), DeltaSeconds);
+	}
+	// Spec readability aid: subtle distance-scaled visual boost up to 1.5x when the sliotar is high/far in flight.
+	if (LeatherVisual)
+	{
+		double Boost = 1.0;
+		if (bTraceFlight)
+		{
+			if (const APlayerController* PC = GetWorld()->GetFirstPlayerController())
+			{
+				FVector CamLoc;
+				FRotator CamRot;
+				PC->GetPlayerViewPoint(CamLoc, CamRot);
+				const double Dist = FVector::Dist(CamLoc, Current);
+				Boost = FMath::Lerp(1.0, 1.5, FMath::SmoothStep(1800.0, 6200.0, Dist));
+			}
+		}
+		LeatherVisual->SetRelativeScale3D(FVector((100.0 / 7.0) * Boost));
+	}
 	FlightTrail.RemoveAll([Now](const FTrailPoint& Point) { return Now - Point.At >= TrailLifetime; });
 	if (bTraceFlight && (FlightTrail.IsEmpty() || Now - FlightTrail.Last().At >= 1.0 / 90))
 	{
@@ -448,6 +520,10 @@ void AHurlingSliotar::OnBallHit(UPrimitiveComponent*, AActor*, UPrimitiveCompone
 			{
 				Mode->GetPitch()->GetLiveProps()->SpawnNetDust(Hit.ImpactPoint, 10);
 			}
+			if (StateComponent && (State == ESliotarState::Shot || State == ESliotarState::Pass))
+			{
+				StateComponent->NotifyDeflect(OtherComponent->GetOwner(), Hit.ImpactPoint, GetFlightVelocity());
+			}
 		}
 		return;
 	}
@@ -476,6 +552,10 @@ void AHurlingSliotar::OnBallHit(UPrimitiveComponent*, AActor*, UPrimitiveCompone
 			LastShot.Result = EResult::Short;
 		}
 		State = ESliotarState::Loose;
+		if (StateComponent)
+		{
+			StateComponent->NotifyLoose(Hit.ImpactPoint, LastTouch.Get());
+		}
 	}
 	else if (State == ESliotarState::Pass)
 	{
@@ -494,5 +574,9 @@ void AHurlingSliotar::OnBallHit(UPrimitiveComponent*, AActor*, UPrimitiveCompone
 		}
 		PassReceiver.Reset();
 		State = ESliotarState::Loose;
+		if (StateComponent)
+		{
+			StateComponent->NotifyLoose(Hit.ImpactPoint, LastTouch.Get());
+		}
 	}
 }

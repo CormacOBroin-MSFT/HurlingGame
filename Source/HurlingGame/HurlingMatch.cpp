@@ -11,7 +11,12 @@
 #include "HurlingPracticeController.h"
 #include "HurlingReplaySubsystem.h"
 #include "HurlingSidelineCast.h"
+#include "HurlDeadBallCameraRig.h"
+#include "HurlPlayerCameraManager.h"
 #include "HurlingSliotar.h"
+#include "MatchCameraDirector.h"
+#include "MatchCameraSettings.h"
+#include "SliotarStateComponent.h"
 #include "HurlingStadiumLiveProps.h"
 #include "HurlingTurfShellActor.h"
 #include "Kismet/GameplayStatics.h"
@@ -201,6 +206,14 @@ void AHurlingPracticeMode::ResetMatch(AHurlingPracticeController& Controller)
 	{
 		Replay->ResetBuffer();
 	}
+	if (auto* Director = GetWorld()->GetSubsystem<UMatchCameraDirector>())
+	{
+		Director->ResetDirector(true);
+	}
+	if (auto* CamMgr = Cast<AHurlPlayerCameraManager>(Controller.PlayerCameraManager))
+	{
+		CamMgr->ResetCameraRig();
+	}
 	PlaceMatchFormation(Controller);
 	Sliotar->PlaceLoose(FVector(0, 0, BallRadius));
 	QueueMatchRestart(ERestart::ThrowIn, FVector::ZeroVector, true, TEXT("First half - win the throw-in"), 1.2f);
@@ -250,6 +263,10 @@ void AHurlingPracticeMode::QueueMatchRestart(ERestart Restart, const FVector& Pl
 		{
 			UGameplayStatics::PlaySound2D(this, WhistleSound, Restart == ERestart::FullTime ? .55f : .42f);
 		}
+	}
+	if (Sliotar && Sliotar->GetStateComponent())
+	{
+		Sliotar->GetStateComponent()->NotifyWhistle(Restart, Place, bHome);
 	}
 }
 
@@ -329,6 +346,14 @@ void AHurlingPracticeMode::TakeMatchRestart(AHurlingPracticeController& Controll
 		SetPieceTime = bHomeRestarts ? 6.f : .75f;
 		Sliotar->GiveTo(*Taker);
 		PrepareSetPiece(*Taker, Location);
+		if (Sliotar->GetStateComponent())
+		{
+			Sliotar->GetStateComponent()->NotifyDeadBall(Restart, Location, bHomeRestarts, Taker);
+		}
+	}
+	else if (Sliotar && Sliotar->GetStateComponent())
+	{
+		Sliotar->GetStateComponent()->NotifyDeadBall(Restart, Location, bHomeRestarts, nullptr);
 	}
 	if (!bThrowIn)
 	{
@@ -336,6 +361,17 @@ void AHurlingPracticeMode::TakeMatchRestart(AHurlingPracticeController& Controll
 		if (Next)
 		{
 			Controller.SelectHurler(*Next, true);
+		}
+		// Step 6: Hard-cut to dedicated dead-ball ACineCameraActor for Free, 65, Sideline, and Penalty restarts.
+		if (Restart == ERestart::Free || Restart == ERestart::SixtyFive || Restart == ERestart::Sideline || Restart == ERestart::Penalty)
+		{
+			if (auto* CamMgr = Cast<AHurlPlayerCameraManager>(Controller.PlayerCameraManager))
+			{
+				if (AHurlDeadBallCameraRig* Rig = CamMgr->GetOrCreateDeadBallRig())
+				{
+					Rig->ActivateForRestart(&Controller, Restart, Taker, Location, AttackEnd(bHomeRestarts));
+				}
+			}
 		}
 	}
 	NotifyPlayer(*MatchMessage);
@@ -408,6 +444,7 @@ void AHurlingPracticeMode::ReleaseMatchSetPiece(AHurlingPlayer& Player, const FV
 {
 	if (IsSetPieceTaker(Player))
 	{
+		const ERestart ReleasedRestart = ReadySetPiece;
 		if (ReadySetPiece == ERestart::PuckOut)
 		{
 			PuckOutOrigin = Origin;
@@ -416,6 +453,22 @@ void AHurlingPracticeMode::ReleaseMatchSetPiece(AHurlingPlayer& Player, const FV
 		SetPieceTaker.Reset();
 		GroundSetPiece.Reset();
 		DecisionTime = .15f;
+
+		// Step 6: Blend smoothly (0.4-0.6 s) from dead-ball ACineCameraActor back to the broadcast rail camera.
+		// On a Penalty, hold the fixed goal-mouth setup frame slightly longer via the blend so the strike enters frame.
+		if (auto* Controller = GetWorld()->GetFirstPlayerController<AHurlingPracticeController>())
+		{
+			if (auto* CamMgr = Cast<AHurlPlayerCameraManager>(Controller->PlayerCameraManager))
+			{
+				if (AHurlDeadBallCameraRig* Rig = CamMgr->GetOrCreateDeadBallRig())
+				{
+					const float BlendSec = ReleasedRestart == ERestart::Penalty
+						? 0.60f
+						: UMatchCameraSettings::GetDefault().DeadBallToBroadcastBlendSec;
+					Rig->BlendBackToBroadcast(Controller, Controller->GetPawn(), BlendSec);
+				}
+			}
+		}
 	}
 }
 
@@ -514,6 +567,10 @@ void AHurlingPracticeMode::ObserveMatchBall(const FVector& Previous, const FVect
 	}
 	else
 	{
+		if (Sliotar && Sliotar->GetStateComponent())
+		{
+			Sliotar->GetStateComponent()->NotifyWide(Cross->End);
+		}
 		if (FMath::Abs(Cross->At.Y) < PostOffset + 450.0)
 		{
 			if (auto* Audio = GetWorld()->GetSubsystem<UHurlingAudioSubsystem>())

@@ -7,6 +7,7 @@
 #include "GameFramework/PlayerInput.h"
 #include "HurlAnimMetrics.h"
 #include "HurlInputRecorder.h"
+#include "HurlPlayerCameraManager.h"
 #include "HurlingPlayer.h"
 #include "HurlingPracticeMode.h"
 #include "HurlingReplaySubsystem.h"
@@ -20,6 +21,7 @@ namespace
 
 AHurlingPracticeController::AHurlingPracticeController()
 {
+	PlayerCameraManagerClass = AHurlPlayerCameraManager::StaticClass();
 	InputRecorder = CreateDefaultSubobject<UHurlInputRecorder>(TEXT("InputRecorder"));
 }
 

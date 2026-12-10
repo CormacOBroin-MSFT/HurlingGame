@@ -16,7 +16,9 @@
 #include "HurlingStadiumLiveProps.h"
 #include "HurlingTurfShellActor.h"
 #include "HurlingVisuals.h"
+#include "HurlPlayerCameraManager.h"
 #include "Kismet/GameplayStatics.h"
+#include "MatchCameraDirector.h"
 #include "Sound/SoundBase.h"
 
 namespace
@@ -274,6 +276,14 @@ void AHurlingPracticeMode::ResetDrill(AHurlingPracticeController& Controller, bo
 
 	Controller.SelectHurler(*Captain, false);
 	Controller.ClearReception();
+	if (auto* Director = GetWorld()->GetSubsystem<UMatchCameraDirector>())
+	{
+		Director->ResetDirector(true);
+	}
+	if (auto* CamMgr = Cast<AHurlPlayerCameraManager>(Controller.PlayerCameraManager))
+	{
+		CamMgr->ResetCameraRig();
+	}
 	const bool bFirstTouch = IsFirstTouchDrill();
 	bool bReady = Captain->ResetAt(bFirstTouch ? At(FirstTouchX - 240, 0) : StartTransform());
 	if (IsContactDrill())

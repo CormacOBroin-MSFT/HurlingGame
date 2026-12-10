@@ -8,7 +8,7 @@ public class HurlingGame : ModuleRules
 		PublicIncludePaths.Add(ModuleDirectory);
 		PublicDependencyModuleNames.AddRange(new[]
 		{
-			"Core", "CoreUObject", "Engine", "InputCore", "DeveloperSettings", "Niagara",
+			"Core", "CoreUObject", "Engine", "InputCore", "DeveloperSettings", "Niagara", "CinematicCamera",
 			"PoseSearch", "Chooser", "BlendStack", "AnimGraphRuntime", "AnimationWarpingRuntime",
 			"MotionWarping", "ControlRig", "IKRig", "AnimationLocomotionLibraryRuntime",
 			"MotionTrajectory", "AnimationBudgetAllocator"

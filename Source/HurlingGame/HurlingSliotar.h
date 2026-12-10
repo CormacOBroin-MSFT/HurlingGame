@@ -7,6 +7,7 @@
 
 class AHurlingPlayer;
 class UMaterialInterface;
+class USliotarStateComponent;
 class USoundBase;
 class UStaticMeshComponent;
 
@@ -49,6 +50,7 @@ public:
 	TConstArrayView<FTrailPoint> GetFlightTrail() const { return MakeArrayView(FlightTrail); }
 
 	ESliotarState GetState() const { return State; }
+	USliotarStateComponent* GetStateComponent() const { return StateComponent; }
 	bool IsInPossession() const { return Carrier.IsValid(); }
 	AHurlingPlayer* GetCarrier() const;
 	AHurlingPlayer* GetLauncher() const;
@@ -75,6 +77,12 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Mesh;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> LeatherVisual;
+
+	UPROPERTY()
+	TObjectPtr<USliotarStateComponent> StateComponent;
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> BaseMaterial;

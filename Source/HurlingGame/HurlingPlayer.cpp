@@ -30,6 +30,8 @@
 #include "HurlingPracticeController.h"
 #include "HurlingPracticeMode.h"
 #include "HurlingSliotar.h"
+#include "HurlPlayerCameraManager.h"
+#include "SliotarStateComponent.h"
 #include "HurlingStadiumLiveProps.h"
 #include "HurlingTurfShellActor.h"
 #include "HurlingVenue.h"
@@ -1976,6 +1978,14 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 
 void AHurlingPlayer::UpdateCamera(float DeltaSeconds)
 {
+	// Match camera is owned exclusively by AHurlPlayerCameraManager::UpdateViewTarget (no SpringArm).
+	if (const APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		if (Cast<AHurlPlayerCameraManager>(PC->PlayerCameraManager))
+		{
+			return;
+		}
+	}
 	using namespace HurlingPractice;
 	const UHurlingLookSettings& Look = *GetDefault<UHurlingLookSettings>();
 	const auto* ViewController = Cast<AHurlingPracticeController>(GetController());
@@ -2287,6 +2297,10 @@ void AHurlingPlayer::BeginStrike()
 	StrikeContactAt = bHandPassSwing ? HandPassContact : HurlerMotion::EventTime(SwingClip, TEXT("contact"), .29f);
 	StrikeEndAt = bHandPassSwing ? HandPassEnd : HurlerMotion::EventTime(SwingClip, TEXT("end"), .72f);
 	bReleasePending = true;
+	if (Sliotar && Sliotar->GetStateComponent())
+	{
+		Sliotar->GetStateComponent()->NotifyWindup(this, StrikeReceiver.Get(), Swing == ESwing::Shot && bGoalAttempt);
+	}
 	if (MetaHumanRig && MetaHumanRig->IsActive() && MetaHumanRig->GetMetaHumanBody())
 	{
 		FTransform CarryTx;
