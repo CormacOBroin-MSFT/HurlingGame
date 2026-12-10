@@ -6,6 +6,7 @@
 #include "Animation/Skeleton.h"
 #include "BoneContainer.h"
 #include "BonePose.h"
+#include "Engine/SkeletalMeshSocket.h"
 #include "HurlAnimMetrics.h"
 #include "HurlArchetypeAnimProfile.h"
 #include "HurlerMotionTable.h"
@@ -560,9 +561,12 @@ void FAnimNode_HurlPostProcess::Evaluate_AnyThread(FPoseContext& Output)
 		}
 	}
 	const float ActionBusy = FMath::Max(Input.ActionWeight, Input.SkillOverlayWeight);
-	const float CarryLayerAlpha = (!Input.bKeeper && ActionBusy < 0.85f)
-		? SmoothStep01(FMath::Clamp((0.85f - ActionBusy) / 0.35f, 0.f, 1.f))
-		: 0.f;
+	const bool bSoloCarryActive = !Input.bKeeper && Input.HurleyCarryState == EHurleyCarry::Solo && Input.ActionLower < 0.5f;
+	const float CarryLayerAlpha = bSoloCarryActive
+		? 1.f
+		: ((!Input.bKeeper && ActionBusy < 0.85f)
+			? SmoothStep01(FMath::Clamp((0.85f - ActionBusy) / 0.35f, 0.f, 1.f))
+			: 0.f);
 	const float WDefendPre = CarryStateWeights[static_cast<int32>(EHurleyCarry::DefendHook)] * CarryLayerAlpha;
 	if (WDefendPre > 1e-3f && Pelvis.GetInt() != INDEX_NONE)
 	{
@@ -1399,6 +1403,13 @@ void FAnimNode_HurlMetaHumanFootPin::Update_AnyThread(const FAnimationUpdateCont
 						&& (DriverIn.HurleyCarryState == EHurleyCarry::TwoHandReady
 							|| DriverIn.HurleyCarryState == EHurleyCarry::DefendHook);
 					CachedLeftHandGripIKAlpha = bWantTwoHandIK ? 1.f : 0.f;
+					bCachedSoloCarry = !DriverIn.bKeeper && DriverIn.ActionLower < 0.5f
+						&& DriverIn.HurleyCarryState == EHurleyCarry::Solo;
+					CachedSoloGaitPhase = DriverIn.GaitPhase;
+					if (const USkeletalMeshSocket* GripSock = SkelComp->GetSocketByName(TEXT("HurleyGrip_R")))
+					{
+						CachedHurleyGripLocalRot = GripSock->RelativeRotation.Quaternion();
+					}
 					bHasStrikeGuideTarget = false;
 					bHasHurleyBasWS = false;
 					if (const AHurlingPlayer* Hurler = Cast<AHurlingPlayer>(SkelComp->GetOwner()))
@@ -1679,6 +1690,41 @@ void FAnimNode_HurlMetaHumanFootPin::Evaluate_AnyThread(FPoseContext& Output)
 				bModified = true;
 			}
 		}
+	}
+
+	// Solo carry: lift right hand directly on MetaHumanBody to waist/navel mid-height and orient the hurley
+	// strictly horizontal (parallel to the ground, Z=0) with the flat bas face rolled straight up (+Z).
+	const float SoloBlendRate = (CachedDt > 1e-5f) ? (CachedDt / 0.14f) : 1.f;
+	SmoothedSoloCarryAlpha = FMath::FInterpConstantTo(SmoothedSoloCarryAlpha, bCachedSoloCarry ? 1.f : 0.f, 1.f, SoloBlendRate);
+	if (SmoothedSoloCarryAlpha > 0.01f
+		&& Pelvis.GetInt() != INDEX_NONE && UpperArmR.GetInt() != INDEX_NONE
+		&& LowerArmR.GetInt() != INDEX_NONE && HandR.GetInt() != INDEX_NONE)
+	{
+		const float SoloA = SmoothStep01(SmoothedSoloCarryAlpha);
+		const FVector PelvisLocCS = CSPose.GetComponentSpaceTransform(Pelvis).GetLocation();
+		const double BobCm = 1.6 * FMath::Sin(static_cast<double>(CachedSoloGaitPhase) * 2.0 * PI);
+		// Component space (+X left, -X right, +Y forward, +Z up): waist/mid-height ~18 cm above pelvis (~110 cm off ground).
+		const FVector TargetSoloHandCS = PelvisLocCS + FVector(-18.0, 30.0, 18.0 + BobCm);
+		if (SolveTwoBoneIKClamped(CSPose, UpperArmR, LowerArmR, HandR, TargetSoloHandCS, FVector(-0.55, -0.55, -0.62), SoloA, 0.97, false))
+		{
+			bModified = true;
+		}
+		// Align the hurley shaft (+Z of HurleyGrip_R) strictly horizontal (Z=0) and flat bas face (+Y) straight up (+Z).
+		const FTransform HandTM = CSPose.GetComponentSpaceTransform(HandR);
+		const FVector ShaftInHand = CachedHurleyGripLocalRot.GetAxisZ().GetSafeNormal();
+		const FVector FaceInHand = CachedHurleyGripLocalRot.GetAxisY().GetSafeNormal();
+		const FVector TargetShaftCS = FVector(0.18, 0.984, 0.0).GetSafeNormal();
+		const FVector CurrShaftCS = HandTM.TransformVectorNoScale(ShaftInHand).GetSafeNormal();
+		FQuat AlignDelta = FQuat::FindBetweenNormals(CurrShaftCS, TargetShaftCS);
+		const FVector RotFaceCS = AlignDelta.RotateVector(HandTM.TransformVectorNoScale(FaceInHand)).GetSafeNormal();
+		const FVector FaceProj = (RotFaceCS - TargetShaftCS * FVector::DotProduct(RotFaceCS, TargetShaftCS)).GetSafeNormal();
+		const FVector UpProj = (FVector::UpVector - TargetShaftCS * FVector::DotProduct(FVector::UpVector, TargetShaftCS)).GetSafeNormal();
+		if (!FaceProj.IsNearlyZero() && !UpProj.IsNearlyZero())
+		{
+			AlignDelta = (FQuat::FindBetweenNormals(FaceProj, UpProj) * AlignDelta).GetNormalized();
+		}
+		RotateBoneCS(CSPose, HandR, FQuat::Slerp(FQuat::Identity, AlignDelta, SoloA));
+		bModified = true;
 	}
 
 	// Phase 5.2: Left-Hand Two-Bone IK to GripL socket (alpha 1.0 in TwoHandReady/DefendHook, smooth 0.2s blend;

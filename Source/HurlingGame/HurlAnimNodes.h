@@ -226,6 +226,10 @@ private:
 	float CachedStrikeGuideAlpha = 0.f;
 	float CachedLeftHandGripIKAlpha = 0.f;
 	float SmoothedLeftHandGripIKAlpha = 0.f;
+	bool bCachedSoloCarry = false;
+	float SmoothedSoloCarryAlpha = 0.f;
+	float CachedSoloGaitPhase = 0.f;
+	FQuat CachedHurleyGripLocalRot = FRotator(25.4483, -70.5396, -51.7657).Quaternion();
 	FVector CachedStrikeGuideTargetWS = FVector::ZeroVector;
 	FVector CachedHurleyBasWS = FVector::ZeroVector;
 	bool bHasStrikeGuideTarget = false;

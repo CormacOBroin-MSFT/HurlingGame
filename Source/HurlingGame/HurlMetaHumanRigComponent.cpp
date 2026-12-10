@@ -50,9 +50,9 @@ namespace
 		TEXT("/Game/MetaHumans/Kellan/Male/Medium/NormalWeight/Body/m_med_nrw_body.m_med_nrw_body");
 	constexpr const TCHAR* DefaultMHFacePath =
 		TEXT("/Game/MetaHumans/Kellan/Face/Kellan_FaceMesh.Kellan_FaceMesh");
-	constexpr const TCHAR* MHRetargetAnimBPPkg =
+	constexpr const TCHAR* RigMHRetargetAnimBPPkg =
 		TEXT("/Game/MetaHumans/ABP_MetaHuman_Retarget_Ref");
-	constexpr const TCHAR* MHRetargetAnimBPClassPath =
+	constexpr const TCHAR* RigMHRetargetAnimBPClassPath =
 		TEXT("/Game/MetaHumans/ABP_MetaHuman_Retarget_Ref.ABP_MetaHuman_Retarget_Ref_C");
 
 	constexpr const TCHAR* FallbackTopPath =
@@ -371,10 +371,10 @@ void UHurlMetaHumanRigComponent::SpawnRigComponents()
 	{
 		MetaHumanBody->SetSkeletalMesh(BodyAsset, true);
 	}
-	if (FPackageName::DoesPackageExist(MHRetargetAnimBPPkg))
+	if (FPackageName::DoesPackageExist(RigMHRetargetAnimBPPkg))
 	{
 		if (UClass* RetargetCls = StaticLoadClass(
-			UAnimInstance::StaticClass(), nullptr, MHRetargetAnimBPClassPath, nullptr, LOAD_Quiet | LOAD_NoWarn))
+			UAnimInstance::StaticClass(), nullptr, RigMHRetargetAnimBPClassPath, nullptr, LOAD_Quiet | LOAD_NoWarn))
 		{
 			MetaHumanBody->SetAnimationMode(EAnimationMode::AnimationBlueprint);
 			MetaHumanBody->SetAnimInstanceClass(RetargetCls);

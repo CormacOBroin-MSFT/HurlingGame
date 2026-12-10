@@ -161,6 +161,11 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<USoundWaveProcedural> ProceduralGoalRoarWave;
 
+	/** Thread-safe ring of immutable one-shot procedural waves (never calls ResetAudio on a live playing wave). */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<USoundWaveProcedural>> OneShotWaveRing;
+	int32 OneShotWaveRingCursor = 0;
+
 	TArray<int16> CrowdBedPcm;
 	TArray<int16> SprintBreathPcm;
 	TArray<int16> HurleyClashPcm;

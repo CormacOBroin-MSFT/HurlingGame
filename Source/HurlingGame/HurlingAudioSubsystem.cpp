@@ -292,6 +292,8 @@ void UHurlingAudioSubsystem::Deinitialize()
 	SprintBreathIntensity = 0.f;
 	bAssetsLoaded = false;
 	bProceduralReady = false;
+	OneShotWaveRing.Reset();
+	OneShotWaveRingCursor = 0;
 	Super::Deinitialize();
 }
 
@@ -366,22 +368,32 @@ USoundWaveProcedural* UHurlingAudioSubsystem::CreateOrResetOneShotWave(
 	{
 		return nullptr;
 	}
-	if (!IsValid(Slot))
+	// Allocate a fresh immutable USoundWaveProcedural per one-shot so we NEVER call ResetAudio()
+	// on a wave that the Audio Mixer thread is actively reading 2048-byte chunks from.
+	USoundWaveProcedural* Wave = NewObject<USoundWaveProcedural>(this);
+	if (!IsValid(Wave))
 	{
-		Slot = NewObject<USoundWaveProcedural>(this);
-		if (!IsValid(Slot))
-		{
-			return nullptr;
-		}
-		Slot->SetSampleRate(ProceduralSampleRate);
-		Slot->NumChannels = 1;
-		Slot->SoundGroup = SOUNDGROUP_Effects;
-		Slot->bLooping = false;
+		return nullptr;
 	}
-	Slot->ResetAudio();
-	Slot->Duration = static_cast<float>(Pcm.Num()) / static_cast<float>(ProceduralSampleRate);
-	Slot->QueueAudio(reinterpret_cast<const uint8*>(Pcm.GetData()), Pcm.Num() * static_cast<int32>(sizeof(int16)));
-	return Slot.Get();
+	Wave->SetSampleRate(ProceduralSampleRate);
+	Wave->NumChannels = 1;
+	Wave->SoundGroup = SOUNDGROUP_Effects;
+	Wave->bLooping = false;
+	Wave->Duration = static_cast<float>(Pcm.Num()) / static_cast<float>(ProceduralSampleRate);
+	Wave->QueueAudio(reinterpret_cast<const uint8*>(Pcm.GetData()), Pcm.Num() * static_cast<int32>(sizeof(int16)));
+
+	constexpr int32 RingCapacity = 32;
+	if (OneShotWaveRing.Num() < RingCapacity)
+	{
+		OneShotWaveRing.Add(Wave);
+	}
+	else
+	{
+		OneShotWaveRing[OneShotWaveRingCursor % RingCapacity] = Wave;
+	}
+	++OneShotWaveRingCursor;
+	Slot = Wave;
+	return Wave;
 }
 
 void UHurlingAudioSubsystem::RefillLoopingWave(USoundWaveProcedural* Wave, const TArray<int16>& Pcm)
