@@ -18,6 +18,8 @@ public:
 	AHurlingPracticeController();
 	UHurlInputRecorder* GetInputRecorder() const { return InputRecorder; }
 	void SelectHurler(AHurlingPlayer& Hurler, bool bBlend);
+	void SetSimulationSpectator(bool bEnabled);
+	AHurlingPlayer* GetCameraHurler() const;
 	void CompleteReception(AHurlingPlayer& Receiver);
 	void ClearReception();
 	EHurlingCameraView GetCameraView() const { return CameraView; }
@@ -61,6 +63,8 @@ private:
 	FDelegateHandle PostActorTickHandle;
 	FVector LatestStickWorldDir = FVector::ZeroVector;
 	bool bMetricsSessionOwnedByTape = false;
+	bool bSimulationSpectator = false;
+	TWeakObjectPtr<AHurlingPlayer> SpectatedHurler;
 	EDrillCommand Command = EDrillCommand::None;
 	EHurlingCameraView CameraView = EHurlingCameraView::Broadcast;
 	HurlingMatch::ESetupRow SetupRow = HurlingMatch::ESetupRow::Home;

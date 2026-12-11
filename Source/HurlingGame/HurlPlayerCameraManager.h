@@ -5,6 +5,7 @@
 #include "HurlPlayerCameraManager.generated.h"
 
 class AHurlDeadBallCameraRig;
+class AHurlingPlayer;
 class UMatchCameraDirector;
 
 /**
@@ -44,18 +45,22 @@ public:
 
 	/** Forces the manager to evaluate a single synthetic step (used by deterministic scenario tests). */
 	void StepRigForTest(float DeltaTime, FMinimalViewInfo& OutPOV);
+	float ResolveViewportAspectRatio() const;
+	bool DidRigCut() const { return bRigCut; }
 
 protected:
+	virtual void UpdateCamera(float DeltaTime) override;
 	virtual void UpdateViewTarget(FTViewTarget& OutVT, float DeltaTime) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
 	void EvaluateBroadcastRailRig(float DeltaTime, FMinimalViewInfo& OutPOV);
 	void EvaluateUpfieldRig(float DeltaTime, FMinimalViewInfo& OutPOV);
-	float ResolveViewportAspectRatio() const;
+	const AHurlingPlayer* GetCameraHurler() const;
 
 	// Layer 5 critically damped spring state (no constant-alpha Lerps anywhere!)
 	bool bRigInitialized = false;
+	bool bRigCut = false;
 	uint8 LastViewMode = 0;
 	float ViewModeBlendTimer = 0.f;
 	FVector LastTrackedBallPos = FVector::ZeroVector;

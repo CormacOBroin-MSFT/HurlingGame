@@ -31,6 +31,7 @@
 #include "HurlingPracticeMode.h"
 #include "HurlingSliotar.h"
 #include "HurlPlayerCameraManager.h"
+#include "HurlPlaytestSim.h"
 #include "SliotarStateComponent.h"
 #include "HurlingStadiumLiveProps.h"
 #include "HurlingTurfShellActor.h"
@@ -1307,6 +1308,10 @@ bool AHurlingPlayer::StartContact(HurlingPractice::EContact Action)
 	ContactAge = 0.f;
 	ContactMomentum = Planar(GetVelocity());
 	bContactPending = true;
+	if (auto* Stats = UHurlPlaytestSim::ActiveStats(GetWorld()))
+	{
+		++Stats->Tackles;
+	}
 	return true;
 }
 
@@ -1475,6 +1480,10 @@ bool AHurlingPlayer::TickJostleWith(AHurlingPlayer& Defender, float DeltaSeconds
 	}
 	if (Out.bDispossessed && Sliotar)
 	{
+		if (auto* Stats = UHurlPlaytestSim::ActiveStats(GetWorld()))
+		{
+			++Stats->JostleSpills;
+		}
 		ReceiveContact(Out.CarrierLateralImpulse * 1.4f, FMath::Max(Out.StaggerDuration, 0.55f));
 		Sliotar->MarkTouch(Defender);
 		const FVector SpillDir = (Defender.GetActorForwardVector() + Out.CarrierLateralImpulse.GetSafeNormal2D()).GetSafeNormal2D();

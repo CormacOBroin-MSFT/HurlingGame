@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "HurlDeadBallCameraRig.h"
+#include "HurlPlaytestSim.h"
 #include "HurlingCameraOptics.h"
 #include "HurlingGame.h"
 #include "HurlingLookSettings.h"
@@ -22,6 +23,22 @@
 AHurlPlayerCameraManager::AHurlPlayerCameraManager()
 {
 	bAlwaysApplyModifiers = false;
+}
+
+const AHurlingPlayer* AHurlPlayerCameraManager::GetCameraHurler() const
+{
+	const auto* PracticePC = Cast<AHurlingPracticeController>(PCOwner);
+	return PracticePC ? PracticePC->GetCameraHurler() : nullptr;
+}
+
+void AHurlPlayerCameraManager::UpdateCamera(float DeltaTime)
+{
+	bRigCut = false;
+	Super::UpdateCamera(DeltaTime);
+	if (auto* Sim = GetWorld()->GetSubsystem<UHurlPlaytestSim>())
+	{
+		Sim->CaptureCamera(*this, GetCameraHurler(), DeltaTime);
+	}
 }
 
 void AHurlPlayerCameraManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -182,7 +199,8 @@ void AHurlPlayerCameraManager::EvaluateBroadcastRailRig(float DeltaTime, FMinima
 	}
 	else
 	{
-		const FVector Fallback = PCOwner && PCOwner->GetPawn() ? PCOwner->GetPawn()->GetActorLocation() : FVector::ZeroVector;
+		const AHurlingPlayer* Player = GetCameraHurler();
+		const FVector Fallback = Player ? Player->GetActorLocation() : FVector::ZeroVector;
 		DirOut.RawFocusPoint = Fallback;
 		DirOut.InputBallPos = Fallback;
 		DirOut.FitPoints.Add(Fallback);
@@ -194,6 +212,7 @@ void AHurlPlayerCameraManager::EvaluateBroadcastRailRig(float DeltaTime, FMinima
 	LastTrackedBallPos = TrueBallPosPre;
 
 	const bool bHardCut = !bRigInitialized || DirOut.bRequestHardCut || bTeleportJump;
+	bRigCut |= bHardCut;
 	if (!bRigInitialized || LastViewMode != static_cast<uint8>(ViewMode))
 	{
 		LastViewMode = static_cast<uint8>(ViewMode);
@@ -236,8 +255,9 @@ void AHurlPlayerCameraManager::EvaluateBroadcastRailRig(float DeltaTime, FMinima
 	}
 
 	// Keep the focus & rail clear of the near terrace canopy (Y=5700..6480, Z=585..675) when play hugs the near touchline.
-	const double AnchorY = (DirOut.Mode == EMatchCameraMode::Possession && PCOwner && PCOwner->GetPawn())
-		? PCOwner->GetPawn()->GetActorLocation().Y
+	const AHurlingPlayer* CameraHurler = GetCameraHurler();
+	const double AnchorY = DirOut.Mode == EMatchCameraMode::Possession && CameraHurler
+		? CameraHurler->GetActorLocation().Y
 		: DirOut.RawFocusPoint.Y;
 	const double ClampedFocusY = FMath::Clamp(AnchorY, -Touchline, Touchline - 120.0);
 	const double DesiredRailY = ClampedFocusY + DesiredSetbackCm;
@@ -525,7 +545,7 @@ void AHurlPlayerCameraManager::EvaluateUpfieldRig(float DeltaTime, FMinimalViewI
 
 	UWorld* W = GetWorld();
 	UMatchCameraDirector* Director = W ? W->GetSubsystem<UMatchCameraDirector>() : nullptr;
-	const AHurlingPlayer* Player = PCOwner ? Cast<AHurlingPlayer>(PCOwner->GetPawn()) : nullptr;
+	const AHurlingPlayer* Player = GetCameraHurler();
 	const float Dt = FMath::Clamp(DeltaTime, 0.f, 0.1f);
 	const float Aspect = ResolveViewportAspectRatio();
 
@@ -565,6 +585,7 @@ void AHurlPlayerCameraManager::EvaluateUpfieldRig(float DeltaTime, FMinimalViewI
 	LastUpfieldAnchor = Anchor;
 	if (!bUpfieldInitialized || DirOut.bRequestHardCut || bUpfieldTeleport)
 	{
+		bRigCut = true;
 		UpfieldCamPos = DesiredPos;
 		UpfieldCamVel = FVector::ZeroVector;
 		UpfieldLookAt = DesiredLook;

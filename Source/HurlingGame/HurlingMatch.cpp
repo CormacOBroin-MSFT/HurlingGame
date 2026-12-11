@@ -12,6 +12,7 @@
 #include "HurlingReplaySubsystem.h"
 #include "HurlingSidelineCast.h"
 #include "HurlDeadBallCameraRig.h"
+#include "HurlPlaytestSim.h"
 #include "HurlPlayerCameraManager.h"
 #include "HurlingSliotar.h"
 #include "MatchCameraDirector.h"
@@ -103,6 +104,45 @@ void AHurlingPracticeMode::RecordMatchShot(const AHurlingPlayer& Player)
 	{
 		++(Player.IsHome() ? HomeScore : AwayScore).Attempts;
 	}
+}
+
+bool AHurlingPracticeMode::StartSimMatch(float SimHalfSeconds, const FVector2D& ThrowInOffset)
+{
+	auto* Controller = GetWorld()->GetFirstPlayerController<AHurlingPracticeController>();
+	if (!Controller || !Cast<AHurlPlayerCameraManager>(Controller->PlayerCameraManager)
+		|| !Sliotar || HomeTeam.Num() != TeamSize || AwayTeam.Num() != TeamSize)
+	{
+		return false;
+	}
+	if (!PreSimHalfLength)
+	{
+		PreSimHalfLength = MatchHalfLength;
+		Controller->SetSimulationSpectator(true);
+	}
+	MatchHalfLength = SimHalfSeconds;
+	SimThrowIn = ThrowInOffset;
+	SimMatchStart = GetWorld()->GetTimeSeconds();
+	ResetMatch(*Controller);
+	return true;
+}
+
+void AHurlingPracticeMode::StopSimMatch()
+{
+	if (PreSimHalfLength)
+	{
+		MatchHalfLength = *PreSimHalfLength;
+		PreSimHalfLength.Reset();
+		if (auto* Controller = GetWorld()->GetFirstPlayerController<AHurlingPracticeController>())
+		{
+			Controller->SetSimulationSpectator(false);
+		}
+	}
+}
+
+double AHurlingPracticeMode::GetBallWindTime() const
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	return PreSimHalfLength ? Now - SimMatchStart : Now;
 }
 
 void AHurlingPracticeMode::DestroyOtherPlayers()
@@ -239,6 +279,12 @@ void AHurlingPracticeMode::PlaceMatchFormation(AHurlingPracticeController& Contr
 
 void AHurlingPracticeMode::QueueMatchRestart(ERestart Restart, const FVector& Place, bool bHome, FString Message, float Delay)
 {
+	if (auto* Stats = UHurlPlaytestSim::ActiveStats(GetWorld()))
+	{
+		Stats->EndPass(Sliotar->GetActorLocation());
+		Stats->EndShot();
+		Stats->AbandonPossession();
+	}
 	MatchRestart = Restart;
 	RestartTime = Delay;
 	RestartAt = Place;
@@ -301,6 +347,11 @@ void AHurlingPracticeMode::TakeMatchRestart(AHurlingPracticeController& Controll
 		Location.Y = FMath::Sign(RestartAt.Y) * (Touchline - BallRadius);
 	}
 	const bool bThrowIn = Restart == ERestart::ThrowIn || Restart == ERestart::Halftime;
+	if (bThrowIn && PreSimHalfLength)
+	{
+		Location.X += SimThrowIn.X;
+		Location.Y += SimThrowIn.Y;
+	}
 	if (Restart == ERestart::Halftime)
 	{
 		MatchHalf = 2;
@@ -465,7 +516,7 @@ void AHurlingPracticeMode::ReleaseMatchSetPiece(AHurlingPlayer& Player, const FV
 					const float BlendSec = ReleasedRestart == ERestart::Penalty
 						? 0.60f
 						: UMatchCameraSettings::GetDefault().DeadBallToBroadcastBlendSec;
-					Rig->BlendBackToBroadcast(Controller, Controller->GetPawn(), BlendSec);
+					Rig->BlendBackToBroadcast(Controller, Controller->GetCameraHurler(), BlendSec);
 				}
 			}
 		}
@@ -539,6 +590,10 @@ void AHurlingPracticeMode::ObserveMatchBall(const FVector& Previous, const FVect
 		return;
 	}
 	const AHurlingPlayer* Touch = Sliotar->GetLastTouch();
+	if (auto* Stats = UHurlPlaytestSim::ActiveStats(GetWorld()))
+	{
+		Stats->EndPass(Cross->At);
+	}
 	if (Cross->End == 0)
 	{
 		const bool bRestartHome = !Touch || !Touch->IsHome();
@@ -586,6 +641,10 @@ void AHurlingPracticeMode::ObserveMatchBall(const FVector& Previous, const FVect
 
 void AHurlingPracticeMode::TickMatch(float DeltaSeconds)
 {
+	if (auto* Sim = GetWorld()->GetSubsystem<UHurlPlaytestSim>(); Sim && Sim->Advance(*this))
+	{
+		return;
+	}
 	auto* Controller = GetWorld()->GetFirstPlayerController<AHurlingPracticeController>();
 	if (!Controller || !Sliotar || HomeTeam.Num() != TeamSize || AwayTeam.Num() != TeamSize)
 	{
@@ -683,6 +742,10 @@ void AHurlingPracticeMode::TickMatch(float DeltaSeconds)
 		PreviousCarryPosition = At;
 		if (Foul != ECarryFoul::None)
 		{
+			if (auto* Stats = UHurlPlaytestSim::ActiveStats(GetWorld()))
+			{
+				++Stats->HandlingFouls;
+			}
 			AwardMatchFoul(*Carrier, At, Foul == ECarryFoul::ThirdCatch ? TEXT("Third catch") : TEXT("Overcarrying"));
 			return;
 		}

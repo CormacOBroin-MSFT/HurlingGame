@@ -17,6 +17,7 @@
 #include "HurlingTurfShellActor.h"
 #include "HurlingVisuals.h"
 #include "HurlPlayerCameraManager.h"
+#include "HurlPlaytestSim.h"
 #include "Kismet/GameplayStatics.h"
 #include "MatchCameraDirector.h"
 #include "Sound/SoundBase.h"
@@ -587,6 +588,10 @@ void AHurlingPracticeMode::ResolveContact(AHurlingPlayer& Initiator, HurlingPrac
 	const double Side = FVector::DotProduct(Opponent->GetActorForwardVector(), Toward);
 	if (IsMatch() && !bPoke && FMath::Abs(Side) >= .70 && FVector::DotProduct(Approach, Toward) > 230.0)
 	{
+		if (auto* Stats = UHurlPlaytestSim::ActiveStats(GetWorld()))
+		{
+			++Stats->TackleFouls;
+		}
 		AwardMatchFoul(Initiator, Opponent->GetActorLocation(), TEXT("Illegal charge"), true);
 		return;
 	}
@@ -627,6 +632,10 @@ void AHurlingPracticeMode::ResolveContact(AHurlingPlayer& Initiator, HurlingPrac
 		bSpill ? (bPoke ? .52f : .68f) : (bPoke ? .22f : .18f));
 	if (bSpill)
 	{
+		if (auto* Stats = UHurlPlaytestSim::ActiveStats(GetWorld()))
+		{
+			++Stats->TacklesWon;
+		}
 		Sliotar->MarkTouch(Initiator);
 		const FVector Sideways = FVector::CrossProduct(FVector::UpVector, Toward);
 		Sliotar->KnockLoose(Sliotar->GetActorLocation(), Toward * 480.0 + Sideways * 410.0 + FVector(0, 0, 145), &Initiator);
@@ -794,6 +803,10 @@ bool AHurlingPracticeMode::ContestFlight(const FVector& Previous, const FVector&
 	{
 		const FVector CatchAt = Previous + Step * *First;
 		const bool bWasLeaping = Receiver->IsHighFieldLeaping();
+		if (auto* Stats = UHurlPlaytestSim::ActiveStats(GetWorld()))
+		{
+			Stats->EndPass(CatchAt, Receiver->IsHome());
+		}
 		Sliotar->GiveTo(*Receiver);
 		Receiver->NotifyPassCatch(bWasLeaping, CatchAt);
 		++Contest.Links;

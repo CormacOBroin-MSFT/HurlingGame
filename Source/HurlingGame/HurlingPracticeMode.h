@@ -63,6 +63,9 @@ public:
 	void SetDrill(AHurlingPracticeController& Controller, EPracticeDrill NewDrill);
 	void AdjustMatchOption(HurlingMatch::ESetupRow Row, int32 Direction);
 	void StartSelectedMatch(AHurlingPracticeController& Controller);
+	bool StartSimMatch(float SimHalfSeconds, const FVector2D& ThrowInOffset);
+	void StopSimMatch();
+	double GetBallWindTime() const;
 	void RecordMatchShot(const AHurlingPlayer& Player);
 	void CycleDrill(AHurlingPracticeController& Controller);
 	void ResetDrill(AHurlingPracticeController& Controller, bool bDefending);
@@ -140,6 +143,9 @@ private:
 	HurlingMatch::ERestart ReadySetPiece = HurlingMatch::ERestart::None;
 	float MatchTimeLeft = HurlingMatch::HalfSeconds;
 	float MatchHalfLength = HurlingMatch::HalfSeconds;
+	TOptional<float> PreSimHalfLength;
+	FVector2D SimThrowIn = FVector2D::ZeroVector;
+	double SimMatchStart = 0.0;
 	int32 MatchHalf = 1;
 	float RestartTime = 0.f;
 	FVector RestartAt = FVector::ZeroVector;
