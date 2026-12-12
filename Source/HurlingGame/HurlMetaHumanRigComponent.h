@@ -69,6 +69,9 @@ public:
 		float Significance,
 		IAnimationBudgetAllocator* BudgetAllocator);
 
+	/** Resets animation instances on the MetaHuman rig for deterministic match restarts. */
+	void ResetAnimState();
+
 	USkeletalMeshComponentBudgeted* GetMetaHumanBody() const { return MetaHumanBody; }
 	USkeletalMeshComponent* GetMetaHumanFace() const { return MetaHumanFace; }
 	USkeletalMeshComponent* GetKitMesh() const { return KitMesh; }

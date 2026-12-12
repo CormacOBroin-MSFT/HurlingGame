@@ -271,7 +271,9 @@ bool UHurlPlaytestSim::Advance(AHurlingPracticeMode& Mode)
 	Frame = 0;
 	MatchElapsed = 0.0;
 	Stats = {};
-	if (!Mode.StartSimMatch(static_cast<float>(Options.Minutes * 30.0), HurlPlaytest::ThrowInForSeed(Options.Seed + (Match - 1))))
+	const int32 MatchSeed = Options.Seed + (Match - 1);
+	FMath::RandInit(MatchSeed);
+	if (!Mode.StartSimMatch(static_cast<float>(Options.Minutes * 30.0), HurlPlaytest::ThrowInForSeed(MatchSeed)))
 	{
 		UE_LOG(LogHurlingGame, Error, TEXT("hurl.Sim.Run: failed to initialize AI-vs-AI match %d."), Match);
 		Finish(&Mode, false);

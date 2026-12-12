@@ -81,6 +81,7 @@ public:
 	void NotifyLoose(const FVector& Origin, AHurlingPlayer* LastTouchedBy = nullptr);
 	void NotifyScore(bool bGoal, double ScoringEnd);
 	void NotifyWide(double End);
+	void ResetState();
 
 	/** Updates Contested/Loose classification and rendered/interpolated position after physics. */
 	void UpdatePostPhysicsState(const FVector& CurrentWorldPos, const FVector& CurrentWorldVel, float DeltaSeconds);

@@ -206,7 +206,17 @@ void AHurlingPracticeMode::ResetMatch(AHurlingPracticeController& Controller)
 	MatchTimeLeft = MatchHalfLength;
 	Contest = {};
 	RepResult = nullptr;
+	SetPieceTime = 0.f;
+	PreviousCarryPosition = FVector::ZeroVector;
+	PassRunTarget = FVector::ZeroVector;
+	PressingDefender.Reset();
+	RivalCarryTime = PressureTime = KeeperShotAge = 0.f;
+	KeeperSetY = 0.0;
 	Sliotar->ClearHistory();
+	if (Sliotar->GetStateComponent())
+	{
+		Sliotar->GetStateComponent()->ResetState();
+	}
 	ScoreBannerRemaining = 0.f;
 	if (Pitch)
 	{
@@ -255,6 +265,16 @@ void AHurlingPracticeMode::ResetMatch(AHurlingPracticeController& Controller)
 		CamMgr->ResetCameraRig();
 	}
 	PlaceMatchFormation(Controller);
+	for (bool bHome : {true, false})
+	{
+		for (AHurlingPlayer* Hurler : GetMatchTeam(bHome))
+		{
+			if (IsValid(Hurler))
+			{
+				Hurler->ResetForNewMatch();
+			}
+		}
+	}
 	Sliotar->PlaceLoose(FVector(0, 0, BallRadius));
 	QueueMatchRestart(ERestart::ThrowIn, FVector::ZeroVector, true, TEXT("First half - win the throw-in"), 1.2f);
 }

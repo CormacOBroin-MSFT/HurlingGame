@@ -20,7 +20,7 @@ public static class StubEditor {
             if (arg.StartsWith("-HurlSimName=")) name = arg.Substring(13);
             if (arg.StartsWith("-ExecCmds=")) command = arg.Substring(10).Trim('"');
         }
-        if (name == null || command == null || name.Contains("failed_worker02")) return 1;
+        if (name == null || command == null || name.Contains("failed_match02")) return 1;
         string[] fields = command.Split(' ');
         int count = Int32.Parse(fields[1], CultureInfo.InvariantCulture);
         double minutes = Double.Parse(fields[2], CultureInfo.InvariantCulture);
@@ -28,9 +28,9 @@ public static class StubEditor {
         var stats = new StringBuilder("match,seed,minutes,passes\n");
         var camera = new StringBuilder("match,seed,frame\n");
         for (int i = 0; i < count; i++) {
-            stats.AppendFormat(CultureInfo.InvariantCulture, "{0},{1},{2:F6},7\n", i + 1, seed + i, minutes);
+            stats.AppendFormat(CultureInfo.InvariantCulture, "{0},{1},{2:F6},{3}\n", i + 1, seed + i, minutes, (seed + i) % 17);
             camera.AppendFormat(CultureInfo.InvariantCulture, "{0},{1},{2}\n", i + 1, seed + i,
-                name.Contains("badframe_worker01") && i == 0 ? 2 : 1);
+                name.Contains("badframe_match01") && i == 0 ? 2 : 1);
         }
         string dir = Path.Combine(Environment.CurrentDirectory, "Saved", "Sim");
         File.WriteAllText(Path.Combine(dir, name + ".csv"), stats.ToString(), new UTF8Encoding(false));
@@ -40,31 +40,51 @@ public static class StubEditor {
 }
 '@
 
-function Invoke-Runner([string] $Name, [string[]] $Extra) {
-    & powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $runner -Matches 5 -Minutes 0.5 `
-        -Seed 123 -Name $Name -Workers 2 -Engine $engine -TimeoutSeconds 60 @Extra 2>&1 | Out-Null
-    return $LASTEXITCODE
+function Invoke-Runner([string] $Name, [string[]] $Extra, [int] $Matches = 5, [int] $Workers = 2) {
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $runner -Matches $Matches -Minutes 0.5 `
+            -Seed 123 -Name $Name -Workers $Workers -Engine $engine -TimeoutSeconds 60 @Extra 2>&1 | Out-Null
+        return $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $prev
+    }
 }
 
-    It 'merges uneven shards and repeat output in seed and camera-frame order' {
-        $name = "${prefix}_valid"
-        Invoke-Runner $name @('-CheckDeterminism') | Should Be 0
-        $stats = @(Import-Csv (Join-Path $output "$name.csv"))
-        $camera = @(Import-Csv (Join-Path $output "${name}_camera.csv"))
-        $check = @(Import-Csv (Join-Path $output "${name}_determinism.csv"))
-        $checkRepeat = @(Import-Csv (Join-Path $output "${name}_determinism_repeat.csv"))
+    It 'merges pooled matches identically across worker counts and verifies match-1 repeat' {
+        $serial = "${prefix}_serial"
+        $pooled = "${prefix}_valid"
+        Invoke-Runner $serial @() 5 1 | Should Be 0
+        Invoke-Runner $pooled @('-CheckDeterminism') 5 2 | Should Be 0
+        $stats = @(Import-Csv (Join-Path $output "$pooled.csv"))
+        $camera = @(Import-Csv (Join-Path $output "${pooled}_camera.csv"))
         $stats.Count | Should Be 5
         $camera.Count | Should Be 5
-        $check.Count | Should Be 1
-        $checkRepeat.Count | Should Be 1
         for ($i = 0; $i -lt 5; $i++) {
             [int]$stats[$i].match | Should Be ($i + 1)
             [int]$stats[$i].seed | Should Be ($i + 123)
             [int]$camera[$i].match | Should Be ($i + 1)
             [int]$camera[$i].seed | Should Be ($i + 123)
         }
-        (Get-FileHash (Join-Path $output "${name}_determinism.csv")).Hash |
-            Should Be (Get-FileHash (Join-Path $output "${name}_determinism_repeat.csv")).Hash
+        (Get-FileHash (Join-Path $output "$serial.csv")).Hash |
+            Should Be (Get-FileHash (Join-Path $output "$pooled.csv")).Hash
+        (Get-FileHash (Join-Path $output "${serial}_camera.csv")).Hash |
+            Should Be (Get-FileHash (Join-Path $output "${pooled}_camera.csv")).Hash
+    }
+
+    It 'compares a single match with one repeat' {
+        $name = "${prefix}_determinism"
+        Invoke-Runner $name @('-CheckDeterminism') 1 1 | Should Be 0
+        $first = @(Import-Csv (Join-Path $output "$name.csv"))
+        $repeat = @(Import-Csv (Join-Path $output "${name}_repeat.csv"))
+        $first.Count | Should Be 1
+        $repeat.Count | Should Be 1
+        (Get-FileHash (Join-Path $output "$name.csv")).Hash |
+            Should Be (Get-FileHash (Join-Path $output "${name}_repeat.csv")).Hash
+        (Get-FileHash (Join-Path $output "${name}_camera.csv")).Hash |
+            Should Be (Get-FileHash (Join-Path $output "${name}_repeat_camera.csv")).Hash
     }
 
     It 'does not promote merged stats when a worker fails' {
@@ -79,14 +99,15 @@ function Invoke-Runner([string] $Name, [string[]] $Extra) {
         Test-Path (Join-Path $output "$name.csv") | Should Be $false
     }
 AfterAll {
-foreach ($suffix in @('valid', 'failed', 'badframe')) {
+foreach ($suffix in @('serial', 'valid', 'failed', 'badframe', 'determinism')) {
     $name = "${prefix}_$suffix"
-    foreach ($stem in @($name, "${name}_worker01", "${name}_worker02", "${name}_determinism", "${name}_determinism_repeat")) {
+    $stems = @($name, "${name}_repeat") + @(1..5 | ForEach-Object { '{0}_match{1:D2}' -f $name, $_ })
+    foreach ($stem in $stems) {
         foreach ($ending in @('.csv', '_camera.csv', '.csv.partial', '_camera.csv.partial', '.log')) {
             $path = Join-Path $output "$stem$ending"
             if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
         }
-        }
-        }
     }
+}
+}
 }

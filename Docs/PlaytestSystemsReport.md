@@ -95,3 +95,15 @@ Bindings: `Config/DefaultInput.ini:1–33`, `HurlingPracticeController.cpp:113�
 | Pause/resume live match or cycle setup/drill | Menu (Options) | M |
 
 No mouse gameplay binding in the native input map. No independent catch command, through/lob modifier, LT jockey, or X/Square vs B/Circle separate tackle-selection mapping in this revision.
+
+## Phase 0.2 deterministic baseline (`baseline_sim_senior_20x10`)
+
+Captured via `Tools\Run-PlaytestSim.ps1 -Matches 20 -Minutes 10 -Seed 120600 -Name baseline_sim_senior_20x10 -Workers 3 -CheckDeterminism` (`-NullRHI`, fixed 60 Hz, deterministic Chaos, synchronous anim/component ticks, 1 match per fresh process, Senior vs Senior AI). Per-match CSV persisted at [Docs/Baselines/baseline_sim_senior_20x10.csv](Baselines/baseline_sim_senior_20x10.csv); full 184 MB per-frame camera telemetry retained locally in ignored `Saved\Sim\baseline_sim_senior_20x10_camera.csv`.
+
+- **Determinism:** Match 1 (`seed 120600`) matched its full 10-minute standalone repeat identically on stats (SHA-256 `CF52EA28052D1A0069DAE25D74D417A0F90A23C9DD394A4EFE253259FF7B6069`) and all 51,293 camera telemetry lines; merged 20-match CSV SHA-256 `86240976EFA898B84055875803EBE484EFD7D05CC5141E503128D954C65CEE7C`.
+- **Passing & possession (20 matches, 200 live-clock minutes):** 9,682 targeted passes (`48.41/min`, range 460–505/match); distance bands `<10 m`: 2,348 (24.3%), `10–20 m`: 4,688 (48.4%), `20–40 m`: 2,486 (25.7%), `>40 m`: 160 (1.65%); lateral switches `>35 m`: 0; completion: 7,960 / 9,682 (**82.21%**); median receive-to-release: **0.200 s** in all 20 matches (Phase 2 target: ≥ 1.2 s).
+- **Shooting & goalkeeper:** `<21 m`: 20 / 35 (57.1%); `21–45 m`: 923 / 951 (97.1%); `45–65 m`: 22 / 22 (100.0%); `>65 m`: 0 / 0; goal attempts: **14 attempted, 14 saved (0 goals scored)** across 200 minutes.
+- **Tackling & handling:** 13 tackles attempted, 3 won (23.1%), 0 tackle fouls, 0 handling fouls, 0 jostle spills.
+- **Camera telemetry (Broadcast default, 1,045,507 total frames; 720,080 in-play; 373 dead-ball `External` cine frames, 0 in-play `External`):**
+  - Inner-85% safe frame: ball **99.82%**, active player **37.64%** (Phase 1 targets: ≥ 99% / 100%).
+  - Smoothness across 705,695 non-cut Broadcast in-play frames (0.25 s centred moving-average residual): position jitter **17.14 cm RMS / 160.49 cm max** (target `< 0.5 cm` / `< 2.0 cm`), rotation jitter **0.262° RMS / 10.08° max** (target `< 0.03°` / `< 0.15°`), direction reversals `> 5 cm/s`: **94.60 /min** (target `< 2 /min`).

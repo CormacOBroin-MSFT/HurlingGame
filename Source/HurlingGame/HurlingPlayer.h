@@ -71,6 +71,7 @@ public:
 	void NotifyHookAttempt(bool bFromBehind);
 	void Pass();
 	bool ResetAt(const FTransform& Start);
+	void ResetForNewMatch();
 	void ReactToSave(const FVector& ContactPoint, double ParrySide);
 	void ShowCue(const TCHAR* Text);
 	void ReceiveContact(const FVector& VelocityDelta, float Recovery);

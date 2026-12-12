@@ -70,10 +70,14 @@ void AHurlPlayerCameraManager::ResetCameraRig()
 {
 	bRigInitialized = false;
 	bUpfieldInitialized = false;
+	ViewModeBlendTimer = 0.f;
+	LastTrackedBallPos = FVector::ZeroVector;
+	SmoothedFocus = FVector::ZeroVector;
 	SmoothedFocusVel = FVector::ZeroVector;
 	CurrentRailXVel = CurrentRailYVel = CurrentRailZVel = 0.0;
 	CurrentYawVelDegS = CurrentPitchVelDegS = 0.0;
 	CurrentFovVel = 0.f;
+	LastUpfieldAnchor = FVector::ZeroVector;
 	UpfieldCamVel = UpfieldLookVel = FVector::ZeroVector;
 	UpfieldFovVel = 0.f;
 	PeakYawSpeedDegS = 0.f;

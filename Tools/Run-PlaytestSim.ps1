@@ -48,6 +48,7 @@ function Start-Sim([string] $RunName, [int] $RunMatches, [int] $RunSeed) {
         "-AbsLog=`"$log`""
     )
     $process = Start-Process -FilePath $editor -ArgumentList $arguments -WorkingDirectory $root -WindowStyle Hidden -PassThru
+    try { $process.PriorityClass = 'BelowNormal' } catch {}
     return [pscustomobject]@{ Process = $process; Name = $RunName; Count = $RunMatches; Seed = $RunSeed
         Stats = $stats; Camera = $camera; Log = $log; Started = [DateTime]::UtcNow }
 }
@@ -95,21 +96,17 @@ function Invoke-Sim([string] $RunName, [int] $RunMatches, [int] $RunSeed) {
     }
 }
 
-function Invoke-ShardedSim([string] $RunName) {
+function Invoke-PooledSim([string] $RunName) {
     $stats = Join-Path $out "$RunName.csv"
     $camera = Join-Path $out "${RunName}_camera.csv"
     $statsPartial = "$stats.partial"
     $cameraPartial = "$camera.partial"
-    $shards = @()
-    $offset = 0
-    for ($i = 0; $i -lt $Workers; $i++) {
-        $count = [int][Math]::Floor($Matches / $Workers)
-        if ($i -lt ($Matches % $Workers)) { $count++ }
-        $shardName = '{0}_worker{1:D2}' -f $RunName, ($i + 1)
-        $shards += [pscustomobject]@{ Name = $shardName; Offset = $offset; Count = $count; Seed = $Seed + $offset; Run = $null; Complete = $false }
-        $offset += $count
+    $jobs = @()
+    for ($i = 0; $i -lt $Matches; $i++) {
+        $jobName = '{0}_match{1:D2}' -f $RunName, ($i + 1)
+        $jobs += [pscustomobject]@{ Name = $jobName; Offset = $i; Count = 1; Seed = $Seed + $i; Run = $null; Started = $false; Complete = $false }
     }
-    foreach ($file in @($stats, $camera, $statsPartial, $cameraPartial) + @($shards | ForEach-Object {
+    foreach ($file in @($stats, $camera, $statsPartial, $cameraPartial) + @($jobs | ForEach-Object {
         (Join-Path $out "$($_.Name).csv"), (Join-Path $out "$($_.Name)_camera.csv"), (Join-Path $out "$($_.Name).log")
     })) {
         if (Test-Path -LiteralPath $file) {
@@ -118,25 +115,31 @@ function Invoke-ShardedSim([string] $RunName) {
     }
 
     try {
-        foreach ($shard in $shards) {
-            $shard.Run = Start-Sim $shard.Name $shard.Count $shard.Seed
-        }
-        while (@($shards | Where-Object { -not $_.Complete }).Count -gt 0) {
-            foreach ($shard in $shards | Where-Object { -not $_.Complete }) {
-                if ($shard.Run.Process.HasExited) {
-                    $null = Complete-Sim $shard.Run
-                    $shard.Complete = $true
+        while (@($jobs | Where-Object { -not $_.Complete }).Count -gt 0) {
+            $active = @($jobs | Where-Object { $_.Started -and -not $_.Complete })
+            foreach ($job in $active) {
+                if ($job.Run.Process.HasExited) {
+                    $null = Complete-Sim $job.Run
+                    $job.Complete = $true
                 }
-                elseif (([DateTime]::UtcNow - $shard.Run.Started).TotalSeconds -ge $TimeoutSeconds) {
-                    throw "Simulation worker $($shard.Name) timed out after $TimeoutSeconds seconds."
+                elseif (([DateTime]::UtcNow - $job.Run.Started).TotalSeconds -ge $TimeoutSeconds) {
+                    throw "Simulation match $($job.Name) timed out after $TimeoutSeconds seconds."
                 }
             }
-            if (@($shards | Where-Object { -not $_.Complete }).Count -gt 0) { Start-Sleep -Seconds 1 }
+            $runningCount = @($jobs | Where-Object { $_.Started -and -not $_.Complete }).Count
+            $pending = @($jobs | Where-Object { -not $_.Started })
+            foreach ($job in $pending) {
+                if ($runningCount -ge $Workers) { break }
+                $job.Run = Start-Sim $job.Name 1 $job.Seed
+                $job.Started = $true
+                $runningCount++
+            }
+            if (@($jobs | Where-Object { -not $_.Complete }).Count -gt 0) { Start-Sleep -Seconds 1 }
         }
     }
     finally {
-        foreach ($shard in $shards) {
-            if ($shard.Run -and -not $shard.Run.Process.HasExited) { Stop-Process -Id $shard.Run.Process.Id }
+        foreach ($job in $jobs) {
+            if ($job.Run -and -not $job.Run.Process.HasExited) { Stop-Process -Id $job.Run.Process.Id -ErrorAction SilentlyContinue }
         }
     }
 
@@ -146,13 +149,15 @@ function Invoke-ShardedSim([string] $RunName) {
     try {
         $statsWriter = New-Object System.IO.StreamWriter(
             (New-Object System.IO.FileStream($statsPartial, [IO.FileMode]::CreateNew)), $encoding)
+        $statsWriter.NewLine = "`n"
         $cameraWriter = New-Object System.IO.StreamWriter(
             (New-Object System.IO.FileStream($cameraPartial, [IO.FileMode]::CreateNew)), $encoding)
+        $cameraWriter.NewLine = "`n"
         $statsHeader = $null
         $cameraHeader = $null
-        foreach ($shard in $shards) {
+        foreach ($job in $jobs) {
             foreach ($kind in @('stats', 'camera')) {
-                $file = if ($kind -eq 'stats') { Join-Path $out "$($shard.Name).csv" } else { Join-Path $out "$($shard.Name)_camera.csv" }
+                $file = if ($kind -eq 'stats') { Join-Path $out "$($job.Name).csv" } else { Join-Path $out "$($job.Name)_camera.csv" }
                 $reader = [IO.File]::OpenText($file)
                 try {
                     $header = $reader.ReadLine()
@@ -169,7 +174,7 @@ function Invoke-ShardedSim([string] $RunName) {
                         $comma = $line.IndexOf(',')
                         $localMatch = 0
                         if ($comma -lt 1 -or -not [int]::TryParse($line.Substring(0, $comma), [ref]$localMatch) -or
-                            $localMatch -lt 1 -or $localMatch -gt $shard.Count) {
+                            $localMatch -lt 1 -or $localMatch -gt $job.Count) {
                             throw "Invalid match index in $file"
                         }
                         if ($kind -eq 'camera') {
@@ -180,7 +185,7 @@ function Invoke-ShardedSim([string] $RunName) {
                             $rowFrame = 0
                             if ($seedEnd -lt 0 -or -not [int]::TryParse($line.Substring($comma + 1, $seedEnd - $comma - 1), [ref]$rowSeed) -or
                                 -not [int]::TryParse($line.Substring($seedEnd + 1, $frameEnd - $seedEnd - 1), [ref]$rowFrame) -or
-                                $rowSeed -ne ($shard.Seed + $localMatch - 1)) {
+                                $rowSeed -ne ($job.Seed + $localMatch - 1)) {
                                 throw "Invalid camera seed or frame in $file"
                             }
                             if ($localMatch -eq $lastMatch + 1) { $lastMatch = $localMatch; $lastFrame = 0 }
@@ -189,9 +194,9 @@ function Invoke-ShardedSim([string] $RunName) {
                             }
                             $lastFrame = $rowFrame
                         }
-                        $writer.WriteLine(($localMatch + $shard.Offset).ToString() + $line.Substring($comma))
+                        $writer.WriteLine(($localMatch + $job.Offset).ToString() + $line.Substring($comma))
                     }
-                    if ($kind -eq 'camera' -and $lastMatch -ne $shard.Count) {
+                    if ($kind -eq 'camera' -and $lastMatch -ne $job.Count) {
                         throw "Camera data is missing matches in $file"
                     }
                 }
@@ -212,17 +217,37 @@ function Invoke-ShardedSim([string] $RunName) {
     }
     Move-Item -LiteralPath $cameraPartial -Destination $camera
     Move-Item -LiteralPath $statsPartial -Destination $stats
-    Write-Host "Completed $RunName ($Matches matches across $Workers workers): $stats"
+    foreach ($job in $jobs) {
+        foreach ($ending in @('.csv', '_camera.csv')) {
+            $tempFile = Join-Path $out "$($job.Name)$ending"
+            if (Test-Path -LiteralPath $tempFile) { Remove-Item -LiteralPath $tempFile -ErrorAction SilentlyContinue }
+        }
+    }
+    Write-Host "Completed $RunName ($Matches matches across up to $Workers worker(s)): $stats"
     return (Get-FileHash -LiteralPath $stats -Algorithm SHA256).Hash
 }
 
-$first = if ($Workers -eq 1) { Invoke-Sim $Name $Matches $Seed } else { Invoke-ShardedSim $Name }
+$first = if ($Matches -eq 1) { Invoke-Sim $Name 1 $Seed } else { Invoke-PooledSim $Name }
 if ($CheckDeterminism) {
-    $checkName = "${Name}_determinism"
-    $firstCheck = Invoke-Sim $checkName 1 $Seed
-    $secondCheck = Invoke-Sim "${checkName}_repeat" 1 $Seed
-    if ($firstCheck -ne $secondCheck) {
-        throw "The repeated full-length match differs ($firstCheck vs $secondCheck). See $out."
+    $repeatName = "${Name}_repeat"
+    $repeatHash = Invoke-Sim $repeatName 1 $Seed
+    if ($Matches -eq 1) {
+        if ($first -ne $repeatHash) {
+            throw "The repeated full-length match differs ($first vs $repeatHash). See $out."
+        }
+        $firstCamHash = (Get-FileHash -LiteralPath (Join-Path $out "${Name}_camera.csv") -Algorithm SHA256).Hash
+        $repeatCamHash = (Get-FileHash -LiteralPath (Join-Path $out "${repeatName}_camera.csv") -Algorithm SHA256).Hash
+        if ($firstCamHash -ne $repeatCamHash) {
+            throw "The repeated full-length camera telemetry differs ($firstCamHash vs $repeatCamHash). See $out."
+        }
+        Write-Output "Deterministic one-match stats (SHA-256 $first) and camera telemetry (SHA-256 $firstCamHash)."
     }
-    Write-Output "Deterministic one-match stats (SHA-256 $firstCheck)."
+    else {
+        $mergedLines = Get-Content -LiteralPath (Join-Path $out "$Name.csv") -TotalCount 2
+        $repeatLines = Get-Content -LiteralPath (Join-Path $out "$repeatName.csv") -TotalCount 2
+        if ($mergedLines.Count -lt 2 -or $repeatLines.Count -lt 2 -or $mergedLines[0] -cne $repeatLines[0] -or $mergedLines[1] -cne $repeatLines[1]) {
+            throw "Match 1 in $Name.csv differs from the repeated standalone run $repeatName.csv."
+        }
+        Write-Output "Deterministic match-1 spot check passed (repeat SHA-256 $repeatHash; merged SHA-256 $first)."
+    }
 }

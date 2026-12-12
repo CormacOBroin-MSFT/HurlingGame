@@ -166,6 +166,8 @@ void AHurlingSliotar::PlaceLoose(const FVector& Position)
 	bLastTouchWasHandPass = false;
 	SpilledAt = -1.0;
 	bPracticeGatePass = false;
+	Mesh->SetSimulatePhysics(false);
+	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
 	Launch(ESliotarState::Loose, FVector::ZeroVector);
 	Mesh->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);

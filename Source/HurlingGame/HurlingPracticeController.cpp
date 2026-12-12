@@ -411,10 +411,13 @@ void AHurlingPracticeController::SetSimulationSpectator(bool bEnabled)
 	Command = EDrillCommand::None;
 	if (bEnabled)
 	{
+		bAutoManageActiveCameraTarget = false;
 		UnPossess();
+		ChangeState(NAME_Inactive);
 	}
 	else
 	{
+		bAutoManageActiveCameraTarget = true;
 		SpectatedHurler.Reset();
 	}
 	if (Current)
