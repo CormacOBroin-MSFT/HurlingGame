@@ -8,6 +8,7 @@ class AHurlingPlayer;
 class UHurlInputRecorder;
 
 enum class EHurlingCameraView : uint8 { ProAngled, Broadcast, EndToEnd, Count };
+enum class EHurlingCameraZoom : uint8 { VeryClose, Close, Normal, Wide, VeryWide, Count };
 
 UCLASS()
 class AHurlingPracticeController final : public APlayerController
@@ -26,6 +27,12 @@ public:
 	EHurlingCameraView GetCameraView() const { return CameraView; }
 	void SetCameraView(EHurlingCameraView NewView);
 	const TCHAR* GetCameraViewName() const;
+	EHurlingCameraZoom GetCameraZoomLevel() const { return CameraZoomLevel; }
+	void SetCameraZoomLevel(EHurlingCameraZoom NewZoom);
+	void AdjustCameraZoom(int32 Direction);
+	const TCHAR* GetCameraZoomName() const;
+	/** Normalized zoom depth in [-1..+1]: -1 = Very Close, 0 = Normal (1.0x), +1 = Very Wide. */
+	float GetCameraZoomNormalized() const;
 	FVector ScreenToField(const FVector2D& Input, double AttackEnd) const;
 	bool IsSelectingSwitchTarget() const { return bSelectingSwitchTarget; }
 	const AHurlingPlayer* GetSwitchPreview() const;
@@ -69,6 +76,7 @@ private:
 	TWeakObjectPtr<AHurlingPlayer> SpectatedHurler;
 	EDrillCommand Command = EDrillCommand::None;
 	EHurlingCameraView CameraView = EHurlingCameraView::ProAngled;
+	EHurlingCameraZoom CameraZoomLevel = EHurlingCameraZoom::Normal;
 	HurlingMatch::ESetupRow SetupRow = HurlingMatch::ESetupRow::Home;
 	TWeakObjectPtr<AHurlingPlayer> IntendedReceiver;
 	TWeakObjectPtr<AHurlingPlayer> SwitchPressHurler;

@@ -455,6 +455,37 @@ public:
 	float UltrawideMinDistanceScale = 0.80f;
 
 	// =========================================================================
+	// User-Adjustable Camera Zoom / Depth (5 discrete presets: Very Close .. Very Wide)
+	// =========================================================================
+	/** Planar distance scale at the closest zoom depth preset (Very Close = -1.0; Normal = 1.0). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZoomDepth", meta = (ClampMin = "0.55", ClampMax = "0.95"))
+	float CameraZoomDistanceScaleMin = 0.76f;
+
+	/** Planar distance scale at the widest zoom depth preset (Very Wide = +1.0; Normal = 1.0). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZoomDepth", meta = (ClampMin = "1.05", ClampMax = "1.65"))
+	float CameraZoomDistanceScaleMax = 1.32f;
+
+	/** Fraction of distance scaling also applied to default camera height so pitch angle stays readable (0..1). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZoomDepth", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float CameraZoomHeightScaleInfluence = 0.70f;
+
+	/** Tight horizontal FOV offset at Very Close preset (degrees; still clamped to GlobalMinFovDeg = 28 deg). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZoomDepth", meta = (ClampMin = "-10.0", ClampMax = "0.0"))
+	float CameraZoomFovOffsetMinDeg = -5.f;
+
+	/** Wide horizontal FOV offset at Very Wide preset (degrees; still clamped to GlobalMaxFovDeg = 55 deg). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZoomDepth", meta = (ClampMin = "0.0", ClampMax = "14.0"))
+	float CameraZoomFovOffsetMaxDeg = 7.f;
+
+	/** Closest Broadcast distance outside touchline permitted when zoomed in to Very Close (cm; Normal stays >= 35 m). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZoomDepth", meta = (ClampMin = "2200.0", ClampMax = "3500.0"))
+	float CameraZoomBroadcastDistMinCm = 2800.f;
+
+	/** Smooth exponential half-life blending user zoom depth changes (seconds; never a 1-frame snap). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZoomDepth", meta = (ClampMin = "0.08", ClampMax = "1.00"))
+	float CameraZoomBlendHalfLifeSec = 0.28f;
+
+	// =========================================================================
 	// 1.4 — Mode: Pro Angled (Default "northwest" angled view, players >= 9% H)
 	// =========================================================================
 	/** Diagonal yaw offset from pure side-on (-90 deg) toward attacking direction (degrees). */

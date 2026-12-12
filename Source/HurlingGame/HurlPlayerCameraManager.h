@@ -122,10 +122,11 @@ private:
 	FHurlHysteresisGate WideFramingGate;
 	float WideFramingBlend = 0.f;
 
-	// Dead-zone focus state (~4% screen width)
+	// Dead-zone focus state (~4% screen width) & user zoom depth blend (-1=VeryClose .. 0=Normal .. +1=VeryWide)
 	FVector DeadZonedFocus = FVector::ZeroVector;
 	float BallPriorityAlpha = 0.f;
 	float ShotFlightTrackAlpha = 0.f;
+	float SmoothedZoomNorm = 0.f;
 
 	// Smooth occlusion / collision spring offset (never a 1-frame pop)
 	FVector CurrentOcclusionOffset = FVector::ZeroVector;

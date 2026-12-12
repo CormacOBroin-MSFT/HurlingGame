@@ -1252,4 +1252,163 @@ bool FHurlPTCameraBehaviorsTest::RunTest(const FString&)
 	return true;
 }
 
+// ============================================================================================================
+// Phase 1 User-Adjustable Camera Zoom / Depth Test (5 presets, monotonic scaling across modes, smooth 30/60/144 blend)
+// ============================================================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraZoomDepthTest, "HurlingGame.PT.Camera.ZoomDepth",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FHurlPTCameraZoomDepthTest::RunTest(const FString&)
+{
+	using namespace HurlCameraMetrics;
+	UWorld* W = FindPTGameWorld();
+	if (!TestNotNull(TEXT("Active game world available"), W))
+	{
+		return false;
+	}
+	auto* PC = W->GetFirstPlayerController<AHurlingPracticeController>();
+	auto* GameMode = W->GetAuthGameMode<AHurlingPracticeMode>();
+	auto* CamMgr = PC ? Cast<AHurlPlayerCameraManager>(PC->PlayerCameraManager) : nullptr;
+	auto* Director = W->GetSubsystem<UMatchCameraDirector>();
+	auto* Ball = GameMode ? GameMode->GetSliotar() : nullptr;
+	if (!TestNotNull(TEXT("PC"), PC) || !TestNotNull(TEXT("GameMode"), GameMode)
+		|| !TestNotNull(TEXT("CamMgr"), CamMgr) || !TestNotNull(TEXT("Director"), Director)
+		|| !TestNotNull(TEXT("Ball"), Ball))
+	{
+		return false;
+	}
+	auto* StateComp = Ball->GetStateComponent();
+	const auto& HomeTeam = GameMode->GetMatchTeam(true);
+	AHurlingPlayer* PlayerA = HomeTeam.Num() > 7 ? HomeTeam[7].Get() : Cast<AHurlingPlayer>(PC->GetPawn());
+	if (!TestNotNull(TEXT("StateComp"), StateComp) || !TestNotNull(TEXT("PlayerA"), PlayerA))
+	{
+		return false;
+	}
+
+	const EHurlingCameraView SavedView = PC->GetCameraView();
+	const EHurlingCameraZoom SavedZoom = PC->GetCameraZoomLevel();
+
+	// 1. Verify default preset & clamped stepping across all 5 discrete zoom levels.
+	PC->SetCameraZoomLevel(EHurlingCameraZoom::Normal);
+	TestEqual(TEXT("Normal zoom normalizes to 0.0"), PC->GetCameraZoomNormalized(), 0.f);
+	PC->AdjustCameraZoom(-10);
+	TestEqual(TEXT("Adjusting far in clamps at VeryClose"), PC->GetCameraZoomLevel(), EHurlingCameraZoom::VeryClose);
+	TestEqual(TEXT("VeryClose normalizes to -1.0"), PC->GetCameraZoomNormalized(), -1.f);
+	PC->AdjustCameraZoom(10);
+	TestEqual(TEXT("Adjusting far out clamps at VeryWide"), PC->GetCameraZoomLevel(), EHurlingCameraZoom::VeryWide);
+	TestEqual(TEXT("VeryWide normalizes to +1.0"), PC->GetCameraZoomNormalized(), 1.f);
+
+	// 2. Verify monotonic distance scaling across VeryClose < Normal < VeryWide in every camera mode.
+	const FVector MidPos(0.0, 0.0, HurlingPractice::CapsuleHalfHeight + 2.0);
+	const FVector BallMid = MidPos + FVector(38.0, 16.0, 12.0);
+	PlayerA->SetActorLocation(MidPos, false, nullptr, ETeleportType::TeleportPhysics);
+	if (auto* Move = PlayerA->GetCharacterMovement()) { Move->Velocity = FVector::ZeroVector; }
+	Ball->SetActorLocation(BallMid, false, nullptr, ETeleportType::TeleportPhysics);
+	PC->SelectHurler(*PlayerA, false);
+	Director->BindToSliotar(Ball);
+	StateComp->ResetState();
+	StateComp->NotifyPossessionGained(PlayerA, true);
+	StateComp->UpdatePostPhysicsState(BallMid, FVector::ZeroVector, 1.f / 60.f);
+
+	const EHurlingCameraView Modes[] = {EHurlingCameraView::ProAngled, EHurlingCameraView::Broadcast, EHurlingCameraView::EndToEnd};
+	for (EHurlingCameraView Mode : Modes)
+	{
+		PC->SetCameraView(Mode);
+		double PrevDist = -1.0;
+		for (int32 ZIdx = 0; ZIdx < static_cast<int32>(EHurlingCameraZoom::Count); ++ZIdx)
+		{
+			PC->SetCameraZoomLevel(static_cast<EHurlingCameraZoom>(ZIdx));
+			Director->ResetDirector(true);
+			CamMgr->ResetCameraRig();
+			PC->UpdateCameraManager(1.f / 60.f);
+			const FMinimalViewInfo& POV = CamMgr->GetCameraCacheView();
+			const double Dist = FVector::Dist2D(POV.Location, MidPos);
+			TestTrue(FString::Printf(TEXT("%s zoom %s FOV %.1f inside [28..55] deg"), PC->GetCameraViewName(), PC->GetCameraZoomName(), POV.FOV),
+				POV.FOV >= 27.9f && POV.FOV <= 55.1f);
+			if (PrevDist > 0.0)
+			{
+				TestTrue(FString::Printf(TEXT("%s zoom %s dist %.0f cm > prev %.0f cm"), PC->GetCameraViewName(), PC->GetCameraZoomName(), Dist, PrevDist),
+					Dist > PrevDist + 20.0);
+			}
+			PrevDist = Dist;
+		}
+	}
+
+	// 3. Verify live mid-play zoom transitions (Normal -> VeryClose -> VeryWide) are smooth (no 1-frame snap)
+	//    and frame-rate independent across 30 / 60 / 144 fps!
+	PC->SetCameraView(EHurlingCameraView::ProAngled);
+	TArray<FHurlCameraTelemetrySample> Runs[3];
+	for (int32 RIdx = 0; RIdx < 3; ++RIdx)
+	{
+		const int32 Fps = TestFrameRates[RIdx];
+		const float Dt = 1.f / static_cast<float>(Fps);
+		const int32 TotalFrames = Fps * 4; // 4.0 s: 0..1s Normal, 1..2.5s VeryClose, 2.5..4s VeryWide
+		PC->SetCameraZoomLevel(EHurlingCameraZoom::Normal);
+		Director->ResetDirector(true);
+		CamMgr->ResetCameraRig();
+
+		double MaxSingleFrameStepCm = 0.0;
+		FVector PrevLoc = FVector::ZeroVector;
+		for (int32 Frame = 0; Frame < TotalFrames; ++Frame)
+		{
+			const double T = static_cast<double>(Frame) / static_cast<double>(Fps);
+			if (T >= 2.5 - 1e-6)
+			{
+				PC->SetCameraZoomLevel(EHurlingCameraZoom::VeryWide);
+			}
+			else if (T >= 1.0 - 1e-6)
+			{
+				PC->SetCameraZoomLevel(EHurlingCameraZoom::VeryClose);
+			}
+			const FVector PPos(-1200.0 + 480.0 * T, 0.0, HurlingPractice::CapsuleHalfHeight + 2.0);
+			const FVector BPos = PPos + FVector(38.0, 16.0, 12.0);
+			PlayerA->SetActorLocation(PPos, false, nullptr, ETeleportType::TeleportPhysics);
+			if (auto* Move = PlayerA->GetCharacterMovement()) { Move->Velocity = FVector(480.0, 0.0, 0.0); }
+			Ball->SetActorLocation(BPos, false, nullptr, ETeleportType::TeleportPhysics);
+			StateComp->UpdatePostPhysicsState(BPos, FVector(480.0, 0.0, 0.0), Dt);
+			PC->UpdateCameraManager(Dt);
+
+			const FMinimalViewInfo& POV = CamMgr->GetCameraCacheView();
+			const float Aspect = POV.bConstrainAspectRatio ? POV.AspectRatio : CamMgr->ResolveViewportAspectRatio();
+			if (Frame > 0)
+			{
+				MaxSingleFrameStepCm = FMath::Max(MaxSingleFrameStepCm, FVector::Dist(POV.Location, PrevLoc));
+			}
+			PrevLoc = POV.Location;
+
+			FHurlCameraTelemetrySample Sm;
+			Sm.TimeSec = T;
+			Sm.DeltaSec = Dt;
+			Sm.Location = POV.Location;
+			Sm.Rotation = POV.Rotation;
+			Sm.FovDeg = POV.FOV;
+			Sm.Aspect = Aspect;
+			Sm.bInPlay = true;
+			Sm.bCut = (Frame == 0) || CamMgr->DidRigCut();
+			Sm.bBallInFront = AHurlPlayerCameraManager::ProjectWorldToNormalizedScreen(BPos, POV.Location, POV.Rotation, POV.FOV, Aspect, Sm.BallUV);
+			Sm.bPlayerInFront = AHurlPlayerCameraManager::ProjectWorldToNormalizedScreen(PPos, POV.Location, POV.Rotation, POV.FOV, Aspect, Sm.PlayerUV);
+			Runs[RIdx].Add(Sm);
+		}
+
+		const FHurlCameraMetricsReport Rep = Evaluate(Runs[RIdx], false);
+		AddInfo(FString::Printf(TEXT("[PT.Camera.ZoomDepth @ %dfps] %s maxStep=%.1fcm"), Fps, *Rep.ToSummaryString(), MaxSingleFrameStepCm));
+		TestTrue(FString::Printf(TEXT("ZoomDepth @ %dfps: no 1-frame snap (max step %.1f cm < 120 cm)"), Fps, MaxSingleFrameStepCm),
+			MaxSingleFrameStepCm < 120.0);
+		TestTrue(FString::Printf(TEXT("ZoomDepth @ %dfps: pos jitter RMS %.3f < 0.50 cm, max %.3f < 2.0 cm"), Fps, Rep.PositionJitterRmsCm, Rep.PositionJitterMaxCm),
+			Rep.PositionJitterRmsCm < TargetPosJitterRmsCm && Rep.PositionJitterMaxCm < TargetPosJitterMaxCm);
+		TestTrue(FString::Printf(TEXT("ZoomDepth @ %dfps: rot jitter RMS %.4f < 0.03 deg, max %.4f < 0.15 deg"), Fps, Rep.RotationJitterRmsDeg, Rep.RotationJitterMaxDeg),
+			Rep.RotationJitterRmsDeg < TargetRotJitterRmsDeg && Rep.RotationJitterMaxDeg < TargetRotJitterMaxDeg);
+		TestTrue(FString::Printf(TEXT("ZoomDepth @ %dfps: ball %.1f%% >= 99%% & player %.1f%% == 100%%"), Fps, Rep.BallSafeFramePct, Rep.PlayerSafeFramePct),
+			Rep.BallSafeFramePct >= TargetBallSafeFramePct && Rep.PlayerSafeFramePct >= TargetPlayerSafeFramePct);
+	}
+
+	const FHurlPathComparisonResult Cmp30_144 = ComparePaths(Runs[0], Runs[2]);
+	TestTrue(FString::Printf(TEXT("ZoomDepth: 30 vs 144 fps path max diff %.2f cm < 5.0 cm"), Cmp30_144.MaxDiffCm),
+		Cmp30_144.ComparedSamples > 20 && Cmp30_144.MaxDiffCm < TargetFrameTimeMatchCm);
+
+	PC->SetCameraView(SavedView);
+	PC->SetCameraZoomLevel(SavedZoom);
+	return true;
+}
+
 #endif

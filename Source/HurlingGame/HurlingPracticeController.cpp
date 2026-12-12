@@ -62,6 +62,60 @@ namespace
 			}
 			UE_LOG(LogHurlingGame, Display, TEXT("hurl.Camera.View -> %s"), PC->GetCameraViewName());
 		}));
+
+	FAutoConsoleCommandWithWorldAndArgs CmdCameraZoom(
+		TEXT("hurl.Camera.Zoom"),
+		TEXT("Adjust match camera zoom/depth: veryclose | close | normal | wide | verywide | in | out | 0..4"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			auto* PC = World ? World->GetFirstPlayerController<AHurlingPracticeController>() : nullptr;
+			if (!PC)
+			{
+				return;
+			}
+			if (Args.IsEmpty())
+			{
+				UE_LOG(LogHurlingGame, Display, TEXT("hurl.Camera.Zoom = %s (level=%d, norm=%.2f)"),
+					PC->GetCameraZoomName(), static_cast<int32>(PC->GetCameraZoomLevel()), PC->GetCameraZoomNormalized());
+				return;
+			}
+			const FString Token = Args[0].TrimStartAndEnd();
+			if (Token.Equals(TEXT("veryclose"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("very-close"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("0")))
+			{
+				PC->SetCameraZoomLevel(EHurlingCameraZoom::VeryClose);
+			}
+			else if (Token.Equals(TEXT("close"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("1")))
+			{
+				PC->SetCameraZoomLevel(EHurlingCameraZoom::Close);
+			}
+			else if (Token.Equals(TEXT("normal"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("default"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("2")))
+			{
+				PC->SetCameraZoomLevel(EHurlingCameraZoom::Normal);
+			}
+			else if (Token.Equals(TEXT("wide"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("3")))
+			{
+				PC->SetCameraZoomLevel(EHurlingCameraZoom::Wide);
+			}
+			else if (Token.Equals(TEXT("verywide"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("very-wide"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("4")))
+			{
+				PC->SetCameraZoomLevel(EHurlingCameraZoom::VeryWide);
+			}
+			else if (Token.Equals(TEXT("in"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("-")))
+			{
+				PC->AdjustCameraZoom(-1);
+			}
+			else if (Token.Equals(TEXT("out"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("+")))
+			{
+				PC->AdjustCameraZoom(1);
+			}
+			else
+			{
+				UE_LOG(LogHurlingGame, Warning, TEXT("hurl.Camera.Zoom: unknown depth '%s'. Use veryclose | close | normal | wide | verywide | in | out | 0..4."), *Token);
+				return;
+			}
+			UE_LOG(LogHurlingGame, Display, TEXT("hurl.Camera.Zoom -> %s (norm=%.2f)"),
+				PC->GetCameraZoomName(), PC->GetCameraZoomNormalized());
+		}));
 }
 
 AHurlingPracticeController::AHurlingPracticeController()
@@ -159,7 +213,7 @@ void AHurlingPracticeController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
 	InputComponent->BindAction(TEXT("ResetPractice"), IE_Pressed, this, &AHurlingPracticeController::QueueReset).bExecuteWhenPaused = true;
-	InputComponent->BindAction(TEXT("DefendRep"), IE_Pressed, this, &AHurlingPracticeController::QueueDefend);
+	InputComponent->BindAction(TEXT("DefendRep"), IE_Pressed, this, &AHurlingPracticeController::QueueDefend).bExecuteWhenPaused = true;
 	InputComponent->BindAction(TEXT("ToggleDrill"), IE_Pressed, this, &AHurlingPracticeController::OpenMenu).bExecuteWhenPaused = true;
 	InputComponent->BindAction(TEXT("SwitchHurler"), IE_Pressed, this, &AHurlingPracticeController::QueueSwitch);
 	InputComponent->BindAction(TEXT("SwitchOrGuard"), IE_Pressed, this, &AHurlingPracticeController::PressSwitchBumper);
@@ -167,7 +221,7 @@ void AHurlingPracticeController::SetupInputComponent()
 	InputComponent->BindAction(TEXT("SelectSwitchTarget"), IE_Pressed, this, &AHurlingPracticeController::ToggleSwitchSelection);
 	InputComponent->BindAction(TEXT("NextCameraView"), IE_Pressed, this, &AHurlingPracticeController::NextCameraView).bExecuteWhenPaused = true;
 	InputComponent->BindAction(TEXT("PreviousCameraView"), IE_Pressed, this, &AHurlingPracticeController::PreviousCameraView).bExecuteWhenPaused = true;
-	InputComponent->BindAction(TEXT("NextSetupRow"), IE_Pressed, this, &AHurlingPracticeController::NextSetupRow);
+	InputComponent->BindAction(TEXT("NextSetupRow"), IE_Pressed, this, &AHurlingPracticeController::NextSetupRow).bExecuteWhenPaused = true;
 	InputComponent->BindAction(TEXT("Pass"), IE_Pressed, this, &AHurlingPracticeController::ConfirmOrPass).bExecuteWhenPaused = true;
 	InputComponent->BindAction(TEXT("Shoot"), IE_Pressed, this, &AHurlingPracticeController::PressShoot).bExecuteWhenPaused = true;
 	InputComponent->BindAction(TEXT("Shoot"), IE_Released, this, &AHurlingPracticeController::ReleaseShoot);
@@ -259,20 +313,65 @@ void AHurlingPracticeController::CycleCameraView(int32 Direction)
 	CameraView = static_cast<EHurlingCameraView>((static_cast<int32>(CameraView) + Direction + Count) % Count);
 }
 
+void AHurlingPracticeController::SetCameraZoomLevel(EHurlingCameraZoom NewZoom)
+{
+	constexpr int32 Count = static_cast<int32>(EHurlingCameraZoom::Count);
+	const int32 Clamped = FMath::Clamp(static_cast<int32>(NewZoom), 0, Count - 1);
+	CameraZoomLevel = static_cast<EHurlingCameraZoom>(Clamped);
+}
+
+void AHurlingPracticeController::AdjustCameraZoom(int32 Direction)
+{
+	constexpr int32 Count = static_cast<int32>(EHurlingCameraZoom::Count);
+	const int32 Clamped = FMath::Clamp(static_cast<int32>(CameraZoomLevel) + Direction, 0, Count - 1);
+	CameraZoomLevel = static_cast<EHurlingCameraZoom>(Clamped);
+}
+
+const TCHAR* AHurlingPracticeController::GetCameraZoomName() const
+{
+	switch (CameraZoomLevel)
+	{
+	case EHurlingCameraZoom::VeryClose: return TEXT("Very Close");
+	case EHurlingCameraZoom::Close:     return TEXT("Close");
+	case EHurlingCameraZoom::Wide:      return TEXT("Wide");
+	case EHurlingCameraZoom::VeryWide:  return TEXT("Very Wide");
+	case EHurlingCameraZoom::Normal:
+	default:                            return TEXT("Normal");
+	}
+}
+
+float AHurlingPracticeController::GetCameraZoomNormalized() const
+{
+	constexpr float Mid = static_cast<float>(static_cast<int32>(EHurlingCameraZoom::Normal));
+	const float MaxHalfSpan = FMath::Max(1.f, Mid);
+	return FMath::Clamp((static_cast<float>(static_cast<int32>(CameraZoomLevel)) - Mid) / MaxHalfSpan, -1.f, 1.f);
+}
+
 void AHurlingPracticeController::MoveSetupRow(int32 Direction)
 {
-	if (const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>(); Mode && Mode->IsSetup())
+	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
+	if (Mode && Mode->IsSetup())
 	{
 		constexpr int32 Count = static_cast<int32>(HurlingMatch::ESetupRow::Count);
 		SetupRow = static_cast<HurlingMatch::ESetupRow>((static_cast<int32>(SetupRow) + Direction + Count) % Count);
+		return;
+	}
+	if (IsPaused() || (Mode && Mode->IsMatch()))
+	{
+		AdjustCameraZoom(Direction);
 	}
 }
 
 void AHurlingPracticeController::QueueDefend()
 {
-	if (const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>(); Mode && Mode->IsSetup())
+	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
+	if (Mode && Mode->IsSetup())
 	{
 		MoveSetupRow(-1);
+	}
+	else if (IsPaused() || (Mode && Mode->IsMatch()))
+	{
+		AdjustCameraZoom(-1);
 	}
 	else
 	{
