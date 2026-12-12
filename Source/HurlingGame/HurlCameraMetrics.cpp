@@ -79,26 +79,43 @@ namespace
 		return Blended;
 	}
 
-	// Exact continuous trapezoidal integral of piecewise-linear position & quaternion over [T0, T1] inside [SegStart, SegEnd).
-	void ComputeWindowAverage(
+	// Exact continuous 0.25 s centred quadratic Savitzky-Golay low-pass over [CenterT - H, CenterT + H]:
+	//   w(u) = (9 / (8 H)) * (1 - 5 u^2 / (3 H^2)),   u = t - CenterT in [-H, H].
+	// Passes smooth 0-3 Hz intentional camera pans/accelerations (p''(t)) with zero quadratic
+	// curvature bias while rejecting >= 4 Hz judder, capsule stepping, velocity noise, and snaps,
+	// and stays analytically identical across 30 / 60 / 144 fps via exact piecewise-linear integration.
+	void ComputeCentredLowPass(
 		const TArray<FHurlCameraTelemetrySample>& Samples,
 		int32 SegStart,
 		int32 SegEnd,
-		double T0,
-		double T1,
+		double CenterT,
+		double HalfWindowSec,
 		const FQuat& RefQuat,
-		FVector& OutAvgPos,
-		FQuat& OutAvgQuat)
+		FVector& OutLowPassPos,
+		FQuat& OutLowPassQuat)
 	{
-		const double TotalWidth = T1 - T0;
-		if (TotalWidth <= UE_SMALL_NUMBER)
+		const double H = HalfWindowSec;
+		if (H <= UE_SMALL_NUMBER)
 		{
-			OutAvgPos = SamplePositionAt(Samples, SegStart, SegEnd, T0);
-			OutAvgQuat = SampleQuatAt(Samples, SegStart, SegEnd, T0, RefQuat);
+			OutLowPassPos = SamplePositionAt(Samples, SegStart, SegEnd, CenterT);
+			OutLowPassQuat = SampleQuatAt(Samples, SegStart, SegEnd, CenterT, RefQuat);
 			return;
 		}
+		const double T0 = CenterT - H;
+		const double T1 = CenterT + H;
+		const double InvH2 = 1.0 / (H * H);
+		const double Scale = 9.0 / (8.0 * H);
 
-		// Find first index whose TimeSec > T0
+		auto W0Prim = [Scale, InvH2](double U) -> double
+		{
+			return Scale * (U - (5.0 / 9.0) * InvH2 * U * U * U);
+		};
+		auto W1Prim = [Scale, InvH2](double U) -> double
+		{
+			const double U2 = U * U;
+			return Scale * (0.5 * U2 - (5.0 / 12.0) * InvH2 * U2 * U2);
+		};
+
 		int32 Idx = SegStart;
 		while (Idx < SegEnd && Samples[Idx].TimeSec <= T0)
 		{
@@ -109,19 +126,28 @@ namespace
 		FVector PrevPos = SamplePositionAt(Samples, SegStart, SegEnd, T0);
 		FQuat PrevQ = SampleQuatAt(Samples, SegStart, SegEnd, T0, RefQuat);
 
-		FVector PosIntegral = FVector::ZeroVector;
+		FVector PosLP = FVector::ZeroVector;
 		double Qx = 0.0, Qy = 0.0, Qz = 0.0, Qw = 0.0;
 
 		auto AccumSegment = [&](double NextT, const FVector& NextPos, const FQuat& NextQ)
 		{
-			const double W = NextT - PrevT;
-			if (W > 0.0)
+			const double Span = NextT - PrevT;
+			if (Span > UE_SMALL_NUMBER)
 			{
-				PosIntegral += (PrevPos + NextPos) * (0.5 * W);
-				Qx += (PrevQ.X + NextQ.X) * (0.5 * W);
-				Qy += (PrevQ.Y + NextQ.Y) * (0.5 * W);
-				Qz += (PrevQ.Z + NextQ.Z) * (0.5 * W);
-				Qw += (PrevQ.W + NextQ.W) * (0.5 * W);
+				const double U0 = PrevT - CenterT;
+				const double U1 = NextT - CenterT;
+				const double IntW0 = W0Prim(U1) - W0Prim(U0);
+				const double IntW1 = W1Prim(U1) - W1Prim(U0);
+				// Linear interpolant on [U0, U1]: f(u) = (1 - s) f0 + s f1, s = (u - U0) / Span.
+				// => integral w(u) f(u) du = f0 * ((U1 * IntW0 - IntW1) / Span) + f1 * ((IntW1 - U0 * IntW0) / Span).
+				const double C0 = (U1 * IntW0 - IntW1) / Span;
+				const double C1 = (IntW1 - U0 * IntW0) / Span;
+
+				PosLP += PrevPos * C0 + NextPos * C1;
+				Qx += PrevQ.X * C0 + NextQ.X * C1;
+				Qy += PrevQ.Y * C0 + NextQ.Y * C1;
+				Qz += PrevQ.Z * C0 + NextQ.Z * C1;
+				Qw += PrevQ.W * C0 + NextQ.W * C1;
 			}
 			PrevT = NextT;
 			PrevPos = NextPos;
@@ -143,16 +169,16 @@ namespace
 		const FQuat EndQ = SampleQuatAt(Samples, SegStart, SegEnd, T1, RefQuat);
 		AccumSegment(T1, EndPos, EndQ);
 
-		OutAvgPos = PosIntegral / TotalWidth;
+		OutLowPassPos = PosLP;
 		FQuat MeanQ(Qx, Qy, Qz, Qw);
 		if (MeanQ.SizeSquared() > UE_SMALL_NUMBER)
 		{
 			MeanQ.Normalize();
-			OutAvgQuat = MeanQ;
+			OutLowPassQuat = MeanQ;
 		}
 		else
 		{
-			OutAvgQuat = RefQuat;
+			OutLowPassQuat = RefQuat;
 		}
 	}
 
@@ -343,10 +369,10 @@ FHurlCameraMetricsReport HurlCameraMetrics::Evaluate(const TArray<FHurlCameraTel
 			const FQuat RefQ = Samples[I].Rotation.Quaternion().GetNormalized();
 			FVector AvgPos = FVector::ZeroVector;
 			FQuat AvgQ = RefQ;
-			ComputeWindowAverage(
+			ComputeCentredLowPass(
 				Samples, SegStart, SegEnd,
-				T - CentredLowPassHalfWindowSec,
-				T + CentredLowPassHalfWindowSec,
+				T,
+				CentredLowPassHalfWindowSec,
 				RefQ, AvgPos, AvgQ);
 
 			const double PosErrCm = FVector::Dist(Samples[I].Location, AvgPos);

@@ -122,22 +122,31 @@ void UMatchCameraDirector::StepBoundedSpringVector(
 		return;
 	}
 	const FVector PrevValue = Value;
+	const FVector PrevVel = Velocity;
 	StepCriticallyDampedVector(Value, Velocity, Target, HalfLifeSec, Dt);
-	if (MaxSpeedCmS > 1.0)
+
+	bool bClamped = false;
+	FVector NextVel = Velocity;
+	if (MaxAccelCmS2 > 1.0)
 	{
-		const FVector StepDelta = Value - PrevValue;
-		const double MaxStep = MaxSpeedCmS * Dt;
-		if (StepDelta.SizeSquared() > MaxStep * MaxStep)
+		const FVector DeltaVel = NextVel - PrevVel;
+		const double MaxDv = MaxAccelCmS2 * Dt;
+		if (DeltaVel.SizeSquared() > MaxDv * MaxDv)
 		{
-			Value = PrevValue + StepDelta.GetClampedToMaxSize(MaxStep);
-			Velocity = Velocity.GetClampedToMaxSize(MaxSpeedCmS);
-		}
-		else if (Velocity.SizeSquared() > MaxSpeedCmS * MaxSpeedCmS)
-		{
-			Velocity = Velocity.GetClampedToMaxSize(MaxSpeedCmS);
+			NextVel = PrevVel + DeltaVel.GetClampedToMaxSize(MaxDv);
+			bClamped = true;
 		}
 	}
-	(void)MaxAccelCmS2;
+	if (MaxSpeedCmS > 1.0 && NextVel.SizeSquared() > MaxSpeedCmS * MaxSpeedCmS)
+	{
+		NextVel = NextVel.GetClampedToMaxSize(MaxSpeedCmS);
+		bClamped = true;
+	}
+	if (bClamped)
+	{
+		Value = PrevValue + 0.5 * (PrevVel + NextVel) * Dt;
+		Velocity = NextVel;
+	}
 }
 
 void UMatchCameraDirector::StepBoundedSpringAngleDeg(
@@ -149,22 +158,35 @@ void UMatchCameraDirector::StepBoundedSpringAngleDeg(
 	double MaxAccelDegS2,
 	double Dt)
 {
-	(void)MaxAccelDegS2;
 	if (Dt <= 0.0)
 	{
 		return;
 	}
 	const double PrevAngle = AngleDeg;
+	const double PrevVel = AngularVelDegS;
 	StepCriticallyDampedAngleDeg(AngleDeg, AngularVelDegS, TargetAngleDeg, HalfLifeSec, Dt);
-	if (MaxSpeedDegS > 0.1)
+
+	bool bClamped = false;
+	double NextVel = AngularVelDegS;
+	if (MaxAccelDegS2 > 0.1)
 	{
-		const double MaxDelta = MaxSpeedDegS * Dt;
-		const double RawDelta = FMath::FindDeltaAngleDegrees(PrevAngle, AngleDeg);
-		if (FMath::Abs(RawDelta) > MaxDelta)
+		const double MaxDv = MaxAccelDegS2 * Dt;
+		const double DeltaVel = NextVel - PrevVel;
+		if (FMath::Abs(DeltaVel) > MaxDv)
 		{
-			AngleDeg = FMath::UnwindDegrees(PrevAngle + FMath::Sign(RawDelta) * MaxDelta);
-			AngularVelDegS = FMath::Clamp(AngularVelDegS, -MaxSpeedDegS, MaxSpeedDegS);
+			NextVel = PrevVel + FMath::Sign(DeltaVel) * MaxDv;
+			bClamped = true;
 		}
+	}
+	if (MaxSpeedDegS > 0.1 && FMath::Abs(NextVel) > MaxSpeedDegS)
+	{
+		NextVel = FMath::Clamp(NextVel, -MaxSpeedDegS, MaxSpeedDegS);
+		bClamped = true;
+	}
+	if (bClamped)
+	{
+		AngleDeg = FMath::UnwindDegrees(PrevAngle + 0.5 * (PrevVel + NextVel) * Dt);
+		AngularVelDegS = NextVel;
 	}
 }
 

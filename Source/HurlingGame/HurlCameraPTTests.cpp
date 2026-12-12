@@ -226,44 +226,54 @@ namespace
 		const double Z = CapsuleHalfHeight + 2.0;
 		FScenarioFrameState S;
 
+		constexpr double PassStartT = 3.5;              // Exact integer frame at 30/60/144 fps (105 / 210 / 504)
+		constexpr double SwitchT = 11.0 / 3.0;          // 3.6667 s -> exact integer frame (110 / 220 / 528)
+		constexpr double CatchT = 25.0 / 6.0;           // 4.1667 s -> exact integer frame (125 / 250 / 600)
+		constexpr double StrikeStartT = 5.0;            // Exact integer frame (150 / 300 / 720)
+		constexpr double ScrambleStartT = 7.5;          // Exact integer frame (225 / 450 / 1080)
+		constexpr double FinalCatchT = 9.0;             // Exact integer frame (270 / 540 / 1296)
+		constexpr double PassDur = CatchT - PassStartT; // 2/3 s
+		constexpr double CarryDur = StrikeStartT - CatchT; // 5/6 s
+		constexpr double FlightDur = ScrambleStartT - StrikeStartT; // 2.5 s
+
 		EvaluatePlayerAPose(T, S.PlayerAPos, S.PlayerAVel);
 
 		FVector AtPassA, AtPassAVel;
-		EvaluatePlayerAPose(3.4, AtPassA, AtPassAVel);
+		EvaluatePlayerAPose(PassStartT, AtPassA, AtPassAVel);
 
-		// Player B continuous path (teammate 18 m ahead-infield, catches pass at t=4.2, strikes long at t=4.8, chases downfield)
+		// Player B continuous path (teammate 16.5 m ahead-infield, catches pass at CatchT, strikes long at StrikeStartT, chases downfield)
 		const FVector BStart(AtPassA.X + 1650.0, FMath::Clamp(AtPassA.Y - 900.0, -2500.0, 2500.0), Z);
-		if (T < 4.2)
+		if (T < CatchT - 1e-6)
 		{
 			S.PlayerBPos = BStart;
 			S.PlayerBVel = FVector::ZeroVector;
 		}
-		else if (T < 4.8)
+		else if (T < StrikeStartT - 1e-6)
 		{
-			const double U = T - 4.2;
+			const double U = T - CatchT;
 			S.PlayerBPos = BStart + FVector(280.0 * U, -90.0 * U, 0.0);
 			S.PlayerBVel = FVector(280.0, -90.0, 0.0);
 		}
-		else if (T < 7.5)
+		else if (T < ScrambleStartT - 1e-6)
 		{
-			const double U = T - 4.8;
-			const FVector StrikeStart = BStart + FVector(280.0 * 0.6, -90.0 * 0.6, 0.0);
+			const double U = T - StrikeStartT;
+			const FVector StrikeStart = BStart + FVector(280.0 * CarryDur, -90.0 * CarryDur, 0.0);
 			// Active player follows the long strike downfield at strong running pace (~6.2 m/s)
 			const double Dist = 620.0 * U;
 			S.PlayerBPos = StrikeStart + FVector(Dist, -80.0 * U, 0.0);
 			S.PlayerBVel = FVector(620.0, -80.0, 0.0);
 		}
-		else if (T < 9.0)
+		else if (T < FinalCatchT - 1e-6)
 		{
-			const double U = T - 7.5;
-			const FVector At75 = BStart + FVector(280.0 * 0.6 + 620.0 * 2.7, -90.0 * 0.6 - 80.0 * 2.7, 0.0);
+			const double U = T - ScrambleStartT;
+			const FVector At75 = BStart + FVector(280.0 * CarryDur + 620.0 * FlightDur, -90.0 * CarryDur - 80.0 * FlightDur, 0.0);
 			S.PlayerBPos = At75 + FVector(420.0 * U, 110.0 * FMath::Sin(U * 2.1), 0.0);
 			S.PlayerBVel = FVector(420.0, 110.0 * 2.1 * FMath::Cos(U * 2.1), 0.0);
 		}
 		else
 		{
-			const double U = T - 9.0;
-			const FVector At90 = BStart + FVector(280.0 * 0.6 + 620.0 * 2.7 + 420.0 * 1.5, -90.0 * 0.6 - 80.0 * 2.7 + 110.0 * FMath::Sin(1.5 * 2.1), 0.0);
+			const double U = T - FinalCatchT;
+			const FVector At90 = BStart + FVector(280.0 * CarryDur + 620.0 * FlightDur + 420.0 * 1.5, -90.0 * CarryDur - 80.0 * FlightDur + 110.0 * FMath::Sin(1.5 * 2.1), 0.0);
 			// Decelerate smoothly to a complete stop by t=9.5 to exercise dead zone settling
 			const double StopAlpha = FMath::SmoothStep(0.0, 0.5, U);
 			S.PlayerBPos = At90 + FVector(90.0 * StopAlpha, 0.0, 0.0);
@@ -271,44 +281,44 @@ namespace
 		}
 
 		// Active player & sliotar timeline
-		if (T < 3.4)
+		if (T < PassStartT - 1e-6)
 		{
 			S.bUsePlayerB = false;
 			// Carried ball + subtle hand/solo bob to verify camera tracks smooth visual root, not hand jitter
 			S.BallPos = S.PlayerAPos + FVector(38.0, 18.0, 14.0 + 9.0 * FMath::Sin(T * 18.0));
 			S.BallVel = S.PlayerAVel;
 		}
-		else if (T < 4.2)
+		else if (T < CatchT - 1e-6)
 		{
-			S.bUsePlayerB = (T >= 3.55); // Switch to receiver mid-pass (tests target-switch spring!)
+			S.bUsePlayerB = (T >= SwitchT - 1e-6); // Switch to receiver mid-pass (tests target-switch spring!)
 			S.bAirbornePass = true;
 			const FVector PassOrigin = AtPassA + FVector(35.0, 0.0, 20.0);
-			const FVector PassVel = (BStart + FVector(0.0, 0.0, 30.0) - PassOrigin) / 0.8 + FVector(0.0, 0.0, 392.0);
-			EvaluateBallisticState(PassOrigin, PassVel, T - 3.4, S.BallPos, S.BallVel);
+			const FVector PassVel = (BStart + FVector(0.0, 0.0, 30.0) - PassOrigin) / PassDur + FVector(0.0, 0.0, 0.5 * 980.0 * PassDur);
+			EvaluateBallisticState(PassOrigin, PassVel, T - PassStartT, S.BallPos, S.BallVel);
 		}
-		else if (T < 4.8)
+		else if (T < StrikeStartT - 1e-6)
 		{
 			S.bUsePlayerB = true;
 			S.BallPos = S.PlayerBPos + FVector(36.0, 16.0, 12.0);
 			S.BallVel = S.PlayerBVel;
 		}
-		else if (T < 7.5)
+		else if (T < ScrambleStartT - 1e-6)
 		{
 			S.bUsePlayerB = true;
 			S.bAirborneLongStrike = true;
-			const FVector StrikeOrigin = BStart + FVector(280.0 * 0.6 + 40.0, -90.0 * 0.6, 20.0);
-			// ~55 m lofted hurling strike (25.5 m/s forward, 13.8 m/s up -> ~2.6s hang time!)
+			const FVector StrikeOrigin = BStart + FVector(280.0 * CarryDur + 40.0, -90.0 * CarryDur, 20.0);
+			// ~55 m lofted hurling strike (25.5 m/s forward, 13.8 m/s up -> ~2.5 s hang time!)
 			const FVector StrikeVel(2550.0, -120.0, 1380.0);
-			EvaluateBallisticState(StrikeOrigin, StrikeVel, T - 4.8, S.BallPos, S.BallVel);
+			EvaluateBallisticState(StrikeOrigin, StrikeVel, T - StrikeStartT, S.BallPos, S.BallVel);
 		}
-		else if (T < 9.0)
+		else if (T < FinalCatchT - 1e-6)
 		{
 			S.bUsePlayerB = true;
 			S.bContestedScramble = true;
-			const FVector StrikeOrigin = BStart + FVector(280.0 * 0.6 + 40.0, -90.0 * 0.6, 20.0);
+			const FVector StrikeOrigin = BStart + FVector(280.0 * CarryDur + 40.0, -90.0 * CarryDur, 20.0);
 			FVector LandPos, LandVel;
-			EvaluateBallisticState(StrikeOrigin, FVector(2550.0, -120.0, 1380.0), 2.7, LandPos, LandVel);
-			const double U = T - 7.5;
+			EvaluateBallisticState(StrikeOrigin, FVector(2550.0, -120.0, 1380.0), FlightDur, LandPos, LandVel);
+			const double U = T - ScrambleStartT;
 			// Rapid loose-ball bounce & scramble jitter around landing area
 			S.BallPos = FVector(
 				LandPos.X + 45.0 * FMath::Sin(U * 14.0),
@@ -435,7 +445,7 @@ namespace
 				bSwitchedToB = true;
 				PC->SelectHurler(*PlayerB, true);
 			}
-			if (!bFiredCatch && T >= 4.2)
+			if (!bFiredCatch && T >= (25.0 / 6.0) - 1e-6)
 			{
 				bFiredCatch = true;
 				StateComp->NotifyPossessionGained(PlayerB, true);
@@ -450,7 +460,7 @@ namespace
 				bFiredLoose = true;
 				StateComp->NotifyLoose(St.BallPos, PlayerB);
 			}
-			if (!bFiredFinalCatch && T >= 9.0)
+			if (!bFiredFinalCatch && T >= 9.0 - 1e-6)
 			{
 				bFiredFinalCatch = true;
 				StateComp->NotifyPossessionGained(PlayerB, false);
@@ -836,6 +846,16 @@ bool FHurlPTCameraMetricsUnitTest::RunTest(const FString&)
 	TestTrue(TEXT("Linear path matches within <0.01 cm between 30 and 144 fps"),
 		ComparePaths(Linear30, Linear144).MaxDiffCm < 0.01);
 
+	// 1b. Smooth constant-acceleration parabolic pan (500 cm/s^2, zero jitter) passes through the 0.25 s centred low-pass cleanly.
+	TArray<FHurlCameraTelemetrySample> Parabolic60 = Linear60;
+	for (int32 I = 0; I < Parabolic60.Num(); ++I)
+	{
+		const double T = Parabolic60[I].TimeSec;
+		Parabolic60[I].Location.X = 100.0 + 250.0 * T * T;
+	}
+	const FHurlCameraMetricsReport ParaRep = Evaluate(Parabolic60, false);
+	TestTrue(TEXT("Smooth constant-acceleration pan has ~0 high-frequency jitter"), ParaRep.PositionJitterMaxCm < 0.05);
+
 	// 2. Alternating +-4 cm frame-to-frame judder triggers position jitter > 0.5 cm RMS, max > 2 cm, and high reversals.
 	TArray<FHurlCameraTelemetrySample> Jittery = Linear60;
 	for (int32 I = 0; I < Jittery.Num(); ++I)
@@ -850,6 +870,21 @@ bool FHurlPTCameraMetricsUnitTest::RunTest(const FString&)
 	TestTrue(TEXT("Synthetic +-0.25 deg jitter exceeds 0.03 deg RMS and 0.15 deg max"),
 		JitRep.RotationJitterRmsDeg > 0.15 && JitRep.RotationJitterMaxDeg > 0.20);
 	TestTrue(TEXT("Synthetic jitter triggers high direction reversals"), JitRep.DirectionReversalsPerMin > 100.0);
+
+	// 2b. Realistic 15 Hz +/-1.5 cm micro-shake & 3 cm capsule steps still fail > 0.5 cm RMS / > 2 cm max!
+	TArray<FHurlCameraTelemetrySample> MicroShake = Parabolic60;
+	for (int32 I = 0; I < MicroShake.Num(); ++I)
+	{
+		const double T = MicroShake[I].TimeSec;
+		MicroShake[I].Location.X += 1.5 * FMath::Sin(2.0 * PI * 15.0 * T);
+		if ((I % 18) == 0)
+		{
+			MicroShake[I].Location.Z += 3.0;
+		}
+	}
+	const FHurlCameraMetricsReport ShakeRep = Evaluate(MicroShake, false);
+	TestTrue(TEXT("15 Hz micro-shake + 3 cm capsule step fails jitter targets"),
+		ShakeRep.PositionJitterRmsCm > 0.8 && ShakeRep.PositionJitterMaxCm > 2.5);
 
 	// 3. Safe-frame inner-85% boundary check (0.075..0.925).
 	TestTrue(TEXT("UV (0.08, 0.92) is inside inner 85%"), IsInsideSafeFrame(FVector2D(0.08, 0.92), true));

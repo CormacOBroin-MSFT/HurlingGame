@@ -1477,8 +1477,8 @@ void UHurlingReplaySubsystem::UpdateReplayCamera(float Progress, const FVector& 
 			UMatchCameraDirector::StepBoundedSpringVector(
 				SmoothedCamFocus, SmoothedCamFocusVel, DesiredFocus,
 				static_cast<double>(Tuning.ReplayFocusHalfLifeSec),
-				static_cast<double>(Tuning.MaxCameraSpeedCmS) * 1.2,
-				static_cast<double>(Tuning.ReplayMaxAccelCmS2) * 1.4,
+				static_cast<double>(Tuning.MaxCameraSpeedCmS) * 2.0,
+				0.0,
 				SubDt);
 
 			const FRotator AimRot = (SmoothedCamFocus - ReplayCamPos).GetSafeNormal().Rotation();

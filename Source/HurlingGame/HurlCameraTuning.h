@@ -51,25 +51,37 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Smoothness", meta = (ClampMin = "0.06", ClampMax = "0.50"))
 	float TargetSwitchHalfLifeSec = 0.11f;
 
-	/** Camera position critically damped spring half-life (seconds). */
+	/** Camera position critically damped spring half-life for horizontal pitch tracking (seconds). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Smoothness", meta = (ClampMin = "0.10", ClampMax = "2.50"))
-	float PositionHalfLifeSec = 1.25f;
+	float PositionHalfLifeSec = 0.34f;
+
+	/** Slower vertical elevation & stand-pullback half-life so camera height/zoom glides calmly with zero turnaround bob (seconds). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Smoothness", meta = (ClampMin = "0.20", ClampMax = "2.50"))
+	float HeightPullbackHalfLifeSec = 0.90f;
+
+	/** Filtered-velocity feedforward gain canceling steady-state spring ramp lag while keeping acceleration gentle (0..1). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Smoothness", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float VelocityFeedforwardGain = 0.0f;
+
+	/** Maximum planar velocity-feedforward lead applied to desired camera position (cm; 14 m). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Smoothness", meta = (ClampMin = "0.0", ClampMax = "2500.0"))
+	float VelocityFeedforwardMaxCm = 1400.f;
 
 	/** Camera look-target critically damped spring half-life (seconds). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Smoothness", meta = (ClampMin = "0.04", ClampMax = "0.80"))
-	float LookTargetHalfLifeSec = 0.14f;
+	float LookTargetHalfLifeSec = 0.12f;
 
 	/** Camera orientation critically damped spring half-life (seconds). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Smoothness", meta = (ClampMin = "0.05", ClampMax = "0.80"))
-	float RotationHalfLifeSec = 0.15f;
+	float RotationHalfLifeSec = 0.12f;
 
 	/** Snappy aim (look-target & rotation) half-life blended in when tracking a 30 m/s shot or puck-out from a stationary striker (seconds). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Smoothness", meta = (ClampMin = "0.03", ClampMax = "0.25"))
 	float LongBallFlightAimHalfLifeSec = 0.05f;
 
 	/** Camera FOV spring half-life when zooming out to frame separated points (seconds). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Smoothness", meta = (ClampMin = "0.06", ClampMax = "1.00"))
-	float FovZoomOutHalfLifeSec = 0.10f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Smoothness", meta = (ClampMin = "0.05", ClampMax = "1.00"))
+	float FovZoomOutHalfLifeSec = 0.075f;
 
 	/** Camera FOV spring half-life when tightening back in (seconds). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Smoothness", meta = (ClampMin = "0.15", ClampMax = "1.50"))
@@ -107,24 +119,24 @@ public:
 	float ViewModeSwitchHalfLifeSec = 0.18f;
 
 	/** Spring half-life used when following a live airborne shot from a stationary striker (smooth, zero spike). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Smoothness", meta = (ClampMin = "0.20", ClampMax = "1.20"))
-	float ShotFlightPositionHalfLifeSec = 0.45f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Smoothness", meta = (ClampMin = "0.15", ClampMax = "1.20"))
+	float ShotFlightPositionHalfLifeSec = 0.24f;
 
 	/** Spring half-life used when following an airborne puck-out started cleanly from keeper setup (seconds). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Smoothness", meta = (ClampMin = "0.04", ClampMax = "1.00"))
-	float LongBallFlightPositionHalfLifeSec = 0.08f;
+	float LongBallFlightPositionHalfLifeSec = 0.055f;
 
 	/** Exponential half-life ramping flight-tracking stiffness in/out so position spring never steps abruptly (seconds). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Smoothness", meta = (ClampMin = "0.10", ClampMax = "1.00"))
-	float FlightTrackRampHalfLifeSec = 0.22f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Smoothness", meta = (ClampMin = "0.04", ClampMax = "1.00"))
+	float FlightTrackRampHalfLifeSec = 0.06f;
 
 	/** Smooth transition blend duration between director play modes (seconds). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Smoothness", meta = (ClampMin = "0.10", ClampMax = "1.00"))
 	float DirectorModeBlendSec = 0.35f;
 
 	/** Half-life ramping ball-priority fallback in when active player and ball exceed live 55 deg FOV (seconds). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Smoothness", meta = (ClampMin = "0.05", ClampMax = "0.50"))
-	float BallPriorityEnterHalfLifeSec = 0.08f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Smoothness", meta = (ClampMin = "0.02", ClampMax = "0.50"))
+	float BallPriorityEnterHalfLifeSec = 0.045f;
 
 	/** Ball-to-striker spread where shot/puck-out flight smoothly begins handing focus priority to the ball (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "0.0", ClampMax = "2000.0"))
@@ -136,7 +148,7 @@ public:
 
 	/** Maximum downfield planar lead ahead of the ball during an airborne puck-out so the sliotar stays centered (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "150.0", ClampMax = "1200.0"))
-	float PuckOutFlightLeadCapCm = 750.f;
+	float PuckOutFlightLeadCapCm = 620.f;
 
 	/** Distance from goal line where live shots begin smoothly blending goal posts into framing (cm; 42 m). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "1500.0", ClampMax = "6000.0"))
@@ -154,8 +166,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "40.0", ClampMax = "250.0"))
 	float LookTargetMinZCm = 85.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "400.0", ClampMax = "1500.0"))
-	float LookTargetMaxZCm = 950.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "400.0", ClampMax = "2000.0"))
+	float LookTargetMaxZCm = 1450.f;
 
 	/** Filtered player speed thresholds distinguishing a stationary striker from a running chaser (cm/s). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "20.0", ClampMax = "200.0"))
@@ -164,19 +176,23 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "100.0", ClampMax = "500.0"))
 	float StationaryStrikerMaxSpeedCmS = 220.f;
 
-	/** Degrees above GlobalMaxFovDeg where continuous live-pose ball priority starts and reaches 1.0. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "0.0", ClampMax = "5.0"))
+	/** Degrees relative to GlobalMaxFovDeg where continuous live-pose ball priority starts and reaches 1.0. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "-10.0", ClampMax = "5.0"))
 	float LiveFovFallbackStartMarginDeg = 1.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "4.0", ClampMax = "20.0"))
-	float LiveFovFallbackFullMarginDeg = 10.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "0.0", ClampMax = "20.0"))
+	float LiveFovFallbackFullMarginDeg = 6.f;
+
+	/** Screen-edge margin inside which an approaching ball at max FOV smoothly activates ball priority (Phase 1.3). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "0.06", ClampMax = "0.25"))
+	float LiveBallEdgePriorityMarginFrac = 0.095f;
 
 	/** Pre-filter cascade scale relative to active position half-life (normal play vs fast flight tracking). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Smoothness", meta = (ClampMin = "0.05", ClampMax = "0.80"))
-	float PreFilterHalfLifeScale = 0.45f;
+	float PreFilterHalfLifeScale = 0.25f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Smoothness", meta = (ClampMin = "0.05", ClampMax = "0.50"))
-	float FlightPreFilterHalfLifeScale = 0.14f;
+	float FlightPreFilterHalfLifeScale = 0.16f;
 
 	/** Single-frame ball displacement treated as a discontinuous bounce/reset impulse for substep clamping (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Smoothness", meta = (ClampMin = "150.0", ClampMax = "1000.0"))
@@ -188,7 +204,7 @@ public:
 
 	/** Forward downfield focus offset during puck-out setup so both keeper and outfield receivers are framed (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "0.0", ClampMax = "4000.0"))
-	float PuckOutSetupLeadCm = 650.f;
+	float PuckOutSetupLeadCm = 700.f;
 
 	// =========================================================================
 	// 1.2.4 — Input Filtering & Look-Ahead (0.3 s half-life velocity filter)
@@ -382,17 +398,25 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "500.0", ClampMax = "4000.0"))
 	float MaxCameraSpeedCmS = 2500.f;
 
-	/** Maximum camera linear acceleration bound keeping 0.25 s low-pass jitter strictly < 2 cm max (cm/s^2). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "150.0", ClampMax = "1500.0"))
-	float MaxCameraAccelCmS2 = 420.f;
+	/** Maximum camera linear acceleration bound for normal co-directional follow (cm/s^2). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "150.0", ClampMax = "8000.0"))
+	float MaxCameraAccelCmS2 = 1600.f;
 
-	/** Maximum camera angular acceleration bound keeping 0.25 s low-pass rot jitter strictly < 0.15 deg max (deg/s^2). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "10.0", ClampMax = "120.0"))
-	float MaxAngularAccelDegS2 = 42.f;
+	/** Smooth acceleration cap applied when braking or crossing zero velocity so 60 fps reversals cannot jump across +-5 cm/s (cm/s^2). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "150.0", ClampMax = "1200.0"))
+	float TurnaroundAccelCmS2 = 520.f;
+
+	/** Maximum co-directional forward acceleration allowed during a 25 m/s airborne puck-out launch (cm/s^2). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "1000.0", ClampMax = "8000.0"))
+	float PuckOutForwardAccelCmS2 = 5500.f;
+
+	/** Maximum camera angular acceleration bound preventing whip spikes while tracking fast strikes (deg/s^2). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "10.0", ClampMax = "1200.0"))
+	float MaxAngularAccelDegS2 = 520.f;
 
 	/** Maximum FOV zoom-out rate clamp (deg/s). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "5.0", ClampMax = "120.0"))
-	float MaxZoomOutRateDegPerSec = 68.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "5.0", ClampMax = "140.0"))
+	float MaxZoomOutRateDegPerSec = 95.f;
 
 	/** Maximum FOV zoom-in rate clamp (deg/s). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "4.0", ClampMax = "60.0"))
@@ -435,43 +459,43 @@ public:
 	// =========================================================================
 	/** Diagonal yaw offset from pure side-on (-90 deg) toward attacking direction (degrees). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "15.0", ClampMax = "50.0"))
-	float ProAngledYawOffsetDeg = 24.f;
+	float ProAngledYawOffsetDeg = 18.f;
 
 	/** Reduced yaw offset blended in during an airborne puck-out so the camera runs parallel downfield with the ball centered (degrees). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "0.0", ClampMax = "24.0"))
-	float ProAngledPuckOutYawOffsetDeg = 4.f;
+	float ProAngledPuckOutYawOffsetDeg = 2.f;
 
-	/** Default tight planar distance from focus along the angled view ray (cm; 24.5 m). */
+	/** Default tight planar distance from focus along the angled view ray (cm; 22.0 m). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "1400.0", ClampMax = "3600.0"))
-	float ProAngledTightDistanceCm = 2450.f;
+	float ProAngledTightDistanceCm = 2200.f;
 
-	/** Maximum planar pull-back distance at clamp limit when framing widely separated points (cm; 66 m). */
+	/** Maximum planar pull-back distance at clamp limit when framing widely separated points (cm; 62 m). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "3000.0", ClampMax = "9000.0"))
-	float ProAngledMaxDistanceCm = 6600.f;
+	float ProAngledMaxDistanceCm = 6200.f;
 
-	/** Default tight camera height above pitch (cm; 12.2 m). */
+	/** Default tight camera height above pitch (cm; 11.4 m — matches Phase 0 angled follow height). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "700.0", ClampMax = "2000.0"))
-	float ProAngledTightHeightCm = 1220.f;
+	float ProAngledTightHeightCm = 1140.f;
 
-	/** Maximum camera elevation when raising to frame wide separations (cm; 24 m). */
+	/** Maximum camera elevation when raising to frame wide separations (cm; 22 m). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "1400.0", ClampMax = "3600.0"))
-	float ProAngledMaxHeightCm = 2400.f;
+	float ProAngledMaxHeightCm = 2200.f;
 
 	/** Default tight horizontal FOV in Pro Angled mode (degrees). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "28.0", ClampMax = "48.0"))
-	float ProAngledTightFovDeg = 35.f;
+	float ProAngledTightFovDeg = 37.f;
 
 	/** Required FOV threshold above which Pro Angled begins pulling the gantry back & raising elevation (degrees). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "32.0", ClampMax = "52.0"))
-	float ProAngledPullTriggerFovDeg = 43.f;
+	float ProAngledPullTriggerFovDeg = 41.f;
 
 	/** Extra planar distance smoothly added while sprint framing is active (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "0.0", ClampMax = "800.0"))
-	float ProAngledSprintDistanceAddCm = 140.f;
+	float ProAngledSprintDistanceAddCm = 100.f;
 
 	/** Extra planar distance smoothly added while wide framing hysteresis is active (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "0.0", ClampMax = "1500.0"))
-	float ProAngledWideBiasDistanceAddCm = 100.f;
+	float ProAngledWideBiasDistanceAddCm = 80.f;
 
 	/** Longitudinal clamp on Pro Angled camera X (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "5000.0", ClampMax = "11000.0"))
@@ -480,8 +504,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "-65.0", ClampMax = "-20.0"))
 	float ProAngledMinPitchDeg = -52.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "-20.0", ClampMax = "20.0"))
-	float ProAngledMaxPitchDeg = 10.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "-20.0", ClampMax = "25.0"))
+	float ProAngledMaxPitchDeg = 18.f;
 
 	// =========================================================================
 	// 1.4 — Mode: Broadcast (Elevation 12-18 m, 35-50 m from touchline, 30-40 deg)
@@ -490,9 +514,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "1200.0", ClampMax = "1800.0"))
 	float BroadcastMinElevationCm = 1200.f;
 
-	/** Default stand elevation (cm; 14.8 m). */
+	/** Default stand elevation (cm; 13.2 m — matches pre-plan broadcast gantry height). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "1200.0", ClampMax = "1800.0"))
-	float BroadcastDefaultElevationCm = 1480.f;
+	float BroadcastDefaultElevationCm = 1320.f;
 
 	/** Maximum stand elevation (cm; spec: 18 m = 1800 cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "1200.0", ClampMax = "1800.0"))
@@ -502,9 +526,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "3500.0", ClampMax = "5000.0"))
 	float BroadcastMinTouchlineDistCm = 3500.f;
 
-	/** Default tight distance outside the near touchline (cm; 37 m). */
+	/** Default tight distance outside the near touchline (cm; 35 m closest spec distance for crisp player size). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "3500.0", ClampMax = "5000.0"))
-	float BroadcastDefaultTouchlineDistCm = 3750.f;
+	float BroadcastDefaultTouchlineDistCm = 3500.f;
 
 	/** Maximum distance outside the near touchline (cm; spec: 50 m = 5000 cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "3500.0", ClampMax = "5000.0"))
@@ -514,9 +538,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "28.0", ClampMax = "40.0"))
 	float BroadcastMinFovDeg = 30.f;
 
-	/** Default tight Broadcast FOV (deg; inside 30-40 deg). */
+	/** Default tight Broadcast FOV (deg; tight telephoto inside 30-40 deg for crisp FIFA-like player size). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "30.0", ClampMax = "40.0"))
-	float BroadcastDefaultFovDeg = 33.5f;
+	float BroadcastDefaultFovDeg = 30.f;
 
 	/** Normal Broadcast maximum FOV before solver pulls back or uses emergency wide range (deg; spec: 40 deg). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "30.0", ClampMax = "55.0"))
@@ -528,11 +552,11 @@ public:
 
 	/** Extra touchline pullback smoothly added while sprint framing is active (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "0.0", ClampMax = "800.0"))
-	float BroadcastSprintDistanceAddCm = 250.f;
+	float BroadcastSprintDistanceAddCm = 120.f;
 
 	/** Extra touchline pullback smoothly added while wide framing hysteresis is active (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "0.0", ClampMax = "1200.0"))
-	float BroadcastWideBiasDistanceAddCm = 500.f;
+	float BroadcastWideBiasDistanceAddCm = 280.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "-55.0", ClampMax = "-15.0"))
 	float BroadcastMinPitchDeg = -45.f;
@@ -547,17 +571,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|EndToEnd", meta = (ClampMin = "1000.0", ClampMax = "3000.0"))
 	float EndToEndTightBehindCm = 1750.f;
 
-	/** Maximum setback behind the rearmost framed point when pulling back (cm; 52 m). */
+	/** Maximum setback behind the rearmost framed point when pulling back (cm; 48 m). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|EndToEnd", meta = (ClampMin = "2500.0", ClampMax = "8000.0"))
-	float EndToEndMaxBehindCm = 5200.f;
+	float EndToEndMaxBehindCm = 4800.f;
 
 	/** Default tight height above pitch (cm; 5.2 m). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|EndToEnd", meta = (ClampMin = "250.0", ClampMax = "1200.0"))
 	float EndToEndTightHeightCm = 520.f;
 
-	/** Maximum height when raising for long strikes or wide lateral spreads (cm; 22 m). */
+	/** Maximum height when raising for long strikes or wide lateral spreads (cm; 21 m). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|EndToEnd", meta = (ClampMin = "1000.0", ClampMax = "3200.0"))
-	float EndToEndMaxHeightCm = 2200.f;
+	float EndToEndMaxHeightCm = 2100.f;
 
 	/** Default tight FOV in End-to-End mode (degrees; inside 28-55 deg). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|EndToEnd", meta = (ClampMin = "28.0", ClampMax = "55.0"))
@@ -675,12 +699,12 @@ public:
 	float ReplayOcclusionReleaseHalfLifeSec = 0.65f;
 
 	/** Maximum linear acceleration of the replay camera (cm/s^2). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay", meta = (ClampMin = "150.0", ClampMax = "1200.0"))
-	float ReplayMaxAccelCmS2 = 460.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay", meta = (ClampMin = "150.0", ClampMax = "2400.0"))
+	float ReplayMaxAccelCmS2 = 1200.f;
 
 	/** Maximum angular acceleration of the replay camera (deg/s^2). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay", meta = (ClampMin = "10.0", ClampMax = "100.0"))
-	float ReplayMaxAngularAccelDegS2 = 34.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay", meta = (ClampMin = "10.0", ClampMax = "600.0"))
+	float ReplayMaxAngularAccelDegS2 = 260.f;
 
 	// Replay angle geometry (cm / deg)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|Angles")

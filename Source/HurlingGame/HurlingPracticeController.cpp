@@ -486,17 +486,10 @@ void AHurlingPracticeController::SelectHurler(AHurlingPlayer& Hurler, bool bBlen
 		AActor* PrevView = GetViewTarget();
 		if (PrevView != &Hurler)
 		{
-			// Never use PendingViewTarget blend between two hurlers (which double-ticks UpdateViewTarget);
-			// AHurlPlayerCameraManager blends active-player focus smoothly over 0.4-0.6 s via spring.
-			const bool bFromExternalCam = IsValid(PrevView) && !PrevView->IsA<AHurlingPlayer>();
-			if (bBlend && bFromExternalCam)
-			{
-				SetViewTargetWithBlend(&Hurler, UHurlCameraTuning::GetDefault().DeadBallBlendBackSec, VTBlend_Cubic, 0.f, true);
-			}
-			else
-			{
-				SetViewTarget(&Hurler);
-			}
+			// Never use PendingViewTarget cubic blends (which either double-tick UpdateViewTarget
+			// or fly unboundedly across 50 m in-play). Hurler-to-hurler transitions spring-blend
+			// inside AHurlPlayerCameraManager; external-cam returns cut cleanly and re-seed.
+			SetViewTarget(&Hurler);
 		}
 		return;
 	}
@@ -522,18 +515,11 @@ void AHurlingPracticeController::SelectHurler(AHurlingPlayer& Hurler, bool bBlen
 	// Pawn::Restart stops movement during possession; a receiver should keep their stride.
 	Movement->Velocity = IncomingVelocity;
 	Movement->UpdateComponentVelocity();
-	// Only use UE ViewTarget blend when transitioning back from an external camera actor (dead-ball/replay).
-	// Hurler-to-hurler transitions are smoothly spring-blended over 0.4-0.6 s inside AHurlPlayerCameraManager.
-	const bool bFromExternalCam = IsValid(PreviousView) && !PreviousView->IsA<AHurlingPlayer>() && PreviousView != this;
-	if (bBlend && bFromExternalCam)
-	{
-		SetViewTarget(PreviousView);
-		SetViewTargetWithBlend(&Hurler, UHurlCameraTuning::GetDefault().DeadBallBlendBackSec, VTBlend_Cubic, 0.f, true);
-	}
-	else
-	{
-		SetViewTarget(&Hurler);
-	}
+	// Hurler-to-hurler transitions spring-blend smoothly inside AHurlPlayerCameraManager;
+	// returning from an external dead-ball/replay camera cuts cleanly back to the live match rig.
+	(void)bBlend;
+	(void)PreviousView;
+	SetViewTarget(&Hurler);
 }
 
 void AHurlingPracticeController::PostProcessInput(float DeltaTime, bool bGamePaused)

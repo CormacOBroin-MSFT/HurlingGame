@@ -76,6 +76,7 @@ private:
 	// Core initialization & mode state
 	bool bRigInitialized = false;
 	bool bRigCut = false;
+	bool bLastFrameUsedExternalCamera = false;
 	uint8 LastViewMode = 0;
 	float ViewModeBlendRemaining = 0.f;
 	TWeakObjectPtr<const AHurlingPlayer> LastActivePlayer;

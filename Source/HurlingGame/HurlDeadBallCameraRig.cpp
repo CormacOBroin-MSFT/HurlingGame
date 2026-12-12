@@ -157,6 +157,7 @@ ACineCameraActor* AHurlDeadBallCameraRig::ActivateForRestart(
 
 void AHurlDeadBallCameraRig::BlendBackToBroadcast(APlayerController* PC, AActor* BroadcastTarget, float BlendSeconds)
 {
+	(void)BlendSeconds;
 	if (!PC || !BroadcastTarget)
 	{
 		ActiveRestart = HurlingMatch::ERestart::None;
@@ -164,7 +165,10 @@ void AHurlDeadBallCameraRig::BlendBackToBroadcast(APlayerController* PC, AActor*
 	}
 	if (IsActiveDeadBallCamera(PC->GetViewTarget()))
 	{
-		PC->SetViewTargetWithBlend(BroadcastTarget, FMath::Clamp(BlendSeconds, 0.25f, 0.80f), EViewTargetBlendFunction::VTBlend_Cubic);
+		// Clean broadcast cut back from the dead-ball cine camera on release (avoids a 50 m
+		// unbounded cubic fly-across inside in-play frames; AHurlPlayerCameraManager re-seeds
+		// cleanly on the cut frame).
+		PC->SetViewTarget(BroadcastTarget);
 	}
 	ActiveRestart = HurlingMatch::ERestart::None;
 }
