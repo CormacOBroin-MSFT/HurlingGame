@@ -164,6 +164,80 @@ void AHurlingSidelineCast::GetCharacterLocations(TArray<FVector>& OutLocations) 
 	}
 }
 
+void AHurlingSidelineCast::CaptureOfficialsSnapshot(FReplayOfficialsSnapshot& OutSnapshot) const
+{
+	OutSnapshot.bHasReferee = (RefereePivot != nullptr);
+	OutSnapshot.RefereeTransform = RefereePivot ? RefereePivot->GetRelativeTransform() : FTransform::Identity;
+	OutSnapshot.Umpires.Reset(Umpires.Num());
+	for (const FUmpireRig& Ump : Umpires)
+	{
+		FReplayOfficialUmpirePose& Pose = OutSnapshot.Umpires.AddDefaulted_GetRef();
+		Pose.Root = Ump.Root ? Ump.Root->GetRelativeTransform() : FTransform::Identity;
+		Pose.WhiteFlag = Ump.WhiteFlagPivot ? Ump.WhiteFlagPivot->GetRelativeTransform() : FTransform::Identity;
+		Pose.GreenFlag = Ump.GreenFlagPivot ? Ump.GreenFlagPivot->GetRelativeTransform() : FTransform::Identity;
+	}
+}
+
+void AHurlingSidelineCast::ApplyInterpolatedOfficialsSnapshot(
+	const FReplayOfficialsSnapshot& A,
+	const FReplayOfficialsSnapshot& B,
+	float Alpha)
+{
+	auto BlendXform = [Alpha](const FTransform& X0, const FTransform& X1) -> FTransform
+	{
+		FTransform Out;
+		Out.SetLocation(FMath::Lerp(X0.GetLocation(), X1.GetLocation(), static_cast<double>(Alpha)));
+		Out.SetRotation(FQuat::Slerp(X0.GetRotation(), X1.GetRotation(), static_cast<double>(Alpha)).GetNormalized());
+		Out.SetScale3D(FMath::Lerp(X0.GetScale3D(), X1.GetScale3D(), static_cast<double>(Alpha)));
+		return Out;
+	};
+
+	if (RefereePivot && A.bHasReferee)
+	{
+		const FTransform RefX = B.bHasReferee ? BlendXform(A.RefereeTransform, B.RefereeTransform) : A.RefereeTransform;
+		RefereePivot->SetRelativeTransform(RefX, false, nullptr, ETeleportType::TeleportPhysics);
+	}
+	const int32 Count = FMath::Min(Umpires.Num(), A.Umpires.Num());
+	for (int32 I = 0; I < Count; ++I)
+	{
+		const FReplayOfficialUmpirePose& UA = A.Umpires[I];
+		const FReplayOfficialUmpirePose& UB = B.Umpires.IsValidIndex(I) ? B.Umpires[I] : UA;
+		if (Umpires[I].Root)
+		{
+			Umpires[I].Root->SetRelativeTransform(BlendXform(UA.Root, UB.Root), false, nullptr, ETeleportType::TeleportPhysics);
+		}
+		if (Umpires[I].WhiteFlagPivot)
+		{
+			Umpires[I].WhiteFlagPivot->SetRelativeTransform(BlendXform(UA.WhiteFlag, UB.WhiteFlag), false, nullptr, ETeleportType::TeleportPhysics);
+		}
+		if (Umpires[I].GreenFlagPivot)
+		{
+			Umpires[I].GreenFlagPivot->SetRelativeTransform(BlendXform(UA.GreenFlag, UB.GreenFlag), false, nullptr, ETeleportType::TeleportPhysics);
+		}
+	}
+}
+
+void AHurlingSidelineCast::SetReplayControlEnabled(bool bReplayActive)
+{
+	if (bReplayActive == bReplayControlActive)
+	{
+		return;
+	}
+	if (bReplayActive)
+	{
+		bReplayControlActive = true;
+		bSavedActorTickBeforeReplay = IsActorTickEnabled();
+		CaptureOfficialsSnapshot(SavedLiveOfficials);
+		SetActorTickEnabled(false);
+	}
+	else
+	{
+		bReplayControlActive = false;
+		ApplyInterpolatedOfficialsSnapshot(SavedLiveOfficials, SavedLiveOfficials, 0.f);
+		SetActorTickEnabled(bSavedActorTickBeforeReplay);
+	}
+}
+
 UStaticMesh* AHurlingSidelineCast::LoadCastMesh(const FString& PrimaryFolder, const FString& FallbackFolder,
 	const FString& MeshName, const FString& FallbackName) const
 {

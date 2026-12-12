@@ -209,7 +209,7 @@ namespace
 				Home[13]->ResetAt(FTransform(FVector(2590, -2520, CapsuleHalfHeight + 2)));
 				Ball.GiveTo(*Home[10]);
 				Controller->SelectHurler(*Home[10], false);
-				Tap(EKeys::Gamepad_DPad_Left); // Wrap from Broadcast to Shot Follow before the possession changes.
+				Tap(EKeys::Gamepad_DPad_Right); // Switch from Pro Angled to Broadcast before the possession changes.
 				Tap(EKeys::Gamepad_FaceButton_Bottom);
 				++Phase;
 			}
@@ -226,9 +226,9 @@ namespace
 			else if (Phase == 12 && PassTarget.IsValid() && Ball.GetCarrier() == PassTarget.Get())
 			{
 				Test.TestTrue(TEXT("Catching the pass hands over controller possession"), Controller->GetPawn() == PassTarget.Get());
-				Test.TestTrue(TEXT("Handing over possession retains the selected Shot Follow view"),
-					Controller->GetCameraView() == EHurlingCameraView::ShotFollow);
-				Tap(EKeys::Gamepad_DPad_Right);
+				Test.TestTrue(TEXT("Handing over possession retains the selected Broadcast view"),
+					Controller->GetCameraView() == EHurlingCameraView::Broadcast);
+				Tap(EKeys::Gamepad_DPad_Left);
 				Axis(1.f);
 				++Phase;
 			}
@@ -664,7 +664,7 @@ namespace
 			if (Phase == 0)
 			{
 				Mode->SetDrill(*PC, EPracticeDrill::Match);
-				MoveAxis = PC->GetCameraView() == EHurlingCameraView::Upfield ? EKeys::Gamepad_LeftY : EKeys::Gamepad_LeftX;
+				MoveAxis = PC->GetCameraView() == EHurlingCameraView::EndToEnd ? EKeys::Gamepad_LeftY : EKeys::Gamepad_LeftX;
 				++Phase;
 			}
 			else if (Phase == 1 && !Mode->IsPlayStopped())

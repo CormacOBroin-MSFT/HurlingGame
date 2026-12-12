@@ -11,12 +11,14 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "HurlCameraTuning.h"
 #include "HurlingCameraOptics.h"
 #include "HurlingGame.h"
 #include "HurlingLookSettings.h"
 #include "HurlingPlayer.h"
 #include "HurlingPractice.h"
 #include "HurlingSidelineCast.h"
+#include "MatchCameraDirector.h"
 #include "Misc/App.h"
 
 namespace
@@ -155,8 +157,68 @@ namespace
 		return nullptr;
 	}
 
+	FReplayOfficialsSnapshot BlendOfficialsSnapshot(const FReplayOfficialsSnapshot& A, const FReplayOfficialsSnapshot& B, float Alpha)
+	{
+		FReplayOfficialsSnapshot Out;
+		Out.bHasReferee = A.bHasReferee || B.bHasReferee;
+		Out.RefereeTransform = (A.bHasReferee && B.bHasReferee)
+			? BlendTransform(A.RefereeTransform, B.RefereeTransform, Alpha)
+			: (A.bHasReferee ? A.RefereeTransform : B.RefereeTransform);
+
+		const int32 Count = FMath::Max(A.Umpires.Num(), B.Umpires.Num());
+		Out.Umpires.Reserve(Count);
+		for (int32 I = 0; I < Count; ++I)
+		{
+			if (A.Umpires.IsValidIndex(I) && B.Umpires.IsValidIndex(I))
+			{
+				FReplayOfficialUmpirePose& Pose = Out.Umpires.AddDefaulted_GetRef();
+				Pose.Root = BlendTransform(A.Umpires[I].Root, B.Umpires[I].Root, Alpha);
+				Pose.WhiteFlag = BlendTransform(A.Umpires[I].WhiteFlag, B.Umpires[I].WhiteFlag, Alpha);
+				Pose.GreenFlag = BlendTransform(A.Umpires[I].GreenFlag, B.Umpires[I].GreenFlag, Alpha);
+			}
+			else if (A.Umpires.IsValidIndex(I))
+			{
+				Out.Umpires.Add(A.Umpires[I]);
+			}
+			else
+			{
+				Out.Umpires.Add(B.Umpires[I]);
+			}
+		}
+		return Out;
+	}
+
+	FReplayFrame BlendReplayFrames(const FReplayFrame& A, const FReplayFrame& B, float Alpha, double SampleTimestamp)
+	{
+		FReplayFrame Out;
+		Out.Timestamp = SampleTimestamp;
+		Out.BallTransform = BlendTransform(A.BallTransform, B.BallTransform, Alpha);
+		const FReplayFrame& Nearest = (Alpha < 0.5f) ? A : B;
+		Out.BallState = Nearest.BallState;
+		Out.BallCarrier = Nearest.BallCarrier;
+		Out.BallLauncher = Nearest.BallLauncher;
+		Out.Officials = BlendOfficialsSnapshot(A.Officials, B.Officials, Alpha);
+		Out.Players.Reserve(A.Players.Num());
+		for (int32 Idx = 0; Idx < A.Players.Num(); ++Idx)
+		{
+			const FReplayPlayerSnapshot& SnapA = A.Players[Idx];
+			const AHurlingPlayer* Player = SnapA.Player.Get();
+			if (!Player)
+			{
+				continue;
+			}
+			const FReplayPlayerSnapshot* SnapB = FindMatchingSnapshot(B.Players, Idx, Player);
+			FReplayPlayerSnapshot& Dest = Out.Players.AddDefaulted_GetRef();
+			Dest.Player = SnapA.Player;
+			Dest.Transform = SnapB ? BlendTransform(SnapA.Transform, SnapB->Transform, Alpha) : SnapA.Transform;
+			Dest.PoseInput = SnapB ? BlendPoseInput(SnapA.PoseInput, SnapB->PoseInput, Alpha) : SnapA.PoseInput;
+		}
+		return Out;
+	}
+
 	bool IsSubjectInCentral60(const FVector& CamPos, const FRotator& CamRot, float HorizontalFovDeg, const FVector& SubjectWorld)
 	{
+		const UHurlCameraTuning& Tuning = UHurlCameraTuning::GetDefault();
 		const FVector Local = CamRot.UnrotateVector(SubjectWorld - CamPos);
 		if (Local.X <= 80.0)
 		{
@@ -173,7 +235,22 @@ namespace
 		}
 		const double NdcX = Local.Y / (Local.X * TanHalfX);
 		const double NdcY = Local.Z / (Local.X * TanHalfY);
-		return FMath::Abs(NdcX) <= 0.60 && FMath::Abs(NdcY) <= 0.60;
+		const double Limit = static_cast<double>(Tuning.ReplayCentralFramingFrac);
+		return FMath::Abs(NdcX) <= Limit && FMath::Abs(NdcY) <= Limit;
+	}
+
+	float ComputeRequiredReplayFov(const FVector& CamPos, const FRotator& CamRot, const FVector& SubjectWorld, double TargetNdcLimit)
+	{
+		const FVector Local = CamRot.UnrotateVector(SubjectWorld - CamPos);
+		if (Local.X <= 80.0)
+		{
+			return UHurlCameraTuning::GetDefault().GlobalMaxFovDeg;
+		}
+		constexpr double Aspect = 16.0 / 9.0;
+		const double SafeLim = FMath::Clamp(TargetNdcLimit, 0.20, 0.85);
+		const double ReqTanH = FMath::Abs(Local.Y) / (Local.X * SafeLim);
+		const double ReqTanV = (FMath::Abs(Local.Z) * Aspect) / (Local.X * SafeLim);
+		return static_cast<float>(FMath::RadiansToDegrees(2.0 * FMath::Atan(FMath::Max(ReqTanH, ReqTanV))));
 	}
 }
 
@@ -196,11 +273,14 @@ void UHurlingReplaySubsystem::Deinitialize()
 	}
 	ReplayCamera = nullptr;
 	RingBuffer.Reset();
+	EventMarkers.Reset();
+	ShotPlan.Reset();
 	SavedPlayers.Reset();
 	SavedBall = {};
 	HeadCursor = 0;
 	BufferedCount = 0;
 	WriteCursor = 0;
+	bHasPrevLiveSample = false;
 	Super::Deinitialize();
 }
 
@@ -220,10 +300,17 @@ void UHurlingReplaySubsystem::ResetBuffer()
 		SkipReplay();
 	}
 	RingBuffer.Reset();
+	EventMarkers.Reset();
+	ShotPlan.Reset();
 	HeadCursor = 0;
 	WriteCursor = 0;
 	BufferedCount = 0;
-	RecordClock = 0.0;
+	LiveRecordClock = 0.0;
+	NextSampleTimestamp = 0.0;
+	bHasPrevLiveSample = false;
+	PrevLiveSample = {};
+	PrevRecordedBallState = ESliotarState::Loose;
+	bReplayCutThisFrame = false;
 }
 
 const FReplayFrame& UHurlingReplaySubsystem::FrameAtLogicalIndex(int32 LogicalIndex) const
@@ -241,6 +328,75 @@ double UHurlingReplaySubsystem::GetBufferedDurationSeconds() const
 	return FMath::Max(0.0, FrameAtLogicalIndex(BufferedCount - 1).Timestamp - FrameAtLogicalIndex(0).Timestamp);
 }
 
+bool UHurlingReplaySubsystem::GetRecordedFrameTimestamps(TArray<double>& OutTimestamps) const
+{
+	OutTimestamps.Reset(BufferedCount);
+	for (int32 I = 0; I < BufferedCount; ++I)
+	{
+		OutTimestamps.Add(FrameAtLogicalIndex(I).Timestamp);
+	}
+	return !OutTimestamps.IsEmpty();
+}
+
+bool UHurlingReplaySubsystem::HasRecordedOfficials() const
+{
+	for (int32 I = 0; I < BufferedCount; ++I)
+	{
+		const FReplayOfficialsSnapshot& Off = FrameAtLogicalIndex(I).Officials;
+		if (Off.bHasReferee || !Off.Umpires.IsEmpty())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void UHurlingReplaySubsystem::PushRingFrame(const FReplayFrame& Frame)
+{
+	if (RingBuffer.Num() < MaxFrames)
+	{
+		RingBuffer.SetNum(MaxFrames);
+	}
+	RingBuffer[WriteCursor] = Frame;
+	if (BufferedCount == MaxFrames)
+	{
+		HeadCursor = (HeadCursor + 1) % MaxFrames;
+	}
+	else
+	{
+		++BufferedCount;
+	}
+	WriteCursor = (WriteCursor + 1) % MaxFrames;
+
+	const UHurlCameraTuning& Tuning = UHurlCameraTuning::GetDefault();
+	const double WindowLimit = static_cast<double>(Tuning.ReplayBufferSeconds) + 0.02;
+	while (BufferedCount > 2 && (Frame.Timestamp - RingBuffer[HeadCursor].Timestamp) > WindowLimit)
+	{
+		HeadCursor = (HeadCursor + 1) % MaxFrames;
+		--BufferedCount;
+	}
+
+	const double OldestKeep = BufferedCount > 0 ? RingBuffer[HeadCursor].Timestamp : 0.0;
+	EventMarkers.RemoveAll([OldestKeep](const FReplayEventMarker& M) { return M.Timestamp < OldestKeep; });
+}
+
+void UHurlingReplaySubsystem::NotifyReplayEvent(EHurlReplayEventType EventType)
+{
+	if (bPlayingReplay || IsReplayBypassed())
+	{
+		return;
+	}
+	// Debounce duplicate events within 0.12 s
+	if (!EventMarkers.IsEmpty() && EventMarkers.Last().Type == EventType && (LiveRecordClock - EventMarkers.Last().Timestamp) < 0.12)
+	{
+		return;
+	}
+	FReplayEventMarker Marker;
+	Marker.Timestamp = LiveRecordClock;
+	Marker.Type = EventType;
+	EventMarkers.Add(Marker);
+}
+
 void UHurlingReplaySubsystem::RecordFrame(float DeltaSeconds, AHurlingSliotar* Ball,
 	const TArray<TObjectPtr<AHurlingPlayer>>& Home,
 	const TArray<TObjectPtr<AHurlingPlayer>>& Away)
@@ -249,23 +405,34 @@ void UHurlingReplaySubsystem::RecordFrame(float DeltaSeconds, AHurlingSliotar* B
 	{
 		return;
 	}
-	if (RingBuffer.Num() < MaxFrames)
-	{
-		RingBuffer.SetNum(MaxFrames);
-	}
+
+	const UHurlCameraTuning& Tuning = UHurlCameraTuning::GetDefault();
+	const double SampleInterval = 1.0 / static_cast<double>(FMath::Max(1.f, Tuning.ReplayRecordHz));
 
 	TrackedBall = Ball;
-	RecordClock += static_cast<double>(FMath::Clamp(DeltaSeconds, 0.f, 0.25f));
+	if (!TrackedSidelineCast.IsValid())
+	{
+		if (UWorld* W = GetWorld())
+		{
+			for (TActorIterator<AHurlingSidelineCast> It(W); It; ++It)
+			{
+				if (IsValid(*It))
+				{
+					TrackedSidelineCast = *It;
+					break;
+				}
+			}
+		}
+	}
 
-	FReplayFrame& Slot = RingBuffer[WriteCursor];
-	Slot.Timestamp = RecordClock;
-	Slot.BallTransform = Ball->GetActorTransform();
-	Slot.BallState = Ball->GetState();
-	Slot.BallCarrier = Ball->GetCarrier();
-	Slot.BallLauncher = Ball->GetLauncher();
-	Slot.Players.Reset(Home.Num() + Away.Num());
+	FReplayFrame LiveSample;
+	LiveSample.BallTransform = Ball->GetActorTransform();
+	LiveSample.BallState = Ball->GetState();
+	LiveSample.BallCarrier = Ball->GetCarrier();
+	LiveSample.BallLauncher = Ball->GetLauncher();
+	LiveSample.Players.Reset(Home.Num() + Away.Num());
 
-	const auto CaptureSquad = [&Slot](const TArray<TObjectPtr<AHurlingPlayer>>& Squad)
+	const auto CaptureSquad = [&LiveSample](const TArray<TObjectPtr<AHurlingPlayer>>& Squad)
 	{
 		for (AHurlingPlayer* Player : Squad)
 		{
@@ -273,7 +440,7 @@ void UHurlingReplaySubsystem::RecordFrame(float DeltaSeconds, AHurlingSliotar* B
 			{
 				continue;
 			}
-			FReplayPlayerSnapshot& Snap = Slot.Players.AddDefaulted_GetRef();
+			FReplayPlayerSnapshot& Snap = LiveSample.Players.AddDefaulted_GetRef();
 			Snap.Player = Player;
 			Snap.Transform = Player->GetActorTransform();
 			if (const USkeletalMeshComponent* MeshComp = Player->GetMesh())
@@ -288,22 +455,120 @@ void UHurlingReplaySubsystem::RecordFrame(float DeltaSeconds, AHurlingSliotar* B
 	CaptureSquad(Home);
 	CaptureSquad(Away);
 
-	if (BufferedCount == MaxFrames)
+	if (const AHurlingSidelineCast* Officials = TrackedSidelineCast.Get())
 	{
-		HeadCursor = (HeadCursor + 1) % MaxFrames;
+		Officials->CaptureOfficialsSnapshot(LiveSample.Officials);
+	}
+
+	const double ClampedDt = static_cast<double>(FMath::Clamp(DeltaSeconds, 0.f, 0.25f));
+
+	if (!bHasPrevLiveSample)
+	{
+		LiveRecordClock = 0.0;
+		NextSampleTimestamp = SampleInterval;
+		LiveSample.Timestamp = 0.0;
+		PrevRecordedBallState = LiveSample.BallState;
+		PushRingFrame(LiveSample);
+		PrevLiveSample = MoveTemp(LiveSample);
+		bHasPrevLiveSample = true;
+		return;
+	}
+
+	const double PrevClock = LiveRecordClock;
+	LiveRecordClock += ClampedDt;
+	LiveSample.Timestamp = LiveRecordClock;
+
+	// Detect strike & catch transitions for shot-cut planning (Phase 1.5: cut ONLY on strike/catch moments!).
+	const bool bPrevHeld = (PrevRecordedBallState == ESliotarState::Carried || PrevRecordedBallState == ESliotarState::Solo);
+	const bool bCurrFlight = (LiveSample.BallState == ESliotarState::Pass || LiveSample.BallState == ESliotarState::Shot);
+	const bool bCurrHeld = (LiveSample.BallState == ESliotarState::Carried || LiveSample.BallState == ESliotarState::Solo);
+	if (bPrevHeld && bCurrFlight)
+	{
+		NotifyReplayEvent(EHurlReplayEventType::Strike);
+	}
+	else if (!bPrevHeld && bCurrHeld)
+	{
+		NotifyReplayEvent(EHurlReplayEventType::Catch);
+	}
+	PrevRecordedBallState = LiveSample.BallState;
+
+	// Fixed-60Hz uniform timestamp emission (interpolating across sub-60fps ticks or decimating >60fps ticks!).
+	const double Span = LiveRecordClock - PrevClock;
+	while (NextSampleTimestamp <= LiveRecordClock + 1e-6)
+	{
+		const float Alpha = Span > 1e-7
+			? static_cast<float>(FMath::Clamp((NextSampleTimestamp - PrevClock) / Span, 0.0, 1.0))
+			: 1.f;
+		PushRingFrame(BlendReplayFrames(PrevLiveSample, LiveSample, Alpha, NextSampleTimestamp));
+		NextSampleTimestamp += SampleInterval;
+	}
+
+	PrevLiveSample = MoveTemp(LiveSample);
+}
+
+void UHurlingReplaySubsystem::BuildShotPlan(float TimeScale)
+{
+	ShotPlan.Reset();
+	ActiveShotIndex = 0;
+
+	const UHurlCameraTuning& Tuning = UHurlCameraTuning::GetDefault();
+	const float MinShot = FMath::Max(2.0f, Tuning.ReplayMinShotDurationSec);
+
+	if (bCameraAngleLocked)
+	{
+		ShotPlan.Add({0.f, ReplayTotalDuration, ActiveCameraAngle});
+		return;
+	}
+
+	// Pick starting angle from the 3-angle cycle so consecutive replays showcase all 3 angles cleanly.
+	constexpr int32 AngleCount = static_cast<int32>(EHurlReplayCamAngle::Count);
+	const EHurlReplayCamAngle StartAngle = static_cast<EHurlReplayCamAngle>(NextCycleAngleIndex % AngleCount);
+	NextCycleAngleIndex = (NextCycleAngleIndex + 1) % AngleCount;
+
+	// Collect candidate strike/catch cut times within playback window that leave >= MinShot on BOTH sides!
+	TArray<float> ValidCutSecs;
+	float LastCutSec = 0.f;
+	for (const FReplayEventMarker& Marker : EventMarkers)
+	{
+		if (Marker.Timestamp <= ReplayStartTimestamp || Marker.Timestamp >= ReplayEndTimestamp)
+		{
+			continue;
+		}
+		const float PlaybackCutSec = static_cast<float>((Marker.Timestamp - ReplayStartTimestamp) / static_cast<double>(TimeScale));
+		if (PlaybackCutSec - LastCutSec >= MinShot && (ReplayTotalDuration - PlaybackCutSec) >= MinShot)
+		{
+			ValidCutSecs.Add(PlaybackCutSec);
+			LastCutSec = PlaybackCutSec;
+		}
+	}
+
+	auto PickNextAngle = [](EHurlReplayCamAngle Prev, bool bFinalShot) -> EHurlReplayCamAngle
+	{
+		if (bFinalShot && Prev != EHurlReplayCamAngle::BehindGoal)
+		{
+			return EHurlReplayCamAngle::BehindGoal;
+		}
+		return static_cast<EHurlReplayCamAngle>((static_cast<int32>(Prev) + 1) % AngleCount);
+	};
+
+	if (ValidCutSecs.IsEmpty())
+	{
+		ShotPlan.Add({0.f, ReplayTotalDuration, StartAngle});
 	}
 	else
 	{
-		++BufferedCount;
+		float SegStart = 0.f;
+		EHurlReplayCamAngle CurAngle = StartAngle;
+		for (int32 I = 0; I < ValidCutSecs.Num(); ++I)
+		{
+			ShotPlan.Add({SegStart, ValidCutSecs[I], CurAngle});
+			SegStart = ValidCutSecs[I];
+			CurAngle = PickNextAngle(CurAngle, I == ValidCutSecs.Num() - 1);
+		}
+		ShotPlan.Add({SegStart, ReplayTotalDuration, CurAngle});
 	}
-	WriteCursor = (WriteCursor + 1) % MaxFrames;
 
-	// Retain a clean rolling 12.0 s window (360 frames @ 30 Hz, up to 724 frames @ 60 Hz).
-	while (BufferedCount > 2 && (RecordClock - RingBuffer[HeadCursor].Timestamp) > (MaxBufferedSeconds + 0.05))
-	{
-		HeadCursor = (HeadCursor + 1) % MaxFrames;
-		--BufferedCount;
-	}
+	ActiveCameraAngle = ShotPlan[0].Angle;
 }
 
 void UHurlingReplaySubsystem::TriggerScoreReplay(bool bGoal, double ScoringEnd, const FVector& FocusPoint,
@@ -314,6 +579,10 @@ void UHurlingReplaySubsystem::TriggerScoreReplay(bool bGoal, double ScoringEnd, 
 		return;
 	}
 
+	const UHurlCameraTuning& Tuning = UHurlCameraTuning::GetDefault();
+	const float ResolvedDuration = ReplayDuration > 0.f ? ReplayDuration : Tuning.ReplayDefaultDurationSec;
+	const float ResolvedScale = TimeScale > 0.f ? TimeScale : Tuning.ReplayDefaultTimeScale;
+
 	const FReplayFrame& Oldest = FrameAtLogicalIndex(0);
 	const FReplayFrame& Newest = FrameAtLogicalIndex(BufferedCount - 1);
 	const double AvailableSpan = Newest.Timestamp - Oldest.Timestamp;
@@ -322,14 +591,15 @@ void UHurlingReplaySubsystem::TriggerScoreReplay(bool bGoal, double ScoringEnd, 
 		return;
 	}
 
-	const float ClampedScale = FMath::Clamp(TimeScale, 0.1f, 2.0f);
-	const float ClampedDuration = FMath::Clamp(ReplayDuration, 0.5f, 24.f);
+	const float ClampedScale = FMath::Clamp(ResolvedScale, 0.1f, 2.0f);
+	const float ClampedDuration = FMath::Clamp(ResolvedDuration, 0.5f, 24.f);
 	const double DesiredSpan = FMath::Min(MaxBufferedSeconds, static_cast<double>(ClampedDuration) * static_cast<double>(ClampedScale));
 	const double ActualSpan = FMath::Min(AvailableSpan, DesiredSpan);
 
 	ReplayEndTimestamp = Newest.Timestamp;
 	ReplayStartTimestamp = ReplayEndTimestamp - ActualSpan;
 	ReplayTotalDuration = FMath::Max(0.4f, static_cast<float>(ActualSpan / static_cast<double>(ClampedScale)));
+	ReplayActiveTimeScale = ClampedScale;
 	ReplayElapsed = 0.f;
 	bReplayGoal = bGoal;
 	ReplayScoringEnd = FMath::IsNearlyZero(ScoringEnd) ? (FocusPoint.X >= 0.0 ? 1.0 : -1.0) : FMath::Sign(ScoringEnd);
@@ -341,18 +611,13 @@ void UHurlingReplaySubsystem::TriggerScoreReplay(bool bGoal, double ScoringEnd, 
 		ActiveCameraAngle = *GReplayCamOverride;
 		bCameraAngleLocked = true;
 	}
-	else if (!bCameraAngleLocked)
-	{
-		constexpr int32 AngleCount = static_cast<int32>(EHurlReplayCamAngle::Count);
-		ActiveCameraAngle = static_cast<EHurlReplayCamAngle>(NextCycleAngleIndex % AngleCount);
-		NextCycleAngleIndex = (NextCycleAngleIndex + 1) % AngleCount;
-	}
+	BuildShotPlan(ClampedScale);
 
-	bCamFocusInitialized = false;
+	bCamRigInitialized = false;
 	CamAvoidanceOffset = FVector::ZeroVector;
-	ReplayFovBoost = 0.f;
-	OutOfFrameElapsed = 0.f;
+	CamAvoidanceVel = FVector::ZeroVector;
 	bFailedOverToBroadcast = false;
+	bReplayCutThisFrame = true;
 
 	CaptureLiveState();
 	EnsureReplayCamera();
@@ -376,7 +641,7 @@ void UHurlingReplaySubsystem::TriggerScoreReplay(bool bGoal, double ScoringEnd, 
 	FVector InitialStrikerPos = FocusPoint;
 	FVector InitialSubjectPos = FocusPoint;
 	ApplyInterpolatedFrame(ReplayStartTimestamp, InitialBallPos, InitialStrikerPos, InitialSubjectPos);
-	UpdateReplayCamera(0.f, InitialBallPos, InitialStrikerPos, InitialSubjectPos, 0.f);
+	UpdateReplayCamera(0.f, InitialBallPos, InitialStrikerPos, InitialSubjectPos, 0.f, true);
 }
 
 void UHurlingReplaySubsystem::SkipReplay()
@@ -390,6 +655,7 @@ void UHurlingReplaySubsystem::SkipReplay()
 
 void UHurlingReplaySubsystem::TickReplay(float RealDeltaSeconds, APlayerController* PC)
 {
+	bReplayCutThisFrame = false;
 	if (!bPlayingReplay)
 	{
 		return;
@@ -413,12 +679,29 @@ void UHurlingReplaySubsystem::TickReplay(float RealDeltaSeconds, APlayerControll
 		}
 	}
 
-	const float ClampedDt = FMath::Clamp(RealDeltaSeconds, 0.f, 0.1f);
+	const UHurlCameraTuning& Tuning = UHurlCameraTuning::GetDefault();
+	const float ClampedDt = FMath::Clamp(RealDeltaSeconds, 0.f, Tuning.MaxDeltaTimeSec);
 	ReplayElapsed += ClampedDt;
 	if (ReplayElapsed >= ReplayTotalDuration)
 	{
 		FinishReplay(IsValid(PC) ? PC : CachedController.Get());
 		return;
+	}
+
+	// Check for planned strike/catch shot cut (always >= 2.0 s per shot!)
+	bool bShotCut = false;
+	if (ShotPlan.IsValidIndex(ActiveShotIndex + 1) && ReplayElapsed >= ShotPlan[ActiveShotIndex + 1].StartPlaybackSec)
+	{
+		while (ShotPlan.IsValidIndex(ActiveShotIndex + 1) && ReplayElapsed >= ShotPlan[ActiveShotIndex + 1].StartPlaybackSec)
+		{
+			++ActiveShotIndex;
+		}
+		if (ActiveCameraAngle != ShotPlan[ActiveShotIndex].Angle)
+		{
+			ActiveCameraAngle = ShotPlan[ActiveShotIndex].Angle;
+			bShotCut = true;
+			bReplayCutThisFrame = true;
+		}
 	}
 
 	const float Progress = GetReplayProgress();
@@ -428,7 +711,7 @@ void UHurlingReplaySubsystem::TickReplay(float RealDeltaSeconds, APlayerControll
 	FVector StrikerPos = ReplayFocusPoint;
 	FVector PrimarySubjectPos = ReplayFocusPoint;
 	ApplyInterpolatedFrame(SampleTime, BallPos, StrikerPos, PrimarySubjectPos);
-	UpdateReplayCamera(Progress, BallPos, StrikerPos, PrimarySubjectPos, ClampedDt);
+	UpdateReplayCamera(Progress, BallPos, StrikerPos, PrimarySubjectPos, ClampedDt, bShotCut);
 }
 
 FString UHurlingReplaySubsystem::GetReplayBannerText() const
@@ -535,6 +818,7 @@ FVector UHurlingReplaySubsystem::ComputeReplayAnglePosition(
 	double SideSign)
 {
 	using namespace HurlingPractice;
+	const UHurlCameraTuning& Tuning = UHurlCameraTuning::GetDefault();
 	const double Smooth = FMath::SmoothStep(0.0, 1.0, static_cast<double>(FMath::Clamp(Progress, 0.f, 1.f)));
 	const double End = FMath::IsNearlyZero(ScoringEnd) ? 1.0 : FMath::Sign(ScoringEnd);
 	const double GoalX = End * GoalLine;
@@ -544,36 +828,40 @@ FVector UHurlingReplaySubsystem::ComputeReplayAnglePosition(
 	{
 	case EHurlReplayCamAngle::Broadcast:
 	{
-		// Elevated sideline broadcast vantage (13.5..15.0 m high, 31 m sideline pullback) tracking the score cleanly.
 		const double TrackX = FMath::Clamp(FMath::Lerp(StrikerPos.X, BallPos.X, Smooth), -GoalLine + 500.0, GoalLine - 500.0);
-		const double TrackY = FMath::Clamp(FMath::Lerp(StrikerPos.Y, BallPos.Y, Smooth), -Touchline * 0.75, Touchline * 0.75);
-		const double HeightZ = FMath::Lerp(1420.0, bGoal ? 1360.0 : 1480.0, Smooth);
-		return FVector(TrackX - End * 220.0, TrackY + 3100.0, HeightZ);
+		const double HeightZ = static_cast<double>(Tuning.ReplayBroadcastElevationCm);
+		const double StandY = Touchline + static_cast<double>(Tuning.ReplayBroadcastTouchlineDistCm);
+		return FVector(TrackX - End * 220.0, StandY, HeightZ);
 	}
 
 	case EHurlReplayCamAngle::BehindGoal:
 	{
-		// Elevated behind-the-posts dramatic angle looking back upfield through the H-posts at the incoming shot.
-		const double DepthBehindGoal = FMath::Lerp(760.0, 620.0, Smooth);
+		const double DepthBehindGoal = FMath::Lerp(
+			static_cast<double>(Tuning.ReplayBehindGoalDepthStartCm),
+			static_cast<double>(Tuning.ReplayBehindGoalDepthEndCm), Smooth);
 		const double SweepY = FMath::Lerp(SignY * 260.0, -SignY * 180.0, Smooth);
 		const double HeightZ = bGoal
-			? FMath::Lerp(290.0, 355.0, Smooth)
-			: FMath::Lerp(380.0, 470.0, Smooth);
+			? FMath::Lerp(static_cast<double>(Tuning.ReplayBehindGoalHeightGoalStartCm), static_cast<double>(Tuning.ReplayBehindGoalHeightGoalEndCm), Smooth)
+			: FMath::Lerp(static_cast<double>(Tuning.ReplayBehindGoalHeightPointStartCm), static_cast<double>(Tuning.ReplayBehindGoalHeightPointEndCm), Smooth);
 		return FVector(GoalX + End * DepthBehindGoal, SweepY, HeightZ);
 	}
 
 	case EHurlReplayCamAngle::LowTracking:
 	default:
 	{
-		// Low pitch-side orbital tracking Bezier arc sweeping from striker toward the goal mouth.
-		const double StartXClamped = End * FMath::Clamp(StrikerPos.X * End - 320.0, -GoalLine + 600.0, GoalLine - 850.0);
-		const FVector ArcStart(StartXClamped, SignY * 1120.0, bGoal ? 165.0 : 185.0);
-		const FVector ArcMid(GoalX - End * 260.0, SignY * 980.0, bGoal ? 190.0 : 255.0);
-		const FVector ArcEnd(GoalX + End * (bGoal ? 520.0 : 420.0),
-			SignY * (bGoal ? -460.0 : 620.0),
-			bGoal ? 225.0 : 335.0);
-		const double Inv = 1.0 - Smooth;
-		return Inv * Inv * ArcStart + 2.0 * Inv * Smooth * ArcMid + Smooth * Smooth * ArcEnd;
+		// Smooth pitch-side telephoto tracking glide positioned cleanly ahead of the scorer toward the goal mouth
+		// so high-speed shots cross the frame smoothly without whip-panning.
+		const double LinearT = static_cast<double>(FMath::Clamp(Progress, 0.f, 1.f));
+		const double SideOff = static_cast<double>(Tuning.ReplayLowTrackSideOffsetCm);
+		const double StrikerClamped = End * FMath::Clamp(StrikerPos.X * End, -GoalLine + 600.0, GoalLine - 850.0);
+		const double TrackStartX = FMath::Lerp(StrikerClamped, GoalX - End * 450.0, 0.45);
+		const double TrackEndX = FMath::Lerp(TrackStartX, GoalX - End * 220.0, 0.72);
+		const double ZStart = bGoal ? static_cast<double>(Tuning.ReplayLowTrackHeightGoalStartCm) : static_cast<double>(Tuning.ReplayLowTrackHeightPointStartCm);
+		const double ZEnd = bGoal ? static_cast<double>(Tuning.ReplayLowTrackHeightGoalEndCm) : static_cast<double>(Tuning.ReplayLowTrackHeightPointEndCm);
+		const double TrackX = FMath::Lerp(TrackStartX, TrackEndX, LinearT);
+		const double TrackY = SignY * FMath::Lerp(SideOff, SideOff * 0.90, LinearT);
+		const double TrackZ = FMath::Lerp(ZStart, ZEnd, LinearT);
+		return FVector(TrackX, TrackY, TrackZ);
 	}
 	}
 }
@@ -608,6 +896,11 @@ void UHurlingReplaySubsystem::CaptureLiveState()
 		}
 		Ball->SetActorTickEnabled(false);
 		SavedBall.bValid = true;
+	}
+
+	if (AHurlingSidelineCast* Officials = TrackedSidelineCast.Get(); IsValid(Officials))
+	{
+		Officials->SetReplayControlEnabled(true);
 	}
 
 	// Collect every distinct player present across the buffered replay window so all mutated actors are restored.
@@ -706,6 +999,11 @@ void UHurlingReplaySubsystem::RestoreLiveState(APlayerController* PreferredPC)
 			Ball->SetActorTickEnabled(SavedBall.bActorTickEnabled);
 		}
 		SavedBall = {};
+	}
+
+	if (AHurlingSidelineCast* Officials = TrackedSidelineCast.Get(); IsValid(Officials))
+	{
+		Officials->SetReplayControlEnabled(false);
 	}
 
 	APlayerController* PC = IsValid(PreferredPC) ? PreferredPC : CachedController.Get();
@@ -865,6 +1163,12 @@ void UHurlingReplaySubsystem::ApplyInterpolatedFrame(double SampleTime, FVector&
 		OutPrimarySubjectPos = OutStrikerPos;
 	}
 
+	// Interpolate recorded official transforms (referee + umpires + flags) at render time (Phase 1.5).
+	if (AHurlingSidelineCast* Officials = TrackedSidelineCast.Get(); IsValid(Officials))
+	{
+		Officials->ApplyInterpolatedOfficialsSnapshot(FrameA.Officials, FrameB.Officials, Alpha);
+	}
+
 	// Place the sliotar after player bone transforms finalize so carrier hand-snap delegates cannot override it.
 	if (AHurlingSliotar* Ball = TrackedBall.Get(); IsValid(Ball))
 	{
@@ -907,6 +1211,51 @@ void UHurlingReplaySubsystem::GatherLensOccluders(TArray<FVector>& OutOccluders)
 	}
 }
 
+FVector UHurlingReplaySubsystem::ComputeSmoothOcclusionOffset(
+	const FVector& DesiredCamPos,
+	const FVector& FocusPos,
+	const TArray<FVector>& Occluders) const
+{
+	if (Occluders.IsEmpty())
+	{
+		return FVector::ZeroVector;
+	}
+
+	const UHurlCameraTuning& Tuning = UHurlCameraTuning::GetDefault();
+	const double MinClear = static_cast<double>(Tuning.ReplayMinLensClearanceCm);
+	const double InflStart = MinClear + static_cast<double>(Tuning.ReplayOcclusionRepulsionMarginCm);
+	constexpr double ViewRayCheckCm = 210.0;
+
+	const FVector ToFocus = FocusPos - DesiredCamPos;
+	const double FocusDist = ToFocus.Size();
+	const FVector ViewDir = FocusDist > UE_SMALL_NUMBER ? (ToFocus / FocusDist) : FVector::ForwardVector;
+	const double RayLen = FMath::Min(ViewRayCheckCm, FMath::Max(0.0, FocusDist - MinClear));
+	const FVector RayEnd = DesiredCamPos + ViewDir * RayLen;
+
+	FVector TotalPush = FVector::ZeroVector;
+	for (const FVector& Occ : Occluders)
+	{
+		const FVector ClosestOnRay = FMath::ClosestPointOnSegment(Occ, DesiredCamPos, RayEnd);
+		const FVector Away = ClosestOnRay - Occ;
+		const double Dist = Away.Size();
+		if (Dist < InflStart)
+		{
+			const double Weight = FMath::SmoothStep(InflStart, MinClear * 0.85, Dist);
+			FVector PushDir = Dist > 1.0 ? (Away / Dist) : FVector::UpVector;
+			// Add gentle upward bias so the lens glides smoothly over blocking heads/shoulders
+			PushDir = (PushDir + FVector(0.0, 0.0, 0.65)).GetSafeNormal();
+			const double PushMag = (InflStart - Dist + 35.0) * Weight;
+			TotalPush += PushDir * PushMag;
+		}
+	}
+
+	if (DesiredCamPos.Z + TotalPush.Z < static_cast<double>(Tuning.MinCameraHeightCm))
+	{
+		TotalPush.Z = static_cast<double>(Tuning.MinCameraHeightCm) - DesiredCamPos.Z;
+	}
+	return TotalPush;
+}
+
 FVector UHurlingReplaySubsystem::ResolveLensOcclusion(const FVector& DesiredCamPos, const FVector& FocusPos,
 	const TArray<FVector>& Occluders) const
 {
@@ -915,10 +1264,11 @@ FVector UHurlingReplaySubsystem::ResolveLensOcclusion(const FVector& DesiredCamP
 		return DesiredCamPos;
 	}
 
-	constexpr double TargetClearanceCm = 165.0;
+	const UHurlCameraTuning& Tuning = UHurlCameraTuning::GetDefault();
+	const double TargetClearanceCm = static_cast<double>(Tuning.ReplayMinLensClearanceCm) + 25.0;
 	constexpr double ViewRayCheckCm = 220.0;
 
-	const auto EvalClearance = [&Occluders](const FVector& CandidatePos, const FVector& LookFocus,
+	const auto EvalClearance = [&Occluders, TargetClearanceCm](const FVector& CandidatePos, const FVector& LookFocus,
 		FVector& OutClosestOccluder) -> double
 	{
 		const FVector ToFocus = LookFocus - CandidatePos;
@@ -941,11 +1291,13 @@ FVector UHurlingReplaySubsystem::ResolveLensOcclusion(const FVector& DesiredCamP
 		return MinDist;
 	};
 
-	FVector ClosestOccluder = DesiredCamPos;
-	const double InitialClearance = EvalClearance(DesiredCamPos, FocusPos, ClosestOccluder);
-	if (InitialClearance >= MinLensClearanceCm)
+	// First try smooth continuous repulsion offset; fall back to discrete clearance offsets only on initial cut if needed.
+	FVector Candidate = DesiredCamPos + ComputeSmoothOcclusionOffset(DesiredCamPos, FocusPos, Occluders);
+	FVector ClosestOccluder = Candidate;
+	const double SmoothClear = EvalClearance(Candidate, FocusPos, ClosestOccluder);
+	if (SmoothClear >= static_cast<double>(Tuning.ReplayMinLensClearanceCm))
 	{
-		return DesiredCamPos;
+		return Candidate;
 	}
 
 	const FVector ViewDir = (FocusPos - DesiredCamPos).GetSafeNormal();
@@ -964,24 +1316,24 @@ FVector UHurlingReplaySubsystem::ResolveLensOcclusion(const FVector& DesiredCamP
 	const FVector LateralAway = Right2D * LateralSign;
 
 	const FVector CandidateOffsets[4] = {
-		Fwd2D * 200.0 + FVector(0.0, 0.0, 115.0),
-		LateralAway * 220.0 + FVector(0.0, 0.0, 95.0),
-		FVector(0.0, 0.0, 240.0) + Away2D * 95.0,
+		FVector(0.0, 0.0, 220.0) + Away2D * 140.0,
+		Fwd2D * 200.0 + FVector(0.0, 0.0, 140.0),
+		LateralAway * 220.0 + FVector(0.0, 0.0, 110.0),
 		-LateralAway * 220.0 + Fwd2D * 190.0 + FVector(0.0, 0.0, 220.0),
 	};
 
-	FVector BestPos = DesiredCamPos;
-	double BestClearance = InitialClearance;
+	FVector BestPos = Candidate;
+	double BestClearance = SmoothClear;
 	FVector UnusedOccluder = FVector::ZeroVector;
 	for (int32 CandidateIdx = 0; CandidateIdx < UE_ARRAY_COUNT(CandidateOffsets); ++CandidateIdx)
 	{
-		FVector Candidate = DesiredCamPos + CandidateOffsets[CandidateIdx];
-		Candidate.Z = FMath::Max(Candidate.Z, 120.0);
-		const double CandidateClearance = EvalClearance(Candidate, FocusPos, UnusedOccluder);
+		FVector Alt = DesiredCamPos + CandidateOffsets[CandidateIdx];
+		Alt.Z = FMath::Max(Alt.Z, static_cast<double>(Tuning.MinCameraHeightCm));
+		const double CandidateClearance = EvalClearance(Alt, FocusPos, UnusedOccluder);
 		if (CandidateClearance > BestClearance)
 		{
 			BestClearance = CandidateClearance;
-			BestPos = Candidate;
+			BestPos = Alt;
 		}
 		if (CandidateClearance >= TargetClearanceCm)
 		{
@@ -992,7 +1344,7 @@ FVector UHurlingReplaySubsystem::ResolveLensOcclusion(const FVector& DesiredCamP
 }
 
 void UHurlingReplaySubsystem::UpdateReplayCamera(float Progress, const FVector& BallPos, const FVector& StrikerPos,
-	const FVector& PrimarySubjectPos, float DeltaSeconds)
+	const FVector& PrimarySubjectPos, float DeltaSeconds, bool bShotCut)
 {
 	if (!IsValid(ReplayCamera))
 	{
@@ -1000,124 +1352,172 @@ void UHurlingReplaySubsystem::UpdateReplayCamera(float Progress, const FVector& 
 	}
 
 	using namespace HurlingPractice;
-	const double Smooth = FMath::SmoothStep(0.0, 1.0, static_cast<double>(Progress));
+	const UHurlCameraTuning& Tuning = UHurlCameraTuning::GetDefault();
 	const double End = ReplayScoringEnd;
 	const double GoalX = End * GoalLine;
-
-	const FVector ArcPos = ComputeReplayAnglePosition(
-		ActiveCameraAngle, Progress, BallPos, StrikerPos, bReplayGoal, End, CameraSideSign);
-
 	const FVector GoalFocus(GoalX, 0.0, bReplayGoal ? 120.0 : CrossbarHeight + 135.0);
-	const double StrikerWeight = (ActiveCameraAngle == EHurlReplayCamAngle::BehindGoal)
-		? FMath::Lerp(0.45, 0.10, Smooth)
-		: FMath::Lerp(0.32, 0.0, Smooth);
-	const double GoalWeight = (ActiveCameraAngle == EHurlReplayCamAngle::BehindGoal)
-		? FMath::Lerp(0.05, 0.22, Smooth)
-		: FMath::Lerp(0.08, 0.30, Smooth);
-	const double BallWeight = 1.0 - StrikerWeight - GoalWeight;
-	const FVector DesiredFocus = BallPos * BallWeight + StrikerPos * StrikerWeight + GoalFocus * GoalWeight;
 
-	if (!bCamFocusInitialized || DeltaSeconds <= UE_SMALL_NUMBER)
-	{
-		SmoothedCamFocus = DesiredFocus;
-		bCamFocusInitialized = true;
-	}
-	else
-	{
-		SmoothedCamFocus = FMath::VInterpTo(SmoothedCamFocus, DesiredFocus, DeltaSeconds, 9.5f);
-		CamAvoidanceOffset = FMath::VInterpTo(CamAvoidanceOffset, FVector::ZeroVector, DeltaSeconds, 4.5f);
-	}
-
-	// Keep 150 cm lens & view-ray clearance from all players, umpires, referee, and broadcast camera ops.
 	GatherLensOccluders(OccluderScratch);
-	FVector CamPos = ResolveLensOcclusion(ArcPos + CamAvoidanceOffset, SmoothedCamFocus, OccluderScratch);
-	if (!CamPos.Equals(ArcPos + CamAvoidanceOffset, 0.5))
-	{
-		CamPos = ResolveLensOcclusion(ArcPos, SmoothedCamFocus, OccluderScratch);
-		CamAvoidanceOffset = CamPos - ArcPos;
-	}
 
-	float BaseFov = 42.f;
-	switch (ActiveCameraAngle)
+	const auto ComputeAngleTargets = [&](
+		float SubProg,
+		const FVector& SubBall,
+		const FVector& SubStriker,
+		const FVector& SubSubject,
+		FVector& OutDesiredArcPos,
+		FVector& OutDesiredFocus,
+		float& OutDesiredFov)
 	{
-	case EHurlReplayCamAngle::Broadcast:
-		BaseFov = FMath::Lerp(39.f, 35.f, static_cast<float>(Smooth));
-		break;
-	case EHurlReplayCamAngle::BehindGoal:
-		BaseFov = bReplayGoal
-			? FMath::Lerp(46.f, 38.f, static_cast<float>(Smooth))
-			: FMath::Lerp(48.f, 41.f, static_cast<float>(Smooth));
-		break;
-	case EHurlReplayCamAngle::LowTracking:
-	default:
-		BaseFov = bReplayGoal
-			? FMath::Lerp(44.f, 35.f, static_cast<float>(Smooth))
-			: FMath::Lerp(46.f, 39.f, static_cast<float>(Smooth));
-		break;
-	}
-	if (DeltaSeconds > UE_SMALL_NUMBER)
-	{
-		ReplayFovBoost = FMath::FInterpTo(ReplayFovBoost, 0.f, DeltaSeconds, 3.0f);
-	}
-	float TargetFov = FMath::Clamp(BaseFov + ReplayFovBoost, 35.f, 58.f);
-	FRotator LookRot = (SmoothedCamFocus - CamPos).GetSafeNormal().Rotation();
+		const double Smooth = FMath::SmoothStep(0.0, 1.0, static_cast<double>(FMath::Clamp(SubProg, 0.f, 1.f)));
+		OutDesiredArcPos = ComputeReplayAnglePosition(
+			ActiveCameraAngle, SubProg, SubBall, SubStriker, bReplayGoal, End, CameraSideSign);
 
-	// Central-60% Framing Guard: re-center tightly and widen FOV on drift; fail over to Broadcast after > 0.25s.
-	if (!IsSubjectInCentral60(CamPos, LookRot, TargetFov, PrimarySubjectPos))
-	{
-		const double SnapAlpha = DeltaSeconds <= UE_SMALL_NUMBER ? 1.0 : 0.85;
-		SmoothedCamFocus = FMath::Lerp(SmoothedCamFocus, PrimarySubjectPos, SnapAlpha);
-		ReplayFovBoost = FMath::Clamp(ReplayFovBoost + 8.f, 0.f, 14.f);
-		TargetFov = FMath::Clamp(BaseFov + ReplayFovBoost, 35.f, 58.f);
+		// Keep PrimarySubject centered tightly (central 60% rule) with subtle blend toward ball/goal context.
+		const double ContextWeight = (ActiveCameraAngle == EHurlReplayCamAngle::BehindGoal) ? 0.12 : 0.05;
+		const FVector ContextPt = FMath::Lerp(SubBall, GoalFocus, FMath::Lerp(0.10, 0.35, Smooth));
+		OutDesiredFocus = FMath::Lerp(SubSubject, ContextPt, ContextWeight);
 
-		const FVector RecheckedPos = ResolveLensOcclusion(CamPos, SmoothedCamFocus, OccluderScratch);
-		if (!RecheckedPos.Equals(CamPos, 0.5))
+		float BaseFov = Tuning.ReplayLowTrackFovStartDeg;
+		switch (ActiveCameraAngle)
 		{
-			CamPos = ResolveLensOcclusion(ArcPos, SmoothedCamFocus, OccluderScratch);
-			CamAvoidanceOffset = CamPos - ArcPos;
-		}
-		LookRot = (SmoothedCamFocus - CamPos).GetSafeNormal().Rotation();
-
-		if (!IsSubjectInCentral60(CamPos, LookRot, TargetFov, PrimarySubjectPos))
-		{
-			OutOfFrameElapsed += DeltaSeconds;
-		}
-		else
-		{
-			OutOfFrameElapsed = FMath::Max(0.f, OutOfFrameElapsed - DeltaSeconds * 2.f);
+		case EHurlReplayCamAngle::Broadcast:
+			BaseFov = FMath::Lerp(Tuning.ReplayBroadcastFovStartDeg, Tuning.ReplayBroadcastFovEndDeg, static_cast<float>(Smooth));
+			break;
+		case EHurlReplayCamAngle::BehindGoal:
+			BaseFov = FMath::Lerp(Tuning.ReplayBehindGoalFovStartDeg, Tuning.ReplayBehindGoalFovEndDeg, static_cast<float>(Smooth));
+			break;
+		case EHurlReplayCamAngle::LowTracking:
+		default:
+			BaseFov = FMath::Lerp(Tuning.ReplayLowTrackFovStartDeg, Tuning.ReplayLowTrackFovEndDeg, static_cast<float>(Smooth));
+			break;
 		}
 
-		if (!bFailedOverToBroadcast && OutOfFrameElapsed > 0.25f)
-		{
-			if (APlayerController* PC = CachedController.Get(); IsValid(PC))
-			{
-				AActor* BroadcastTarget = SavedViewTarget.Get();
-				if (!IsValid(BroadcastTarget) || BroadcastTarget == ReplayCamera)
-				{
-					BroadcastTarget = PC->GetPawn();
-				}
-				if (IsValid(BroadcastTarget))
-				{
-					PC->SetViewTargetWithBlend(BroadcastTarget, 0.22f, EViewTargetBlendFunction::VTBlend_Cubic);
-					bFailedOverToBroadcast = true;
-					UE_LOG(LogHurlingGame, Display,
-						TEXT("Replay camera framing guard failed over to Broadcast camera (out of central 60%% for %.2fs)."),
-						OutOfFrameElapsed);
-				}
-			}
-		}
+		// Pre-spring central-60% framing solver (targets inner 46% so spring lag stays cleanly inside 60% with ZERO snap!).
+		const FVector ClearPos = OutDesiredArcPos + ComputeSmoothOcclusionOffset(OutDesiredArcPos, OutDesiredFocus, OccluderScratch);
+		const FRotator IdealRot = (OutDesiredFocus - ClearPos).GetSafeNormal().Rotation();
+		const float ReqSubjectFov = ComputeRequiredReplayFov(ClearPos, IdealRot, SubSubject, static_cast<double>(Tuning.ReplaySolverFramingFrac));
+		const float ReqBallFov = ComputeRequiredReplayFov(ClearPos, IdealRot, SubBall, static_cast<double>(Tuning.ReplayCentralFramingFrac));
+		OutDesiredFov = FMath::Clamp(
+			FMath::Max(BaseFov, FMath::Max(ReqSubjectFov, ReqBallFov)),
+			Tuning.GlobalMinFovDeg,
+			Tuning.GlobalMaxFovDeg);
+	};
+
+	const bool bInitCut = !bCamRigInitialized || bShotCut || DeltaSeconds <= UE_SMALL_NUMBER;
+	if (bInitCut)
+	{
+		FVector InitArcPos, InitFocus;
+		float InitFov = Tuning.ReplayLowTrackFovStartDeg;
+		ComputeAngleTargets(Progress, BallPos, StrikerPos, PrimarySubjectPos, InitArcPos, InitFocus, InitFov);
+
+		const FVector ClearedInitPos = ResolveLensOcclusion(InitArcPos, InitFocus, OccluderScratch);
+		CamAvoidanceOffset = ClearedInitPos - InitArcPos;
+		CamAvoidanceVel = FVector::ZeroVector;
+		ReplayCamPos = ClearedInitPos;
+		ReplayCamVel = FVector::ZeroVector;
+		PreFilteredReplayCamPos = ClearedInitPos;
+		PreFilteredReplayCamVel = FVector::ZeroVector;
+		SmoothedCamFocus = InitFocus;
+		SmoothedCamFocusVel = FVector::ZeroVector;
+
+		const FRotator InitRot = (SmoothedCamFocus - ReplayCamPos).GetSafeNormal().Rotation();
+		ReplayYawDeg = FMath::UnwindDegrees(static_cast<double>(InitRot.Yaw));
+		ReplayYawVelDegS = 0.0;
+		ReplayPitchDeg = static_cast<double>(InitRot.Pitch);
+		ReplayPitchVelDegS = 0.0;
+		ReplayFovDeg = InitFov;
+		ReplayFovVel = 0.f;
+
+		PrevSampleBallPos = BallPos;
+		PrevSampleStrikerPos = StrikerPos;
+		PrevSampleSubjectPos = PrimarySubjectPos;
+		PrevSampleProgress = Progress;
+		bCamRigInitialized = true;
 	}
 	else
 	{
-		OutOfFrameElapsed = FMath::Max(0.f, OutOfFrameElapsed - DeltaSeconds * 2.f);
+		// Sub-step unified springs at <= MaxSubstepSec (1/240 s) so 30 / 60 / 144 fps replay paths match within < 1 cm!
+		const double MaxSubDt = FMath::Max(static_cast<double>(Tuning.MaxSubstepSec), 1e-4);
+		const int32 Substeps = FMath::Max(1, FMath::CeilToInt(static_cast<double>(DeltaSeconds) / MaxSubDt));
+		const double SubDt = static_cast<double>(DeltaSeconds) / static_cast<double>(Substeps);
+		const float SubDtF = static_cast<float>(SubDt);
+
+		for (int32 Step = 0; Step < Substeps; ++Step)
+		{
+			const double AlphaStep = (static_cast<double>(Step) + 0.5) / static_cast<double>(Substeps);
+			const float SubProg = FMath::Lerp(PrevSampleProgress, Progress, static_cast<float>(AlphaStep));
+			const FVector SubBall = FMath::Lerp(PrevSampleBallPos, BallPos, AlphaStep);
+			const FVector SubStriker = FMath::Lerp(PrevSampleStrikerPos, StrikerPos, AlphaStep);
+			const FVector SubSubject = FMath::Lerp(PrevSampleSubjectPos, PrimarySubjectPos, AlphaStep);
+
+			FVector DesiredArcPos, DesiredFocus;
+			float DesiredFov = ReplayFovDeg;
+			ComputeAngleTargets(SubProg, SubBall, SubStriker, SubSubject, DesiredArcPos, DesiredFocus, DesiredFov);
+
+			// Smooth spring occlusion avoidance (pull-in vs release half-lives — NEVER a 1-frame pop!).
+			const FVector TargetAvoidance = ComputeSmoothOcclusionOffset(DesiredArcPos, DesiredFocus, OccluderScratch);
+			const bool bPullIn = TargetAvoidance.SizeSquared() > CamAvoidanceOffset.SizeSquared();
+			const double OccHL = bPullIn
+				? static_cast<double>(Tuning.ReplayOcclusionPullInHalfLifeSec)
+				: static_cast<double>(Tuning.ReplayOcclusionReleaseHalfLifeSec);
+			UMatchCameraDirector::StepCriticallyDampedVector(CamAvoidanceOffset, CamAvoidanceVel, TargetAvoidance, OccHL, SubDt);
+
+			const FVector FinalDesiredPos = DesiredArcPos + CamAvoidanceOffset;
+			UMatchCameraDirector::StepCriticallyDampedVector(
+				PreFilteredReplayCamPos, PreFilteredReplayCamVel, FinalDesiredPos,
+				static_cast<double>(Tuning.ReplayCamPositionHalfLifeSec) * 0.45,
+				SubDt);
+			UMatchCameraDirector::StepBoundedSpringVector(
+				ReplayCamPos, ReplayCamVel, PreFilteredReplayCamPos,
+				static_cast<double>(Tuning.ReplayCamPositionHalfLifeSec),
+				static_cast<double>(Tuning.MaxCameraSpeedCmS),
+				static_cast<double>(Tuning.ReplayMaxAccelCmS2),
+				SubDt);
+
+			UMatchCameraDirector::StepBoundedSpringVector(
+				SmoothedCamFocus, SmoothedCamFocusVel, DesiredFocus,
+				static_cast<double>(Tuning.ReplayFocusHalfLifeSec),
+				static_cast<double>(Tuning.MaxCameraSpeedCmS) * 1.2,
+				static_cast<double>(Tuning.ReplayMaxAccelCmS2) * 1.4,
+				SubDt);
+
+			const FRotator AimRot = (SmoothedCamFocus - ReplayCamPos).GetSafeNormal().Rotation();
+			UMatchCameraDirector::StepBoundedSpringAngleDeg(
+				ReplayYawDeg, ReplayYawVelDegS, FMath::UnwindDegrees(static_cast<double>(AimRot.Yaw)),
+				static_cast<double>(Tuning.ReplayRotationHalfLifeSec),
+				static_cast<double>(Tuning.MaxYawSpeedDegPerSec),
+				static_cast<double>(Tuning.ReplayMaxAngularAccelDegS2),
+				SubDt);
+			UMatchCameraDirector::StepBoundedSpringAngleDeg(
+				ReplayPitchDeg, ReplayPitchVelDegS, FMath::Clamp(static_cast<double>(AimRot.Pitch), -60.0, 25.0),
+				static_cast<double>(Tuning.ReplayRotationHalfLifeSec),
+				static_cast<double>(Tuning.MaxPitchSpeedDegPerSec),
+				static_cast<double>(Tuning.ReplayMaxAngularAccelDegS2),
+				SubDt);
+
+			// Live central-60% smooth FOV assist (within [28..55] deg and MaxZoomOutRateDegPerSec — zero pops!).
+			const FRotator LiveRot(ReplayPitchDeg, ReplayYawDeg, 0.0);
+			const float LiveSubjFov = ComputeRequiredReplayFov(ReplayCamPos, LiveRot, SubSubject, static_cast<double>(Tuning.ReplayCentralFramingFrac) - 0.06);
+			DesiredFov = FMath::Clamp(FMath::Max(DesiredFov, LiveSubjFov), Tuning.GlobalMinFovDeg, Tuning.GlobalMaxFovDeg);
+			UMatchCameraDirector::StepBoundedSpringFloat(
+				ReplayFovDeg, ReplayFovVel, DesiredFov,
+				Tuning.ReplayFovHalfLifeSec, Tuning.MaxZoomOutRateDegPerSec, Tuning.MaxZoomInRateDegPerSec, SubDtF);
+			ReplayFovDeg = FMath::Clamp(ReplayFovDeg, Tuning.GlobalMinFovDeg, Tuning.GlobalMaxFovDeg);
+		}
+
+		PrevSampleBallPos = BallPos;
+		PrevSampleStrikerPos = StrikerPos;
+		PrevSampleSubjectPos = PrimarySubjectPos;
+		PrevSampleProgress = Progress;
 	}
 
-	ReplayCamera->SetActorLocationAndRotation(CamPos, LookRot, false, nullptr, ETeleportType::TeleportPhysics);
+	const FRotator FinalRot(static_cast<float>(ReplayPitchDeg), static_cast<float>(ReplayYawDeg), 0.f);
+	ReplayCamera->SetActorLocationAndRotation(ReplayCamPos, FinalRot, false, nullptr, ETeleportType::TeleportPhysics);
 
 	if (UCameraComponent* Cam = ReplayCamera->GetCameraComponent())
 	{
-		Cam->SetFieldOfView(TargetFov);
-		const float FocusDist = static_cast<float>(FVector::Dist(CamPos, SmoothedCamFocus));
+		Cam->SetFieldOfView(ReplayFovDeg);
+		const float FocusDist = static_cast<float>(FVector::Dist(ReplayCamPos, SmoothedCamFocus));
 		HurlingCameraOptics::UpdateBroadcastDepthOfField(
 			Cam->PostProcessSettings, true, FocusDist, DeltaSeconds, ReplayDofBlend, ReplayDofFocusCm);
 	}
@@ -1126,11 +1526,13 @@ void UHurlingReplaySubsystem::UpdateReplayCamera(float Progress, const FVector& 
 void UHurlingReplaySubsystem::FinishReplay(APlayerController* PreferredPC)
 {
 	bPlayingReplay = false;
+	bReplayCutThisFrame = false;
 	ReplayElapsed = 0.f;
-	bCamFocusInitialized = false;
+	bCamRigInitialized = false;
 	CamAvoidanceOffset = FVector::ZeroVector;
-	ReplayFovBoost = 0.f;
-	OutOfFrameElapsed = 0.f;
+	CamAvoidanceVel = FVector::ZeroVector;
 	bFailedOverToBroadcast = false;
+	ShotPlan.Reset();
+	ActiveShotIndex = 0;
 	RestoreLiveState(PreferredPC);
 }

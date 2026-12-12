@@ -34,6 +34,8 @@ public:
 	void ApplyTeamLook();
 	UHurlMetaHumanRigComponent* GetMetaHumanRig() const { return MetaHumanRig; }
 	bool IsUsingMetaHumanRig() const;
+	/** Visual body center derived from the rendered skeletal mesh (never the raw collision capsule). */
+	FVector GetVisualFocusLocation() const;
 	bool IsHome() const { return DrillRole == EHurlerRole::Captain || DrillRole == EHurlerRole::Support || DrillRole == EHurlerRole::HomeKeeper; }
 	bool IsKeeper() const { return DrillRole == EHurlerRole::Keeper || DrillRole == EHurlerRole::HomeKeeper; }
 	double AttackEnd() const;

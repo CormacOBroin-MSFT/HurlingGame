@@ -6,17 +6,62 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerInput.h"
 #include "HurlAnimMetrics.h"
+#include "HurlCameraTuning.h"
 #include "HurlInputRecorder.h"
 #include "HurlPlayerCameraManager.h"
+#include "HurlingGame.h"
 #include "HurlingPlayer.h"
 #include "HurlingPracticeMode.h"
 #include "HurlingReplaySubsystem.h"
 #include "HurlingSliotar.h"
+#include "HAL/IConsoleManager.h"
 
 namespace
 {
 	constexpr double GuardHoldTime = .22;
 	constexpr double SwitchStickDeadZone = .32;
+
+	FAutoConsoleCommandWithWorldAndArgs CmdCameraView(
+		TEXT("hurl.Camera.View"),
+		TEXT("Select match camera view: pro | broadcast | endtoend"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			auto* PC = World ? World->GetFirstPlayerController<AHurlingPracticeController>() : nullptr;
+			if (!PC)
+			{
+				return;
+			}
+			if (Args.IsEmpty())
+			{
+				UE_LOG(LogHurlingGame, Display, TEXT("hurl.Camera.View = %s"), PC->GetCameraViewName());
+				return;
+			}
+			const FString Token = Args[0].TrimStartAndEnd();
+			if (Token.Equals(TEXT("pro"), ESearchCase::IgnoreCase)
+				|| Token.Equals(TEXT("proangled"), ESearchCase::IgnoreCase)
+				|| Token.Equals(TEXT("northwest"), ESearchCase::IgnoreCase)
+				|| Token.Equals(TEXT("0")))
+			{
+				PC->SetCameraView(EHurlingCameraView::ProAngled);
+			}
+			else if (Token.Equals(TEXT("broadcast"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("1")))
+			{
+				PC->SetCameraView(EHurlingCameraView::Broadcast);
+			}
+			else if (Token.Equals(TEXT("endtoend"), ESearchCase::IgnoreCase)
+				|| Token.Equals(TEXT("end-to-end"), ESearchCase::IgnoreCase)
+				|| Token.Equals(TEXT("upfield"), ESearchCase::IgnoreCase)
+				|| Token.Equals(TEXT("2")))
+			{
+				PC->SetCameraView(EHurlingCameraView::EndToEnd);
+			}
+			else
+			{
+				UE_LOG(LogHurlingGame, Warning, TEXT("hurl.Camera.View: unknown view '%s'. Use pro | broadcast | endtoend."), *Token);
+				return;
+			}
+			UE_LOG(LogHurlingGame, Display, TEXT("hurl.Camera.View -> %s"), PC->GetCameraViewName());
+		}));
 }
 
 AHurlingPracticeController::AHurlingPracticeController()
@@ -120,8 +165,8 @@ void AHurlingPracticeController::SetupInputComponent()
 	InputComponent->BindAction(TEXT("SwitchOrGuard"), IE_Pressed, this, &AHurlingPracticeController::PressSwitchBumper);
 	InputComponent->BindAction(TEXT("SwitchOrGuard"), IE_Released, this, &AHurlingPracticeController::ReleaseSwitchBumper);
 	InputComponent->BindAction(TEXT("SelectSwitchTarget"), IE_Pressed, this, &AHurlingPracticeController::ToggleSwitchSelection);
-	InputComponent->BindAction(TEXT("NextCameraView"), IE_Pressed, this, &AHurlingPracticeController::NextCameraView);
-	InputComponent->BindAction(TEXT("PreviousCameraView"), IE_Pressed, this, &AHurlingPracticeController::PreviousCameraView);
+	InputComponent->BindAction(TEXT("NextCameraView"), IE_Pressed, this, &AHurlingPracticeController::NextCameraView).bExecuteWhenPaused = true;
+	InputComponent->BindAction(TEXT("PreviousCameraView"), IE_Pressed, this, &AHurlingPracticeController::PreviousCameraView).bExecuteWhenPaused = true;
 	InputComponent->BindAction(TEXT("NextSetupRow"), IE_Pressed, this, &AHurlingPracticeController::NextSetupRow);
 	InputComponent->BindAction(TEXT("Pass"), IE_Pressed, this, &AHurlingPracticeController::ConfirmOrPass).bExecuteWhenPaused = true;
 	InputComponent->BindAction(TEXT("Shoot"), IE_Pressed, this, &AHurlingPracticeController::PressShoot).bExecuteWhenPaused = true;
@@ -194,6 +239,13 @@ void AHurlingPracticeController::ClearSwitchSelection()
 	SwitchPreview.Reset();
 	SwitchPressHurler.Reset();
 	SwitchPressAt.Reset();
+}
+
+void AHurlingPracticeController::SetCameraView(EHurlingCameraView NewView)
+{
+	constexpr int32 Count = static_cast<int32>(EHurlingCameraView::Count);
+	const int32 Clamped = FMath::Clamp(static_cast<int32>(NewView), 0, Count - 1);
+	CameraView = static_cast<EHurlingCameraView>(Clamped);
 }
 
 void AHurlingPracticeController::CycleCameraView(int32 Direction)
@@ -302,16 +354,16 @@ const TCHAR* AHurlingPracticeController::GetCameraViewName() const
 {
 	switch (CameraView)
 	{
-	case EHurlingCameraView::Tactical: return TEXT("Tactical");
-	case EHurlingCameraView::Upfield: return TEXT("Upfield");
-	case EHurlingCameraView::ShotFollow: return TEXT("Shot Follow");
-	default: return TEXT("Broadcast");
+	case EHurlingCameraView::Broadcast: return TEXT("Broadcast");
+	case EHurlingCameraView::EndToEnd:  return TEXT("End-to-End");
+	case EHurlingCameraView::ProAngled:
+	default:                            return TEXT("Pro Angled");
 	}
 }
 
 FVector AHurlingPracticeController::ScreenToField(const FVector2D& Input, double AttackEnd) const
 {
-	const FVector Up = CameraView == EHurlingCameraView::Upfield
+	const FVector Up = CameraView == EHurlingCameraView::EndToEnd
 		? FVector(AttackEnd, 0, 0) : HurlingPractice::ScreenUp;
 	return FVector::CrossProduct(FVector::UpVector, Up) * Input.X + Up * Input.Y;
 }
@@ -431,9 +483,20 @@ void AHurlingPracticeController::SelectHurler(AHurlingPlayer& Hurler, bool bBlen
 	if (bSimulationSpectator)
 	{
 		SpectatedHurler = &Hurler;
-		if (GetViewTarget() != &Hurler)
+		AActor* PrevView = GetViewTarget();
+		if (PrevView != &Hurler)
 		{
-			SetViewTargetWithBlend(&Hurler, bBlend ? .42f : 0.f, VTBlend_Cubic, 0.f, true);
+			// Never use PendingViewTarget blend between two hurlers (which double-ticks UpdateViewTarget);
+			// AHurlPlayerCameraManager blends active-player focus smoothly over 0.4-0.6 s via spring.
+			const bool bFromExternalCam = IsValid(PrevView) && !PrevView->IsA<AHurlingPlayer>();
+			if (bBlend && bFromExternalCam)
+			{
+				SetViewTargetWithBlend(&Hurler, UHurlCameraTuning::GetDefault().DeadBallBlendBackSec, VTBlend_Cubic, 0.f, true);
+			}
+			else
+			{
+				SetViewTarget(&Hurler);
+			}
 		}
 		return;
 	}
@@ -459,10 +522,13 @@ void AHurlingPracticeController::SelectHurler(AHurlingPlayer& Hurler, bool bBlen
 	// Pawn::Restart stops movement during possession; a receiver should keep their stride.
 	Movement->Velocity = IncomingVelocity;
 	Movement->UpdateComponentVelocity();
-	if (bBlend && IsValid(PreviousView) && PreviousView != &Hurler && PreviousView != this)
+	// Only use UE ViewTarget blend when transitioning back from an external camera actor (dead-ball/replay).
+	// Hurler-to-hurler transitions are smoothly spring-blended over 0.4-0.6 s inside AHurlPlayerCameraManager.
+	const bool bFromExternalCam = IsValid(PreviousView) && !PreviousView->IsA<AHurlingPlayer>() && PreviousView != this;
+	if (bBlend && bFromExternalCam)
 	{
 		SetViewTarget(PreviousView);
-		SetViewTargetWithBlend(&Hurler, .42f, VTBlend_Cubic, 0.f, true);
+		SetViewTargetWithBlend(&Hurler, UHurlCameraTuning::GetDefault().DeadBallBlendBackSec, VTBlend_Cubic, 0.f, true);
 	}
 	else
 	{

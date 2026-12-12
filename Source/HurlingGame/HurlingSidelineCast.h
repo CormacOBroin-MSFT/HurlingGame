@@ -11,6 +11,22 @@ class USceneComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 
+/** Recorded transform snapshot for one umpire (root + white/green flags) in a fixed-60Hz replay frame. */
+struct FReplayOfficialUmpirePose
+{
+	FTransform Root = FTransform::Identity;
+	FTransform WhiteFlag = FTransform::Identity;
+	FTransform GreenFlag = FTransform::Identity;
+};
+
+/** Recorded transform snapshot for all match officials (referee + umpires) in a replay frame (Phase 1.5). */
+struct FReplayOfficialsSnapshot
+{
+	bool bHasReferee = false;
+	FTransform RefereeTransform = FTransform::Identity;
+	TArray<FReplayOfficialUmpirePose> Umpires;
+};
+
 // Spawns and animates Ashfield Park's zero-collision sideline cast from Content/Ashfield/Data/sideline_cast.json:
 // four white-coat umpires with articulated white/green score flags, a match referee tracking midfield play outside
 // active player collision, home/away dugout managers, bibbed substitutes, fourth officials, and ball-tracking cameras.
@@ -45,6 +61,11 @@ public:
 
 	// Returns world chest/head locations of all 4 umpires, the match referee, and broadcast camera operators.
 	void GetCharacterLocations(TArray<FVector>& OutLocations) const;
+
+	// Phase 1.5 replay support: captures, interpolates, and restores official transforms cleanly across replays.
+	void CaptureOfficialsSnapshot(FReplayOfficialsSnapshot& OutSnapshot) const;
+	void ApplyInterpolatedOfficialsSnapshot(const FReplayOfficialsSnapshot& A, const FReplayOfficialsSnapshot& B, float Alpha);
+	void SetReplayControlEnabled(bool bReplayActive);
 
 private:
 	struct FUmpireRig
@@ -153,4 +174,8 @@ private:
 	bool bActiveSignalGoal = false;
 	float BallSearchCooldown = 0.f;
 	int32 SpawnedPartCounter = 0;
+
+	bool bReplayControlActive = false;
+	bool bSavedActorTickBeforeReplay = true;
+	FReplayOfficialsSnapshot SavedLiveOfficials;
 };

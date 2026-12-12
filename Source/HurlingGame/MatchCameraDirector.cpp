@@ -4,6 +4,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
+#include "HurlCameraTuning.h"
 #include "HurlingGame.h"
 #include "HurlingPlayer.h"
 #include "HurlingPractice.h"
@@ -35,6 +36,31 @@ bool UMatchCameraDirector::IsDebugOverlayEnabled()
 bool UMatchCameraDirector::IsCsvRecordEnabled()
 {
 	return CVarHurlingCamRecord.GetValueOnGameThread() != 0;
+}
+
+double UMatchCameraDirector::ExpDecayAlpha(double HalfLifeSec, double Dt)
+{
+	if (Dt <= 0.0)
+	{
+		return 0.0;
+	}
+	if (HalfLifeSec <= 1e-5)
+	{
+		return 1.0;
+	}
+	return 1.0 - FMath::Exp(-Dt * static_cast<double>(UE_LN2) / HalfLifeSec);
+}
+
+void UMatchCameraDirector::StepExpDecayFloat(float& Value, float Target, float HalfLifeSec, float Dt)
+{
+	const float Alpha = static_cast<float>(ExpDecayAlpha(static_cast<double>(HalfLifeSec), static_cast<double>(Dt)));
+	Value = FMath::Lerp(Value, Target, Alpha);
+}
+
+void UMatchCameraDirector::StepExpDecayVector(FVector& Value, const FVector& Target, double HalfLifeSec, double Dt)
+{
+	const double Alpha = ExpDecayAlpha(HalfLifeSec, Dt);
+	Value = FMath::Lerp(Value, Target, Alpha);
 }
 
 void UMatchCameraDirector::StepCriticallyDampedFloat(float& Value, float& Velocity, float Target, float HalfLifeSec, float Dt)
@@ -80,6 +106,95 @@ void UMatchCameraDirector::StepCriticallyDampedAngleDeg(double& AngleDeg, double
 	const double Decay = FMath::Exp(-Omega * Dt);
 	AngleDeg = FMath::UnwindDegrees(TargetAngleDeg + (Delta + Temp) * Decay);
 	AngularVelDegS = (AngularVelDegS - Temp * Omega) * Decay;
+}
+
+void UMatchCameraDirector::StepBoundedSpringVector(
+	FVector& Value,
+	FVector& Velocity,
+	const FVector& Target,
+	double HalfLifeSec,
+	double MaxSpeedCmS,
+	double MaxAccelCmS2,
+	double Dt)
+{
+	if (Dt <= 0.0)
+	{
+		return;
+	}
+	const FVector PrevValue = Value;
+	StepCriticallyDampedVector(Value, Velocity, Target, HalfLifeSec, Dt);
+	if (MaxSpeedCmS > 1.0)
+	{
+		const FVector StepDelta = Value - PrevValue;
+		const double MaxStep = MaxSpeedCmS * Dt;
+		if (StepDelta.SizeSquared() > MaxStep * MaxStep)
+		{
+			Value = PrevValue + StepDelta.GetClampedToMaxSize(MaxStep);
+			Velocity = Velocity.GetClampedToMaxSize(MaxSpeedCmS);
+		}
+		else if (Velocity.SizeSquared() > MaxSpeedCmS * MaxSpeedCmS)
+		{
+			Velocity = Velocity.GetClampedToMaxSize(MaxSpeedCmS);
+		}
+	}
+	(void)MaxAccelCmS2;
+}
+
+void UMatchCameraDirector::StepBoundedSpringAngleDeg(
+	double& AngleDeg,
+	double& AngularVelDegS,
+	double TargetAngleDeg,
+	double HalfLifeSec,
+	double MaxSpeedDegS,
+	double MaxAccelDegS2,
+	double Dt)
+{
+	(void)MaxAccelDegS2;
+	if (Dt <= 0.0)
+	{
+		return;
+	}
+	const double PrevAngle = AngleDeg;
+	StepCriticallyDampedAngleDeg(AngleDeg, AngularVelDegS, TargetAngleDeg, HalfLifeSec, Dt);
+	if (MaxSpeedDegS > 0.1)
+	{
+		const double MaxDelta = MaxSpeedDegS * Dt;
+		const double RawDelta = FMath::FindDeltaAngleDegrees(PrevAngle, AngleDeg);
+		if (FMath::Abs(RawDelta) > MaxDelta)
+		{
+			AngleDeg = FMath::UnwindDegrees(PrevAngle + FMath::Sign(RawDelta) * MaxDelta);
+			AngularVelDegS = FMath::Clamp(AngularVelDegS, -MaxSpeedDegS, MaxSpeedDegS);
+		}
+	}
+}
+
+void UMatchCameraDirector::StepBoundedSpringFloat(
+	float& Value,
+	float& Velocity,
+	float Target,
+	float HalfLifeSec,
+	float MaxRiseRate,
+	float MaxFallRate,
+	float Dt)
+{
+	if (Dt <= 0.f)
+	{
+		return;
+	}
+	const float SafeHL = FMath::Max(HalfLifeSec, 1e-4f);
+	const float Omega = UE_LN2 / SafeHL;
+	const float Error = Target - Value;
+	const float Accel = Error * (Omega * Omega) - Velocity * (2.f * Omega);
+	Velocity += Accel * Dt;
+	if (MaxRiseRate > 0.f && Velocity > MaxRiseRate)
+	{
+		Velocity = MaxRiseRate;
+	}
+	if (MaxFallRate > 0.f && Velocity < -MaxFallRate)
+	{
+		Velocity = -MaxFallRate;
+	}
+	Value += Velocity * Dt;
 }
 
 bool UMatchCameraDirector::ShouldCreateSubsystem(UObject* Outer) const
@@ -180,17 +295,27 @@ void UMatchCameraDirector::ResetDirector(bool bHardCut)
 	PendingOwner.Reset();
 	PendingHysteresisTimer = 0.f;
 	WindupTarget.Reset();
+	InternalTimeSec = 0.0;
+	ActiveFlightStartInternalSec = 0.0;
 	WindupUntilTime = -1.0;
+	WindupBiasAlpha = 0.f;
 	bCloseGoalHoldActive = false;
 	OutcomeHoldEndTime = -1.0;
 	LastAttackEndSign = 1.0;
+	ModeDwellElapsedSec = 100.f;
 	bLooseBallInitialized = false;
 	SmoothedLooseBallPos = FVector::ZeroVector;
 	SmoothedLooseBallVel = FVector::ZeroVector;
+	FilteredCarrierVel = FVector::ZeroVector;
+	FilteredBallVel = FVector::ZeroVector;
+	CarrierLookAheadGate.Reset(false);
+	CarrierLookAheadEnableAlpha = 0.f;
 	SmoothedLookAheadDir = FVector(1.0, 0.0, 0.0);
 	SmoothedLookAheadDirVel = FVector::ZeroVector;
 	SmoothedLookAheadVec = FVector::ZeroVector;
 	SmoothedLookAheadVecVel = FVector::ZeroVector;
+	FallbackAirbornePrediction.Reset();
+	bHasFallbackPrediction = false;
 	LastOutput = {};
 	LastYawSpeedDegS = 0.f;
 	LastFocusScreenUV = FVector2D(0.5, 0.5);
@@ -204,12 +329,14 @@ void UMatchCameraDirector::ResetDirector(bool bHardCut)
 void UMatchCameraDirector::TransitionToMode(EMatchCameraMode NewMode, float CustomBlendSec, bool bHardCut)
 {
 	const UMatchCameraSettings& S = UMatchCameraSettings::GetDefault();
+	const UHurlCameraTuning& Tuning = UHurlCameraTuning::GetDefault();
 	if (bHardCut)
 	{
 		PreviousMode = NewMode;
 		CurrentMode = NewMode;
 		ModeBlendDuration = 0.f;
 		ModeBlendElapsed = 1.f;
+		ModeDwellElapsedSec = 0.f;
 		bPendingHardCut = true;
 		return;
 	}
@@ -219,8 +346,9 @@ void UMatchCameraDirector::TransitionToMode(EMatchCameraMode NewMode, float Cust
 	}
 	PreviousMode = CurrentMode;
 	CurrentMode = NewMode;
-	ModeBlendDuration = CustomBlendSec >= 0.f ? CustomBlendSec : S.GetModeConfig(NewMode).BlendInSeconds;
+	ModeBlendDuration = CustomBlendSec >= 0.f ? CustomBlendSec : FMath::Max(Tuning.DirectorModeBlendSec, S.GetModeConfig(NewMode).BlendInSeconds);
 	ModeBlendElapsed = 0.f;
+	ModeDwellElapsedSec = 0.f;
 }
 
 void UMatchCameraDirector::HandleWindup(AHurlingPlayer* Striker, AHurlingPlayer* IntendedTarget, bool bGoalAttempt)
@@ -230,20 +358,20 @@ void UMatchCameraDirector::HandleWindup(AHurlingPlayer* Striker, AHurlingPlayer*
 		return;
 	}
 	const UMatchCameraSettings& S = UMatchCameraSettings::GetDefault();
-	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	LastAttackEndSign = Striker->AttackEnd();
 
 	// Spec: Goal attempt inside ~25 m facing goal -> blend to Shot mode with high goal weight BEFORE contact!
+	const FVector StrikerLoc = Striker->GetVisualFocusLocation();
 	const FVector GoalMouth(LastAttackEndSign * HurlingPractice::GoalLine, 0.0, 125.0);
-	const double DistToGoal = FVector::Dist2D(Striker->GetActorLocation(), GoalMouth);
-	const FVector ToGoal = (GoalMouth - Striker->GetActorLocation()).GetSafeNormal2D();
+	const double DistToGoal = FVector::Dist2D(StrikerLoc, GoalMouth);
+	const FVector ToGoal = (GoalMouth - StrikerLoc).GetSafeNormal2D();
 	const bool bFacingGoal = FVector::DotProduct(Striker->GetActorForwardVector().GetSafeNormal2D(), ToGoal) > 0.45;
 	if ((bGoalAttempt || DistToGoal <= S.CloseGoalAttemptRangeCm) && DistToGoal <= S.CloseGoalAttemptRangeCm && bFacingGoal)
 	{
 		bCloseGoalHoldActive = true;
 		WindupTarget.Reset();
-		WindupUntilTime = Now + 0.40;
-		TransitionToMode(EMatchCameraMode::Shot, 0.22f, false);
+		WindupUntilTime = InternalTimeSec + 0.40;
+		TransitionToMode(EMatchCameraMode::Shot, 0.25f, false);
 		return;
 	}
 
@@ -251,13 +379,14 @@ void UMatchCameraDirector::HandleWindup(AHurlingPlayer* Striker, AHurlingPlayer*
 	if (IntendedTarget)
 	{
 		WindupTarget = IntendedTarget;
-		WindupUntilTime = Now + 0.35;
+		WindupUntilTime = InternalTimeSec + 0.35;
 	}
 }
 
 void UMatchCameraDirector::HandleStrike(AHurlingPlayer* Striker, AHurlingPlayer* IntendedTarget, FVector Velocity)
 {
 	const UMatchCameraSettings& S = UMatchCameraSettings::GetDefault();
+	const UHurlCameraTuning& Tuning = UHurlCameraTuning::GetDefault();
 	const USliotarStateComponent* State = BoundState.Get();
 	if (Striker)
 	{
@@ -271,9 +400,11 @@ void UMatchCameraDirector::HandleStrike(AHurlingPlayer* Striker, AHurlingPlayer*
 	PendingOwner.Reset();
 	PendingHysteresisTimer = 0.f;
 	WindupTarget = IntendedTarget;
+	ActiveFlightStartInternalSec = InternalTimeSec;
+	bHasFallbackPrediction = false;
 
 	const bool bFromDeadBall = (CurrentMode == EMatchCameraMode::DeadBallSetup);
-	const float BlendSec = bFromDeadBall ? S.DeadBallToBroadcastBlendSec : S.InFlight.BlendInSeconds;
+	const float BlendSec = bFromDeadBall ? Tuning.DeadBallBlendBackSec : Tuning.DirectorModeBlendSec;
 
 	bActiveFlightIsShortPuckOut = false;
 	bActiveFlightIsLongPuckOut = false;
@@ -287,7 +418,7 @@ void UMatchCameraDirector::HandleStrike(AHurlingPlayer* Striker, AHurlingPlayer*
 	// If OnShotDetected already promoted us to Shot (or we're in a close-range goal hold), keep Shot mode!
 	if (bCloseGoalHoldActive)
 	{
-		TransitionToMode(EMatchCameraMode::Shot, bFromDeadBall ? BlendSec : 0.18f, false);
+		TransitionToMode(EMatchCameraMode::Shot, bFromDeadBall ? BlendSec : Tuning.DirectorModeBlendSec, false);
 		return;
 	}
 	if (State && State->GetPrediction().bCrossesEndLine
@@ -295,7 +426,7 @@ void UMatchCameraDirector::HandleStrike(AHurlingPlayer* Striker, AHurlingPlayer*
 			|| State->GetPrediction().Outcome == ESliotarPredictedOutcome::PointCandidate
 			|| State->GetPrediction().Outcome == ESliotarPredictedOutcome::Wide))
 	{
-		TransitionToMode(EMatchCameraMode::Shot, bFromDeadBall ? BlendSec : S.Shot.BlendInSeconds, false);
+		TransitionToMode(EMatchCameraMode::Shot, bFromDeadBall ? BlendSec : Tuning.DirectorModeBlendSec, false);
 		return;
 	}
 
@@ -305,12 +436,14 @@ void UMatchCameraDirector::HandleStrike(AHurlingPlayer* Striker, AHurlingPlayer*
 void UMatchCameraDirector::HandleShotDetected(ESliotarPredictedOutcome Outcome, const FSliotarFlightPrediction& Prediction)
 {
 	const UMatchCameraSettings& S = UMatchCameraSettings::GetDefault();
+	const UHurlCameraTuning& Tuning = UHurlCameraTuning::GetDefault();
 	if (Prediction.CrossedEndSign != 0.0)
 	{
 		LastAttackEndSign = Prediction.CrossedEndSign;
 	}
+	ActiveFlightStartInternalSec = InternalTimeSec;
 	const bool bFromDeadBall = (CurrentMode == EMatchCameraMode::DeadBallSetup);
-	const float BlendSec = bFromDeadBall ? S.DeadBallToBroadcastBlendSec : S.Shot.BlendInSeconds;
+	const float BlendSec = bFromDeadBall ? Tuning.DeadBallBlendBackSec : Tuning.DirectorModeBlendSec;
 
 	if (Outcome == ESliotarPredictedOutcome::GoalCandidate
 		&& Prediction.HorizontalDistanceCm <= S.CloseGoalAttemptRangeCm)
@@ -326,15 +459,17 @@ void UMatchCameraDirector::HandleCatch(AHurlingPlayer* Catcher)
 	{
 		return;
 	}
-	// Spec: clean catch commits Possession immediately (bypasses turnover hysteresis) with quick 0.25 s blend.
+	const UHurlCameraTuning& Tuning = UHurlCameraTuning::GetDefault();
+	// Spec: clean catch commits Possession immediately (bypasses turnover hysteresis) with smooth blend.
 	CommittedOwner = Catcher;
 	PendingOwner.Reset();
 	PendingHysteresisTimer = 0.f;
 	bCloseGoalHoldActive = false;
 	bActiveFlightIsShortPuckOut = false;
 	bActiveFlightIsLongPuckOut = false;
+	bHasFallbackPrediction = false;
 	LastAttackEndSign = Catcher->AttackEnd();
-	TransitionToMode(EMatchCameraMode::Possession, 0.25f, false);
+	TransitionToMode(EMatchCameraMode::Possession, Tuning.DirectorModeBlendSec, false);
 }
 
 void UMatchCameraDirector::HandlePickup(AHurlingPlayer* Picker)
@@ -343,50 +478,53 @@ void UMatchCameraDirector::HandlePickup(AHurlingPlayer* Picker)
 	{
 		return;
 	}
-	const UMatchCameraSettings& S = UMatchCameraSettings::GetDefault();
+	const UHurlCameraTuning& Tuning = UHurlCameraTuning::GetDefault();
 	bCloseGoalHoldActive = false;
 	bActiveFlightIsShortPuckOut = false;
 	bActiveFlightIsLongPuckOut = false;
-
+	bHasFallbackPrediction = false;
 	if (CommittedOwner.Get() == Picker)
 	{
-		TransitionToMode(EMatchCameraMode::Possession, 0.25f, false);
+		TransitionToMode(EMatchCameraMode::Possession, Tuning.DirectorModeBlendSec, false);
 		return;
 	}
-	// Apply possession-change hysteresis so contested pickups / interceptions don't twitch the camera!
+	// Apply >= 0.5 s possession-change hysteresis so contested pickups / interceptions don't twitch the camera!
 	PendingOwner = Picker;
-	PendingHysteresisTimer = S.PossessionHysteresisSec;
+	PendingHysteresisTimer = Tuning.PossessionHysteresisSec;
 }
 
 void UMatchCameraDirector::HandleDeflect(AActor* DeflectedBy, FVector NewVelocity)
 {
 	(void)DeflectedBy;
+	const UHurlCameraTuning& Tuning = UHurlCameraTuning::GetDefault();
 	bCloseGoalHoldActive = false;
 	bActiveFlightIsShortPuckOut = false;
 	bActiveFlightIsLongPuckOut = false;
+	bHasFallbackPrediction = false;
 	PendingOwner.Reset();
 	PendingHysteresisTimer = 0.f;
+	ActiveFlightStartInternalSec = InternalTimeSec;
 
 	const USliotarStateComponent* State = BoundState.Get();
 	if (State && State->GetPrediction().bCrossesEndLine
 		&& State->GetPrediction().Outcome != ESliotarPredictedOutcome::Short)
 	{
-		TransitionToMode(EMatchCameraMode::Shot, 0.22f, false);
+		TransitionToMode(EMatchCameraMode::Shot, Tuning.DirectorModeBlendSec, false);
 	}
 	else if (NewVelocity.Size() > 350.0)
 	{
-		TransitionToMode(EMatchCameraMode::InFlight, 0.25f, false);
+		TransitionToMode(EMatchCameraMode::InFlight, Tuning.DirectorModeBlendSec, false);
 	}
 	else
 	{
-		TransitionToMode(EMatchCameraMode::Contested, 0.25f, false);
+		TransitionToMode(EMatchCameraMode::Contested, Tuning.DirectorModeBlendSec, false);
 	}
 }
 
 void UMatchCameraDirector::HandlePossessionChange(AHurlingPlayer* OldOwner, AHurlingPlayer* NewOwner)
 {
 	(void)OldOwner;
-	const UMatchCameraSettings& S = UMatchCameraSettings::GetDefault();
+	const UHurlCameraTuning& Tuning = UHurlCameraTuning::GetDefault();
 	if (!NewOwner)
 	{
 		PendingOwner.Reset();
@@ -412,28 +550,28 @@ void UMatchCameraDirector::HandlePossessionChange(AHurlingPlayer* OldOwner, AHur
 	if (CommittedOwner.Get() != NewOwner)
 	{
 		PendingOwner = NewOwner;
-		PendingHysteresisTimer = S.PossessionHysteresisSec;
+		PendingHysteresisTimer = Tuning.PossessionHysteresisSec;
 	}
 }
 
 void UMatchCameraDirector::HandleScore(bool bGoal, double ScoringEnd)
 {
 	const UMatchCameraSettings& S = UMatchCameraSettings::GetDefault();
-	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	const UHurlCameraTuning& Tuning = UHurlCameraTuning::GetDefault();
 	LastAttackEndSign = ScoringEnd != 0.0 ? FMath::Sign(ScoringEnd) : LastAttackEndSign;
 	bCloseGoalHoldActive = false;
-	OutcomeHoldEndTime = Now + (bGoal ? S.OutcomeHoldGoalSec : S.OutcomeHoldPointSec);
-	TransitionToMode(EMatchCameraMode::OutcomeHold, 0.22f, false);
+	OutcomeHoldEndTime = InternalTimeSec + (bGoal ? S.OutcomeHoldGoalSec : S.OutcomeHoldPointSec);
+	TransitionToMode(EMatchCameraMode::OutcomeHold, Tuning.DirectorModeBlendSec, false);
 }
 
 void UMatchCameraDirector::HandleWide(double End)
 {
 	const UMatchCameraSettings& S = UMatchCameraSettings::GetDefault();
-	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	const UHurlCameraTuning& Tuning = UHurlCameraTuning::GetDefault();
 	LastAttackEndSign = End != 0.0 ? FMath::Sign(End) : LastAttackEndSign;
 	bCloseGoalHoldActive = false;
-	OutcomeHoldEndTime = Now + S.OutcomeHoldWideSec;
-	TransitionToMode(EMatchCameraMode::OutcomeHold, 0.20f, false);
+	OutcomeHoldEndTime = InternalTimeSec + S.OutcomeHoldWideSec;
+	TransitionToMode(EMatchCameraMode::OutcomeHold, Tuning.DirectorModeBlendSec, false);
 }
 
 void UMatchCameraDirector::HandleWhistle(HurlingMatch::ERestart RestartType, FVector Spot, bool bHomeRestarts)
@@ -462,7 +600,8 @@ void UMatchCameraDirector::HandleWhistle(HurlingMatch::ERestart RestartType, FVe
 		|| RestartType == HurlingMatch::ERestart::Sideline
 		|| RestartType == HurlingMatch::ERestart::Penalty
 		|| RestartType == HurlingMatch::ERestart::ThrowIn
-		|| RestartType == HurlingMatch::ERestart::Halftime)
+		|| RestartType == HurlingMatch::ERestart::Halftime
+		|| (RestartType == HurlingMatch::ERestart::PuckOut && CurrentMode != EMatchCameraMode::OutcomeHold))
 	{
 		OutcomeHoldEndTime = -1.0;
 		TransitionToMode(EMatchCameraMode::DeadBallSetup, 0.f, true);
@@ -517,7 +656,7 @@ FVector UMatchCameraDirector::ComputeNearestPlayersCentroid(const FVector& RefPo
 	{
 		if (IsValid(*It))
 		{
-			const FVector Loc = (*It)->GetActorLocation();
+			const FVector Loc = (*It)->GetVisualFocusLocation();
 			Dists.Emplace(FVector::DistSquared2D(Loc, RefPos), Loc);
 		}
 	}
@@ -540,9 +679,10 @@ FMatchCameraDirectorOutput UMatchCameraDirector::Evaluate(float DeltaSeconds)
 	FlushAutoCsvIfToggled();
 
 	const UMatchCameraSettings& S = UMatchCameraSettings::GetDefault();
+	const UHurlCameraTuning& Tuning = UHurlCameraTuning::GetDefault();
 	UWorld* W = GetWorld();
-	const double Now = W ? W->GetTimeSeconds() : 0.0;
-	const float Dt = FMath::Clamp(DeltaSeconds, 0.f, 0.1f);
+	const float Dt = FMath::Clamp(DeltaSeconds, 0.f, Tuning.MaxDeltaTimeSec);
+	const bool bIsHardCutEval = bPendingHardCut;
 
 	// Auto-bind to the active match sliotar if not yet bound.
 	if (!BoundState.IsValid() && W)
@@ -567,12 +707,11 @@ FMatchCameraDirectorOutput UMatchCameraDirector::Evaluate(float DeltaSeconds)
 	const USliotarStateComponent* State = BoundState.Get();
 	const ESliotarAuthState AuthState = State ? State->GetBallState() : ESliotarAuthState::Loose;
 
-	// 1. Advance possession-change hysteresis (0.15-0.25 s before committing turnover).
+	// 1. Advance possession-change hysteresis (>= 0.5 s before committing contested turnover).
 	if (PendingOwner.IsValid())
 	{
 		if (!State || State->GetOwnerPlayer() != PendingOwner.Get())
 		{
-			// Ball changed again during hysteresis window -> cancel pending commit without twitching!
 			PendingOwner.Reset();
 			PendingHysteresisTimer = 0.f;
 		}
@@ -587,43 +726,92 @@ FMatchCameraDirectorOutput UMatchCameraDirector::Evaluate(float DeltaSeconds)
 				{
 					LastAttackEndSign = CommittedOwner->AttackEnd();
 				}
-				TransitionToMode(EMatchCameraMode::Possession, 0.30f, false);
+				TransitionToMode(EMatchCameraMode::Possession, Tuning.DirectorModeBlendSec, false);
 			}
 		}
 	}
 
-	// 2. React to authoritative state transitions (Contested, Loose, DeadBall after OutcomeHold).
-	const bool bInOutcomeHold = (CurrentMode == EMatchCameraMode::OutcomeHold && Now < OutcomeHoldEndTime);
+	// Resolve flight prediction (authoritative from USliotarStateComponent, or live physics-matched fallback if airborne).
+	const FVector RawBallPos = State ? State->GetInterpolatedPosition()
+		: (BoundSliotar.IsValid() ? BoundSliotar->GetActorLocation() : FVector::ZeroVector);
+	const FVector RawBallVel = State ? State->GetCachedVelocity()
+		: (BoundSliotar.IsValid() ? BoundSliotar->GetFlightVelocity() : FVector::ZeroVector);
+
+	const FSliotarFlightPrediction* Pred = (State && State->GetPrediction().bValid) ? &State->GetPrediction() : nullptr;
+	const bool bStateAirborne = (AuthState == ESliotarAuthState::InFlight);
+	const bool bLooseAirborne = (AuthState == ESliotarAuthState::Loose || AuthState == ESliotarAuthState::Contested)
+		&& RawBallPos.Z >= static_cast<double>(Tuning.AirborneBallMinHeightCm)
+		&& RawBallVel.Size() >= static_cast<double>(Tuning.AirborneBallMinSpeedCmS);
+	if (!Pred && bLooseAirborne)
+	{
+		if (!bHasFallbackPrediction)
+		{
+			FSliotarPredictorParams Params;
+			Params.GravityZ = W ? static_cast<double>(W->GetGravityZ()) : -980.0;
+			Params.QuadraticDragCm = FSliotarPredictor::DefaultQuadraticDragCm;
+			Params.LinearDamping = 0.015;
+			const auto* Mode = W ? W->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
+			const double WindTime = Mode ? Mode->GetBallWindTime() : InternalTimeSec;
+			Params.WindAcceleration = HurlingPractice::WindAt(WindTime) * 0.064;
+			FallbackAirbornePrediction = FSliotarPredictor::Simulate(RawBallPos, RawBallVel, InternalTimeSec, Params);
+			ActiveFlightStartInternalSec = InternalTimeSec;
+			bHasFallbackPrediction = FallbackAirbornePrediction.bValid;
+		}
+		if (bHasFallbackPrediction)
+		{
+			Pred = &FallbackAirbornePrediction;
+		}
+	}
+	else if (!bLooseAirborne)
+	{
+		bHasFallbackPrediction = false;
+	}
+
+	const bool bBallAirborne = (bStateAirborne || bLooseAirborne) && (Pred != nullptr);
+	// Advance InternalTimeSec AFTER computing FlightElapsed so the strike frame itself has FlightElapsed == 0 on all FPS!
+	const float FlightElapsed = Pred ? static_cast<float>(FMath::Max(0.0, InternalTimeSec - ActiveFlightStartInternalSec)) : 0.f;
+	const float FlightRemaining = Pred ? FMath::Max(0.f, Pred->ExpectedFlightDuration - FlightElapsed) : 0.f;
+	const float FlightFrac = (Pred && Pred->ExpectedFlightDuration > KINDA_SMALL_NUMBER)
+		? FMath::Clamp(FlightElapsed / Pred->ExpectedFlightDuration, 0.f, 1.f)
+		: 1.f;
+
+	// 2. React to authoritative state transitions with minimum dwell protection on non-critical churn.
+	if (AuthState == ESliotarAuthState::DeadBall && CurrentMode != EMatchCameraMode::DeadBallSetup)
+	{
+		OutcomeHoldEndTime = -1.0;
+		TransitionToMode(EMatchCameraMode::DeadBallSetup, 0.f, true);
+	}
+	const bool bInOutcomeHold = (CurrentMode == EMatchCameraMode::OutcomeHold && InternalTimeSec < OutcomeHoldEndTime);
+	const bool bDwellSatisfied = ModeDwellElapsedSec >= Tuning.MinHysteresisDwellSec;
 	if (!bInOutcomeHold)
 	{
-		if (CurrentMode == EMatchCameraMode::OutcomeHold && AuthState == ESliotarAuthState::DeadBall)
+		if (AuthState == ESliotarAuthState::Contested
+			&& CurrentMode != EMatchCameraMode::Contested
+			&& CurrentMode != EMatchCameraMode::DeadBallSetup
+			&& (CurrentMode != EMatchCameraMode::Loose || bDwellSatisfied))
 		{
-			TransitionToMode(EMatchCameraMode::DeadBallSetup, 0.f, true);
-		}
-		else if (AuthState == ESliotarAuthState::Contested && CurrentMode != EMatchCameraMode::Contested && CurrentMode != EMatchCameraMode::DeadBallSetup)
-		{
-			TransitionToMode(EMatchCameraMode::Contested, S.Contested.BlendInSeconds, false);
+			TransitionToMode(EMatchCameraMode::Contested, Tuning.DirectorModeBlendSec, false);
 		}
 		else if (AuthState == ESliotarAuthState::Loose
 			&& CurrentMode != EMatchCameraMode::Loose
 			&& CurrentMode != EMatchCameraMode::DeadBallSetup
-			&& CurrentMode != EMatchCameraMode::OutcomeHold)
+			&& CurrentMode != EMatchCameraMode::OutcomeHold
+			&& (CurrentMode != EMatchCameraMode::Contested || bDwellSatisfied))
 		{
-			TransitionToMode(EMatchCameraMode::Loose, S.Loose.BlendInSeconds, false);
+			TransitionToMode(EMatchCameraMode::Loose, Tuning.DirectorModeBlendSec, false);
 		}
-		else if (AuthState == ESliotarAuthState::InFlight && State && State->GetPrediction().bValid
-			&& State->GetPrediction().GetRemainingTime(Now) < 0.35f
-			&& State->GetContestedPlayerCount() >= 2
+		else if (AuthState == ESliotarAuthState::InFlight && Pred
+			&& FlightRemaining < 0.35f
+			&& State && State->GetContestedPlayerCount() >= 2
 			&& CurrentMode == EMatchCameraMode::InFlight)
 		{
-			// Spec: High ball & aerial contest -> switch to Contested as 2+ players converge on drop.
-			TransitionToMode(EMatchCameraMode::Contested, 0.25f, false);
+			TransitionToMode(EMatchCameraMode::Contested, Tuning.DirectorModeBlendSec, false);
 		}
 		else if ((AuthState == ESliotarAuthState::InHand || AuthState == ESliotarAuthState::OnHurley)
 			&& CurrentMode == EMatchCameraMode::DeadBallSetup
 			&& State && State->GetActiveRestartType() == HurlingMatch::ERestart::None)
 		{
-			TransitionToMode(EMatchCameraMode::Possession, 0.30f, false);
+			TransitionToMode(EMatchCameraMode::Possession, Tuning.DirectorModeBlendSec, false);
 		}
 	}
 
@@ -637,33 +825,42 @@ FMatchCameraDirectorOutput UMatchCameraDirector::Evaluate(float DeltaSeconds)
 		: 1.f;
 	const float BlendAlpha = RawAlpha * RawAlpha * (3.f - 2.f * RawAlpha);
 
-	// 4. Compute the 4 focus inputs (B_s, L, C, G).
-	const FVector RawBallPos = State ? State->GetInterpolatedPosition()
-		: (BoundSliotar.IsValid() ? BoundSliotar->GetActorLocation() : FVector::ZeroVector);
-
-	// Loose-ball smoothing (half-life ~0.3 s, camera input only).
-	if (!bLooseBallInitialized || bPendingHardCut)
-	{
-		SmoothedLooseBallPos = RawBallPos;
-		SmoothedLooseBallVel = FVector::ZeroVector;
-		bLooseBallInitialized = true;
-	}
-	else
-	{
-		const double BallHalfLife = (AuthState == ESliotarAuthState::Loose || AuthState == ESliotarAuthState::Contested)
-			? static_cast<double>(S.LooseBallSmoothHalfLifeSec)
-			: 0.05;
-		StepCriticallyDampedVector(SmoothedLooseBallPos, SmoothedLooseBallVel, RawBallPos, BallHalfLife, static_cast<double>(Dt));
-	}
-
-	// Carrier + look-ahead (C): track carrier (never hand/bas jitter), slow look-ahead direction flip (0.6-0.9 s).
+	// 4. Filter velocities (0.3 s half-life) and smooth ball input (frame-rate-independent via substepping).
 	const AHurlingPlayer* ActiveCarrier = CommittedOwner.Get();
 	if (!ActiveCarrier && State && (AuthState == ESliotarAuthState::InHand || AuthState == ESliotarAuthState::OnHurley || AuthState == ESliotarAuthState::DeadBall))
 	{
 		ActiveCarrier = State->GetOwnerPlayer();
 	}
+	const FVector RawCarrierVel = ActiveCarrier ? ActiveCarrier->GetVelocity() : FVector::ZeroVector;
+	const double BallHalfLife = (AuthState == ESliotarAuthState::Loose || AuthState == ESliotarAuthState::Contested)
+		? static_cast<double>(Tuning.LooseBallHalfLifeSec)
+		: static_cast<double>(Tuning.ActiveBallHalfLifeSec);
 
-	FVector CarrierAnchor = RawBallPos;
+	const double MaxSubDt = FMath::Max(static_cast<double>(Tuning.MaxSubstepSec), 1e-4);
+	const int32 Substeps = FMath::Max(1, FMath::CeilToInt(static_cast<double>(Dt) / MaxSubDt));
+	const double SubDt = static_cast<double>(Dt) / static_cast<double>(Substeps);
+	const float SubDtF = static_cast<float>(SubDt);
+
+	if (!bLooseBallInitialized || bPendingHardCut)
+	{
+		SmoothedLooseBallPos = RawBallPos;
+		SmoothedLooseBallVel = FVector::ZeroVector;
+		FilteredCarrierVel = RawCarrierVel;
+		FilteredBallVel = RawBallVel;
+		bLooseBallInitialized = true;
+	}
+	else
+	{
+		for (int32 Step = 0; Step < Substeps; ++Step)
+		{
+			StepCriticallyDampedVector(SmoothedLooseBallPos, SmoothedLooseBallVel, RawBallPos, BallHalfLife, SubDt);
+			StepExpDecayVector(FilteredCarrierVel, RawCarrierVel, static_cast<double>(Tuning.VelocityFilterHalfLifeSec), SubDt);
+			StepExpDecayVector(FilteredBallVel, RawBallVel, static_cast<double>(Tuning.VelocityFilterHalfLifeSec), SubDt);
+		}
+	}
+
+	// Carrier anchor uses smoothed visual mesh position (1.2.2) and filtered 0.3 s look-ahead velocity (1.2.4) with hysteresis (1.2.5).
+	FVector CarrierAnchor = SmoothedLooseBallPos;
 	FVector DesiredLookAheadDir(LastAttackEndSign, 0.0, 0.0);
 	FVector DesiredLookAheadVec = FVector::ZeroVector;
 
@@ -677,25 +874,41 @@ FMatchCameraDirectorOutput UMatchCameraDirector::Evaluate(float DeltaSeconds)
 	}
 	else if (CurrentMode == EMatchCameraMode::InFlight && State && State->GetIntendedTarget())
 	{
-		CarrierAnchor = State->GetIntendedTarget()->GetActorLocation();
+		CarrierAnchor = State->GetIntendedTarget()->GetVisualFocusLocation();
 	}
 	else if (ActiveCarrier)
 	{
-		CarrierAnchor = ActiveCarrier->GetActorLocation();
+		CarrierAnchor = ActiveCarrier->GetVisualFocusLocation();
 		LastAttackEndSign = ActiveCarrier->AttackEnd();
-		const FVector Vel2D(ActiveCarrier->GetVelocity().X, ActiveCarrier->GetVelocity().Y, 0.0);
+
+		const FVector FilteredVel2D(FilteredCarrierVel.X, FilteredCarrierVel.Y, 0.0);
+		const float FilteredSpeed2D = static_cast<float>(FilteredVel2D.Size());
+		const bool bEnableLA = CarrierLookAheadGate.Update(
+			FilteredSpeed2D,
+			Tuning.LookAheadEnterSpeedCmS,
+			Tuning.LookAheadExitSpeedCmS,
+			Tuning.MinHysteresisDwellSec,
+			Dt);
+		StepExpDecayFloat(CarrierLookAheadEnableAlpha, bEnableLA ? 1.f : 0.f, Tuning.LookAheadEnableHalfLifeSec, Dt);
+
 		const FVector GoalDir(LastAttackEndSign, 0.0, 0.0);
-		const FVector RawDir = Vel2D.SizeSquared() > 2500.0
-			? (Vel2D.GetSafeNormal() * 0.72 + GoalDir * 0.28).GetSafeNormal()
+		const double GoalBias = static_cast<double>(Tuning.LookAheadGoalBias);
+		const FVector RawDir = FilteredSpeed2D > 50.f
+			? (FilteredVel2D.GetSafeNormal() * (1.0 - GoalBias) + GoalDir * GoalBias).GetSafeNormal()
 			: GoalDir;
 		DesiredLookAheadDir = RawDir;
-		const double TravelMag = FMath::Clamp(Vel2D.Size() * static_cast<double>(S.CarrierLookAheadSec), 180.0, static_cast<double>(S.CarrierLookAheadMaxCm));
+		const double TravelMag = FMath::Clamp(
+			static_cast<double>(FilteredSpeed2D) * static_cast<double>(Tuning.LookAheadTimeSec) * static_cast<double>(CarrierLookAheadEnableAlpha),
+			0.0,
+			static_cast<double>(Tuning.LookAheadMaxCm));
 		DesiredLookAheadVec = SmoothedLookAheadDir * TravelMag;
 
-		// Pre-contact pass wind-up bias toward intended receiver (100-200 ms before strike).
-		if (Now <= WindupUntilTime && WindupTarget.IsValid())
+		// Smooth pre-contact pass wind-up bias (exponentially blended, zero step!).
+		const bool bWindupActive = (InternalTimeSec <= WindupUntilTime) && WindupTarget.IsValid();
+		StepExpDecayFloat(WindupBiasAlpha, bWindupActive ? 0.30f : 0.f, 0.14f, Dt);
+		if (WindupBiasAlpha > 0.005f && WindupTarget.IsValid())
 		{
-			CarrierAnchor = FMath::Lerp(CarrierAnchor, WindupTarget->GetActorLocation(), 0.32);
+			CarrierAnchor = FMath::Lerp(CarrierAnchor, WindupTarget->GetVisualFocusLocation(), static_cast<double>(WindupBiasAlpha));
 		}
 	}
 
@@ -709,25 +922,23 @@ FMatchCameraDirectorOutput UMatchCameraDirector::Evaluate(float DeltaSeconds)
 	}
 	else
 	{
-		StepCriticallyDampedVector(SmoothedLookAheadDir, SmoothedLookAheadDirVel, DesiredLookAheadDir,
-			static_cast<double>(S.LookAheadFlipHalfLifeSec), static_cast<double>(Dt));
-		if (!SmoothedLookAheadDir.IsNearlyZero())
+		for (int32 Step = 0; Step < Substeps; ++Step)
 		{
-			SmoothedLookAheadDir.Normalize();
+			StepCriticallyDampedVector(SmoothedLookAheadDir, SmoothedLookAheadDirVel, DesiredLookAheadDir,
+				static_cast<double>(Tuning.LookAheadDirectionHalfLifeSec), SubDt);
+			if (!SmoothedLookAheadDir.IsNearlyZero())
+			{
+				SmoothedLookAheadDir.Normalize();
+			}
+			StepCriticallyDampedVector(SmoothedLookAheadVec, SmoothedLookAheadVecVel, DesiredLookAheadVec,
+				static_cast<double>(Tuning.VelocityFilterHalfLifeSec), SubDt);
 		}
-		StepCriticallyDampedVector(SmoothedLookAheadVec, SmoothedLookAheadVecVel, DesiredLookAheadVec,
-			0.35, static_cast<double>(Dt));
 	}
 
-	const FVector InputBall = (AuthState == ESliotarAuthState::Loose || AuthState == ESliotarAuthState::Contested)
-		? SmoothedLooseBallPos
-		: RawBallPos;
+	const FVector InputBall = SmoothedLooseBallPos;
 	const FVector InputCarrier = CarrierAnchor + ((CurrentMode == EMatchCameraMode::Possession) ? SmoothedLookAheadVec : FVector::ZeroVector);
 
-	const FSliotarFlightPrediction* Pred = (State && State->GetPrediction().bValid) ? &State->GetPrediction() : nullptr;
 	const FVector InputLanding = Pred ? Pred->GetPrimaryLandingPoint() : InputBall;
-	const float FlightFrac = Pred ? Pred->GetFlightProgress(Now) : 0.f;
-
 	const double GoalEnd = (Pred && Pred->CrossedEndSign != 0.0) ? Pred->CrossedEndSign : LastAttackEndSign;
 	const FVector InputGoal(GoalEnd * HurlingPractice::GoalLine, 0.0, 140.0);
 
@@ -737,7 +948,6 @@ FMatchCameraDirectorOutput UMatchCameraDirector::Evaluate(float DeltaSeconds)
 	ResolveModeWeights(PreviousMode, FlightFrac, PrevWb, PrevWl, PrevWc, PrevWg);
 	ResolveModeWeights(CurrentMode, FlightFrac, CurrWb, CurrWl, CurrWc, CurrWg);
 
-	// If no valid flight prediction exists, fold landing weight into ball weight cleanly.
 	if (!Pred)
 	{
 		PrevWb += PrevWl; PrevWl = 0.f;
@@ -754,7 +964,6 @@ FMatchCameraDirectorOutput UMatchCameraDirector::Evaluate(float DeltaSeconds)
 		Wb /= WSum; Wl /= WSum; Wc /= WSum; Wg /= WSum;
 	}
 
-	// Spec focus formula: F = w_b * B_s + w_l * L + w_c * C + w_g * G
 	FVector RawFocus = InputBall * static_cast<double>(Wb)
 		+ InputLanding * static_cast<double>(Wl)
 		+ InputCarrier * static_cast<double>(Wc)
@@ -768,8 +977,7 @@ FMatchCameraDirectorOutput UMatchCameraDirector::Evaluate(float DeltaSeconds)
 	float TargetFov = FMath::Lerp(PrevCfg.TargetFovDeg, CurrCfg.TargetFovDeg, BlendAlpha);
 	if (CurrentMode == EMatchCameraMode::Possession && ActiveCarrier)
 	{
-		// Spec: FOV tightens on carrier in midfield, widens gently entering shooting range (<45 m) so posts drift in.
-		const double DistToGoal = FVector::Dist2D(ActiveCarrier->GetActorLocation(), InputGoal);
+		const double DistToGoal = FVector::Dist2D(ActiveCarrier->GetVisualFocusLocation(), InputGoal);
 		const float ShootRangeAlpha = static_cast<float>(1.0 - FMath::SmoothStep(2400.0, 4800.0, DistToGoal));
 		TargetFov = FMath::Lerp(CurrCfg.TargetFovDeg - 1.5f, CurrCfg.TargetFovDeg + 3.0f, ShootRangeAlpha);
 	}
@@ -777,22 +985,20 @@ FMatchCameraDirectorOutput UMatchCameraDirector::Evaluate(float DeltaSeconds)
 	{
 		if (bActiveFlightIsShortPuckOut)
 		{
-			// Spec: Short puck-out (<35 m) -> stay close to setup shot, don't zoom out at all.
 			TargetFov = FMath::Min(TargetFov, 42.f);
 		}
 		else if (bActiveFlightIsLongPuckOut)
 		{
-			// Spec: Long puck-out -> widen in first 0.3 s to fit keeper + drop zone, tighten on descent for aerial contest.
 			const float EarlyWiden = FMath::SmoothStep(0.0f, 0.12f, FlightFrac);
 			const float LateTighten = FMath::SmoothStep(0.55f, 0.95f, FlightFrac);
-			TargetFov = FMath::Lerp(44.f, 54.f, EarlyWiden * (1.f - LateTighten));
+			TargetFov = FMath::Lerp(42.f, 52.f, EarlyWiden * (1.f - LateTighten));
 		}
 	}
 	else if (CurrentMode == EMatchCameraMode::DeadBallSetup && State)
 	{
 		if (State->GetActiveRestartType() == HurlingMatch::ERestart::PuckOut)
 		{
-			TargetFov = 48.f; // 50-60 m of pitch in view: keeper + first wave of receivers
+			TargetFov = 46.f;
 		}
 	}
 
@@ -813,13 +1019,19 @@ FMatchCameraDirectorOutput UMatchCameraDirector::Evaluate(float DeltaSeconds)
 	Out.WeightGoal = Wg;
 	Out.RawFocusPoint = RawFocus;
 	Out.CurrentLookAhead = SmoothedLookAheadVec;
+	Out.FilteredCarrierVelocity = FilteredCarrierVel;
+	Out.FilteredBallVelocity = FilteredBallVel;
+	Out.bBallAirborne = bBallAirborne;
+	Out.PredictedFlightDistCm = Pred ? Pred->HorizontalDistanceCm : 0.f;
+	Out.bIsLongStrike = bBallAirborne && (Out.PredictedFlightDistCm >= Tuning.LongStrikeLeadDistanceCm);
+	Out.FlightRemainingSec = FlightRemaining;
 
-	Out.TargetFovDeg = FMath::Clamp(TargetFov, S.MinFovDeg, S.MaxFovDeg);
-	Out.MinFovDeg = FMath::Max(S.MinFovDeg, FMath::Lerp(PrevCfg.MinFovDeg, CurrCfg.MinFovDeg, BlendAlpha));
-	Out.MaxFovDeg = FMath::Min(S.MaxFovDeg, FMath::Lerp(PrevCfg.MaxFovDeg, CurrCfg.MaxFovDeg, BlendAlpha));
-	Out.PanTiltHalfLifeSec = FMath::Lerp(PrevCfg.PanTiltHalfLifeSec, CurrCfg.PanTiltHalfLifeSec, BlendAlpha);
-	Out.RailHalfLifeSec = FMath::Lerp(PrevCfg.RailHalfLifeSec, CurrCfg.RailHalfLifeSec, BlendAlpha);
-	Out.FovHalfLifeSec = FMath::Lerp(PrevCfg.FovHalfLifeSec, CurrCfg.FovHalfLifeSec, BlendAlpha);
+	Out.TargetFovDeg = FMath::Clamp(TargetFov, Tuning.GlobalMinFovDeg, Tuning.GlobalMaxFovDeg);
+	Out.MinFovDeg = FMath::Max(Tuning.GlobalMinFovDeg, FMath::Lerp(PrevCfg.MinFovDeg, CurrCfg.MinFovDeg, BlendAlpha));
+	Out.MaxFovDeg = FMath::Min(Tuning.GlobalMaxFovDeg, FMath::Lerp(PrevCfg.MaxFovDeg, CurrCfg.MaxFovDeg, BlendAlpha));
+	Out.PanTiltHalfLifeSec = Tuning.RotationHalfLifeSec;
+	Out.RailHalfLifeSec = Tuning.PositionHalfLifeSec;
+	Out.FovHalfLifeSec = Tuning.FovZoomOutHalfLifeSec;
 	Out.bKeepBallUpperThird = (CurrentMode == EMatchCameraMode::Contested && RawBallPos.Z > 190.0);
 	Out.bHoldGoalMouth = (CurrentMode == EMatchCameraMode::Shot && bCloseGoalHoldActive);
 	Out.AttackEndSign = GoalEnd;
@@ -829,7 +1041,7 @@ FMatchCameraDirectorOutput UMatchCameraDirector::Evaluate(float DeltaSeconds)
 
 	// Build Framer fit points per mode (ball + landing zone in flight, ball + goal posts on shot, etc.).
 	Out.FitPoints.Add(RawBallPos);
-	if (CurrentMode == EMatchCameraMode::InFlight && Pred && !bActiveFlightIsShortPuckOut)
+	if (bBallAirborne && Pred && !bActiveFlightIsShortPuckOut)
 	{
 		Out.FitPoints.Add(InputLanding);
 	}
@@ -846,6 +1058,12 @@ FMatchCameraDirectorOutput UMatchCameraDirector::Evaluate(float DeltaSeconds)
 	else if (CurrentMode == EMatchCameraMode::Contested && State && State->GetContestedPlayerCount() >= 2)
 	{
 		Out.FitPoints.Add(State->GetContestedClusterCentroid());
+	}
+
+	if (!bIsHardCutEval)
+	{
+		InternalTimeSec += static_cast<double>(Dt);
+		ModeDwellElapsedSec += Dt;
 	}
 
 	LastOutput = Out;

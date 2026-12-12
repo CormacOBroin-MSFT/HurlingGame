@@ -9,6 +9,39 @@
 class AHurlingPlayer;
 class AHurlingSliotar;
 
+/** Hysteretic boolean gate with separate enter/exit thresholds and minimum dwell time (Phase 1.2.5). */
+struct HURLINGGAME_API FHurlHysteresisGate
+{
+	bool bActive = false;
+	float DwellElapsedSec = 100.f;
+
+	void Reset(bool bInitialActive = false)
+	{
+		bActive = bInitialActive;
+		DwellElapsedSec = 100.f;
+	}
+
+	bool Update(float Metric, float EnterThreshold, float ExitThreshold, float MinDwellSec, float Dt)
+	{
+		DwellElapsedSec += FMath::Max(0.f, Dt);
+		if (DwellElapsedSec < MinDwellSec)
+		{
+			return bActive;
+		}
+		if (!bActive && Metric > EnterThreshold)
+		{
+			bActive = true;
+			DwellElapsedSec = 0.f;
+		}
+		else if (bActive && Metric < ExitThreshold)
+		{
+			bActive = false;
+			DwellElapsedSec = 0.f;
+		}
+		return bActive;
+	}
+};
+
 /** Per-frame output of Layer 3 (Director) consumed by Layer 4 (Framer) & Layer 5 (Smoother). */
 struct FMatchCameraDirectorOutput
 {
@@ -31,18 +64,28 @@ struct FMatchCameraDirectorOutput
 	/** Raw blended focus point (yellow debug sphere). */
 	FVector RawFocusPoint = FVector::ZeroVector;
 
-	/** Look-ahead vector currently applied to the carrier input. */
+	/** Look-ahead vector currently applied to the carrier input (from 0.3 s filtered velocity). */
 	FVector CurrentLookAhead = FVector::ZeroVector;
+
+	/** Low-passed velocities (0.3 s half-life) for Phase 1.2.4 framing & look-ahead. */
+	FVector FilteredCarrierVelocity = FVector::ZeroVector;
+	FVector FilteredBallVelocity = FVector::ZeroVector;
+
+	/** Airborne prediction context for Phase 1.3 framing solver. */
+	bool bBallAirborne = false;
+	bool bIsLongStrike = false;
+	float FlightRemainingSec = 0.f;
+	float PredictedFlightDistCm = 0.f;
 
 	/** Desired FOV & bounds for Layer 4 Framer. */
 	float TargetFovDeg = 42.f;
-	float MinFovDeg = 30.f;
+	float MinFovDeg = 28.f;
 	float MaxFovDeg = 55.f;
 
 	/** Active spring half-lives for Layer 5 Smoother. */
 	float PanTiltHalfLifeSec = 0.30f;
-	float RailHalfLifeSec = 0.65f;
-	float FovHalfLifeSec = 0.60f;
+	float RailHalfLifeSec = 0.45f;
+	float FovHalfLifeSec = 0.40f;
 
 	/** Points that Layer 4 Framer should fit when widening FOV (ball + landing zone or ball + goal posts). */
 	TArray<FVector, TInlineAllocator<6>> FitPoints;
@@ -76,10 +119,46 @@ public:
 	static bool IsDebugOverlayEnabled();
 	static bool IsCsvRecordEnabled();
 
+	/** Analytical frame-rate-independent exponential decay: alpha = 1 - exp(-dt * ln(2) / HalfLife). */
+	static double ExpDecayAlpha(double HalfLifeSec, double Dt);
+	static void StepExpDecayFloat(float& Value, float Target, float HalfLifeSec, float Dt);
+	static void StepExpDecayVector(FVector& Value, const FVector& Target, double HalfLifeSec, double Dt);
+
 	/** Analytical frame-rate-independent critically damped spring helpers (exact closed form). */
 	static void StepCriticallyDampedFloat(float& Value, float& Velocity, float Target, float HalfLifeSec, float Dt);
 	static void StepCriticallyDampedVector(FVector& Value, FVector& Velocity, const FVector& Target, double HalfLifeSec, double Dt);
 	static void StepCriticallyDampedAngleDeg(double& AngleDeg, double& AngularVelDegS, double TargetAngleDeg, double HalfLifeSec, double Dt);
+
+	/**
+	 * Critically damped spring with smooth speed & acceleration bounds (zero overshoot, zero curvature spikes).
+	 * Intended to run inside substeps <= UHurlCameraTuning::MaxSubstepSec for 30/60/144 fps path invariance.
+	 */
+	static void StepBoundedSpringVector(
+		FVector& Value,
+		FVector& Velocity,
+		const FVector& Target,
+		double HalfLifeSec,
+		double MaxSpeedCmS,
+		double MaxAccelCmS2,
+		double Dt);
+
+	static void StepBoundedSpringAngleDeg(
+		double& AngleDeg,
+		double& AngularVelDegS,
+		double TargetAngleDeg,
+		double HalfLifeSec,
+		double MaxSpeedDegS,
+		double MaxAccelDegS2,
+		double Dt);
+
+	static void StepBoundedSpringFloat(
+		float& Value,
+		float& Velocity,
+		float Target,
+		float HalfLifeSec,
+		float MaxRiseRate,
+		float MaxFallRate,
+		float Dt);
 
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	virtual void Deinitialize() override;
@@ -157,22 +236,34 @@ private:
 
 	// Wind-up & strike context
 	TWeakObjectPtr<AHurlingPlayer> WindupTarget;
+	double InternalTimeSec = 0.0;
+	double ActiveFlightStartInternalSec = 0.0;
 	double WindupUntilTime = -1.0;
+	float WindupBiasAlpha = 0.f;
 	bool bCloseGoalHoldActive = false;
 	double OutcomeHoldEndTime = -1.0;
 	double LastAttackEndSign = 1.0;
 	bool bActiveFlightIsShortPuckOut = false;
 	bool bActiveFlightIsLongPuckOut = false;
+	float ModeDwellElapsedSec = 100.f;
 
-	// Smoothers owned by Layer 3 (loose ball input smoother & slow look-ahead direction spring)
+	// Smoothers & hysteresis owned by Layer 3 (filtered velocities, loose ball, look-ahead)
 	FVector SmoothedLooseBallPos = FVector::ZeroVector;
 	FVector SmoothedLooseBallVel = FVector::ZeroVector;
 	bool bLooseBallInitialized = false;
+
+	FVector FilteredCarrierVel = FVector::ZeroVector;
+	FVector FilteredBallVel = FVector::ZeroVector;
+	FHurlHysteresisGate CarrierLookAheadGate;
+	float CarrierLookAheadEnableAlpha = 0.f;
 
 	FVector SmoothedLookAheadDir = FVector(1.0, 0.0, 0.0);
 	FVector SmoothedLookAheadDirVel = FVector::ZeroVector;
 	FVector SmoothedLookAheadVec = FVector::ZeroVector;
 	FVector SmoothedLookAheadVecVel = FVector::ZeroVector;
+
+	FSliotarFlightPrediction FallbackAirbornePrediction;
+	bool bHasFallbackPrediction = false;
 
 	FMatchCameraDirectorOutput LastOutput;
 

@@ -7,7 +7,7 @@
 class AHurlingPlayer;
 class UHurlInputRecorder;
 
-enum class EHurlingCameraView : uint8 { Broadcast, Tactical, Upfield, ShotFollow, Count };
+enum class EHurlingCameraView : uint8 { ProAngled, Broadcast, EndToEnd, Count };
 
 UCLASS()
 class AHurlingPracticeController final : public APlayerController
@@ -19,10 +19,12 @@ public:
 	UHurlInputRecorder* GetInputRecorder() const { return InputRecorder; }
 	void SelectHurler(AHurlingPlayer& Hurler, bool bBlend);
 	void SetSimulationSpectator(bool bEnabled);
+	bool IsSimulationSpectator() const { return bSimulationSpectator; }
 	AHurlingPlayer* GetCameraHurler() const;
 	void CompleteReception(AHurlingPlayer& Receiver);
 	void ClearReception();
 	EHurlingCameraView GetCameraView() const { return CameraView; }
+	void SetCameraView(EHurlingCameraView NewView);
 	const TCHAR* GetCameraViewName() const;
 	FVector ScreenToField(const FVector2D& Input, double AttackEnd) const;
 	bool IsSelectingSwitchTarget() const { return bSelectingSwitchTarget; }
@@ -66,7 +68,7 @@ private:
 	bool bSimulationSpectator = false;
 	TWeakObjectPtr<AHurlingPlayer> SpectatedHurler;
 	EDrillCommand Command = EDrillCommand::None;
-	EHurlingCameraView CameraView = EHurlingCameraView::Broadcast;
+	EHurlingCameraView CameraView = EHurlingCameraView::ProAngled;
 	HurlingMatch::ESetupRow SetupRow = HurlingMatch::ESetupRow::Home;
 	TWeakObjectPtr<AHurlingPlayer> IntendedReceiver;
 	TWeakObjectPtr<AHurlingPlayer> SwitchPressHurler;

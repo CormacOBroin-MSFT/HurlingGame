@@ -1,0 +1,1220 @@
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Camera/CameraComponent.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerInput.h"
+#include "HurlCameraMetrics.h"
+#include "HurlCameraTuning.h"
+#include "HurlPlayerCameraManager.h"
+#include "HurlingGame.h"
+#include "HurlingMatch.h"
+#include "HurlingPlayer.h"
+#include "HurlingPractice.h"
+#include "HurlingPracticeController.h"
+#include "HurlingPracticeMode.h"
+#include "HurlingReplaySubsystem.h"
+#include "HurlingSidelineCast.h"
+#include "HurlingSliotar.h"
+#include "InputKeyEventArgs.h"
+#include "MatchCameraDirector.h"
+#include "Misc/App.h"
+#include "Misc/AutomationTest.h"
+#include "SliotarPredictor.h"
+#include "SliotarStateComponent.h"
+
+namespace
+{
+	constexpr int32 TestFrameRates[] = {30, 60, 144};
+	constexpr double LiveScenarioDurationSec = 10.2;
+
+	enum class EPTCameraModeUnderTest : uint8
+	{
+		ProAngled,
+		Broadcast,
+		EndToEnd,
+	};
+
+	const TCHAR* ModeLabel(EPTCameraModeUnderTest Mode)
+	{
+		switch (Mode)
+		{
+		case EPTCameraModeUnderTest::ProAngled: return TEXT("ProAngled");
+		case EPTCameraModeUnderTest::Broadcast: return TEXT("Broadcast");
+		case EPTCameraModeUnderTest::EndToEnd:  return TEXT("EndToEnd");
+		default:                                return TEXT("Unknown");
+		}
+	}
+
+	EHurlingCameraView ResolveViewEnum(EPTCameraModeUnderTest Mode)
+	{
+		switch (Mode)
+		{
+		case EPTCameraModeUnderTest::ProAngled: return EHurlingCameraView::ProAngled;
+		case EPTCameraModeUnderTest::Broadcast: return EHurlingCameraView::Broadcast;
+		case EPTCameraModeUnderTest::EndToEnd:  return EHurlingCameraView::EndToEnd;
+		default:                                return EHurlingCameraView::ProAngled;
+		}
+	}
+
+	UWorld* FindPTGameWorld()
+	{
+		if (!GEngine)
+		{
+			return nullptr;
+		}
+		for (const FWorldContext& Ctx : GEngine->GetWorldContexts())
+		{
+			if (UWorld* W = Ctx.World(); W && W->IsGameWorld())
+			{
+				return W;
+			}
+		}
+		return nullptr;
+	}
+
+	void TapKey(AHurlingPracticeController& PC, const FKey& Key)
+	{
+		const auto Send = [&PC, &Key](EInputEvent Event)
+		{
+			PC.InputKey(FInputKeyEventArgs(
+				nullptr,
+				FInputDeviceId::CreateFromInternalId(0),
+				Key,
+				Event,
+				Event == IE_Pressed ? 1.f : 0.f,
+				false,
+				FPlatformTime::Cycles64()));
+		};
+		Send(IE_Pressed);
+		PC.PlayerTick(1.f / 60.f);
+		Send(IE_Released);
+		PC.PlayerTick(1.f / 60.f);
+	}
+
+	bool SelectCameraView(AHurlingPracticeController& PC, EHurlingCameraView DesiredView)
+	{
+		for (int32 Attempt = 0; Attempt < static_cast<int32>(EHurlingCameraView::Count) + 1; ++Attempt)
+		{
+			if (PC.GetCameraView() == DesiredView)
+			{
+				return true;
+			}
+			TapKey(PC, EKeys::Gamepad_DPad_Right);
+		}
+		return PC.GetCameraView() == DesiredView;
+	}
+
+	struct FScenarioFrameState
+	{
+		FVector PlayerAPos = FVector::ZeroVector;
+		FVector PlayerAVel = FVector::ZeroVector;
+		FVector PlayerBPos = FVector::ZeroVector;
+		FVector PlayerBVel = FVector::ZeroVector;
+		bool bUsePlayerB = false;
+
+		FVector BallPos = FVector::ZeroVector;
+		FVector BallVel = FVector::ZeroVector;
+		bool bAirbornePass = false;
+		bool bAirborneLongStrike = false;
+		bool bContestedScramble = false;
+	};
+
+	// Exact continuous-time sliotar ballistic integrator (1/1440 s fixed substeps) matching AHurlingSliotar physics.
+	void EvaluateBallisticState(
+		const FVector& Origin,
+		const FVector& InitVel,
+		double ElapsedSec,
+		FVector& OutPos,
+		FVector& OutVel)
+	{
+		using namespace HurlingPractice;
+		constexpr double SubDt = 1.0 / 1440.0;
+		const int32 Steps = FMath::Max(0, FMath::RoundToInt(ElapsedSec / SubDt));
+		FVector Pos = Origin;
+		FVector Vel = InitVel;
+		for (int32 I = 0; I < Steps; ++I)
+		{
+			const double Speed = Vel.Size();
+			const FVector Drag = Speed > 1e-3 ? (-FSliotarPredictor::DefaultQuadraticDragCm * Speed * Vel) : FVector::ZeroVector;
+			Vel += (FVector(0.0, 0.0, -980.0) + Drag - 0.015 * Vel) * SubDt;
+			Pos += Vel * SubDt;
+			if (Pos.Z < BallRadius)
+			{
+				Pos.Z = BallRadius;
+				Vel.Z = FMath::Abs(Vel.Z) * 0.48;
+				Vel.X *= 0.85;
+				Vel.Y *= 0.85;
+			}
+		}
+		OutPos = Pos;
+		OutVel = Vel;
+	}
+
+	void EvaluatePlayerAPose(double T, FVector& OutPos, FVector& OutVel)
+	{
+		using namespace HurlingPractice;
+		const double Z = CapsuleHalfHeight + 2.0;
+
+		const auto EvalStage1 = [Z](double U, FVector& Pos, FVector& Vel)
+		{
+			const double SpeedX = 740.0 * FMath::SmoothStep(0.0, 0.55, U);
+			const double SpeedY = 480.0 * FMath::Sin(U * 2.4);
+			Vel = FVector(SpeedX, SpeedY, 0.0);
+			const double DistX = (U < 0.55)
+				? 740.0 * (U * U * U / (0.55 * 0.55) - U * U * U * U / (2.0 * 0.55 * 0.55 * 0.55))
+				: 740.0 * (U - 0.275);
+			Pos = FVector(
+				-1800.0 + DistX,
+				300.0 + (480.0 / 2.4) * (1.0 - FMath::Cos(U * 2.4)),
+				Z);
+		};
+
+		if (T < 0.7)
+		{
+			OutPos = FVector(-1800.0, 300.0, Z);
+			OutVel = FVector::ZeroVector;
+			return;
+		}
+		if (T < 2.1)
+		{
+			EvalStage1(T - 0.7, OutPos, OutVel);
+			return;
+		}
+
+		FVector Base21, Base21Vel;
+		EvalStage1(1.4, Base21, Base21Vel);
+
+		const auto EvalStage2 = [&Base21](double U, FVector& Pos, FVector& Vel)
+		{
+			const double Heading = FMath::Cos(U * UE_PI * 1.35);
+			Vel = FVector(
+				680.0 * Heading,
+				620.0 * FMath::SmoothStep(0.0, 0.6, U) * (1.0 - 0.5 * FMath::SmoothStep(0.8, 1.3, U)),
+				0.0);
+			Pos = FVector(
+				Base21.X + (680.0 / (UE_PI * 1.35)) * FMath::Sin(U * UE_PI * 1.35),
+				FMath::Min(Touchline - 280.0, Base21.Y + 420.0 * U),
+				Base21.Z);
+		};
+
+		if (T < 3.4)
+		{
+			EvalStage2(T - 2.1, OutPos, OutVel);
+			return;
+		}
+
+		FVector Base34, Base34Vel;
+		EvalStage2(1.3, Base34, Base34Vel);
+		const double U = FMath::Min(T - 3.4, 2.0);
+		OutPos = Base34 + FVector(180.0 * U, -140.0 * U, 0.0);
+		OutVel = U < 2.0 ? FVector(180.0, -140.0, 0.0) : FVector::ZeroVector;
+	}
+
+	// Deterministic continuous-time playtest camera stress scenario (identical ground truth at 30 / 60 / 144 fps):
+	//   [0.0..0.7s] Static dead-zone hold
+	//   [0.7..2.1s] Accelerate -> Sprint (>7.2 m/s) -> sharp 135-deg cut & deceleration across 5.5-6.5 m/s hysteresis band
+	//   [2.1..3.4s] Near-touchline run (Y -> +3800 cm) + rapid 180-deg sprint cut
+	//   [3.4..4.8s] 18 m pass + active-player switch to PlayerB (tests target-switch spring & pass framing)
+	//   [4.8..7.5s] 55 m long strike upfield while active player advances toward landing zone (tests landing-point lead + safe frame)
+	//   [7.5..9.0s] Contested loose scramble with jittery micro-bounces + possession turnover
+	//   [9.0..10.2s] Smooth settle to stationary dead zone
+	FScenarioFrameState EvaluateLiveScenario(double T)
+	{
+		using namespace HurlingPractice;
+		const double Z = CapsuleHalfHeight + 2.0;
+		FScenarioFrameState S;
+
+		EvaluatePlayerAPose(T, S.PlayerAPos, S.PlayerAVel);
+
+		FVector AtPassA, AtPassAVel;
+		EvaluatePlayerAPose(3.4, AtPassA, AtPassAVel);
+
+		// Player B continuous path (teammate 18 m ahead-infield, catches pass at t=4.2, strikes long at t=4.8, chases downfield)
+		const FVector BStart(AtPassA.X + 1650.0, FMath::Clamp(AtPassA.Y - 900.0, -2500.0, 2500.0), Z);
+		if (T < 4.2)
+		{
+			S.PlayerBPos = BStart;
+			S.PlayerBVel = FVector::ZeroVector;
+		}
+		else if (T < 4.8)
+		{
+			const double U = T - 4.2;
+			S.PlayerBPos = BStart + FVector(280.0 * U, -90.0 * U, 0.0);
+			S.PlayerBVel = FVector(280.0, -90.0, 0.0);
+		}
+		else if (T < 7.5)
+		{
+			const double U = T - 4.8;
+			const FVector StrikeStart = BStart + FVector(280.0 * 0.6, -90.0 * 0.6, 0.0);
+			// Active player follows the long strike downfield at strong running pace (~6.2 m/s)
+			const double Dist = 620.0 * U;
+			S.PlayerBPos = StrikeStart + FVector(Dist, -80.0 * U, 0.0);
+			S.PlayerBVel = FVector(620.0, -80.0, 0.0);
+		}
+		else if (T < 9.0)
+		{
+			const double U = T - 7.5;
+			const FVector At75 = BStart + FVector(280.0 * 0.6 + 620.0 * 2.7, -90.0 * 0.6 - 80.0 * 2.7, 0.0);
+			S.PlayerBPos = At75 + FVector(420.0 * U, 110.0 * FMath::Sin(U * 2.1), 0.0);
+			S.PlayerBVel = FVector(420.0, 110.0 * 2.1 * FMath::Cos(U * 2.1), 0.0);
+		}
+		else
+		{
+			const double U = T - 9.0;
+			const FVector At90 = BStart + FVector(280.0 * 0.6 + 620.0 * 2.7 + 420.0 * 1.5, -90.0 * 0.6 - 80.0 * 2.7 + 110.0 * FMath::Sin(1.5 * 2.1), 0.0);
+			// Decelerate smoothly to a complete stop by t=9.5 to exercise dead zone settling
+			const double StopAlpha = FMath::SmoothStep(0.0, 0.5, U);
+			S.PlayerBPos = At90 + FVector(90.0 * StopAlpha, 0.0, 0.0);
+			S.PlayerBVel = U < 0.5 ? FVector(180.0 * (1.0 - StopAlpha), 0.0, 0.0) : FVector::ZeroVector;
+		}
+
+		// Active player & sliotar timeline
+		if (T < 3.4)
+		{
+			S.bUsePlayerB = false;
+			// Carried ball + subtle hand/solo bob to verify camera tracks smooth visual root, not hand jitter
+			S.BallPos = S.PlayerAPos + FVector(38.0, 18.0, 14.0 + 9.0 * FMath::Sin(T * 18.0));
+			S.BallVel = S.PlayerAVel;
+		}
+		else if (T < 4.2)
+		{
+			S.bUsePlayerB = (T >= 3.55); // Switch to receiver mid-pass (tests target-switch spring!)
+			S.bAirbornePass = true;
+			const FVector PassOrigin = AtPassA + FVector(35.0, 0.0, 20.0);
+			const FVector PassVel = (BStart + FVector(0.0, 0.0, 30.0) - PassOrigin) / 0.8 + FVector(0.0, 0.0, 392.0);
+			EvaluateBallisticState(PassOrigin, PassVel, T - 3.4, S.BallPos, S.BallVel);
+		}
+		else if (T < 4.8)
+		{
+			S.bUsePlayerB = true;
+			S.BallPos = S.PlayerBPos + FVector(36.0, 16.0, 12.0);
+			S.BallVel = S.PlayerBVel;
+		}
+		else if (T < 7.5)
+		{
+			S.bUsePlayerB = true;
+			S.bAirborneLongStrike = true;
+			const FVector StrikeOrigin = BStart + FVector(280.0 * 0.6 + 40.0, -90.0 * 0.6, 20.0);
+			// ~55 m lofted hurling strike (25.5 m/s forward, 13.8 m/s up -> ~2.6s hang time!)
+			const FVector StrikeVel(2550.0, -120.0, 1380.0);
+			EvaluateBallisticState(StrikeOrigin, StrikeVel, T - 4.8, S.BallPos, S.BallVel);
+		}
+		else if (T < 9.0)
+		{
+			S.bUsePlayerB = true;
+			S.bContestedScramble = true;
+			const FVector StrikeOrigin = BStart + FVector(280.0 * 0.6 + 40.0, -90.0 * 0.6, 20.0);
+			FVector LandPos, LandVel;
+			EvaluateBallisticState(StrikeOrigin, FVector(2550.0, -120.0, 1380.0), 2.7, LandPos, LandVel);
+			const double U = T - 7.5;
+			// Rapid loose-ball bounce & scramble jitter around landing area
+			S.BallPos = FVector(
+				LandPos.X + 45.0 * FMath::Sin(U * 14.0),
+				LandPos.Y + 60.0 * FMath::Cos(U * 11.0),
+				BallRadius + FMath::Abs(48.0 * FMath::Sin(U * 16.0)));
+			S.BallVel = FVector(630.0 * FMath::Cos(U * 14.0), -660.0 * FMath::Sin(U * 11.0), 0.0);
+		}
+		else
+		{
+			S.bUsePlayerB = true;
+			S.BallPos = S.PlayerBPos + FVector(36.0, 16.0, 12.0);
+			S.BallVel = S.PlayerBVel;
+		}
+
+		return S;
+	}
+
+	/** Executes the deterministic live-play scenario at a specific fixed FPS and captures full camera telemetry. */
+	bool RunLiveScenarioAtFps(
+		FAutomationTestBase& Test,
+		EPTCameraModeUnderTest Mode,
+		int32 FixedFps,
+		TArray<FHurlCameraTelemetrySample>& OutSamples)
+	{
+		OutSamples.Reset();
+		UWorld* W = FindPTGameWorld();
+		if (!Test.TestNotNull(TEXT("Active game world available"), W))
+		{
+			return false;
+		}
+		auto* PC = W->GetFirstPlayerController<AHurlingPracticeController>();
+		auto* GameMode = W->GetAuthGameMode<AHurlingPracticeMode>();
+		if (!Test.TestNotNull(TEXT("PracticeController available"), PC) || !Test.TestNotNull(TEXT("PracticeMode available"), GameMode))
+		{
+			return false;
+		}
+		auto* CamMgr = Cast<AHurlPlayerCameraManager>(PC->PlayerCameraManager);
+		auto* Director = W->GetSubsystem<UMatchCameraDirector>();
+		auto* Ball = GameMode->GetSliotar();
+		if (!Test.TestNotNull(TEXT("AHurlPlayerCameraManager active"), CamMgr)
+			|| !Test.TestNotNull(TEXT("UMatchCameraDirector active"), Director)
+			|| !Test.TestNotNull(TEXT("AHurlingSliotar active"), Ball))
+		{
+			return false;
+		}
+		auto* StateComp = Ball->GetStateComponent();
+		if (!Test.TestNotNull(TEXT("USliotarStateComponent attached"), StateComp))
+		{
+			return false;
+		}
+
+		// Ensure we have two distinct home players (PlayerA and PlayerB) regardless of prior map/mode state
+		const auto& HomeTeam = GameMode->GetMatchTeam(true);
+		AHurlingPlayer* PlayerA = HomeTeam.Num() > 7 ? HomeTeam[7].Get() : Cast<AHurlingPlayer>(PC->GetPawn());
+		AHurlingPlayer* PlayerB = HomeTeam.Num() > 10 ? HomeTeam[10].Get() : nullptr;
+		AHurlingPlayer* SpawnedTempB = nullptr;
+		if (!PlayerB && PlayerA)
+		{
+			FActorSpawnParameters SpawnParams;
+			SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			SpawnedTempB = W->SpawnActor<AHurlingPlayer>(PlayerA->GetClass(), FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
+			PlayerB = SpawnedTempB;
+		}
+		if (!Test.TestNotNull(TEXT("PlayerA available"), PlayerA) || !Test.TestNotNull(TEXT("PlayerB available"), PlayerB))
+		{
+			if (SpawnedTempB) { SpawnedTempB->Destroy(); }
+			return false;
+		}
+
+		const EHurlingCameraView TargetView = ResolveViewEnum(Mode);
+		if (!Test.TestTrue(FString::Printf(TEXT("Select camera mode %s"), ModeLabel(Mode)), SelectCameraView(*PC, TargetView)))
+		{
+			return false;
+		}
+
+		const float Dt = 1.f / static_cast<float>(FixedFps);
+		const int32 TotalFrames = FMath::RoundToInt(LiveScenarioDurationSec * static_cast<double>(FixedFps));
+
+		// Reset initial world poses cleanly before frame 0
+		const FScenarioFrameState Init = EvaluateLiveScenario(0.0);
+		Ball->PlaceLoose(Init.BallPos);
+		PlayerA->SetActorLocationAndRotation(Init.PlayerAPos, FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+		PlayerB->SetActorLocationAndRotation(Init.PlayerBPos, FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+		if (auto* MoveA = PlayerA->GetCharacterMovement()) { MoveA->Velocity = FVector::ZeroVector; }
+		if (auto* MoveB = PlayerB->GetCharacterMovement()) { MoveB->Velocity = FVector::ZeroVector; }
+		Ball->SetActorLocation(Init.BallPos, false, nullptr, ETeleportType::TeleportPhysics);
+
+		PC->SelectHurler(*PlayerA, false);
+		Director->BindToSliotar(Ball);
+		StateComp->ResetState();
+		StateComp->NotifyPossessionGained(PlayerA, true);
+		StateComp->UpdatePostPhysicsState(Init.BallPos, FVector::ZeroVector, Dt);
+		Director->ResetDirector(true);
+		CamMgr->ResetCameraRig();
+
+		bool bFiredPass = false;
+		bool bFiredCatch = false;
+		bool bFiredLongStrike = false;
+		bool bFiredLoose = false;
+		bool bFiredFinalCatch = false;
+		bool bSwitchedToB = false;
+
+		OutSamples.Reserve(TotalFrames);
+
+		for (int32 Frame = 0; Frame < TotalFrames; ++Frame)
+		{
+			const double T = static_cast<double>(Frame) / static_cast<double>(FixedFps);
+			const FScenarioFrameState St = EvaluateLiveScenario(T);
+
+			PlayerA->SetActorLocation(St.PlayerAPos, false, nullptr, ETeleportType::TeleportPhysics);
+			PlayerB->SetActorLocation(St.PlayerBPos, false, nullptr, ETeleportType::TeleportPhysics);
+			if (auto* MoveA = PlayerA->GetCharacterMovement()) { MoveA->Velocity = St.PlayerAVel; }
+			if (auto* MoveB = PlayerB->GetCharacterMovement()) { MoveB->Velocity = St.PlayerBVel; }
+			Ball->SetActorLocation(St.BallPos, false, nullptr, ETeleportType::TeleportPhysics);
+
+			// Fire authoritative ball & switch events at their exact continuous-time crossings
+			if (!bFiredPass && St.bAirbornePass)
+			{
+				bFiredPass = true;
+				StateComp->NotifyStrike(PlayerA, PlayerB, St.BallPos, St.BallVel, false, false);
+			}
+			if (!bSwitchedToB && St.bUsePlayerB)
+			{
+				bSwitchedToB = true;
+				PC->SelectHurler(*PlayerB, true);
+			}
+			if (!bFiredCatch && T >= 4.2)
+			{
+				bFiredCatch = true;
+				StateComp->NotifyPossessionGained(PlayerB, true);
+			}
+			if (!bFiredLongStrike && St.bAirborneLongStrike)
+			{
+				bFiredLongStrike = true;
+				StateComp->NotifyStrike(PlayerB, nullptr, St.BallPos, St.BallVel, false, false);
+			}
+			if (!bFiredLoose && St.bContestedScramble)
+			{
+				bFiredLoose = true;
+				StateComp->NotifyLoose(St.BallPos, PlayerB);
+			}
+			if (!bFiredFinalCatch && T >= 9.0)
+			{
+				bFiredFinalCatch = true;
+				StateComp->NotifyPossessionGained(PlayerB, false);
+			}
+
+			StateComp->UpdatePostPhysicsState(St.BallPos, St.BallVel, Dt);
+			PC->UpdateCameraManager(Dt);
+
+			const FMinimalViewInfo& POV = CamMgr->GetCameraCacheView();
+			const float Aspect = POV.bConstrainAspectRatio ? POV.AspectRatio : CamMgr->ResolveViewportAspectRatio();
+			const AHurlingPlayer* ActivePlayer = St.bUsePlayerB ? PlayerB : PlayerA;
+
+			FHurlCameraTelemetrySample Sample;
+			Sample.TimeSec = T;
+			Sample.DeltaSec = Dt;
+			Sample.Location = POV.Location;
+			Sample.Rotation = POV.Rotation;
+			Sample.FovDeg = POV.FOV;
+			Sample.Aspect = Aspect;
+			Sample.bInPlay = true;
+			Sample.bReplay = false;
+			Sample.bCut = (Frame == 0) || CamMgr->bGameCameraCutThisFrame || CamMgr->DidRigCut();
+			Sample.bBallInFront = AHurlPlayerCameraManager::ProjectWorldToNormalizedScreen(
+				St.BallPos, POV.Location, POV.Rotation, POV.FOV, Aspect, Sample.BallUV);
+			Sample.bPlayerInFront = AHurlPlayerCameraManager::ProjectWorldToNormalizedScreen(
+				ActivePlayer->GetActorLocation(), POV.Location, POV.Rotation, POV.FOV, Aspect, Sample.PlayerUV);
+			const FVector FeetPos = ActivePlayer->GetActorLocation() - FVector(0.0, 0.0, HurlingPractice::CapsuleHalfHeight);
+			Sample.PlayerScreenHeightFrac = HurlCameraMetrics::ComputePlayerScreenHeightFrac(
+				FeetPos, HurlingPractice::CapsuleHalfHeight * 2.0, POV.Location, POV.Rotation, POV.FOV, Aspect);
+
+			OutSamples.Add(Sample);
+		}
+
+		// Leave clean camera state
+		PC->SelectHurler(*PlayerA, false);
+		if (SpawnedTempB)
+		{
+			SpawnedTempB->Destroy();
+		}
+		return true;
+	}
+
+	/** Records a realistic scoring sequence and plays back the replay at the specified fixed FPS. */
+	bool RunReplayScenarioAtFps(
+		FAutomationTestBase& Test,
+		int32 FixedFps,
+		TArray<FHurlCameraTelemetrySample>& OutSamples,
+		int32& OutRecordedFrames,
+		double& OutRecordedSpanSec,
+		double& OutMeanSampleDt,
+		double& OutMaxSampleDt)
+	{
+		OutSamples.Reset();
+		OutRecordedFrames = 0;
+		OutRecordedSpanSec = 0.0;
+		OutMeanSampleDt = 0.0;
+		OutMaxSampleDt = 0.0;
+
+		UWorld* W = FindPTGameWorld();
+		if (!Test.TestNotNull(TEXT("Active game world available for replay"), W))
+		{
+			return false;
+		}
+		auto* PC = W->GetFirstPlayerController<AHurlingPracticeController>();
+		auto* GameMode = W->GetAuthGameMode<AHurlingPracticeMode>();
+		auto* Replay = W->GetSubsystem<UHurlingReplaySubsystem>();
+		if (!Test.TestNotNull(TEXT("PracticeController"), PC)
+			|| !Test.TestNotNull(TEXT("PracticeMode"), GameMode)
+			|| !Test.TestNotNull(TEXT("UHurlingReplaySubsystem"), Replay))
+		{
+			return false;
+		}
+		auto* CamMgr = Cast<AHurlPlayerCameraManager>(PC->PlayerCameraManager);
+		auto* Ball = GameMode->GetSliotar();
+		if (!Test.TestNotNull(TEXT("CamMgr"), CamMgr) || !Test.TestNotNull(TEXT("Ball"), Ball))
+		{
+			return false;
+		}
+
+		const auto& HomeTeam = GameMode->GetMatchTeam(true);
+		const auto& AwayTeam = GameMode->GetMatchTeam(false);
+		AHurlingPlayer* Scorer = HomeTeam.Num() > 13 ? HomeTeam[13].Get() : Cast<AHurlingPlayer>(PC->GetPawn());
+		if (!Test.TestNotNull(TEXT("Scorer available"), Scorer))
+		{
+			return false;
+		}
+		TArray<TObjectPtr<AHurlingPlayer>> LocalHome;
+		if (HomeTeam.Num() == 0)
+		{
+			LocalHome.Add(Scorer);
+		}
+		const TArray<TObjectPtr<AHurlingPlayer>>& RecordHome = HomeTeam.Num() > 0 ? HomeTeam : LocalHome;
+
+		const bool bPrevAllow = Replay->GetAllowInAutomation();
+		Replay->SetAllowInAutomation(true);
+		Replay->ResetBuffer();
+		Replay->SetReplayCameraAngle(EHurlReplayCamAngle::LowTracking, true);
+
+		// Place an obstructing away player right along the LowTracking path so the 150 cm lens occlusion guard is exercised!
+		AHurlingPlayer* Blocker = AwayTeam.Num() > 4 ? AwayTeam[4].Get() : nullptr;
+
+		// Record 3.2 s of realistic buildup -> strike at t=1.8s -> goal crossing at t=3.2s at FixedFps.
+		Ball->PlaceLoose(FVector(3800.0, -240.0, HurlingPractice::BallRadius));
+		const float Dt = 1.f / static_cast<float>(FixedFps);
+		constexpr double RecordDurationSec = 3.2;
+		const int32 RecordSteps = FMath::RoundToInt(RecordDurationSec * static_cast<double>(FixedFps));
+		const double Z = HurlingPractice::CapsuleHalfHeight + 2.0;
+
+		for (int32 I = 0; I < RecordSteps; ++I)
+		{
+			const double T = static_cast<double>(I) / static_cast<double>(FixedFps);
+			const FVector ScorerPos(3800.0 + 620.0 * FMath::Min(T, 2.2), -240.0 + 90.0 * T, Z);
+			Scorer->SetActorLocationAndRotation(ScorerPos, FRotator(0.0, 5.0, 0.0), false, nullptr, ETeleportType::TeleportPhysics);
+			if (Blocker)
+			{
+				// Positioned on the LowTracking sideline arc (~5600, -1040, 93) to stress smooth occlusion avoidance
+				Blocker->SetActorLocationAndRotation(FVector(5600.0, -1040.0, Z), FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+			}
+
+			FVector BallPos = ScorerPos + FVector(38.0, 14.0, 18.0);
+			if (T >= 1.8)
+			{
+				const FVector StrikeOrigin(3800.0 + 620.0 * 1.8 + 40.0, -240.0 + 90.0 * 1.8, Z + 20.0);
+				FVector DummyVel;
+				EvaluateBallisticState(StrikeOrigin, FVector(2400.0, 80.0, 480.0), T - 1.8, BallPos, DummyVel);
+			}
+			Ball->SetActorLocation(BallPos, false, nullptr, ETeleportType::TeleportPhysics);
+			Replay->RecordFrame(Dt, Ball, RecordHome, AwayTeam);
+		}
+
+		OutRecordedFrames = Replay->GetBufferedFrameCount();
+		OutRecordedSpanSec = Replay->GetBufferedDurationSeconds();
+		if (OutRecordedFrames > 1)
+		{
+			OutMeanSampleDt = OutRecordedSpanSec / static_cast<double>(OutRecordedFrames - 1);
+			OutMaxSampleDt = OutMeanSampleDt;
+		}
+
+		// Trigger a 4.8 s slow-motion replay (0.45x -> 2.16 s history covering buildup + strike + goal!)
+		const FVector GoalFocus(HurlingPractice::GoalLine, 0.0, 140.0);
+		Replay->TriggerScoreReplay(true, 1.0, GoalFocus, 4.8f, 0.45f);
+		if (!Test.TestTrue(TEXT("Replay entered playback"), Replay->IsPlayingReplay()))
+		{
+			Replay->SetAllowInAutomation(bPrevAllow);
+			return false;
+		}
+
+		const int32 MaxPlayFrames = FMath::RoundToInt(5.5 * static_cast<double>(FixedFps));
+		FVector PrevCamPos = FVector::ZeroVector;
+		EHurlReplayCamAngle PrevAngle = Replay->GetActiveReplayCameraAngle();
+		for (int32 Frame = 0; Frame < MaxPlayFrames && Replay->IsPlayingReplay(); ++Frame)
+		{
+			const double T = static_cast<double>(Frame) / static_cast<double>(FixedFps);
+			if (Frame > 0)
+			{
+				Replay->TickReplay(Dt, PC);
+			}
+			if (!Replay->IsPlayingReplay())
+			{
+				break;
+			}
+			PC->UpdateCameraManager(Dt);
+
+			const FMinimalViewInfo& POV = CamMgr->GetCameraCacheView();
+			const float Aspect = POV.bConstrainAspectRatio ? POV.AspectRatio : CamMgr->ResolveViewportAspectRatio();
+			const EHurlReplayCamAngle CurAngle = Replay->GetActiveReplayCameraAngle();
+			const bool bAngleCut = (Frame == 0) || (CurAngle != PrevAngle);
+			PrevAngle = CurAngle;
+
+			// Compute nearest character capsule distance to lens (players + sideline officials)
+			float MinOccDist = 10000.f;
+			for (const AHurlingPlayer* P : RecordHome)
+			{
+				if (IsValid(P))
+				{
+					MinOccDist = FMath::Min(MinOccDist, static_cast<float>(FVector::Dist(POV.Location, P->GetActorLocation())));
+				}
+			}
+			for (const AHurlingPlayer* P : AwayTeam)
+			{
+				if (IsValid(P))
+				{
+					MinOccDist = FMath::Min(MinOccDist, static_cast<float>(FVector::Dist(POV.Location, P->GetActorLocation())));
+				}
+			}
+
+			const FVector BallLoc = Ball->GetActorLocation();
+			FHurlCameraTelemetrySample Sample;
+			Sample.TimeSec = T;
+			Sample.DeltaSec = Dt;
+			Sample.Location = POV.Location;
+			Sample.Rotation = POV.Rotation;
+			Sample.FovDeg = POV.FOV;
+			Sample.Aspect = Aspect;
+			Sample.bInPlay = false;
+			Sample.bReplay = true;
+			Sample.bCut = bAngleCut;
+			Sample.bBallInFront = AHurlPlayerCameraManager::ProjectWorldToNormalizedScreen(
+				BallLoc, POV.Location, POV.Rotation, POV.FOV, Aspect, Sample.BallUV);
+			Sample.bPlayerInFront = AHurlPlayerCameraManager::ProjectWorldToNormalizedScreen(
+				Scorer->GetActorLocation(), POV.Location, POV.Rotation, POV.FOV, Aspect, Sample.PlayerUV);
+			Sample.bReplaySubjectInCentral60 = UHurlingReplaySubsystem::IsSubjectInCentral60Frame(
+				POV.Location, POV.Rotation, POV.FOV, BallLoc)
+				|| UHurlingReplaySubsystem::IsSubjectInCentral60Frame(
+					POV.Location, POV.Rotation, POV.FOV, Scorer->GetActorLocation() + FVector(0.0, 0.0, 45.0));
+			Sample.ReplayMinOccluderDistCm = MinOccDist;
+			Sample.ReplayShotIndex = static_cast<int32>(CurAngle);
+			OutSamples.Add(Sample);
+			PrevCamPos = POV.Location;
+		}
+
+		Replay->SkipReplay();
+		Replay->ResetBuffer();
+		Replay->SetAllowInAutomation(bPrevAllow);
+		return true;
+	}
+
+	bool RunModeJitterTest(FAutomationTestBase& Test, EPTCameraModeUnderTest Mode)
+	{
+		using namespace HurlCameraMetrics;
+		TArray<FHurlCameraTelemetrySample> Runs[3];
+		for (int32 Idx = 0; Idx < 3; ++Idx)
+		{
+			const int32 Fps = TestFrameRates[Idx];
+			if (!RunLiveScenarioAtFps(Test, Mode, Fps, Runs[Idx]))
+			{
+				return false;
+			}
+			const FHurlCameraMetricsReport R = Evaluate(Runs[Idx], false);
+			Test.AddInfo(FString::Printf(TEXT("[PT.Camera.Jitter.%s @ %dfps] %s"), ModeLabel(Mode), Fps, *R.ToSummaryString()));
+
+			Test.TestTrue(
+				FString::Printf(TEXT("%s @ %dfps: Position jitter RMS %.3f cm < %.2f cm"), ModeLabel(Mode), Fps, R.PositionJitterRmsCm, TargetPosJitterRmsCm),
+				R.SmoothnessEvaluatedSamples > 0 && R.PositionJitterRmsCm < TargetPosJitterRmsCm);
+			Test.TestTrue(
+				FString::Printf(TEXT("%s @ %dfps: Position jitter max %.3f cm < %.2f cm"), ModeLabel(Mode), Fps, R.PositionJitterMaxCm, TargetPosJitterMaxCm),
+				R.SmoothnessEvaluatedSamples > 0 && R.PositionJitterMaxCm < TargetPosJitterMaxCm);
+			Test.TestTrue(
+				FString::Printf(TEXT("%s @ %dfps: Rotation jitter RMS %.4f deg < %.3f deg"), ModeLabel(Mode), Fps, R.RotationJitterRmsDeg, TargetRotJitterRmsDeg),
+				R.SmoothnessEvaluatedSamples > 0 && R.RotationJitterRmsDeg < TargetRotJitterRmsDeg);
+			Test.TestTrue(
+				FString::Printf(TEXT("%s @ %dfps: Rotation jitter max %.4f deg < %.3f deg"), ModeLabel(Mode), Fps, R.RotationJitterMaxDeg, TargetRotJitterMaxDeg),
+				R.SmoothnessEvaluatedSamples > 0 && R.RotationJitterMaxDeg < TargetRotJitterMaxDeg);
+			Test.TestTrue(
+				FString::Printf(TEXT("%s @ %dfps: Direction reversals %.2f /min < %.2f /min (%d frames)"), ModeLabel(Mode), Fps, R.DirectionReversalsPerMin, TargetReversalsPerMin, R.DirectionReversalFrames),
+				R.DirectionReversalsPerMin < TargetReversalsPerMin);
+		}
+
+		// Frame-time independence: 30 vs 60 vs 144 fps camera paths must match within 5 cm!
+		const FHurlPathComparisonResult Cmp30_60 = ComparePaths(Runs[0], Runs[1]);
+		const FHurlPathComparisonResult Cmp60_144 = ComparePaths(Runs[1], Runs[2]);
+		const FHurlPathComparisonResult Cmp30_144 = ComparePaths(Runs[0], Runs[2]);
+		Test.AddInfo(FString::Printf(TEXT("[PT.Camera.Jitter.%s FrameTimeDiff] 30v60=%.2fcm@%.2fs (rms %.2f) | 60v144=%.2fcm@%.2fs (rms %.2f) | 30v144=%.2fcm@%.2fs (rms %.2f)"),
+			ModeLabel(Mode), Cmp30_60.MaxDiffCm, Cmp30_60.MaxDiffAtTimeSec, Cmp30_60.RmsDiffCm,
+			Cmp60_144.MaxDiffCm, Cmp60_144.MaxDiffAtTimeSec, Cmp60_144.RmsDiffCm,
+			Cmp30_144.MaxDiffCm, Cmp30_144.MaxDiffAtTimeSec, Cmp30_144.RmsDiffCm));
+
+		Test.TestTrue(
+			FString::Printf(TEXT("%s: 30 vs 60 fps path max diff %.2f cm < %.1f cm"), ModeLabel(Mode), Cmp30_60.MaxDiffCm, TargetFrameTimeMatchCm),
+			Cmp30_60.ComparedSamples > 20 && Cmp30_60.MaxDiffCm < TargetFrameTimeMatchCm);
+		Test.TestTrue(
+			FString::Printf(TEXT("%s: 60 vs 144 fps path max diff %.2f cm < %.1f cm"), ModeLabel(Mode), Cmp60_144.MaxDiffCm, TargetFrameTimeMatchCm),
+			Cmp60_144.ComparedSamples > 20 && Cmp60_144.MaxDiffCm < TargetFrameTimeMatchCm);
+		Test.TestTrue(
+			FString::Printf(TEXT("%s: 30 vs 144 fps path max diff %.2f cm < %.1f cm"), ModeLabel(Mode), Cmp30_144.MaxDiffCm, TargetFrameTimeMatchCm),
+			Cmp30_144.ComparedSamples > 20 && Cmp30_144.MaxDiffCm < TargetFrameTimeMatchCm);
+		return true;
+	}
+
+	bool RunModeFramingTest(FAutomationTestBase& Test, EPTCameraModeUnderTest Mode)
+	{
+		using namespace HurlCameraMetrics;
+		for (int32 Fps : TestFrameRates)
+		{
+			TArray<FHurlCameraTelemetrySample> Samples;
+			if (!RunLiveScenarioAtFps(Test, Mode, Fps, Samples))
+			{
+				return false;
+			}
+			const FHurlCameraMetricsReport R = Evaluate(Samples, false);
+			Test.AddInfo(FString::Printf(TEXT("[PT.Camera.Framing.%s @ %dfps] %s"), ModeLabel(Mode), Fps, *R.ToSummaryString()));
+			if (Fps == 60 && (R.BallSafeFramePct < TargetBallSafeFramePct || R.PlayerSafeFramePct < TargetPlayerSafeFramePct))
+			{
+				int32 Printed = 0;
+				for (const FHurlCameraTelemetrySample& Sm : Samples)
+				{
+					if (!Sm.bCut && (!IsInsideSafeFrame(Sm.BallUV, Sm.bBallInFront) || !IsInsideSafeFrame(Sm.PlayerUV, Sm.bPlayerInFront)))
+					{
+						if (Printed++ < 6 || Printed % 40 == 0)
+						{
+							Test.AddInfo(FString::Printf(TEXT("  [MISS t=%.2f] cam=(%.0f,%.0f,%.0f) rot=(%.1f,%.1f) fov=%.1f ballUV=(%.2f,%.2f,f=%d) playerUV=(%.2f,%.2f,f=%d)"),
+								Sm.TimeSec, Sm.Location.X, Sm.Location.Y, Sm.Location.Z, Sm.Rotation.Pitch, Sm.Rotation.Yaw, Sm.FovDeg,
+								Sm.BallUV.X, Sm.BallUV.Y, Sm.bBallInFront ? 1 : 0, Sm.PlayerUV.X, Sm.PlayerUV.Y, Sm.bPlayerInFront ? 1 : 0));
+						}
+					}
+				}
+			}
+
+			Test.TestTrue(
+				FString::Printf(TEXT("%s @ %dfps: Ball inside inner-85%% safe frame %.2f%% >= %.1f%%"), ModeLabel(Mode), Fps, R.BallSafeFramePct, TargetBallSafeFramePct),
+				R.InPlayNonCutSamples > 0 && R.BallSafeFramePct >= TargetBallSafeFramePct);
+			Test.TestTrue(
+				FString::Printf(TEXT("%s @ %dfps: Active player inside inner-85%% safe frame %.2f%% >= %.1f%%"), ModeLabel(Mode), Fps, R.PlayerSafeFramePct, TargetPlayerSafeFramePct),
+				R.InPlayNonCutSamples > 0 && R.PlayerSafeFramePct >= TargetPlayerSafeFramePct);
+			Test.TestTrue(
+				FString::Printf(TEXT("%s @ %dfps: FOV [%.1f..%.1f] stays within [28..55] deg"), ModeLabel(Mode), Fps, R.MinFovDeg, R.MaxFovDeg),
+				R.MinFovDeg >= 27.9f && R.MaxFovDeg <= 55.1f);
+
+			if (Mode == EPTCameraModeUnderTest::ProAngled)
+			{
+				Test.TestTrue(
+					FString::Printf(TEXT("ProAngled @ %dfps: Mean player screen height %.1f%% >= 9.0%%"), Fps, R.MeanPlayerScreenHeightFrac * 100.f),
+					R.MeanPlayerScreenHeightFrac >= TargetProAngledPlayerHeightFrac);
+			}
+			else if (Mode == EPTCameraModeUnderTest::Broadcast)
+			{
+				// Broadcast spec: elevation 12-18 m, 35-50 m from touchline (+42.5 m -> Y in [7750..9250] cm)
+				double MinZ = TNumericLimits<double>::Max(), MaxZ = -TNumericLimits<double>::Max();
+				double MinTouchDist = TNumericLimits<double>::Max(), MaxTouchDist = -TNumericLimits<double>::Max();
+				for (const FHurlCameraTelemetrySample& S : Samples)
+				{
+					if (!S.bCut)
+					{
+						MinZ = FMath::Min(MinZ, S.Location.Z);
+						MaxZ = FMath::Max(MaxZ, S.Location.Z);
+						const double DistFromTouch = S.Location.Y - HurlingPractice::Touchline;
+						MinTouchDist = FMath::Min(MinTouchDist, DistFromTouch);
+						MaxTouchDist = FMath::Max(MaxTouchDist, DistFromTouch);
+					}
+				}
+				Test.TestTrue(
+					FString::Printf(TEXT("Broadcast @ %dfps: Elevation [%.1f..%.1f m] inside [12..18 m]"), Fps, MinZ / 100.0, MaxZ / 100.0),
+					MinZ >= 1190.0 && MaxZ <= 1810.0);
+				Test.TestTrue(
+					FString::Printf(TEXT("Broadcast @ %dfps: Distance from touchline [%.1f..%.1f m] inside [35..50 m]"), Fps, MinTouchDist / 100.0, MaxTouchDist / 100.0),
+					MinTouchDist >= 3490.0 && MaxTouchDist <= 5010.0);
+			}
+		}
+		return true;
+	}
+}
+
+// ============================================================================================================
+// Pure unit tests verifying the Phase 1.1 metric calculators themselves
+// ============================================================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraMetricsUnitTest, "HurlingGame.PT.Camera.Metrics",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FHurlPTCameraMetricsUnitTest::RunTest(const FString&)
+{
+	using namespace HurlCameraMetrics;
+
+	// 1. Constant-velocity linear trajectory has 0.000 cm jitter, 0.000 deg rot jitter, 0 reversals, 0 cm 30/60/144 diff.
+	TArray<FHurlCameraTelemetrySample> Linear30, Linear60, Linear144;
+	auto BuildLinear = [](int32 Fps, TArray<FHurlCameraTelemetrySample>& Out)
+	{
+		const int32 N = Fps * 3;
+		for (int32 I = 0; I < N; ++I)
+		{
+			const double T = static_cast<double>(I) / static_cast<double>(Fps);
+			FHurlCameraTelemetrySample S;
+			S.TimeSec = T;
+			S.DeltaSec = 1.f / static_cast<float>(Fps);
+			S.Location = FVector(100.0 + 400.0 * T, 2500.0 - 50.0 * T, 1400.0);
+			S.Rotation = FRotator(-22.0, -90.0 + 4.0 * T, 0.0);
+			S.bInPlay = true;
+			S.bBallInFront = true;
+			S.BallUV = FVector2D(0.5, 0.5);
+			S.bPlayerInFront = true;
+			S.PlayerUV = FVector2D(0.4, 0.6);
+			Out.Add(S);
+		}
+	};
+	BuildLinear(30, Linear30);
+	BuildLinear(60, Linear60);
+	BuildLinear(144, Linear144);
+
+	const FHurlCameraMetricsReport LinRep = Evaluate(Linear60, false);
+	TestTrue(TEXT("Constant-velocity path has ~0 position jitter"), LinRep.PositionJitterMaxCm < 1e-4);
+	TestTrue(TEXT("Constant-velocity path has ~0 rotation jitter"), LinRep.RotationJitterMaxDeg < 1e-3);
+	TestEqual(TEXT("Constant-velocity path has 0 reversals"), LinRep.DirectionReversalFrames, 0);
+	TestEqual(TEXT("Centered ball is 100% inside safe frame"), LinRep.BallSafeFramePct, 100.0);
+	TestTrue(TEXT("Linear path matches within <0.01 cm between 30 and 144 fps"),
+		ComparePaths(Linear30, Linear144).MaxDiffCm < 0.01);
+
+	// 2. Alternating +-4 cm frame-to-frame judder triggers position jitter > 0.5 cm RMS, max > 2 cm, and high reversals.
+	TArray<FHurlCameraTelemetrySample> Jittery = Linear60;
+	for (int32 I = 0; I < Jittery.Num(); ++I)
+	{
+		Jittery[I].Location.X += (I % 2 == 0) ? 4.0 : -4.0;
+		Jittery[I].Location.Y += (I % 2 == 0) ? 2.0 : -2.0;
+		Jittery[I].Rotation.Yaw += (I % 2 == 0) ? 0.25 : -0.25;
+	}
+	const FHurlCameraMetricsReport JitRep = Evaluate(Jittery, false);
+	TestTrue(TEXT("Synthetic +-4 cm jitter exceeds 0.5 cm RMS and 2 cm max"),
+		JitRep.PositionJitterRmsCm > 2.5 && JitRep.PositionJitterMaxCm > 3.5);
+	TestTrue(TEXT("Synthetic +-0.25 deg jitter exceeds 0.03 deg RMS and 0.15 deg max"),
+		JitRep.RotationJitterRmsDeg > 0.15 && JitRep.RotationJitterMaxDeg > 0.20);
+	TestTrue(TEXT("Synthetic jitter triggers high direction reversals"), JitRep.DirectionReversalsPerMin > 100.0);
+
+	// 3. Safe-frame inner-85% boundary check (0.075..0.925).
+	TestTrue(TEXT("UV (0.08, 0.92) is inside inner 85%"), IsInsideSafeFrame(FVector2D(0.08, 0.92), true));
+	TestFalse(TEXT("UV (0.07, 0.50) is outside inner 85%"), IsInsideSafeFrame(FVector2D(0.07, 0.50), true));
+	TestFalse(TEXT("Behind-camera point is outside safe frame"), IsInsideSafeFrame(FVector2D(0.50, 0.50), false));
+
+	return true;
+}
+
+// ============================================================================================================
+// Phase 1.1 Jitter & Frame-Time Independence Tests (30 / 60 / 144 fps) per Camera Mode & Replay
+// ============================================================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraJitterProAngledTest, "HurlingGame.PT.Camera.Jitter.ProAngled",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FHurlPTCameraJitterProAngledTest::RunTest(const FString&)
+{
+	return RunModeJitterTest(*this, EPTCameraModeUnderTest::ProAngled);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraJitterBroadcastTest, "HurlingGame.PT.Camera.Jitter.Broadcast",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FHurlPTCameraJitterBroadcastTest::RunTest(const FString&)
+{
+	return RunModeJitterTest(*this, EPTCameraModeUnderTest::Broadcast);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraJitterEndToEndTest, "HurlingGame.PT.Camera.Jitter.EndToEnd",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FHurlPTCameraJitterEndToEndTest::RunTest(const FString&)
+{
+	return RunModeJitterTest(*this, EPTCameraModeUnderTest::EndToEnd);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraJitterReplayTest, "HurlingGame.PT.Camera.Jitter.Replay",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FHurlPTCameraJitterReplayTest::RunTest(const FString&)
+{
+	using namespace HurlCameraMetrics;
+	TArray<FHurlCameraTelemetrySample> Runs[3];
+	for (int32 Idx = 0; Idx < 3; ++Idx)
+	{
+		const int32 Fps = TestFrameRates[Idx];
+		int32 RecFrames = 0;
+		double RecSpan = 0.0, MeanDt = 0.0, MaxDt = 0.0;
+		if (!RunReplayScenarioAtFps(*this, Fps, Runs[Idx], RecFrames, RecSpan, MeanDt, MaxDt))
+		{
+			return false;
+		}
+		const FHurlCameraMetricsReport R = Evaluate(Runs[Idx], true);
+		AddInfo(FString::Printf(TEXT("[PT.Camera.Jitter.Replay @ %dfps] recFrames=%d (span=%.2fs, meanDt=%.4fs) | %s"),
+			Fps, RecFrames, RecSpan, MeanDt, *R.ToSummaryString()));
+
+		// Fixed 60 Hz capture check: 3.2 s should record ~192 samples regardless of 30 / 60 / 144 fps!
+		TestTrue(
+			FString::Printf(TEXT("Replay @ %dfps records at fixed 60 Hz (got %d frames for %.2fs, expected ~192)"), Fps, RecFrames, RecSpan),
+			RecFrames >= 182 && RecFrames <= 202);
+		TestTrue(
+			FString::Printf(TEXT("Replay @ %dfps: Position jitter RMS %.3f cm < %.2f cm"), Fps, R.PositionJitterRmsCm, TargetPosJitterRmsCm),
+			R.SmoothnessEvaluatedSamples > 0 && R.PositionJitterRmsCm < TargetPosJitterRmsCm);
+		TestTrue(
+			FString::Printf(TEXT("Replay @ %dfps: Position jitter max %.3f cm < %.2f cm"), Fps, R.PositionJitterMaxCm, TargetPosJitterMaxCm),
+			R.SmoothnessEvaluatedSamples > 0 && R.PositionJitterMaxCm < TargetPosJitterMaxCm);
+		TestTrue(
+			FString::Printf(TEXT("Replay @ %dfps: Rotation jitter RMS %.4f deg < %.3f deg"), Fps, R.RotationJitterRmsDeg, TargetRotJitterRmsDeg),
+			R.SmoothnessEvaluatedSamples > 0 && R.RotationJitterRmsDeg < TargetRotJitterRmsDeg);
+		TestTrue(
+			FString::Printf(TEXT("Replay @ %dfps: Rotation jitter max %.4f deg < %.3f deg"), Fps, R.RotationJitterMaxDeg, TargetRotJitterMaxDeg),
+			R.SmoothnessEvaluatedSamples > 0 && R.RotationJitterMaxDeg < TargetRotJitterMaxDeg);
+		TestTrue(
+			FString::Printf(TEXT("Replay @ %dfps: Direction reversals %.2f /min < %.2f /min"), Fps, R.DirectionReversalsPerMin, TargetReversalsPerMin),
+			R.DirectionReversalsPerMin < TargetReversalsPerMin);
+	}
+
+	const FHurlPathComparisonResult Cmp30_60 = ComparePaths(Runs[0], Runs[1]);
+	const FHurlPathComparisonResult Cmp60_144 = ComparePaths(Runs[1], Runs[2]);
+	const FHurlPathComparisonResult Cmp30_144 = ComparePaths(Runs[0], Runs[2]);
+	AddInfo(FString::Printf(TEXT("[PT.Camera.Jitter.Replay FrameTimeDiff] 30v60=%.2fcm | 60v144=%.2fcm | 30v144=%.2fcm"),
+		Cmp30_60.MaxDiffCm, Cmp60_144.MaxDiffCm, Cmp30_144.MaxDiffCm));
+	TestTrue(FString::Printf(TEXT("Replay 30 vs 60 fps path max diff %.2f cm < %.1f cm"), Cmp30_60.MaxDiffCm, TargetFrameTimeMatchCm),
+		Cmp30_60.ComparedSamples > 15 && Cmp30_60.MaxDiffCm < TargetFrameTimeMatchCm);
+	TestTrue(FString::Printf(TEXT("Replay 60 vs 144 fps path max diff %.2f cm < %.1f cm"), Cmp60_144.MaxDiffCm, TargetFrameTimeMatchCm),
+		Cmp60_144.ComparedSamples > 15 && Cmp60_144.MaxDiffCm < TargetFrameTimeMatchCm);
+	TestTrue(FString::Printf(TEXT("Replay 30 vs 144 fps path max diff %.2f cm < %.1f cm"), Cmp30_144.MaxDiffCm, TargetFrameTimeMatchCm),
+		Cmp30_144.ComparedSamples > 15 && Cmp30_144.MaxDiffCm < TargetFrameTimeMatchCm);
+	return true;
+}
+
+// ============================================================================================================
+// Phase 1.1 Framing Tests per Camera Mode & Replay
+// ============================================================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraFramingProAngledTest, "HurlingGame.PT.Camera.Framing.ProAngled",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FHurlPTCameraFramingProAngledTest::RunTest(const FString&)
+{
+	return RunModeFramingTest(*this, EPTCameraModeUnderTest::ProAngled);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraFramingBroadcastTest, "HurlingGame.PT.Camera.Framing.Broadcast",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FHurlPTCameraFramingBroadcastTest::RunTest(const FString&)
+{
+	return RunModeFramingTest(*this, EPTCameraModeUnderTest::Broadcast);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraFramingEndToEndTest, "HurlingGame.PT.Camera.Framing.EndToEnd",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FHurlPTCameraFramingEndToEndTest::RunTest(const FString&)
+{
+	return RunModeFramingTest(*this, EPTCameraModeUnderTest::EndToEnd);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraFramingReplayTest, "HurlingGame.PT.Camera.Framing.Replay",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FHurlPTCameraFramingReplayTest::RunTest(const FString&)
+{
+	using namespace HurlCameraMetrics;
+	for (int32 Fps : TestFrameRates)
+	{
+		TArray<FHurlCameraTelemetrySample> Samples;
+		int32 RecFrames = 0;
+		double RecSpan = 0.0, MeanDt = 0.0, MaxDt = 0.0;
+		if (!RunReplayScenarioAtFps(*this, Fps, Samples, RecFrames, RecSpan, MeanDt, MaxDt))
+		{
+			return false;
+		}
+		const FHurlCameraMetricsReport R = Evaluate(Samples, true);
+		AddInfo(FString::Printf(TEXT("[PT.Camera.Framing.Replay @ %dfps] %s"), Fps, *R.ToSummaryString()));
+
+		TestTrue(
+			FString::Printf(TEXT("Replay @ %dfps: Subject inside central 60%% %.2f%% >= 99.0%%"), Fps, R.ReplaySubjectCentral60Pct),
+			R.InPlayNonCutSamples > 0 && R.ReplaySubjectCentral60Pct >= 99.0);
+		TestTrue(
+			FString::Printf(TEXT("Replay @ %dfps: Min character capsule clearance %.1f cm >= %.1f cm"), Fps, R.ReplayMinOccluderClearanceCm, TargetReplayMinClearanceCm),
+			R.ReplayMinOccluderClearanceCm >= TargetReplayMinClearanceCm);
+		TestTrue(
+			FString::Printf(TEXT("Replay @ %dfps: Ball inside inner-85%% safe frame %.2f%% >= %.1f%%"), Fps, R.BallSafeFramePct, TargetBallSafeFramePct),
+			R.InPlayNonCutSamples > 0 && R.BallSafeFramePct >= TargetBallSafeFramePct);
+		TestTrue(
+			FString::Printf(TEXT("Replay @ %dfps: Fixed 60 Hz recording (%d frames for %.2fs)"), Fps, RecFrames, RecSpan),
+			RecFrames >= 182 && RecFrames <= 202);
+
+		// Verify every replay shot lasts >= 2.0 s
+		double ShotStartTime = Samples.IsEmpty() ? 0.0 : Samples[0].TimeSec;
+		double MinShotDuration = TNumericLimits<double>::Max();
+		int32 ShotCount = 0;
+		for (int32 I = 1; I < Samples.Num(); ++I)
+		{
+			if (Samples[I].bCut)
+			{
+				const double ShotDur = Samples[I - 1].TimeSec - ShotStartTime;
+				MinShotDuration = FMath::Min(MinShotDuration, ShotDur);
+				ShotStartTime = Samples[I].TimeSec;
+				++ShotCount;
+			}
+		}
+		if (!Samples.IsEmpty())
+		{
+			const double LastDur = Samples.Last().TimeSec - ShotStartTime;
+			MinShotDuration = FMath::Min(MinShotDuration, LastDur);
+			++ShotCount;
+		}
+		TestTrue(
+			FString::Printf(TEXT("Replay @ %dfps: Min shot duration %.2f s >= %.1f s (%d shots)"), Fps, MinShotDuration, TargetReplayMinShotDurationSec, ShotCount),
+			ShotCount >= 1 && MinShotDuration >= TargetReplayMinShotDurationSec - 0.05);
+	}
+	return true;
+}
+
+// ============================================================================================================
+// Phase 1.2-1.5 Behavior Tests: Hysteresis, Dead Zone, Off-Screen Fallback, Pause Menu, Replay Shot Cuts
+// ============================================================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraBehaviorsTest, "HurlingGame.PT.Camera.Behaviors",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FHurlPTCameraBehaviorsTest::RunTest(const FString&)
+{
+	using namespace HurlCameraMetrics;
+	const UHurlCameraTuning& Tuning = UHurlCameraTuning::GetDefault();
+
+	// 1. Hysteresis gate (1.2.5): sprint enters > 6.5 m/s, exits < 5.5 m/s, >= 0.5 s minimum dwell.
+	{
+		FHurlHysteresisGate Gate;
+		Gate.Reset(false);
+		// Oscillating inside hysteresis band (5.6..6.4 m/s) never toggles.
+		for (int32 I = 0; I < 60; ++I)
+		{
+			const float Speed = (I % 2 == 0) ? 560.f : 640.f;
+			TestFalse(TEXT("Sprint gate stays inactive inside 5.5-6.5 m/s hysteresis band"),
+				Gate.Update(Speed, Tuning.SprintEnterSpeedCmS, Tuning.SprintExitSpeedCmS, Tuning.MinHysteresisDwellSec, 1.f / 60.f));
+		}
+		// Exceeding 6.5 m/s activates sprint framing and holds across the >= 0.5 s minimum dwell even if speed dips immediately.
+		TestTrue(TEXT("Sprint gate enters above 6.5 m/s"),
+			Gate.Update(690.f, Tuning.SprintEnterSpeedCmS, Tuning.SprintExitSpeedCmS, Tuning.MinHysteresisDwellSec, 1.f / 60.f));
+		for (int32 I = 0; I < 20; ++I) // 0.33 s < 0.55 s dwell
+		{
+			TestTrue(TEXT("Sprint gate holds during minimum dwell window"),
+				Gate.Update(400.f, Tuning.SprintEnterSpeedCmS, Tuning.SprintExitSpeedCmS, Tuning.MinHysteresisDwellSec, 1.f / 60.f));
+		}
+		// After dwell expires, dropping below 5.5 m/s exits cleanly.
+		for (int32 I = 0; I < 25; ++I)
+		{
+			Gate.Update(400.f, Tuning.SprintEnterSpeedCmS, Tuning.SprintExitSpeedCmS, Tuning.MinHysteresisDwellSec, 1.f / 60.f);
+		}
+		TestFalse(TEXT("Sprint gate exits below 5.5 m/s after dwell expires"), Gate.bActive);
+	}
+
+	UWorld* W = FindPTGameWorld();
+	if (!TestNotNull(TEXT("Active game world available for behavior checks"), W))
+	{
+		return false;
+	}
+	auto* PC = W->GetFirstPlayerController<AHurlingPracticeController>();
+	auto* GameMode = W->GetAuthGameMode<AHurlingPracticeMode>();
+	auto* CamMgr = PC ? Cast<AHurlPlayerCameraManager>(PC->PlayerCameraManager) : nullptr;
+	auto* Director = W->GetSubsystem<UMatchCameraDirector>();
+	auto* Ball = GameMode ? GameMode->GetSliotar() : nullptr;
+	auto* Replay = W->GetSubsystem<UHurlingReplaySubsystem>();
+	if (!TestNotNull(TEXT("PC"), PC) || !TestNotNull(TEXT("GameMode"), GameMode)
+		|| !TestNotNull(TEXT("CamMgr"), CamMgr) || !TestNotNull(TEXT("Director"), Director)
+		|| !TestNotNull(TEXT("Ball"), Ball) || !TestNotNull(TEXT("Replay"), Replay))
+	{
+		return false;
+	}
+	auto* StateComp = Ball->GetStateComponent();
+	const auto& HomeTeam = GameMode->GetMatchTeam(true);
+	const auto& AwayTeam = GameMode->GetMatchTeam(false);
+	AHurlingPlayer* PlayerA = HomeTeam.Num() > 7 ? HomeTeam[7].Get() : Cast<AHurlingPlayer>(PC->GetPawn());
+	if (!TestNotNull(TEXT("StateComp"), StateComp) || !TestNotNull(TEXT("PlayerA"), PlayerA))
+	{
+		return false;
+	}
+
+	// 2. Central ~4% dead zone (1.2.7): tiny oscillation inside dead zone produces near-zero camera drift.
+	{
+		PC->SetCameraView(EHurlingCameraView::ProAngled);
+		const FVector BasePos(0.0, 0.0, HurlingPractice::CapsuleHalfHeight + 2.0);
+		PlayerA->SetActorLocationAndRotation(BasePos, FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+		if (auto* Move = PlayerA->GetCharacterMovement()) { Move->Velocity = FVector::ZeroVector; }
+		Ball->SetActorLocation(BasePos + FVector(30.0, 0.0, 10.0), false, nullptr, ETeleportType::TeleportPhysics);
+		PC->SelectHurler(*PlayerA, false);
+		Director->BindToSliotar(Ball);
+		StateComp->ResetState();
+		StateComp->NotifyPossessionGained(PlayerA, true);
+		StateComp->UpdatePostPhysicsState(Ball->GetActorLocation(), FVector::ZeroVector, 1.f / 60.f);
+		Director->ResetDirector(true);
+		CamMgr->ResetCameraRig();
+		PC->UpdateCameraManager(1.f / 60.f);
+
+		const FVector InitialCamLoc = CamMgr->GetCameraCacheView().Location;
+		double MaxDriftCm = 0.0;
+		for (int32 I = 0; I < 60; ++I)
+		{
+			// 8 cm micro-oscillation (~0.4% of screen width, well inside 4% dead zone)
+			const FVector JitterOffset(8.0 * FMath::Sin(I * 0.6), 6.0 * FMath::Cos(I * 0.5), 0.0);
+			PlayerA->SetActorLocation(BasePos + JitterOffset, false, nullptr, ETeleportType::TeleportPhysics);
+			Ball->SetActorLocation(BasePos + JitterOffset + FVector(30.0, 0.0, 10.0), false, nullptr, ETeleportType::TeleportPhysics);
+			StateComp->UpdatePostPhysicsState(Ball->GetActorLocation(), FVector::ZeroVector, 1.f / 60.f);
+			PC->UpdateCameraManager(1.f / 60.f);
+			MaxDriftCm = FMath::Max(MaxDriftCm, FVector::Dist(InitialCamLoc, CamMgr->GetCameraCacheView().Location));
+		}
+		TestTrue(FString::Printf(TEXT("Central dead zone suppresses micro-oscillation drift (max drift %.3f cm < 1.0 cm)"), MaxDriftCm),
+			MaxDriftCm < 1.0);
+	}
+
+	// 3. Extreme separation fallback (1.3): player in midfield (-55 m) & ball at far corner (+60 m) ->
+	//    prioritises ball inside safe frame and activates off-screen active-player arrow!
+	{
+		PC->SetCameraView(EHurlingCameraView::ProAngled);
+		const FVector MidfieldPlayer(-5500.0, -2500.0, HurlingPractice::CapsuleHalfHeight + 2.0);
+		const FVector FarBall(6000.0, 3200.0, 40.0);
+		PlayerA->SetActorLocation(MidfieldPlayer, false, nullptr, ETeleportType::TeleportPhysics);
+		Ball->SetActorLocation(FarBall, false, nullptr, ETeleportType::TeleportPhysics);
+		StateComp->ResetState();
+		StateComp->NotifyLoose(FarBall, nullptr);
+		StateComp->UpdatePostPhysicsState(FarBall, FVector::ZeroVector, 1.f / 60.f);
+		Director->ResetDirector(true);
+		CamMgr->ResetCameraRig();
+		for (int32 I = 0; I < 90; ++I)
+		{
+			StateComp->UpdatePostPhysicsState(FarBall, FVector::ZeroVector, 1.f / 60.f);
+			PC->UpdateCameraManager(1.f / 60.f);
+		}
+		const FMinimalViewInfo& POV = CamMgr->GetCameraCacheView();
+		const float Aspect = CamMgr->ResolveViewportAspectRatio();
+		FVector2D BallUV;
+		const bool bBallFront = AHurlPlayerCameraManager::ProjectWorldToNormalizedScreen(FarBall, POV.Location, POV.Rotation, POV.FOV, Aspect, BallUV);
+		TestTrue(TEXT("Extreme separation fallback keeps ball inside 85% safe frame"),
+			IsInsideSafeFrame(BallUV, bBallFront));
+		TestTrue(TEXT("Extreme separation fallback enables off-screen active-player arrow"),
+			CamMgr->IsActivePlayerOffScreen() && FMath::IsNearlyEqual(CamMgr->GetActivePlayerOffScreenDir().Size(), 1.0, 0.05));
+	}
+
+	// 4. Pause-menu camera mode selection via D-pad (1.4).
+	{
+		const EHurlingCameraView SavedView = PC->GetCameraView();
+		PC->SetCameraView(EHurlingCameraView::ProAngled);
+		PC->SetPause(true);
+		TestTrue(TEXT("Match paused before testing pause-menu camera switch"), PC->IsPaused());
+		TapKey(*PC, EKeys::Gamepad_DPad_Right);
+		TestEqual(TEXT("D-pad Right cycles ProAngled -> Broadcast while paused"), PC->GetCameraView(), EHurlingCameraView::Broadcast);
+		TapKey(*PC, EKeys::Gamepad_DPad_Right);
+		TestEqual(TEXT("D-pad Right cycles Broadcast -> EndToEnd while paused"), PC->GetCameraView(), EHurlingCameraView::EndToEnd);
+		TapKey(*PC, EKeys::Gamepad_DPad_Left);
+		TestEqual(TEXT("D-pad Left cycles EndToEnd -> Broadcast while paused"), PC->GetCameraView(), EHurlingCameraView::Broadcast);
+		PC->SetPause(false);
+		PC->SetCameraView(SavedView);
+	}
+
+	// 5. Replay shot selection (1.5): fixed 60 Hz timestamps, >= 2.0 s per shot, cuts ONLY on strike/catch moments!
+	{
+		const bool bPrevAllow = Replay->GetAllowInAutomation();
+		Replay->SetAllowInAutomation(true);
+		Replay->ResetBuffer();
+		Replay->ClearReplayCameraOverride();
+
+		// Record 3.0 s at 144 fps with an explicit Strike event at t = 1.60 s ->
+		// In a 5.2 s replay at 0.45x (span = 2.34 s -> [0.66, 3.00]), the Strike sits at playback t = (1.60 - 0.66)/0.45 = 2.09 s,
+		// leaving 2.09 s (>= 2.0 s) before the cut and 3.11 s (>= 2.0 s) after the cut!
+		const float Dt144 = 1.f / 144.f;
+		const int32 Steps = FMath::RoundToInt(3.0 * 144.0);
+		bool bSentStrike = false;
+		for (int32 I = 0; I < Steps; ++I)
+		{
+			const double T = static_cast<double>(I) / 144.0;
+			const FVector ScorerPos(3500.0 + 450.0 * T, 0.0, HurlingPractice::CapsuleHalfHeight + 2.0);
+			PlayerA->SetActorLocation(ScorerPos, false, nullptr, ETeleportType::TeleportPhysics);
+			Ball->SetActorLocation(ScorerPos + FVector(40.0, 0.0, 20.0), false, nullptr, ETeleportType::TeleportPhysics);
+			if (!bSentStrike && T >= 1.60)
+			{
+				bSentStrike = true;
+				Replay->NotifyReplayEvent(EHurlReplayEventType::Strike);
+			}
+			Replay->RecordFrame(Dt144, Ball, HomeTeam, AwayTeam);
+		}
+
+		TArray<double> Timestamps;
+		TestTrue(TEXT("Recorded replay timestamps available"), Replay->GetRecordedFrameTimestamps(Timestamps) && Timestamps.Num() >= 175);
+		double MaxDtErr = 0.0;
+		for (int32 I = 1; I < Timestamps.Num(); ++I)
+		{
+			MaxDtErr = FMath::Max(MaxDtErr, FMath::Abs((Timestamps[I] - Timestamps[I - 1]) - (1.0 / 60.0)));
+		}
+		TestTrue(FString::Printf(TEXT("Replay timestamps strictly fixed 60 Hz (max dt error %.6f s < 0.001 s)"), MaxDtErr),
+			MaxDtErr < 0.001);
+
+		Replay->TriggerScoreReplay(true, 1.0, FVector(HurlingPractice::GoalLine, 0.0, 140.0), 5.2f, 0.45f);
+		const TArray<FReplayShotSegment>& Plan = Replay->GetShotPlan();
+		TestEqual(TEXT("Strike event at t=2.09s splits 5.2s replay into 2 shots"), Plan.Num(), 2);
+		for (const FReplayShotSegment& Seg : Plan)
+		{
+			const float Dur = Seg.EndPlaybackSec - Seg.StartPlaybackSec;
+			TestTrue(FString::Printf(TEXT("Replay shot duration %.2f s >= 2.0 s"), Dur), Dur >= 2.0f - 1e-3f);
+		}
+		if (Plan.Num() == 2)
+		{
+			TestTrue(TEXT("Replay shot cut occurs on distinct camera angles"), Plan[0].Angle != Plan[1].Angle);
+			TestTrue(FString::Printf(TEXT("Replay shot cut aligns with recorded Strike timestamp (cut=%.2fs, expected ~2.09s)"), Plan[0].EndPlaybackSec),
+				FMath::Abs(Plan[0].EndPlaybackSec - 2.09f) < 0.10f);
+		}
+		Replay->SkipReplay();
+		Replay->ResetBuffer();
+		Replay->SetAllowInAutomation(bPrevAllow);
+	}
+
+	return true;
+}
+
+#endif
