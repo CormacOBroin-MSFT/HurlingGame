@@ -8,7 +8,7 @@ namespace HurlingMatch
 	inline constexpr float HalfSeconds = 180.f;
 
 	enum class ESetupRow : uint8 { Home, Away, Length, Difficulty, Count };
-	enum class EDifficulty : uint8 { Club, Senior, Elite, Count };
+	enum class EDifficulty : uint8 { Amateur, Club, InterCounty, AllStar, Count };
 
 	struct FClub
 	{
@@ -26,7 +26,7 @@ namespace HurlingMatch
 	};
 
 	inline constexpr int32 HalfLengths[] = {60, 180, 300, 420, 2100};
-	inline const TCHAR* const DifficultyNames[] = {TEXT("Club"), TEXT("Senior"), TEXT("Elite")};
+	inline const TCHAR* const DifficultyNames[] = {TEXT("Amateur"), TEXT("Club"), TEXT("Inter-county"), TEXT("All-Star")};
 	static_assert(UE_ARRAY_COUNT(DifficultyNames) == static_cast<int32>(EDifficulty::Count));
 
 	struct FOptions
@@ -34,7 +34,7 @@ namespace HurlingMatch
 		int32 Home = 0;
 		int32 Away = 1;
 		int32 HalfLength = 1;
-		EDifficulty Difficulty = EDifficulty::Senior;
+		EDifficulty Difficulty = EDifficulty::Club;
 
 		void Adjust(ESetupRow Row, int32 Direction);
 		int32 ClubIndex(bool bHome) const { return bHome ? Home : Away; }
@@ -102,23 +102,6 @@ namespace HurlingMatch
 		const bool bInRectangle = At.X * Attack >= GoalLine - LargeRectangleDepth && FMath::Abs(At.Y) < LargeRectangleHalfWidth;
 		return FVector(Attack * (GoalLine - TwentyMetreLine), bInRectangle ? 0.0 : At.Y, 0);
 	}
-
-	struct FAIProfile
-	{
-		float ThinkDelay;
-		double PointRange;
-		double PressRange;
-		float ChasePace;
-		float TackleCooldown;
-		float TackleTelegraph;
-	};
-
-	inline constexpr FAIProfile AIProfiles[] = {
-		{.31f, 3400.0, 420.0, 1.04f, 1.55f, 0.32f},
-		{.22f, 4600.0, 570.0, 1.13f, 1.20f, 0.24f},
-		{.15f, 5300.0, 720.0, 1.22f, 0.95f, 0.18f},
-	};
-	static_assert(UE_ARRAY_COUNT(AIProfiles) == static_cast<int32>(EDifficulty::Count));
 
 	struct FExit
 	{

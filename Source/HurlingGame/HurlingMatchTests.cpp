@@ -425,7 +425,7 @@ namespace
 					Test.TestEqual(TEXT("All fifteen players have distinct roster names"), Names.Num(), TeamSize);
 				}
 				Test.TestTrue(TEXT("The selected difficulty and half length reach the live match"),
-					Mode->GetMatchOptions().Difficulty == EDifficulty::Elite && FMath::IsNearlyEqual(Mode->GetMatchTimeLeft(), 60.f));
+					Mode->GetMatchOptions().Difficulty == EDifficulty::InterCounty && FMath::IsNearlyEqual(Mode->GetMatchTimeLeft(), 60.f));
 				Tap(EKeys::Gamepad_Special_Right);
 				break;
 			case 6:

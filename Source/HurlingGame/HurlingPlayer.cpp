@@ -692,14 +692,31 @@ void AHurlingPlayer::AimSetPiece(const FVector& Direction)
 	}
 }
 
-void AHurlingPlayer::GuideTo(const FVector& Destination, float Pace, bool bGuard, float DeltaSeconds)
+void AHurlingPlayer::GuideTo(const FVector& Destination, float Pace, bool bGuard, float DeltaSeconds, bool bWantsSprint)
 {
 	const UHurlMovementTuning& Tuning = UHurlMovementTuning::GetDefault();
+	const UHurlAITuning& AITuning = UHurlAITuning::GetDefault();
 	const FHurlingAthleteProfile& Profile = GetAthleteProfile();
 	const FVector Direction = Planar(Destination - GetActorLocation());
-	const float Strength = static_cast<float>(FMath::Clamp((Direction.Size() - 24.0) / 130.0, 0.0, 1.0));
-	// Section 4.1 bug fix: apply TopSpeedScale on AI path as well.
-	Move(Direction, Strength, Tuning.RunSpeed * Pace * Profile.TopSpeedScale, bGuard, DeltaSeconds);
+	const double DistCm = Direction.Size();
+	const float Strength = static_cast<float>(FMath::Clamp((DistCm - 24.0) / 130.0, 0.0, 1.0));
+	const bool bCanSprint = bWantsSprint && !bGuard && !StaminaState.bExhausted
+		&& Strength > 0.35f && DistCm > static_cast<double>(AITuning.AISprintMinDistanceCm);
+	if (bCanSprint)
+	{
+		SprintRamp = FMath::Min(1.f, SprintRamp + DeltaSeconds / FMath::Max(Tuning.SprintRampSeconds, 0.1f));
+	}
+	else
+	{
+		SprintRamp = FMath::Max(0.f, SprintRamp - DeltaSeconds / FMath::Max(Tuning.SprintDecaySeconds, 0.05f));
+	}
+	const float CurrentSpeed = static_cast<float>(Planar(GetVelocity()).Size());
+	AITuning.StepStamina(StaminaState, bCanSprint, SprintRamp, CurrentSpeed, DeltaSeconds);
+	// Section 4.1 & Phase 2.4: apply TopSpeedScale and interpolate toward SprintSpeed via SprintRamp + stamina.
+	const float BaseRunLimit = Tuning.RunSpeed * Pace * Profile.TopSpeedScale;
+	const float SprintLimit = Tuning.SprintSpeed * Profile.TopSpeedScale;
+	const float SpeedLimit = FMath::Lerp(BaseRunLimit, FMath::Max(BaseRunLimit, SprintLimit), SprintRamp);
+	Move(Direction, Strength, SpeedLimit, bGuard, DeltaSeconds);
 }
 
 void AHurlingPlayer::Move(const FVector& Direction, float Strength, float SpeedLimit, bool bGuard, float DeltaSeconds)
@@ -1068,13 +1085,162 @@ double AHurlingPlayer::AttackEnd() const
 
 bool AHurlingPlayer::TryAIPass(const FVector& Direction)
 {
-	if (!CanSwing() || !PracticeMode->FindReceiver(*this, Direction))
+	if (!CanSwing())
 	{
 		return false;
 	}
+	AHurlingPlayer* Target = PracticeMode ? PracticeMode->FindReceiver(*this, Direction) : nullptr;
+	if (!Target)
+	{
+		return false;
+	}
+	return TryAIPassTo(*Target);
+}
+
+bool AHurlingPlayer::TryAIPassTo(AHurlingPlayer& Target)
+{
+	if (!CanSwing() || &Target == this)
+	{
+		return false;
+	}
+	const FVector Dir = Planar(Target.GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+	if (Dir.IsNearlyZero())
+	{
+		return false;
+	}
+	QueuedPassTarget = &Target;
 	QueuedSwing = ESwing::Pass;
-	QueuedShotAim = Direction;
+	QueuedShotAim = Dir;
 	return true;
+}
+
+void AHurlingPlayer::BeginAIReception(EHurlReceptionKind Kind, double NowSec, bool bUnderPressure,
+	bool bArrivedInAir, float ArrivalHeightCm, const FHurlAIDifficultyPreset& Preset, const UHurlAITuning& Tuning)
+{
+	AIReception.Reset();
+	AIReception.Kind = Kind;
+	AIReception.ReceivedAtSec = NowSec;
+	AIReception.bUnderPressureAtReception = bUnderPressure;
+	AIReception.bArrivedInAir = bArrivedInAir;
+	AIReception.ArrivalHeightCm = ArrivalHeightCm;
+	AIReception.ControlRemainingSec = Tuning.ComputeControlTimeSec(Preset, Kind, bUnderPressure);
+	AIReception.DecisionRemainingSec = Kind == EHurlReceptionKind::SetPiece
+		? 0.f
+		: Tuning.ComputeDecisionTimeSec(Preset, GetAIAwareness());
+	AIReception.ActionCooldownSec = 0.f;
+}
+
+void AHurlingPlayer::TickAIReception(float DeltaSeconds)
+{
+	const float Dt = FMath::Max(0.f, DeltaSeconds);
+	AIReception.TimeOnBallSec += Dt;
+	float Remaining = Dt;
+	if (AIReception.ControlRemainingSec > 0.f)
+	{
+		const float Used = FMath::Min(AIReception.ControlRemainingSec, Remaining);
+		AIReception.ControlRemainingSec -= Used;
+		Remaining -= Used;
+	}
+	if (Remaining > 0.f && AIReception.DecisionRemainingSec > 0.f)
+	{
+		AIReception.DecisionRemainingSec = FMath::Max(0.f, AIReception.DecisionRemainingSec - Remaining);
+	}
+	if (AIReception.ActionCooldownSec > 0.f)
+	{
+		AIReception.ActionCooldownSec = FMath::Max(0.f, AIReception.ActionCooldownSec - Dt);
+	}
+}
+
+bool AHurlingPlayer::IsAIReadyToAct() const
+{
+	return AIReception.bFirstTimeStrikeApproved
+		|| (AIReception.ControlRemainingSec <= 0.f && AIReception.DecisionRemainingSec <= 0.f);
+}
+
+void AHurlingPlayer::TickAIScan(float DeltaSeconds, double NowSec, const TArray<TObjectPtr<AHurlingPlayer>>& Teammates,
+	const FHurlAIDifficultyPreset& Preset, const UHurlAITuning& Tuning, FRandomStream& Rng)
+{
+	const float Dt = FMath::Max(0.f, DeltaSeconds);
+	if (ScanHeadTurnRemainingSec > 0.f)
+	{
+		ScanHeadTurnRemainingSec = FMath::Max(0.f, ScanHeadTurnRemainingSec - Dt);
+	}
+	ScannedTeammates.RemoveAll([NowSec, MemorySec = static_cast<double>(Tuning.ScanMemorySec)](const FHurlAIScannedTeammate& Entry)
+	{
+		return !Entry.Player.IsValid() || (NowSec - Entry.ScannedAtSec) > MemorySec;
+	});
+	ScanCooldownSec -= Dt;
+	if (ScanCooldownSec > 0.f)
+	{
+		return;
+	}
+	const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
+	const FVector LookDir = Forward.RotateAngleAxis(static_cast<double>(Tuning.ScanHeadTurnAngleDeg * NextScanSide), FVector::UpVector);
+	NextScanSide = -NextScanSide;
+	const FVector SelfPos = GetActorLocation();
+	ScanLookWorldTarget = SelfPos + LookDir * static_cast<double>(Tuning.ScanLookDistanceCm) + FVector(0.0, 0.0, 150.0);
+	ScanHeadTurnRemainingSec = Tuning.ScanHeadTurnDurationSec;
+	const double CosSweep = FMath::Cos(FMath::DegreesToRadians(Tuning.ScanSweepHalfAngleDeg));
+	const double MaxRangeSq = FMath::Square(static_cast<double>(Tuning.ScanMaxRangeCm));
+	for (const AHurlingPlayer* Mate : Teammates)
+	{
+		if (!IsValid(Mate) || Mate == this)
+		{
+			continue;
+		}
+		const FVector Delta = Mate->GetActorLocation() - SelfPos;
+		if (Delta.SizeSquared2D() > MaxRangeSq)
+		{
+			continue;
+		}
+		if (FVector::DotProduct(LookDir, Delta.GetSafeNormal2D()) >= CosSweep)
+		{
+			RecordScannedTeammate(Mate, NowSec);
+		}
+	}
+	ScanCooldownSec = Rng.FRandRange(Preset.ScanIntervalMinSec, Preset.ScanIntervalMaxSec);
+}
+
+void AHurlingPlayer::RecordScannedTeammate(const AHurlingPlayer* Teammate, double NowSec)
+{
+	if (!IsValid(Teammate) || Teammate == this)
+	{
+		return;
+	}
+	for (FHurlAIScannedTeammate& Entry : ScannedTeammates)
+	{
+		if (Entry.Player.Get() == Teammate)
+		{
+			Entry.ScannedAtSec = NowSec;
+			return;
+		}
+	}
+	ScannedTeammates.Add({Teammate, NowSec});
+}
+
+void AHurlingPlayer::ClearAIScanMemory()
+{
+	ScannedTeammates.Reset();
+	ScanHeadTurnRemainingSec = 0.f;
+	ScanCooldownSec = 0.f;
+	ScanLookWorldTarget = FVector::ZeroVector;
+}
+
+bool AHurlingPlayer::HasRecentlyScanned(const AHurlingPlayer* Teammate, double NowSec, float MemorySec) const
+{
+	if (!IsValid(Teammate))
+	{
+		return false;
+	}
+	for (const FHurlAIScannedTeammate& Entry : ScannedTeammates)
+	{
+		if (Entry.Player.Get() == Teammate && (NowSec - Entry.ScannedAtSec) <= static_cast<double>(MemorySec)
+			&& (NowSec - Entry.ScannedAtSec) >= -0.001)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bool AHurlingPlayer::TryAIShot(const FVector& Direction, float Power, bool bGoal)
@@ -1115,7 +1281,9 @@ void AHurlingPlayer::LoseSliotar()
 {
 	ShotStartedAt.Reset();
 	QueuedShotAim.Reset();
+	QueuedPassTarget.Reset();
 	QueuedSwing = ESwing::None;
+	AIReception.Reset();
 	bSoloSuppressedUntilRelease = false;
 	bStrikeFromSolo = false;
 	FinishStrike();
@@ -1369,7 +1537,7 @@ bool AHurlingPlayer::TrySolo()
 		return false;
 	}
 	SoloAge = 0.f;
-	AISoloHoldRemaining = IsPlayerControlled() ? 0.f : .65f;
+	AISoloHoldRemaining = IsPlayerControlled() ? 0.f : UHurlAITuning::GetDefault().AISoloHoldDurationSec;
 	PracticeCue.Reset();
 	return true;
 }
@@ -1779,7 +1947,8 @@ bool AHurlingPlayer::TryCollect(double Reach, double Height)
 	}
 	ScoopOrigin = Ball;
 	bScoopRun = Planar(GetVelocity()).SizeSquared() > FMath::Square(RunStrikeSpeed);
-	const bool bMidAirGrab = Ball.Z > 45.0;
+	const UHurlAITuning& AITuning = UHurlAITuning::GetDefault();
+	const bool bMidAirGrab = Ball.Z > static_cast<double>(AITuning.CleanCatchMinHeightCm);
 	ScoopAge = bMidAirGrab ? 10.f : 0.f;
 	if (!IsKeeper() && !bMidAirGrab)
 	{
@@ -1803,7 +1972,9 @@ bool AHurlingPlayer::TryCollect(double Reach, double Height)
 	}
 	if (PracticeMode)
 	{
-		PracticeMode->OnCollection(*this);
+		PracticeMode->OnCollection(*this,
+			bMidAirGrab ? EHurlReceptionKind::CleanCatch : EHurlReceptionKind::GroundLift,
+			bMidAirGrab, static_cast<float>(Ball.Z));
 	}
 	return true;
 }
@@ -1864,7 +2035,12 @@ bool AHurlingPlayer::ResetAt(const FTransform& Start)
 	}
 	DriveDirection = Start.GetRotation().GetForwardVector();
 	SwingDirection = DriveDirection;
+	QueuedPassTarget.Reset();
 	StrikeReceiver.Reset();
+	AIReception.Reset();
+	ClearAIScanMemory();
+	NextScanSide = (ShirtNumber % 2 == 0) ? 1 : -1;
+	StaminaState.Reset();
 	ContactMomentum = FVector::ZeroVector;
 	LoseSliotar();
 	bSoloHeld = bSoloInputHeld = bSoloBasContact = false;
@@ -2335,11 +2511,16 @@ void AHurlingPlayer::BeginStrike()
 	const auto* Anim = Cast<UHurlerAnimInstance>(GetMesh()->GetAnimInstance());
 	if (Swing == ESwing::Pass && PracticeMode && PracticeMode->IsContactDrill())
 	{
-		AHurlingPlayer* Receiver = PracticeMode->FindReceiver(*this, SwingDirection);
+		AHurlingPlayer* Receiver = QueuedPassTarget.IsValid() ? QueuedPassTarget.Get() : PracticeMode->FindReceiver(*this, SwingDirection);
+		QueuedPassTarget.Reset();
 		StrikeReceiver = Receiver;
 		bHandPassSwing = Receiver && Anim && Anim->HasClip(EHurlerClip::HandPass)
 			&& !PracticeMode->IsSetPieceTaker(*this)
 			&& FVector::DistSquared2D(GetActorLocation(), Receiver->GetActorLocation()) <= FMath::Square(HandPassRange);
+	}
+	else
+	{
+		QueuedPassTarget.Reset();
 	}
 	SwingClip = StrikeClip(bStrikeRun);
 	StrikeEntryAt = Swing == ESwing::Shot ? StrikeReadyPose(SwingClip, ShotPower) : 0.f;
@@ -2669,12 +2850,17 @@ void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 		}
 	}
 
-	// Look at the sliotar when it is loose or in the air nearby, otherwise ahead along the run.
+	// Look at the sliotar when it is loose or in the air nearby, turn head during AI shoulder scans, otherwise ahead along the run.
 	FVector LookTarget = GetActorLocation() + GetActorForwardVector() * 700.0 + FVector(0, 0, 150);
 	bool bLookAtBall = false;
+	const bool bScanHeadTurn = !IsPlayerControlled() && ScanHeadTurnRemainingSec > 0.f && !ScanLookWorldTarget.IsNearlyZero();
 	const bool bTossedForStrike = bReleasePending && !bHandPassSwing
 		&& StrikeAge > HurlerMotion::EventTime(SwingClip, TEXT("toss_start"), StrikeContactAt);
-	if (Sliotar && (!bCarry || bTossedForStrike || SoloAge)
+	if (bScanHeadTurn && !bTossedForStrike && Swing == ESwing::None)
+	{
+		LookTarget = ScanLookWorldTarget;
+	}
+	else if (Sliotar && (!bCarry || bTossedForStrike || SoloAge)
 		&& FVector::DistSquared2D(Sliotar->GetActorLocation(), GetActorLocation()) < FMath::Square(3200.0))
 	{
 		LookTarget = Sliotar->GetActorLocation();
@@ -2682,7 +2868,9 @@ void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 	}
 	const FVector LookWanted = MeshTransform.InverseTransformPositionNoScale(LookTarget);
 	LookLocal = Dt > 0.f ? FMath::VInterpTo(LookLocal, LookWanted, Dt, 9.f) : LookWanted;
-	const float LookGoal = (ActionBlend > .6f && Choice.Clip != EHurlerClip::None) ? .35f : bLookAtBall ? .9f : .55f;
+	const float LookGoal = (ActionBlend > .6f && Choice.Clip != EHurlerClip::None) ? .35f
+		: bScanHeadTurn ? UHurlAITuning::GetDefault().ScanHeadTurnLookWeight
+		: bLookAtBall ? .9f : .55f;
 	LookBlend = FMath::FInterpTo(LookBlend, LookGoal, Dt, 4.f);
 
 	// Lean into acceleration and turns on top of what the clips already carry.

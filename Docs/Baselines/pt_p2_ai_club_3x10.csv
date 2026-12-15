@@ -1,0 +1,4 @@
+match,seed,minutes,passes,passes_per_min,pass_lt_10m,pass_10_to_20m,pass_20_to_40m,pass_gt_40m,pass_gt_40m_pct,home_switches_gt_35m,away_switches_gt_35m,switch_pct,completed_passes,completion_pct,receive_release_samples,median_receive_release_s,shots_lt_21m,scores_lt_21m,shots_21_to_45m,scores_21_to_45m,shots_45_to_65m,scores_45_to_65m,shots_gt_65m,scores_gt_65m,goal_attempts,goal_attempt_saves,keeper_saves,tackles_attempted,tackles_won,tackle_fouls,handling_fouls,jostle_spills
+1,120600,10.000000,180,18.000000,23,108,49,0,0.000000,0,0,0.000000,126,70.000000,180,1.375000,9,9,34,34,1,0,0,0,0,0,0,14,12,0,0,2
+2,120601,10.000000,176,17.600000,24,107,44,1,0.568182,0,0,0.000000,127,72.159091,184,1.358333,7,4,36,30,2,0,0,0,3,3,5,12,7,0,0,0
+3,120602,10.000000,178,17.800000,24,93,61,0,0.000000,0,0,0.000000,118,66.292135,179,1.366667,7,4,25,25,3,1,0,0,3,3,5,17,11,0,0,1
