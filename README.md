@@ -99,6 +99,8 @@ The original defence drill still has a runner, three field defenders, and a keep
 
 ## Presentation assets
 
+- [Playtest Fixes Plan](Docs/PlaytestFixesPlan.md): active Phases 0–7 roadmap (Phases 0–2 complete, Phases 3–7 next, updated Phase 3/6 rules & build notes).
+- [AAA Locomotion & Feel Implementation Plan](Docs/AAA_Locomotion_Implementation_Plan.md): Phases 0–8 Pose Search, MetaHuman, movement, carry, and presentation spec (landed).
 - [Match delivery plan](Docs/AshfieldMatchDelivery.md): release scope, match laws, AI and the Windows handoff.
 - [Runtime animation and asset rebuild](Docs/AshfieldRuntimeAnimation.md): the hero kit, pose clips, crowd atlas, stadium imports and staged Unreal captures.
 - [Source ledgers](Docs/Sources): the pinned materials and meshes used by the shared build. The current hurler uses a generic head; any optional local portrait assets under `Content\Ashfield\LocalLikeness` remain ignored by Git.
