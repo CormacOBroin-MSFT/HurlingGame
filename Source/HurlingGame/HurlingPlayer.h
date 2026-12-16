@@ -70,6 +70,13 @@ public:
 	bool TryAIPassTo(AHurlingPlayer& Target);
 	bool TryAIShot(const FVector& Direction, float Power, bool bGoal);
 	bool TrySolo();
+	/** Seconds the sliotar has sat balanced on the bas in the current solo. */
+	float GetSoloBalanceSec() const { return SoloBalanceSec; }
+	bool IsSoloing() const { return SoloAge.IsSet(); }
+	/** A strike or pass played straight off the hurley from the solo: the sliotar never returns to the hand. */
+	bool IsStrikingOffHurley() const { return bPopUpStrike; }
+	/** Called by the match ledger once the carrier spends the last legal hurley-to-hand return. */
+	void NotifyHandReturnsExhausted();
 
 	// Phase 2 AI reception control, scanning (with head-turn hook), and stamina APIs.
 	void BeginAIReception(EHurlReceptionKind Kind, double NowSec, bool bUnderPressure, bool bArrivedInAir,
@@ -199,7 +206,11 @@ private:
 	void UpdateAnimation(float DeltaSeconds);
 	FActionChoice ChooseAction() const;
 	float StrikeClipTime() const;
-	EHurlerClip StrikeClip(bool bRun) const;
+	EHurlerClip StrikeClip(ESwing InSwing, bool bRun, bool bHandPass) const;
+	bool CanHandPassTo(const AHurlingPlayer* Receiver) const;
+	bool CanReturnSoloToHand() const;
+	void StartPopUpStrike();
+	FTransform CarryMeshTransform() const;
 	FVector SocketWorld(FName Socket) const;
 	void SnapBallToHand();
 
@@ -301,6 +312,15 @@ private:
 	bool bSoloSuppressedUntilRelease = false;
 	bool bSoloBasContact = false;
 	bool bStrikeFromSolo = false;
+	// Strike from the solo: the bas pops the sliotar up towards chest height and the strike meets it off the hurley.
+	bool bPopUpStrike = false;
+	bool bPopUpRun = false;
+	float PopUpElapsed = 0.f;
+	float PopUpLead = 0.f;
+	float PopUpStrikeLead = 0.f;
+	FVector PopUpStartLocal = FVector::ZeroVector;
+	FVector PopUpContactLocal = FVector::ZeroVector;
+	float SoloBalanceSec = 0.f;
 	float StrikeLaunchSpeed = 0.f;
 	float HighFieldLeapRemaining = 0.f;
 	float JumpCatchCooldown = 0.f;

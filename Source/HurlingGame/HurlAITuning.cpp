@@ -413,6 +413,12 @@ FHurlPassErrorSample UHurlAITuning::SamplePassError(const FHurlPassErrorContext&
 		const bool bCleanShort = Pressure01 < 0.05f && !Ctx.bWeakSide && Ctx.DistanceCm <= HumanCleanShortSafeDistCm;
 		MishitProb = bCleanShort ? 0.f : MishitProb * HumanAssistMishitScale;
 	}
+	DirSigma *= FMath::Max(Ctx.SigmaScale, 0.f);
+	PowSigma *= FMath::Max(Ctx.SigmaScale, 0.f);
+	if (!Ctx.bAllowMishit)
+	{
+		MishitProb = 0.f;
+	}
 
 	Sample.DirectionSigmaDeg = FMath::Max(0.f, DirSigma);
 	Sample.PowerSigmaFrac = FMath::Max(0.f, PowSigma);

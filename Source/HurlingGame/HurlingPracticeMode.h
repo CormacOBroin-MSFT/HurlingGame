@@ -52,6 +52,11 @@ public:
 	HurlingMatch::ERestart GetMatchRestart() const { return MatchRestart; }
 	const TCHAR* GetMatchMessage() const { return *MatchMessage; }
 	float GetCarryFraction() const;
+	/** Legal hurley-to-hand returns left for this carrier in a match; INDEX_NONE outside a match (unlimited). */
+	int32 GetHandReturnsLeft(const AHurlingPlayer& Player) const;
+	/** Phase 2 execution error for a match strike or pass; off the solo it adds the skill-scaled sigma penalty. */
+	FHurlPassErrorSample SampleMatchStrikeError(const AHurlingPlayer& Striker, const FVector& PlanarDirection,
+		double DistanceCm, bool bHandPass, bool bOffSolo, bool bAllowMishit);
 	HurlingMatch::ERestart GetReadySetPiece() const;
 	bool IsSetPieceTaker(const AHurlingPlayer& Player) const;
 	TOptional<FVector> GetGroundSetPiece(const AHurlingPlayer& Player) const;
@@ -108,6 +113,7 @@ private:
 	void TakeMatchRestart(AHurlingPracticeController& Controller);
 	void PrepareSetPiece(const AHurlingPlayer& Taker, const FVector& Mark);
 	void AwardMatchFoul(const AHurlingPlayer& Offender, const FVector& At, const TCHAR* Reason, bool bAggressive = false);
+	void BeginMatchCarry(AHurlingPlayer* Carrier, EHurlPossessionStart Start);
 
 	UPROPERTY()
 	TObjectPtr<AHurlingSliotar> Sliotar;

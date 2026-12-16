@@ -590,8 +590,10 @@ void AHurlingHUD::DrawHUD()
 		}
 		else if (Player->HasSliotar() && State == ESliotarState::Solo)
 		{
-			DrawLabel(TEXT("SOLO ON BAS  •  RELEASE RB"), Mint, MeterX, MeterY, 9, true);
-			Box(MeterX, MeterY + 16 * S, MeterW, 5 * S, Mint);
+			const bool bNoReturns = bMatch && Mode->GetHandReturnsLeft(*Player) == 0;
+			DrawLabel(bNoReturns ? TEXT("NO RETURNS  •  B STRIKES OFF HURLEY") : TEXT("SOLO ON BAS  •  RELEASE RB"),
+				bNoReturns ? Gold : Mint, MeterX, MeterY, 9, true);
+			Box(MeterX, MeterY + 16 * S, MeterW, 5 * S, bNoReturns ? Gold : Mint);
 		}
 		else if (bMatch && Player->HasSliotar() && State == ESliotarState::Carried && SetPiece == HurlingMatch::ERestart::None)
 		{
@@ -629,6 +631,26 @@ void AHurlingHUD::DrawHUD()
 			const FString ClubText = HomeClub ? FString(HomeClub->Name).ToUpper() : TEXT("ASHFIELD");
 			DrawLabel(FString::Printf(TEXT("%s  •  %s"), *ClubText, *FString(Player->GetAthleteProfile().StyleName).ToUpper()),
 				Quiet, MeterX, MeterY + 4 * S, 9);
+		}
+
+		// Hurley-to-hand returns left in this possession: two after a lift, one after a catch, then none.
+		if (bMatch && Player->HasSliotar() && SetPiece == HurlingMatch::ERestart::None
+			&& (State == ESliotarState::Carried || State == ESliotarState::Solo))
+		{
+			const int32 ReturnsLeft = FMath::Max(Mode->GetHandReturnsLeft(*Player), 0);
+			const float TabH = 18.f * S;
+			const float TabY = CardY - TabH - 4.f * S;
+			const float PipSize = 9.f * S;
+			const float PipGap = 4.f * S;
+			const float TabW = 120.f * S + ReturnsLeft * (PipSize + PipGap);
+			Box(CardX, TabY, TabW, TabH, DarkGlass);
+			Box(CardX, TabY, 4.f * S, TabH, ReturnsLeft > 0 ? Mint : Rival);
+			DrawLabel(ReturnsLeft > 0 ? TEXT("HAND RETURNS") : TEXT("NO HAND RETURNS"), ReturnsLeft > 0 ? Quiet : Rival,
+				CardX + 10.f * S, TabY + 3.f * S, 8, true);
+			for (int32 Pip = 0; Pip < ReturnsLeft; ++Pip)
+			{
+				Box(CardX + 110.f * S + Pip * (PipSize + PipGap), TabY + (TabH - PipSize) * 0.5f, PipSize, PipSize, Mint);
+			}
 		}
 	}
 

@@ -2,6 +2,7 @@
 
 #include "Engine/World.h"
 #include "GameFramework/PlayerStart.h"
+#include "HurlHandlingTuning.h"
 #include "HurlingAudioSubsystem.h"
 #include "HurlingGame.h"
 #include "HurlingHUD.h"
@@ -561,22 +562,8 @@ void AHurlingPracticeMode::LinkPass(AHurlingPlayer& Passer, AHurlingPlayer* Runn
 	// Phase 2.3: Apply deterministic Gaussian direction/power error & mishits for both AI teams and bounded human assist.
 	if (IsMatch())
 	{
-		const FHurlAIDifficultyPreset& Preset = AITuning.GetPreset(MatchOptions.Difficulty);
-		const AHurlingPlayer* NearestOpp = NearestMatchPlayer(!Passer.IsHome(), Passer.GetActorLocation(), nullptr, FVector::ZeroVector, true);
-		const double NearestOppCm = NearestOpp ? FVector::Dist2D(Passer.GetActorLocation(), NearestOpp->GetActorLocation()) : 10000.0;
 		const FVector PlanarDir = FVector(Velocity.X, Velocity.Y, 0.0).GetSafeNormal2D();
-		const FVector LocalAim = Passer.GetActorQuat().UnrotateVector(PlanarDir);
-		const float LocalAimAngleDeg = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(LocalAim.Y, FMath::Max(LocalAim.X, 0.05))));
-
-		FHurlPassErrorContext ErrorCtx;
-		ErrorCtx.DistanceCm = static_cast<float>(Distance);
-		ErrorCtx.NearestOpponentCm = static_cast<float>(NearestOppCm);
-		ErrorCtx.PasserSpeedCmS = static_cast<float>(Passer.GetVelocity().Size2D());
-		ErrorCtx.bWeakSide = LocalAimAngleDeg < AITuning.WeakSideAngleThresholdDeg;
-		ErrorCtx.bIsHuman = Passer.IsPlayerControlled();
-		ErrorCtx.bHandPass = bHandPass;
-
-		const FHurlPassErrorSample Err = AITuning.SamplePassError(ErrorCtx, Preset, MatchAIRng);
+		const FHurlPassErrorSample Err = SampleMatchStrikeError(Passer, PlanarDir, Distance, bHandPass, Passer.IsStrikingOffHurley(), true);
 		const FVector HorizVel = FVector(Velocity.X, Velocity.Y, 0.0).RotateAngleAxis(static_cast<double>(Err.DirectionErrorDeg), FVector::UpVector)
 			* static_cast<double>(Err.PowerMultiplier);
 		const double Coupling = static_cast<double>(Err.bMishit ? AITuning.MishitPowerVertCoupling : AITuning.PowerErrorVertCoupling);
@@ -586,6 +573,28 @@ void AHurlingPracticeMode::LinkPass(AHurlingPlayer& Passer, AHurlingPlayer* Runn
 
 	Sliotar->Pass(Velocity, Runner, false, bHandPass);
 	Passer.ShowCue(bHandPass ? TEXT("Hand pass into your teammate's run.") : TEXT("Hurley pass into your teammate's run."));
+}
+
+FHurlPassErrorSample AHurlingPracticeMode::SampleMatchStrikeError(const AHurlingPlayer& Striker, const FVector& PlanarDirection,
+	double DistanceCm, bool bHandPass, bool bOffSolo, bool bAllowMishit)
+{
+	const UHurlAITuning& AITuning = UHurlAITuning::GetDefault();
+	const FHurlAIDifficultyPreset& Preset = AITuning.GetPreset(MatchOptions.Difficulty);
+	const AHurlingPlayer* NearestOpp = NearestMatchPlayer(!Striker.IsHome(), Striker.GetActorLocation(), nullptr, FVector::ZeroVector, true);
+	const double NearestOppCm = NearestOpp ? FVector::Dist2D(Striker.GetActorLocation(), NearestOpp->GetActorLocation()) : 10000.0;
+	const FVector LocalAim = Striker.GetActorQuat().UnrotateVector(PlanarDirection.GetSafeNormal2D());
+	const float LocalAimAngleDeg = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(LocalAim.Y, FMath::Max(LocalAim.X, 0.05))));
+
+	FHurlPassErrorContext ErrorCtx;
+	ErrorCtx.DistanceCm = static_cast<float>(DistanceCm);
+	ErrorCtx.NearestOpponentCm = static_cast<float>(NearestOppCm);
+	ErrorCtx.PasserSpeedCmS = static_cast<float>(Striker.GetVelocity().Size2D());
+	ErrorCtx.bWeakSide = LocalAimAngleDeg < AITuning.WeakSideAngleThresholdDeg;
+	ErrorCtx.bIsHuman = Striker.IsPlayerControlled();
+	ErrorCtx.bHandPass = bHandPass;
+	ErrorCtx.SigmaScale = bOffSolo ? UHurlHandlingTuning::GetDefault().ComputeSoloStrikeErrorScale(Preset.SkillFactor) : 1.f;
+	ErrorCtx.bAllowMishit = bAllowMishit;
+	return AITuning.SamplePassError(ErrorCtx, Preset, MatchAIRng);
 }
 
 bool AHurlingPracticeMode::CanSwitchHurler(const AHurlingPlayer& Current) const
@@ -670,6 +679,8 @@ void AHurlingPracticeMode::OnCollection(AHurlingPlayer& Collector, EHurlReceptio
 			&& FVector::DistSquared2D(Collector.GetActorLocation(), NearestOpp->GetActorLocation())
 				<= FMath::Square(static_cast<double>(AITuning.ControlPressureRadiusCm));
 		const EHurlReceptionKind ResolvedKind = IsSetPieceTaker(Collector) ? EHurlReceptionKind::SetPiece : ReceptionKind;
+		BeginMatchCarry(&Collector, ResolvedKind == EHurlReceptionKind::GroundLift
+			? EHurlPossessionStart::LiftedFromGround : EHurlPossessionStart::Caught);
 		Collector.BeginAIReception(ResolvedKind, GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0,
 			bUnderPressure, bArrivedInAir, ArrivalHeightCm, Preset, AITuning);
 	}

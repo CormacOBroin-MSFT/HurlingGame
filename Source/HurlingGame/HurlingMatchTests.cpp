@@ -49,11 +49,12 @@ bool FHurlingMatchBoundaryTest::RunTest(const FString&)
 	TestTrue(TEXT("Holding for 2.55 s without moving is legal"), Hold.Advance(0, 2.55f, true) == ECarryFoul::None);
 	TestTrue(TEXT("A player can still overhold without moving"), Hold.Advance(0, .1f, true) == ECarryFoul::Overcarry);
 	FCarry Carry;
-	TestTrue(TEXT("A legal solo resets the carry budget but not the catch count"),
+	TestTrue(TEXT("A caught ball's one legal return resets the carry budget and spends the return"),
 		Carry.Advance(370, .55f, true) == ECarryFoul::None && Carry.Advance(300, .5f, false) == ECarryFoul::None
-		&& Carry.Advance(0, .04f, true) == ECarryFoul::None && Carry.Catches == 2 && Carry.Fraction() < .05f);
+		&& Carry.Advance(0, .04f, true) == ECarryFoul::None && Carry.HandReturnsUsed == 1 && Carry.ReturnsLeft() == 0
+		&& Carry.Fraction() < .05f);
 	Carry.Advance(0, .5f, false);
-	TestTrue(TEXT("A second solo produces a third catch until the ball has been played away"),
+	TestTrue(TEXT("A second return after a catch is a third catch until the ball has been played away"),
 		Carry.Advance(0, .04f, true) == ECarryFoul::ThirdCatch);
 	TestTrue(TEXT("Technical fouls from the large rectangle move to the centre of either 20"),
 		FoulSpot(FVector(GoalLine - 760, 420, 10), 1.0).Equals(FVector(GoalLine - TwentyMetreLine, 0, 0))
@@ -602,9 +603,9 @@ namespace
 			}
 			else if (Phase == 2 && Now - At > .46)
 			{
-				Test.TestTrue(TEXT("The first recatch is legal and starts a fresh hand-carry budget"),
+				Test.TestTrue(TEXT("The one legal return after a catch starts a fresh hand-carry budget"),
 					Ball.GetCarrier() == Player && Ball.GetState() == ESliotarState::Carried && !Mode->IsPlayStopped()
-					&& Mode->GetCarryFraction() > .02f && Mode->GetCarryFraction() < .4f);
+					&& Mode->GetCarryFraction() > .02f && Mode->GetCarryFraction() < .4f && Mode->GetHandReturnsLeft(*Player) == 0);
 				SendMatchInput(*PC, EKeys::Gamepad_RightShoulder, IE_Pressed);
 				At = Now;
 				++Phase;
@@ -614,14 +615,14 @@ namespace
 				Test.TestTrue(TEXT("Time balancing on a second solo does not register a third catch"),
 					Ball.GetState() == ESliotarState::Solo && Ball.GetCarrier() == Player && !Mode->IsPlayStopped());
 				SendMatchInput(*PC, EKeys::Gamepad_RightShoulder, IE_Released);
-				TapMatchInput(*PC, EKeys::Gamepad_FaceButton_Right);
+				At = Now;
 				++Phase;
 			}
-			else if (Phase == 4 && Mode->IsPlayStopped())
+			else if (Phase == 4 && Now - At > .6)
 			{
-				Test.TestTrue(TEXT("A queued shot cannot bypass the third-catch free"),
-					Ball.GetState() == ESliotarState::Carried && Mode->GetMatchRestart() == HurlingMatch::ERestart::Free
-					&& FString(Mode->GetMatchMessage()).StartsWith(TEXT("Third catch")) && Ball.GetLastShot().Number == 0);
+				// HurlingGame.PT.Handling.SoloStrikeOffHurley covers striking it from here.
+				Test.TestTrue(TEXT("With no returns left, releasing RB keeps the sliotar on the bas without a free"),
+					Ball.GetState() == ESliotarState::Solo && Ball.GetCarrier() == Player && !Mode->IsPlayStopped());
 				return true;
 			}
 			return false;
@@ -738,7 +739,7 @@ namespace
 					const auto* Anim = Cast<UHurlerAnimInstance>(Player->GetMesh()->GetAnimInstance());
 					if (bFromSolo)
 					{
-						Test.TestTrue(TEXT("The solo returns to the hand before the buffered shot"), bSawCatch);
+						Test.TestFalse(TEXT("The solo strike plays straight off the hurley without a catch"), bSawCatch);
 					}
 					Test.TestTrue(bFromSolo ? TEXT("LB+B on solo release plays a running goal strike")
 						: TEXT("A point committed within the carry limit is not cancelled during wind-up"),

@@ -18,8 +18,8 @@
 | **PT P0** | **DONE** | `cormacobroin-msft-pt-p0-report-sim` (`9101e24`, PR #1) | `Docs/PlaytestSystemsReport.md`, deterministic headless `hurl.Sim.Run` + `Tools/Run-PlaytestSim.ps1` (`-Workers`), `Docs/Baselines/baseline_sim_senior_20x10.csv` |
 | **PT P1** | **DONE** | `cormacobroin-msft-pt-p1-camera` (`27c0ccd`, PR #2) | `UHurlCameraTuning` (`DA_HurlCameraTuning.uasset`), zero-judder critically damped springs (`TG_PostUpdateWork`), unified framing solver, Pro Angled / Broadcast / End-to-End modes + 5-step D-pad Zoom Depth, 60 Hz interpolated replays, `HurlingGame.PT.Camera.*` |
 | **PT P2** | **DONE** | `cormacobroin-msft-pt-p2-ai-passing` (`55bc206`, PR #4) | `UHurlAITuning` (`DA_HurlAITuning.uasset`), control/decision phases + ≤25% first-time strikes, 140° vision cone + 1.5 s scan memory + head-turn hook, pass cost terms & >35 m switch gate, deterministic Gaussian errors & mishits (both teams + human assist bounds), AI sprinting with stamina, 4-tier difficulty (`Amateur / Club [default] / Inter-county / All-Star`), `HurlingGame.PT.AI.*`, `Docs/Baselines/pt_p2_ai_club_3x10.csv` (`1.367 s` median hold, `69.48%` Club completion, `0.19%` >40 m, `0.00` switches) |
-| **PT P3** | **NEXT** | `pt-p3-handling-solo-strike` | Real GAA handling rule (no arcade option) + **Strike from the solo** (moved from 4.1) + HUD return pips + rumble/audio cue |
-| **PT P4** | Pending | `pt-p4-striking-keeper` | Striking power/range (90–100 m), scoring model targets, goalkeeper reaction/reach/dive model (`UHurlStrikeTuning`) |
+| **PT P3** | **DONE** | `cormacobroin-msft-pt-p3-handling-solo-strike` (PR pending, stacked on PR #4) | `UHurlHandlingTuning` (`DA_HurlHandlingTuning.uasset`), `EHurlPossessionStart` + `FCarry` hand-return ledger (caught + 1 / lifted + 2, `MaxHandTakes` / `bLiftCountsAsHandTake` / `bAllowHandPass` ruleset toggles), pop-up strike off the hurley (`0.42 s` input→contact, `σ ×1.2–1.3` skill-scaled), catch input inert with no returns, AI locked-solo strike/pass off the hurley (`≤ 3 s`), HUD return pips + last-return rumble/cue, `HurlingGame.PT.Handling.*` |
+| **PT P4** | **NEXT** | `pt-p4-striking-keeper` | Striking power/range (90–100 m), scoring model targets, goalkeeper reaction/reach/dive model (`UHurlStrikeTuning`) |
 | **PT P5** | Pending | `pt-p5-passing-options` | Through ball (`Y`/Triangle) & Lob/high pass (`LB+A`) |
 | **PT P6** | Pending | `pt-p6-tackling` | Ball-state dispossession rules (Section 6.0), contextual stick tackle (`X`) + shoulder (`B`) + jockey (`LT`), context/no-tackle icon (`UHurlTackleTuning`) |
 | **PT P7** | Pending | `pt-p7-be-a-pro` | Be a Pro fixed single-player mode + hybrid follow cam + match rating |
@@ -29,7 +29,7 @@
 ## Rules & environment notes for the agent
 
 1. **One phase = one branch = one PR** (`pt-p1-camera`, `pt-p2-ai-passing`, `pt-p3-handling-solo-strike`, …).
-2. **Every tunable goes into a DataAsset** (`UHurlCameraTuning`, `UHurlAITuning`, `UHurlStrikeTuning`, `UHurlTackleTuning`). **No magic numbers in `.cpp`.**
+2. **Every tunable goes into a DataAsset** (`UHurlCameraTuning`, `UHurlAITuning`, `UHurlHandlingTuning`, `UHurlStrikeTuning`, `UHurlTackleTuning`). **No magic numbers in `.cpp`.**
 3. **Every phase adds automated tests (`HurlingGame.PT.*`)** that fail on the old behaviour and pass on the new.
 4. **Verify before changing.** Quote the real current values in the PR.
 5. **Units:** metres/centimetres, m/s, degrees, seconds.
@@ -92,7 +92,7 @@ Documents exact file:line, current values, per-frame update order, and tick grou
 
 ---
 
-## Phase 3 — Handling rule fix + Strike from the solo *(NEXT — Cormac's confirmed spec)*
+## Phase 3 — Handling rule fix + Strike from the solo *(DONE — Cormac's confirmed spec)*
 
 **GAA rules & Cormac's final decision (from `Playtest_Fixes_Plan (1).md`):**
 - **Keep the real GAA rule; no arcade option.**
@@ -115,6 +115,20 @@ Documents exact file:line, current values, per-frame update order, and tick grou
   - `HandReturnsUsed`, reset on: ground contact by the ball, loss of possession, a strike, or a hand-pass.
   - Optional ruleset toggle for temporary rules (e.g., inter-county hand-pass restrictions), not hard-coded.
   - Automated tests for every path: caught+1 legal / caught+2 foul; lifted+2 legal / lifted+3 foul; ground bounce resets; no-returns blocks catch & forces strike-from-solo; strike-from-solo timing & error penalty.
+
+### 3.1 Implemented (`UHurlHandlingTuning` + `Content/Ashfield/Data/DA_HurlHandlingTuning.uasset`)
+- **Ledger:** `HurlingMatch::FCarry` holds `EHurlPossessionStart`, `HandReturnsUsed` and `ReturnsLeft()`, with limits from `FHurlHandlingRules::AllowedHandReturns`. A ground lift (`TryCollect` below clean-catch height) starts `LiftedFromGround`; a clean catch or a direct give starts `Caught`. Each frame with no carrier (strike, hand pass, spill, tackle, bounce) resets the ledger, so every new possession starts fresh. An extra return is still the `Third catch` free.
+- **Ruleset toggles:** `MaxHandTakes` (default 2: the catch plus one return), `bLiftCountsAsHandTake` (default off) and `bAllowHandPass` (gates every match hand pass). None is hard-coded.
+- **Out of returns:** releasing RB holds the solo at the balance point, so the catch input does nothing. HUD pips show returns left beside the carry meter; with none left the solo label reads `NO RETURNS • B STRIKES OFF HURLEY`. Spending the last return plays a `LastReturnRumbleIntensity` / `LastReturnRumbleDurationSec` rumble and an on-screen cue. There is no dedicated audio asset.
+- **Strike from the solo:**
+  - B or A after the toss leaves the hand triggers `StartPopUpStrike`. The sliotar rises off the bas to `SoloPopUpApexHeightCm` (135 cm) while the existing strike clip plays ahead of its contact event, so input→contact is `SoloStrikeContactSec` (0.42 s, lead ≥ `SoloPopUpMinLeadSec`).
+  - A hand pass with a return left still comes back to the hand first.
+  - Holding B charges with the sliotar kept on the bas.
+  - Input before the toss release (< 0.08 s) is still a strike from the hand.
+  - The pop-up arc ends exactly at the strike clip's contact point, where the bas takes over, so the `HurlingBallWarper` reach warp was not needed.
+- **Error penalty:** strikes from the hand keep zero aim error. Off the solo, shots and passes go through `SampleMatchStrikeError` with `SigmaScale = ComputeSoloStrikeErrorScale(SkillFactor)`, from ×1.30 at skill 0 down to ×1.20 at skill 1. Solo shots never mishit; solo passes keep the Phase 2 mishit model. The skill currently comes from the match difficulty preset; **per-hurler abilities (individual striking/handling ratings) are a later phase** and should feed the same `SkillFactor` input.
+- **AI:** with no returns left the carrier is solo-locked. In open space it keeps soloing unless a pass clears `PreferPassOverCarryScore`. Under close pressure, with a blocked lane, or after `AILockedSoloMaxSec` (3 s) on the bas, it passes if a pass clears `MinUrgentPassScore` and otherwise clears toward goal. Either way the ball is struck off the hurley with the same pop-up; the AI never hand-passes or catches without a return.
+- **Tests:** `HurlingGame.PT.Handling.ReturnLedger`, `SoloStrikeError`, `LiftReturnsAndReset`, `SoloStrikeOffHurley` (input→contact 0.35–0.5 s) and `AIOffHurley`. `Hurling.Match.SoloCarry` and the sprint-exit solo shot were updated to the new rule.
 
 ---
 
@@ -203,8 +217,8 @@ AAA P0–P8 (DONE on a7ca324)
   ─► PT P0 report + sim (DONE, PR #1)
   ─► PT P1 camera (DONE, PR #2)
   ─► PT P2 AI passing (DONE, PR #4)
-  ─► PT P3 handling rule + strike from the solo (NEXT)
-  ─► PT P4 striking power/range/keeper
+  ─► PT P3 handling rule + strike from the solo (DONE)
+  ─► PT P4 striking power/range/keeper (NEXT)
   ─► PT P5 passing options
   ─► PT P6 tackling (ball-state rules)
   ─► PT P7 Be a Pro

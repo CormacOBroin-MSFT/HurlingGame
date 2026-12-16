@@ -321,10 +321,9 @@ void AHurlingPracticeMode::QueueMatchRestart(ERestart Restart, const FVector& Pl
 	PuckOutOrigin.Reset();
 	bHomeRestarts = bHome;
 	MatchMessage = MoveTemp(Message);
-	LastMatchCarrier.Reset();
 	HomeChaser.Reset();
 	AwayChaser.Reset();
-	MatchCarry = {};
+	BeginMatchCarry(nullptr, EHurlPossessionStart::Caught);
 	if (Restart == ERestart::Free || Restart == ERestart::Penalty || Restart == ERestart::Halftime || Restart == ERestart::FullTime)
 	{
 		if (auto* Audio = GetWorld()->GetSubsystem<UHurlingAudioSubsystem>())
@@ -615,6 +614,27 @@ float AHurlingPracticeMode::GetCarryFraction() const
 	return IsMatch() ? MatchCarry.Fraction() : 0.f;
 }
 
+int32 AHurlingPracticeMode::GetHandReturnsLeft(const AHurlingPlayer& Player) const
+{
+	if (!IsMatch())
+	{
+		return INDEX_NONE;
+	}
+	// A carrier the match has not registered yet (e.g. a direct GiveTo) starts as a caught possession.
+	return LastMatchCarrier.Get() == &Player ? MatchCarry.ReturnsLeft()
+		: UHurlHandlingTuning::GetDefault().Rules.AllowedHandReturns(EHurlPossessionStart::Caught);
+}
+
+void AHurlingPracticeMode::BeginMatchCarry(AHurlingPlayer* Carrier, EHurlPossessionStart Start)
+{
+	LastMatchCarrier = Carrier;
+	MatchCarry.Begin(Start, UHurlHandlingTuning::GetDefault().Rules);
+	if (Carrier)
+	{
+		PreviousCarryPosition = Carrier->GetActorLocation();
+	}
+}
+
 void AHurlingPracticeMode::ObserveMatchBall(const FVector& Previous, const FVector& Current)
 {
 	if (IsPlayStopped() || GetReadySetPiece() != ERestart::None)
@@ -768,15 +788,19 @@ void AHurlingPracticeMode::TickMatch(float DeltaSeconds)
 		const bool bSame = Carrier == LastMatchCarrier;
 		if (!bSame)
 		{
-			MatchCarry = {};
+			BeginMatchCarry(Carrier, EHurlPossessionStart::Caught);
 		}
-		LastMatchCarrier = Carrier;
 		// Once the shot is committed, its wind-up cannot spend the carry budget or waive a recatch.
 		const bool bCountCarry = !Carrier->IsShotCommitted();
+		const int32 ReturnsBefore = MatchCarry.HandReturnsUsed;
 		const ECarryFoul Foul = MatchCarry.Advance(bSame && bCountCarry ? FVector::Dist2D(At, PreviousCarryPosition) : 0.0,
 			bCountCarry ? DeltaSeconds : 0.f,
 			Sliotar->GetState() == ESliotarState::Carried && !Carrier->IsTossingSliotar());
 		PreviousCarryPosition = At;
+		if (Foul == ECarryFoul::None && MatchCarry.HandReturnsUsed > ReturnsBefore && MatchCarry.ReturnsLeft() == 0)
+		{
+			Carrier->NotifyHandReturnsExhausted();
+		}
 		if (Foul != ECarryFoul::None)
 		{
 			if (auto* Stats = UHurlPlaytestSim::ActiveStats(GetWorld()))
@@ -789,8 +813,7 @@ void AHurlingPracticeMode::TickMatch(float DeltaSeconds)
 	}
 	else
 	{
-		LastMatchCarrier.Reset();
-		MatchCarry = {};
+		BeginMatchCarry(nullptr, EHurlPossessionStart::Caught);
 	}
 	const UHurlAITuning& AITuning = UHurlAITuning::GetDefault();
 	const FHurlAIDifficultyPreset& AI = AITuning.GetPreset(MatchOptions.Difficulty);
@@ -891,8 +914,10 @@ void AHurlingPracticeMode::TickMatch(float DeltaSeconds)
 			}
 		}
 
-		// Normal action evaluation ONLY after both control phase and decision phase have completed.
-		if (Sliotar->GetState() == ESliotarState::Carried && Carrier->IsAIReadyToAct() && Rec.ActionCooldownSec <= 0.f)
+		// Normal action evaluation ONLY after both control phase and decision phase have completed. A carrier out of
+		// hand returns is still deciding while it solos, because it can only play the ball off the hurley.
+		const bool bSoloLocked = Sliotar->GetState() == ESliotarState::Solo && MatchCarry.ReturnsLeft() == 0;
+		if ((Sliotar->GetState() == ESliotarState::Carried || bSoloLocked) && Carrier->IsAIReadyToAct() && Rec.ActionCooldownSec <= 0.f)
 		{
 			const bool bInRange = Range < static_cast<double>(AI.PointRangeCm)
 				&& Range > static_cast<double>(AITuning.ShotMinRangeCm)
@@ -943,6 +968,21 @@ void AHurlingPracticeMode::TickMatch(float DeltaSeconds)
 						bActed = true;
 					}
 				}
+				else if (bSoloLocked)
+				{
+					// No hand returns left: keep soloing into space, otherwise pass or strike it off the hurley.
+					const bool bKeepSoloing = !bClosePressure && !bLaneBlocked
+						&& Carrier->GetSoloBalanceSec() < UHurlHandlingTuning::GetDefault().AILockedSoloMaxSec;
+					const double PassBar = static_cast<double>(bKeepSoloing ? AITuning.PreferPassOverCarryScore : AITuning.MinUrgentPassScore);
+					if (BestMate && BestPassScore >= PassBar)
+					{
+						bActed = Carrier->TryAIPassTo(*BestMate);
+					}
+					if (!bActed && !bKeepSoloing)
+					{
+						Carrier->ClearToward(Position + FVector(Attack * static_cast<double>(AITuning.ClearForwardDistCm), -Position.Y * .40, 0));
+					}
+				}
 				else if (!bClosePressure && CarryFrac < AITuning.PassUrgencyCarryFraction)
 				{
 					// Prefer carrying/soloing into open space or selecting crisp short/medium passes.
@@ -951,7 +991,7 @@ void AHurlingPracticeMode::TickMatch(float DeltaSeconds)
 					{
 						bActed = Carrier->TryAIPassTo(*BestMate);
 					}
-					else if (!bLaneBlocked && CarryFrac >= AITuning.SoloAttemptCarryFraction && MatchCarry.Catches == 1)
+					else if (!bLaneBlocked && CarryFrac >= AITuning.SoloAttemptCarryFraction)
 					{
 						bActed = Carrier->TrySolo();
 					}
@@ -968,7 +1008,7 @@ void AHurlingPracticeMode::TickMatch(float DeltaSeconds)
 					{
 						bActed = Carrier->TryAIPassTo(*BestMate);
 					}
-					if (!bActed && !bClosePressure && MatchCarry.Catches == 1)
+					if (!bActed && !bClosePressure)
 					{
 						bActed = Carrier->TrySolo();
 					}

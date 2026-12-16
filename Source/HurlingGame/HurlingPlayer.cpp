@@ -17,6 +17,7 @@
 #include "Misc/PackageName.h"
 #include "HurlAnimMetrics.h"
 #include "HurlGASPRefCharacter.h"
+#include "HurlHandlingTuning.h"
 #include "HurlInputRecorder.h"
 #include "HurlMetaHumanRigComponent.h"
 #include "HurlMovementTuning.h"
@@ -910,13 +911,19 @@ FVector AHurlingPlayer::SoloBasPosition() const
 	return Bas + LiftDir * (HurlingPractice::BallRadius + 1.5);
 }
 
-FVector AHurlingPlayer::CarryPosition() const
+FTransform AHurlingPlayer::CarryMeshTransform() const
 {
 	const bool bUseMetaHuman = MetaHumanRig && MetaHumanRig->IsActive();
 	const USkeletalMeshComponent* Body = (bUseMetaHuman && MetaHumanRig->GetMetaHumanBody())
 		? static_cast<const USkeletalMeshComponent*>(MetaHumanRig->GetMetaHumanBody())
 		: GetMesh();
-	const FTransform MeshTransform = Body->GetComponentTransform();
+	return Body->GetComponentTransform();
+}
+
+FVector AHurlingPlayer::CarryPosition() const
+{
+	const bool bUseMetaHuman = MetaHumanRig && MetaHumanRig->IsActive();
+	const FTransform MeshTransform = CarryMeshTransform();
 	const FVector Hand = GetCarryHandWorld();
 	const auto ResolveBasWorld = [this]() -> FVector
 	{
@@ -928,6 +935,20 @@ FVector AHurlingPlayer::CarryPosition() const
 		{
 			return *Mark;
 		}
+	}
+
+	// Strike from the solo: the bas taps the sliotar up towards chest height and it drops onto the strike's contact point.
+	if (bPopUpStrike && !(bReleasePending && StrikeAge >= StrikeContactAt))
+	{
+		const float Elapsed = bReleasePending ? PopUpLead + FMath::Max(StrikeAge - StrikeEntryAt, 0.f) / StrikeRate : PopUpElapsed;
+		const double Alpha = FMath::Clamp(Elapsed / FMath::Max(PopUpLead + PopUpStrikeLead, UE_KINDA_SMALL_NUMBER), 0.f, 1.f);
+		const double Apex = UHurlHandlingTuning::GetDefault().SoloPopUpApexHeightCm;
+		const double Z0 = PopUpStartLocal.Z;
+		const double Z1 = PopUpContactLocal.Z;
+		const double Arc = FMath::Square(FMath::Sqrt(FMath::Max(Apex - Z0, 0.0)) + FMath::Sqrt(FMath::Max(Apex - Z1, 0.0)));
+		FVector Local = FMath::Lerp(PopUpStartLocal, PopUpContactLocal, Ease(Alpha, 1.0));
+		Local.Z = Z0 + (Z1 - Z0) * Alpha + Arc * Alpha * (1.0 - Alpha);
+		return MeshTransform.TransformPosition(Local);
 	}
 
 	// Strike: the left hand tosses the ball into the hurley's sweet spot, which the clip brings to a known point at contact.
@@ -1045,7 +1066,7 @@ void AHurlingPlayer::SnapBallToHand()
 				}
 			}
 		}
-		const bool bOffHand = SoloAge && *SoloAge >= SoloTiming().Release && *SoloAge < SoloTiming().Catch;
+		const bool bOffHand = bPopUpStrike || (SoloAge && *SoloAge >= SoloTiming().Release && *SoloAge < SoloTiming().Catch);
 		Sliotar->MoveWithCarrier(*this, bOffHand, bSoloBasContact);
 		bSoloBasContact = false;
 		if (bReleasePending && StrikeAge >= StrikeContactAt && (!PracticeMode || !PracticeMode->IsPlayStopped()))
@@ -1065,6 +1086,10 @@ bool AHurlingPlayer::CanSwing(bool bAllowSolo) const
 
 bool AHurlingPlayer::IsTossingSliotar() const
 {
+	if (bPopUpStrike)
+	{
+		return true;
+	}
 	if (!bReleasePending)
 	{
 		return false;
@@ -1085,7 +1110,7 @@ double AHurlingPlayer::AttackEnd() const
 
 bool AHurlingPlayer::TryAIPass(const FVector& Direction)
 {
-	if (!CanSwing())
+	if (!CanSwing(/*bAllowSolo=*/true))
 	{
 		return false;
 	}
@@ -1099,7 +1124,7 @@ bool AHurlingPlayer::TryAIPass(const FVector& Direction)
 
 bool AHurlingPlayer::TryAIPassTo(AHurlingPlayer& Target)
 {
-	if (!CanSwing() || &Target == this)
+	if (!CanSwing(/*bAllowSolo=*/true) || &Target == this)
 	{
 		return false;
 	}
@@ -1245,7 +1270,7 @@ bool AHurlingPlayer::HasRecentlyScanned(const AHurlingPlayer* Teammate, double N
 
 bool AHurlingPlayer::TryAIShot(const FVector& Direction, float Power, bool bGoal)
 {
-	if (!CanSwing())
+	if (!CanSwing(/*bAllowSolo=*/true))
 	{
 		return false;
 	}
@@ -1270,7 +1295,7 @@ int32 AHurlingPlayer::GetPassTarget() const
 
 void AHurlingPlayer::ClearToward(const FVector& Destination)
 {
-	if (CanSwing())
+	if (CanSwing(/*bAllowSolo=*/true))
 	{
 		DriveDirection = (Destination - GetActorLocation()).GetSafeNormal2D();
 		QueuedSwing = ESwing::Clearance;
@@ -1537,9 +1562,55 @@ bool AHurlingPlayer::TrySolo()
 		return false;
 	}
 	SoloAge = 0.f;
+	SoloBalanceSec = 0.f;
 	AISoloHoldRemaining = IsPlayerControlled() ? 0.f : UHurlAITuning::GetDefault().AISoloHoldDurationSec;
 	PracticeCue.Reset();
 	return true;
+}
+
+bool AHurlingPlayer::CanReturnSoloToHand() const
+{
+	return !PracticeMode || PracticeMode->GetHandReturnsLeft(*this) != 0;
+}
+
+bool AHurlingPlayer::CanHandPassTo(const AHurlingPlayer* Receiver) const
+{
+	const auto* Anim = Cast<UHurlerAnimInstance>(GetMesh()->GetAnimInstance());
+	return Receiver && Anim && Anim->HasClip(EHurlerClip::HandPass) && PracticeMode
+		&& !PracticeMode->IsSetPieceTaker(*this)
+		&& (!PracticeMode->IsMatch() || UHurlHandlingTuning::GetDefault().Rules.bAllowHandPass)
+		&& FVector::DistSquared2D(GetActorLocation(), Receiver->GetActorLocation()) <= FMath::Square(HandPassRange);
+}
+
+void AHurlingPlayer::StartPopUpStrike()
+{
+	const UHurlHandlingTuning& Handling = UHurlHandlingTuning::GetDefault();
+	PopUpStartLocal = CarryMeshTransform().InverseTransformPosition(CarryPosition());
+	bPopUpRun = Planar(GetVelocity()).Size() > RunStrikeSpeed;
+	const EHurlerClip Clip = StrikeClip(QueuedSwing, bPopUpRun, false);
+	const float Entry = QueuedSwing == ESwing::Shot ? StrikeReadyPose(Clip, ShotPower) : 0.f;
+	PopUpStrikeLead = FMath::Max(HurlerMotion::EventTime(Clip, TEXT("contact"), .29f) - Entry, 0.f) / StrikeRate;
+	// The tap-up fills the time the strike's wind-up does not, so input-to-contact stays on target.
+	PopUpLead = FMath::Max(Handling.SoloPopUpMinLeadSec, Handling.SoloStrikeContactSec - PopUpStrikeLead);
+	PopUpContactLocal = HurlerMotion::ContactPoint(Clip, FVector(-20, 70, 100));
+	PopUpElapsed = 0.f;
+	bPopUpStrike = bStrikeFromSolo = true;
+	bSoloBasContact = true;
+}
+
+void AHurlingPlayer::NotifyHandReturnsExhausted()
+{
+	// A return taken only to release the ball (e.g. a hand pass off the solo) needs no warning.
+	if (!IsPlayerControlled() || Swing != ESwing::None || QueuedSwing != ESwing::None)
+	{
+		return;
+	}
+	ShowCue(TEXT("Last hand return used. Hold RB to solo; B or A then plays it off the hurley."));
+	const UHurlHandlingTuning& Handling = UHurlHandlingTuning::GetDefault();
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		PC->PlayDynamicForceFeedback(Handling.LastReturnRumbleIntensity, Handling.LastReturnRumbleDurationSec, true, true, true, true);
+	}
 }
 
 void AHurlingPlayer::AdvanceSolo(float DeltaSeconds)
@@ -1555,17 +1626,49 @@ void AHurlingPlayer::AdvanceSolo(float DeltaSeconds)
 	}
 	float& Age = SoloAge.GetValue();
 	const auto& Timing = SoloTiming();
+	const UHurlHandlingTuning& Handling = UHurlHandlingTuning::GetDefault();
+	const bool bCanReturn = CanReturnSoloToHand();
+	if (!bPopUpStrike && QueuedSwing != ESwing::None && Age <= Timing.Balance)
+	{
+		// A hand pass still has to come back to the hand; everything else is played straight off the hurley.
+		const bool bCatchForHandPass = QueuedSwing == ESwing::Pass && bCanReturn && PracticeMode && PracticeMode->IsContactDrill()
+			&& CanHandPassTo(QueuedPassTarget.IsValid() ? QueuedPassTarget.Get()
+				: PracticeMode->FindReceiver(*this, QueuedShotAim.Get(DriveDirection)));
+		if (Age < Timing.Release)
+		{
+			// The sliotar never left the hand.
+			bStrikeFromSolo = false;
+			ResetSolo();
+			return;
+		}
+		if (!bCatchForHandPass)
+		{
+			StartPopUpStrike();
+		}
+	}
+	if (bPopUpStrike)
+	{
+		PopUpElapsed += DeltaSeconds;
+		if (PopUpElapsed >= PopUpLead)
+		{
+			// Tick begins the queued strike this frame; the sliotar's flight carries on into it.
+			ResetSolo();
+		}
+		return;
+	}
 	if (Age < Timing.Balance)
 	{
 		Age = FMath::Min(Age + DeltaSeconds, Timing.Balance);
 		bSoloBasContact = Age == Timing.Balance;
 		return;
 	}
-	const bool bKeepSoloHeld = IsPlayerControlled()
+	// With no legal return left the catch input does nothing: the sliotar stays on the bas until it is struck.
+	const bool bKeepSoloHeld = !bCanReturn || IsChargingShot() || (QueuedSwing == ESwing::None && (IsPlayerControlled()
 		? ((bSoloHeld || bSoloInputHeld) && !bSoloSuppressedUntilRelease)
-		: (AISoloHoldRemaining > 0.f);
+		: (AISoloHoldRemaining > 0.f)));
 	if (Age == Timing.Balance && bKeepSoloHeld)
 	{
+		SoloBalanceSec += DeltaSeconds;
 		AISoloHoldRemaining = FMath::Max(0.f, AISoloHoldRemaining - DeltaSeconds);
 		SoloRhythm.Advance(DeltaSeconds, static_cast<float>(Planar(GetVelocity()).Size()), true);
 		if (SoloRhythm.bTapContactThisFrame)
@@ -1578,11 +1681,11 @@ void AHurlingPlayer::AdvanceSolo(float DeltaSeconds)
 	const bool bActionAfterCatch = IsChargingShot() || IsShotCommitted() || QueuedSwing != ESwing::None;
 	if (bActionAfterCatch && Age < Timing.Catch)
 	{
-		// Crisp flick off the bas into the hand so striking or passing from a solo feels immediate.
-		Age = FMath::Min(Age + DeltaSeconds * 1.65f, Timing.Catch);
+		// Crisp flick off the bas into the hand so a hand pass (or an action begun on the return) feels immediate.
+		Age = FMath::Min(Age + DeltaSeconds * Handling.SoloReturnFlickRate, Timing.Catch);
 		return;
 	}
-	Age += DeltaSeconds * (bActionAfterCatch ? 1.65f : 1.f);
+	Age += DeltaSeconds * (bActionAfterCatch ? Handling.SoloReturnFlickRate : 1.f);
 	if (bActionAfterCatch || Age >= Timing.End)
 	{
 		ResetSolo();
@@ -1598,6 +1701,7 @@ void AHurlingPlayer::ResetSolo()
 		ClearSkillOverlay();
 	}
 	AISoloHoldRemaining = 0.f;
+	SoloBalanceSec = 0.f;
 	bSoloHeld = bSoloBasContact = false;
 }
 
@@ -1898,7 +2002,14 @@ void AHurlingPlayer::PlayBall()
 			MinSpeed = 2050.0;
 			MaxSpeed = 2900.0;
 		}
-		double Speed = FMath::Lerp(MinSpeed, MaxSpeed, ShotPower);
+		FHurlPassErrorSample SoloError;
+		if (bPopUpStrike && PracticeMode && PracticeMode->IsMatch())
+		{
+			// Strikes from the hand stay true; off the hurley they carry the skill-scaled Phase 2 execution error.
+			SoloError = PracticeMode->SampleMatchStrikeError(*this, Direction,
+				FVector::Dist2D(Origin, FVector(GoalLine * Attack, 0.0, 0.0)), false, true, false);
+		}
+		double Speed = FMath::Lerp(MinSpeed, MaxSpeed, ShotPower) * static_cast<double>(SoloError.PowerMultiplier);
 		if (JostleState.bEngaged)
 		{
 			Speed *= 0.91;
@@ -1925,7 +2036,8 @@ void AHurlingPlayer::PlayBall()
 			Lift = FMath::Clamp((115.0 - Origin.Z) / Travel - .5 * GetWorld()->GetGravityZ() * Travel,
 				-.21 * ForwardSpeed, .25 * ForwardSpeed);
 		}
-		Sliotar->Strike(Direction * ForwardSpeed + FVector(0, 0, Lift), ShotPower, bGoalAttempt);
+		const FVector StrikeDirection = Direction.RotateAngleAxis(static_cast<double>(SoloError.DirectionErrorDeg), FVector::UpVector);
+		Sliotar->Strike(StrikeDirection * ForwardSpeed + FVector(0, 0, Lift), ShotPower, bGoalAttempt);
 	}
 }
 
@@ -2473,17 +2585,17 @@ namespace
 	}
 }
 
-EHurlerClip AHurlingPlayer::StrikeClip(bool bRun) const
+EHurlerClip AHurlingPlayer::StrikeClip(ESwing InSwing, bool bRun, bool bHandPass) const
 {
 	if (PracticeMode && PracticeMode->GetGroundSetPiece(*this))
 	{
 		return EHurlerClip::StrikeGroundStand;
 	}
-	if (Swing == ESwing::Pass && bHandPassSwing)
+	if (InSwing == ESwing::Pass && bHandPass)
 	{
 		return EHurlerClip::HandPass;
 	}
-	if (Swing == ESwing::Clearance && IsKeeper())
+	if (InSwing == ESwing::Clearance && IsKeeper())
 	{
 		const auto* Anim = Cast<UHurlerAnimInstance>(GetMesh()->GetAnimInstance());
 		if (Anim && Anim->HasClip(EHurlerClip::KeeperClear))
@@ -2491,7 +2603,7 @@ EHurlerClip AHurlingPlayer::StrikeClip(bool bRun) const
 			return EHurlerClip::KeeperClear;
 		}
 	}
-	return PickStrike(Swing == ESwing::Pass, Swing == ESwing::Clearance, bGoalAttempt, bRun);
+	return PickStrike(InSwing == ESwing::Pass, InSwing == ESwing::Clearance, bGoalAttempt, bRun);
 }
 
 void AHurlingPlayer::BeginStrike()
@@ -2505,7 +2617,7 @@ void AHurlingPlayer::BeginStrike()
 	}
 	QueuedShotAim.Reset();
 	StrikeLaunchSpeed = static_cast<float>(Planar(GetVelocity()).Size());
-	bStrikeRun = StrikeLaunchSpeed > RunStrikeSpeed;
+	bStrikeRun = bPopUpStrike ? bPopUpRun : StrikeLaunchSpeed > RunStrikeSpeed;
 	bHandPassSwing = false;
 	StrikeReceiver.Reset();
 	const auto* Anim = Cast<UHurlerAnimInstance>(GetMesh()->GetAnimInstance());
@@ -2514,17 +2626,16 @@ void AHurlingPlayer::BeginStrike()
 		AHurlingPlayer* Receiver = QueuedPassTarget.IsValid() ? QueuedPassTarget.Get() : PracticeMode->FindReceiver(*this, SwingDirection);
 		QueuedPassTarget.Reset();
 		StrikeReceiver = Receiver;
-		bHandPassSwing = Receiver && Anim && Anim->HasClip(EHurlerClip::HandPass)
-			&& !PracticeMode->IsSetPieceTaker(*this)
-			&& FVector::DistSquared2D(GetActorLocation(), Receiver->GetActorLocation()) <= FMath::Square(HandPassRange);
+		bHandPassSwing = !bPopUpStrike && CanHandPassTo(Receiver);
 	}
 	else
 	{
 		QueuedPassTarget.Reset();
 	}
-	SwingClip = StrikeClip(bStrikeRun);
+	SwingClip = StrikeClip(Swing, bStrikeRun, bHandPassSwing);
 	StrikeEntryAt = Swing == ESwing::Shot ? StrikeReadyPose(SwingClip, ShotPower) : 0.f;
-	StrikeAge = StrikeEntryAt;
+	// A pop-up hands over mid-frame; carry its overshoot so input-to-contact does not drift by a frame.
+	StrikeAge = StrikeEntryAt + (bPopUpStrike ? FMath::Max(PopUpElapsed - PopUpLead, 0.f) * StrikeRate : 0.f);
 	StrikeContactAt = bHandPassSwing ? HandPassContact : HurlerMotion::EventTime(SwingClip, TEXT("contact"), .29f);
 	StrikeEndAt = bHandPassSwing ? HandPassEnd : HurlerMotion::EventTime(SwingClip, TEXT("end"), .72f);
 	bReleasePending = true;
@@ -2668,7 +2779,7 @@ void AHurlingPlayer::FinishStrike()
 	Swing = ESwing::None;
 	SwingClip = EHurlerClip::None;
 	StrikeReceiver.Reset();
-	bReleasePending = bHandPassSwing = bStrikeFromSolo = false;
+	bReleasePending = bHandPassSwing = bStrikeFromSolo = bPopUpStrike = false;
 }
 
 void AHurlingPlayer::AdvanceStrike(float DeltaSeconds)

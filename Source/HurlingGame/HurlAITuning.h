@@ -150,6 +150,9 @@ struct HURLINGGAME_API FHurlPassErrorContext
 	bool bWeakSide = false;
 	bool bIsHuman = false;
 	bool bHandPass = false;
+	/** Multiplies the final direction/power sigmas (strike or pass off the solo). */
+	float SigmaScale = 1.f;
+	bool bAllowMishit = true;
 };
 
 struct HURLINGGAME_API FHurlPassErrorSample
@@ -444,7 +447,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CarrierDecision", meta = (ClampMin = "0.30", ClampMax = "2.50"))
 	float UnpressuredMinCarrySec = 1.48f;
 
-	/** Carry meter fraction at which an unpressured carrier attempts a solo run (if Catches == 1). */
+	/** Carry meter fraction at which an unpressured carrier attempts a solo run (with no returns left it must strike off the hurley). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CarrierDecision", meta = (ClampMin = "0.20", ClampMax = "0.85"))
 	float SoloAttemptCarryFraction = 0.40f;
 
