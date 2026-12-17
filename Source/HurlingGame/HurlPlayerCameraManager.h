@@ -7,6 +7,12 @@
 
 class AHurlDeadBallCameraRig;
 class AHurlingPlayer;
+class UHurlCameraTuning;
+
+/** Per-frame context, per-solve framing inputs and the solved pose shared by the per-camera evaluators (defined in the .cpp). */
+struct FHurlRigFrame;
+struct FHurlRigSolve;
+struct FHurlRigPose;
 
 /**
  * Phase 1 Unified Match Camera Manager (Layers 4 & 5):
@@ -79,6 +85,16 @@ protected:
 
 private:
 	void EvaluateUnifiedMatchRig(float DeltaTime, FMinimalViewInfo& OutPOV);
+	/** Shared framing quantities every camera solves from (centres, fit points, ball priority split). */
+	void PrepareRigSolve(const FHurlRigFrame& Frame, FHurlRigSolve& S) const;
+	/** Per-camera evaluators: each solves its desired lens position, look target and FOV for one substep. */
+	void EvaluateBroadcast(const FHurlRigFrame& Frame, const FHurlRigSolve& S, FHurlRigPose& Out) const;
+	void EvaluateEndToEnd(const FHurlRigFrame& Frame, const FHurlRigSolve& S, FHurlRigPose& Out) const;
+	void EvaluateBeAPro(const FHurlRigFrame& Frame, const FHurlRigSolve& S, FHurlRigPose& Out) const;
+	void EvaluateProAngled(const FHurlRigFrame& Frame, const FHurlRigSolve& S, FHurlRigPose& Out) const;
+	/** Per-camera rules on the follow springs: the feed-forward target's rail clamp, and the aim's pitch band and yaw lock. */
+	void ClampViewFeedforward(const FHurlRigFrame& Frame, FVector& InOutCamPos) const;
+	void ResolveViewAim(const FHurlRigFrame& Frame, double& InOutYawDeg, double& OutMinPitch, double& OutMaxPitch) const;
 	const AHurlingPlayer* GetCameraHurler() const;
 	/** Smooth pull-in offset from DesiredCamPos to clear world geometry between it and FocusPos; bStaticOnly ignores every
 	 *  moving actor (officials, crew), for the close Be a Pro follow cam. */
