@@ -59,6 +59,19 @@ public:
 	/** Unit 2D screen-space direction from screen center toward an off-screen active player (+X right, +Y down). */
 	FVector2D GetActivePlayerOffScreenDir() const { return ActivePlayerOffScreenDir; }
 
+	/** The framing solver's dead-zoned focus point (the weighted centre of the active player, sliotar and landing point). */
+	FVector GetFramingFocus() const { return DeadZonedFocus; }
+
+	/** Player and sliotar weights the framing solver used on its last evaluation (Be a Pro: 1.5 / 1.0). */
+	FVector2D GetLastFramingWeights() const { return LastFramingWeights; }
+
+	/** Be a Pro: the sliotar has left the screen (Phase 1.3 fallback); unit screen direction toward it (+X right, +Y down). */
+	bool IsBallOffScreen() const { return bBallOffScreen; }
+	FVector2D GetBallOffScreenDir() const { return BallOffScreenDir; }
+
+	/** Be a Pro: how fast the follow cam is orbiting round the pro (deg/s; 0 once settled). */
+	double GetProOrbitSpeedDegS() const { return FMath::Abs(ProHeadingYawVelDegS); }
+
 protected:
 	virtual void UpdateCamera(float DeltaTime) override;
 	virtual void UpdateViewTarget(FTViewTarget& OutVT, float DeltaTime) override;
@@ -67,7 +80,9 @@ protected:
 private:
 	void EvaluateUnifiedMatchRig(float DeltaTime, FMinimalViewInfo& OutPOV);
 	const AHurlingPlayer* GetCameraHurler() const;
-	FVector ComputeWorldOcclusionOffset(const FVector& FocusPos, const FVector& DesiredCamPos) const;
+	/** Smooth pull-in offset from DesiredCamPos to clear world geometry between it and FocusPos; bStaticOnly ignores every
+	 *  moving actor (officials, crew), for the close Be a Pro follow cam. */
+	FVector ComputeWorldOcclusionOffset(const FVector& FocusPos, const FVector& DesiredCamPos, bool bStaticOnly = false) const;
 
 	// Once-per-UpdateCamera guard prevents double-ticking if a PendingViewTarget blend ever visits two hurlers.
 	bool bEvaluatedRigThisUpdate = false;
@@ -124,6 +139,27 @@ private:
 
 	// Dead-zone focus state (~4% screen width) & user zoom depth blend (-1=VeryClose .. 0=Normal .. +1=VeryWide)
 	FVector DeadZonedFocus = FVector::ZeroVector;
+	/** Be a Pro: the focus is held as a dead-banded offset from the pro, so it travels with him instead of staying put in the world. */
+	FVector ProFocusOffset = FVector::ZeroVector;
+	/** Be a Pro: 0 aims at the dead-banded play (loose and carried balls), 1 at the live sliotar and its landing (in flight). */
+	float ProFlightAimAlpha = 0.f;
+	/** Be a Pro: the follow cam's heading round the pro (deg), swung toward the play at a bounded orbit rate. */
+	double ProHeadingYawDeg = 0.0;
+	double ProHeadingYawVelDegS = 0.0;
+	bool bProHeadingValid = false;
+	/** Be a Pro: 0..1 how far the pro and the ball have outgrown the lens (eased); spends the camera's headroom. */
+	float ProWideAlpha = 0.f;
+	/** Be a Pro: last solved aim yaw and its eased rate (the lens turns at that rate so a moving aim never lags), and the
+	 *  last pitch bearing of the pro from the lens (the lens tilts with it). */
+	double ProAimPrevYawDeg = 0.0;
+	double ProAimYawRateDegS = 0.0;
+	double ProAimYawRateAccel = 0.0;
+	double ProBearingPitchDeg = 0.0;
+	bool bProAimRateValid = false;
+	/** Be a Pro: the sliotar is off screen (the Phase 1.3 fallback arrow), and its screen direction. */
+	bool bBallOffScreen = false;
+	FVector2D BallOffScreenDir = FVector2D(1.0, 0.0);
+	FVector2D LastFramingWeights = FVector2D(1.0, 1.0);
 	float BallPriorityAlpha = 0.f;
 	float ShotFlightTrackAlpha = 0.f;
 	float SmoothedZoomNorm = 0.f;

@@ -98,6 +98,8 @@ public:
 	void TickAIScan(float DeltaSeconds, double NowSec, const TArray<TObjectPtr<AHurlingPlayer>>& Teammates,
 		const FHurlAIDifficultyPreset& Preset, const UHurlAITuning& Tuning, FRandomStream& Rng);
 	void RecordScannedTeammate(const AHurlingPlayer* Teammate, double NowSec);
+	/** Be a Pro: this carrier heard the human call for the sliotar. He has seen the caller (a fresh scan) and looks round at him. */
+	void HearCall(const AHurlingPlayer& Caller, double NowSec, float HeadTurnSec, float LookHeightCm);
 	void SeedInitialScanCooldown(float CooldownSec) { ScanCooldownSec = FMath::Max(0.f, CooldownSec); }
 	void ClearAIScanMemory();
 	bool HasRecentlyScanned(const AHurlingPlayer* Teammate, double NowSec, float MemorySec) const;

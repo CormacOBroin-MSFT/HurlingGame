@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
 #include "HurlAITuning.h"
+#include "HurlBeAProTuning.h"
 #include "HurlPassingTuning.h"
 #include "HurlStrikeTuning.h"
 #include "HurlTackleTuning.h"
@@ -88,6 +89,52 @@ public:
 	FRandomStream& GetMatchAIRng() { return MatchAIRng; }
 	void SeedMatchAIRng(int32 Seed) { MatchAIRng.Initialize(Seed); }
 
+	// ---- Phase 7: Be a Pro ----
+	/** The human plays one fixed home hurler (MatchOptions.ProShirt) for the whole match. */
+	bool IsBeAPro() const { return IsMatch() && MatchOptions.bBeAPro; }
+	/** Sets Be a Pro and the hurler (an outfield shirt). A match in progress restarts in the new mode; a drill starts a match. */
+	void SetBeAPro(AHurlingPracticeController& Controller, bool bEnable, int32 ShirtNumber);
+	AHurlingPlayer* GetProHurler() const;
+	bool IsProHurler(const AHurlingPlayer& Player) const { return IsBeAPro() && GetProHurler() == &Player; }
+	/** A off the ball in Be a Pro: the pro calls for the sliotar. False when no call is made (play stopped, cooldown). */
+	bool CallForPass(AHurlingPlayer& Caller);
+	struct FProCall
+	{
+		TWeakObjectPtr<AHurlingPlayer> Caller;
+		/** The teammate on the ball who heard it (he looked round at the caller). */
+		TWeakObjectPtr<AHurlingPlayer> Listener;
+		double PressedAt = -100.0;
+		double HeardAt = -1.0;
+		double AnsweredAt = -1.0;
+		/** Live while unheard for UHurlBeAProTuning::CallWindowSec, then once heard until the carrier's next real pass
+		 *  decision (CallHeardMaxSec at most): the carrier weighs the caller as if he had just scanned him. */
+		bool bActive = false;
+		/** The listener still has the sliotar and has not played it elsewhere. */
+		bool bAwaitingAnswer = false;
+		/** The listener's pass decision picked the caller (his wind-up is under way). */
+		bool bPassChosen = false;
+		bool bAnswered = false;
+	};
+	const FProCall& GetProCall() const { return ProCall; }
+	/** True while Candidate's call is live and Passer, a teammate within hearing range, would weigh it. */
+	bool IsHearingProCall(const AHurlingPlayer& Passer, const AHurlingPlayer& Candidate) const;
+	/** The AI carrier ran a real pass decision (passing was open to him): a call he heard is spent unless he chose the caller. */
+	void NoteProCallDecision(const AHurlingPlayer& Carrier, const AHurlingPlayer* PassedTo);
+	struct FProIndicator
+	{
+		/** Where the pro's role wants him off the ball (the AI teammates' shape slot for his shirt). */
+		FVector Target = FVector::ZeroVector;
+		double DistanceCm = 0.0;
+		bool bValid = false;
+		/** Shown while he is off the ball, out of position (with hysteresis) and not in the play. */
+		bool bVisible = false;
+	};
+	const FProIndicator& GetProIndicator() const { return ProIndicator; }
+	const FHurlProStats& GetProStats() const { return ProStats; }
+	float GetProRating() const;
+	/** The shape slot of a hurler (team index) for the current ball and possession, without marking. */
+	FVector GetRoleSpot(bool bHome, int32 Index) const;
+
 	void SetDrill(AHurlingPracticeController& Controller, EPracticeDrill NewDrill);
 	void AdjustMatchOption(HurlingMatch::ESetupRow Row, int32 Direction);
 	void StartSelectedMatch(AHurlingPracticeController& Controller);
@@ -134,6 +181,21 @@ private:
 	void PlaceMatchFormation(AHurlingPracticeController& Controller);
 	void TickMatch(float DeltaSeconds);
 	void GuideMatchSide(bool bHome, const FVector& Ball, AHurlingPlayer* Carrier, float DeltaSeconds);
+	/** The team shape slot for a hurler (the Phase 0 formation shifted with the ball); marks a free rival when given marks. */
+	FVector ComputeMatchShape(bool bHome, int32 Index, const FVector& Ball, bool bAttacking, const AHurlingPlayer* Carrier,
+		TArray<const AHurlingPlayer*, TInlineAllocator<6>>* AssignedMarks) const;
+	/** Be a Pro discipline: Position lies within the leash of the player's line from his shape slot. */
+	bool IsWithinRoleLeash(const AHurlingPlayer& Player, const FVector& Position, const FVector& Ball, bool bAttacking,
+		const AHurlingPlayer* Carrier) const;
+	/** The nearest outfield hurler whose role reaches Position (the nearest overall if none does). */
+	AHurlingPlayer* NearestDisciplinedPlayer(bool bHome, const FVector& Position, const FVector& Ball, bool bAttacking,
+		const AHurlingPlayer* Carrier, const AHurlingPlayer* SkipA, const AHurlingPlayer* SkipB) const;
+	/** Every match tick: keeps the human on the pro and runs the call window. */
+	void TickBeAProControl(AHurlingPracticeController& Controller);
+	/** Live play: the involvement ledger, the positioning time and the indicator. */
+	void TickBeAProPlay(float DeltaSeconds);
+	void ResetBeAProState();
+	void RecordProTackle(const AHurlingPlayer& Initiator, const AHurlingPlayer& Opponent, EHurlTackleOutcome Outcome);
 	FVector PuckOutContestPoint() const;
 	AHurlingPlayer* NearestMatchPlayer(bool bHome, const FVector& Position, const AHurlingPlayer* Skip = nullptr,
 		const FVector& Facing = FVector::ZeroVector, bool bIncludeKeeper = false) const;
@@ -257,4 +319,14 @@ private:
 	FString ScoreBannerText;
 	float ScoreBannerRemaining = 0.f;
 	FColor ScoreBannerColor = FColor(33, 99, 123);
+
+	// Phase 7 Be a Pro state.
+	FProCall ProCall;
+	FProIndicator ProIndicator;
+	FHurlProStats ProStats;
+	FVector ProRoleTarget = FVector::ZeroVector;
+	bool bProRoleTargetValid = false;
+	/** The ledger's view of the last tick: the carrier, and a pass of the pro's still looking for a teammate. */
+	TWeakObjectPtr<const AHurlingPlayer> ProObservedCarrier;
+	bool bProPassPending = false;
 };

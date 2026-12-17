@@ -109,6 +109,15 @@ void AHurlingPracticeMode::InitGame(const FString& MapName, const FString& Optio
 		MatchOptions.Difficulty = HurlingMatch::EDifficulty::AllStar;
 	}
 	MatchAIRng.Initialize(MatchSeedValue);
+	// Phase 7: ?BeAPro[=shirt or position tag] starts the match as one fixed hurler.
+	const UHurlBeAProTuning& ProTuning = UHurlBeAProTuning::GetDefault();
+	MatchOptions.ProShirt = ProTuning.DefaultShirtNumber;
+	if (UGameplayStatics::HasOption(Options, TEXT("BeAPro")))
+	{
+		const int32 ProShirt = UHurlBeAProTuning::ParseShirtToken(UGameplayStatics::ParseOption(Options, TEXT("BeAPro")));
+		MatchOptions.bBeAPro = true;
+		MatchOptions.ProShirt = ProTuning.IsSelectableShirt(ProShirt) ? ProShirt : ProTuning.DefaultShirtNumber;
+	}
 
 	FActorSpawnParameters Spawn;
 	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -464,14 +473,20 @@ AHurlingPlayer* AHurlingPracticeMode::FindBestAIPassTarget(const AHurlingPlayer&
 		EvalIn.NearestOpponentToPasserCm = static_cast<float>(NearestOppToPasserCm);
 		EvalIn.NearestOpponentToTargetCm = static_cast<float>(NearestOppToCandCm);
 		EvalIn.InterceptionRisk = AITuning.ComputeInterceptionLaneRisk(PasserPos, LeadDest, FlightSec, OpponentPositions);
-		EvalIn.bRecentlyScanned = Passer.HasRecentlyScanned(Candidate, NowSec, AITuning.ScanMemorySec);
+		// Be a Pro: a live call from the human counts as a fresh scan of him (he is seen even outside the vision cone).
+		const bool bCalled = IsHearingProCall(Passer, *Candidate);
+		EvalIn.bRecentlyScanned = Passer.HasRecentlyScanned(Candidate, NowSec, AITuning.ScanMemorySec) || bCalled;
 		EvalIn.bIsPuckOut = bPuckOut;
 		EvalIn.bIsSetPiece = bSetPiece;
 
 		const FHurlAIPassEvalResult Eval = AITuning.EvaluatePassCandidate(EvalIn, Preset);
-		if (Eval.bEligible && Eval.TotalScore > OutScore)
+		// The call adds weight but every Phase 2 cost term stays, and it is never added into a lane a rival covers.
+		const UHurlBeAProTuning& Pro = UHurlBeAProTuning::GetDefault();
+		const double CallBonus = bCalled && EvalIn.InterceptionRisk <= Pro.CallMaxInterceptionRisk
+			? static_cast<double>(Pro.CallScoreBonus) : 0.0;
+		if (Eval.bEligible && Eval.TotalScore + CallBonus > OutScore)
 		{
-			OutScore = Eval.TotalScore;
+			OutScore = Eval.TotalScore + CallBonus;
 			BestTarget = Candidate;
 		}
 	}
@@ -899,7 +914,7 @@ void AHurlingPracticeMode::BeginShotKeeperRead(const AHurlingPlayer& Shooter)
 bool AHurlingPracticeMode::CanSwitchHurler(const AHurlingPlayer& Current) const
 {
 	return IsContactDrill() && !IsPlayStopped() && Sliotar && GetReadySetPiece() == HurlingMatch::ERestart::None
-		&& Current.IsHome() && !Current.HasSliotar() && (IsMatch() || GetTeammate(Current));
+		&& Current.IsHome() && !Current.HasSliotar() && (IsMatch() || GetTeammate(Current)) && !IsBeAPro();
 }
 
 AHurlingPlayer* AHurlingPracticeMode::FindSwitchTarget(const AHurlingPlayer& Current, const FVector& Aim) const
@@ -984,7 +999,8 @@ void AHurlingPracticeMode::OnCollection(AHurlingPlayer& Collector, EHurlReceptio
 		Collector.BeginAIReception(ResolvedKind, GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0,
 			bUnderPressure, bArrivedInAir, ArrivalHeightCm, Preset, AITuning);
 	}
-	if (IsContactDrill() && Collector.IsHome())
+	// Team play hands the human whoever wins the sliotar; Be a Pro keeps him on his own hurler.
+	if (IsContactDrill() && Collector.IsHome() && !IsBeAPro())
 	{
 		if (auto* Controller = GetWorld()->GetFirstPlayerController<AHurlingPracticeController>())
 		{
@@ -1101,6 +1117,10 @@ void AHurlingPracticeMode::ResolveMissedTackle(const AHurlingPlayer& Initiator, 
 	// Resolved like any tackle (the same fixed draws) so the seeded stream does not depend on how the attempt failed.
 	const FHurlTackleResult Result = Tackle.ResolveTackle(Ctx, MatchAIRng);
 	LogTackleAttempt(Initiator, Ctx, Result, Note);
+	if (IsBeAPro())
+	{
+		RecordProTackle(Initiator, Target, EHurlTackleOutcome::Missed);
+	}
 	if (auto* Audio = GetWorld()->GetSubsystem<UHurlingAudioSubsystem>())
 	{
 		Audio->PlayTackleFeedback(Result.Outcome, Kind != EHurlTackleKind::Shoulder, false, Target.GetActorLocation());
@@ -1123,6 +1143,10 @@ void AHurlingPracticeMode::ApplyTackleResult(AHurlingPlayer& Initiator, AHurling
 	const bool bShoulder = Ctx.Kind == EHurlTackleKind::Shoulder;
 	const bool bStick = !bShoulder;
 	LogTackleAttempt(Initiator, Ctx, Result, TEXT(""));
+	if (bOnCarrier && IsBeAPro())
+	{
+		RecordProTackle(Initiator, Opponent, Result.Outcome);
+	}
 	const FVector Toward = (Opponent.GetActorLocation() - Initiator.GetActorLocation()).GetSafeNormal2D();
 	const FVector Sideways = FVector::CrossProduct(FVector::UpVector, Toward);
 	const FVector At = Opponent.GetActorLocation();
