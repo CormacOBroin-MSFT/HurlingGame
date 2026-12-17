@@ -86,5 +86,6 @@ private:
 	TOptional<double> ReceiveChargeAt;
 	TOptional<double> ReceiveReleasedAt;
 	FVector ReceiveAim = FVector::ZeroVector;
+	float ReceiveLoft = 0.f;
 	bool bReceiveGoal = false;
 };

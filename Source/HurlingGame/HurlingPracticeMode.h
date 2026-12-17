@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
 #include "HurlAITuning.h"
+#include "HurlStrikeTuning.h"
 #include "HurlingMatch.h"
 #include "HurlingPracticeMode.generated.h"
 
@@ -54,9 +55,19 @@ public:
 	float GetCarryFraction() const;
 	/** Legal hurley-to-hand returns left for this carrier in a match; INDEX_NONE outside a match (unlimited). */
 	int32 GetHandReturnsLeft(const AHurlingPlayer& Player) const;
-	/** Phase 2 execution error for a match strike or pass; off the solo it adds the skill-scaled sigma penalty. */
+	/** Phase 2 execution error for a match pass; off the solo it adds the skill-scaled sigma penalty. */
 	FHurlPassErrorSample SampleMatchStrikeError(const AHurlingPlayer& Striker, const FVector& PlanarDirection,
 		double DistanceCm, bool bHandPass, bool bOffSolo, bool bAllowMishit);
+	/** Phase 4 shot error (points and goals) for a match strike, from the hand or off the solo. */
+	FHurlStrikeErrorSample SampleMatchShotError(const AHurlingPlayer& Striker, const FVector& PlanarDirection,
+		double DistanceCm, EHurlStrikeKind Kind, float Charge, bool bOffSolo);
+	/** Striking and goalkeeping skill (0-1) from the selected difficulty, applied to both sides. */
+	float GetStrikeSkillFactor() const;
+	FVector GetBallWindAcceleration() const;
+	/** The keeper defending against this shooter's strike, if any. */
+	AHurlingPlayer* GetDefendingKeeper(const AHurlingPlayer& Shooter) const;
+	/** Called as a shot leaves the hurley: the defending keeper's set position and the strike time start his read. */
+	void BeginShotKeeperRead(const AHurlingPlayer& Shooter);
 	HurlingMatch::ERestart GetReadySetPiece() const;
 	bool IsSetPieceTaker(const AHurlingPlayer& Player) const;
 	TOptional<FVector> GetGroundSetPiece(const AHurlingPlayer& Player) const;
@@ -187,6 +198,15 @@ private:
 	float PressureTime = 0.f;
 	float KeeperShotAge = 0.f;
 	double KeeperSetY = 0.0;
+	/** The defending keeper's read of the current shot: where he stood when it was struck, and when. */
+	struct FKeeperShotRead
+	{
+		TWeakObjectPtr<AHurlingPlayer> Keeper;
+		double StruckAt = 0.0;
+		double KeeperY = 0.0;
+		bool bOpen = false;
+	};
+	FKeeperShotRead KeeperRead;
 	FString ScoreBannerText;
 	float ScoreBannerRemaining = 0.f;
 	FColor ScoreBannerColor = FColor(33, 99, 123);

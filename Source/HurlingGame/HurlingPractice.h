@@ -25,7 +25,6 @@ namespace HurlingPractice
 	inline constexpr double StartX = GoalLine - 2400.0;
 	inline constexpr double StandFrontX = GoalLine + 850.0;
 	inline constexpr double StandFrontY = Touchline + 850.0;
-	inline constexpr float ChargeDuration = 0.65f;
 	inline constexpr double GateRadius = 150.0;
 	inline const FVector PassGates[] = {{StartX + 650, -1050, 0}, {StartX + 650, 1050, 0}};
 	inline const FName GroundTag(TEXT("PracticeGround"));
@@ -90,6 +89,14 @@ namespace HurlingPractice
 			540.0 + 145.0 * FMath::Sin(Time * .47) + 60.0 * FMath::Sin(Time * 1.07), 0);
 	}
 
+	// Acceleration the wind applies to a sliotar in flight (1/s), shared by the ball physics and shot planning.
+	inline constexpr double WindAccelerationScale = .064;
+
+	inline FVector WindAccelerationAt(double Time)
+	{
+		return WindAt(Time) * WindAccelerationScale;
+	}
+
 	inline bool IsKeeperPickupArea(const FVector& Ball, double OwnEnd = 1.0)
 	{
 		return Ball.X * OwnEnd >= GoalLine - 450.0 && Ball.X * OwnEnd <= GoalLine - BallRadius
@@ -117,7 +124,7 @@ namespace HurlingPractice
 		return BestGate;
 	}
 
-	inline FVector AimAtPosts(const FVector& Origin, const FVector& Direction, double Attack = 1.0)
+	inline FVector AimAtPosts(const FVector& Origin, const FVector& Direction, double Attack = 1.0, double WidthFraction = 0.65)
 	{
 		const FVector ToCentre = (FVector(Attack * GoalLine, 0, 0) - Origin).GetSafeNormal2D();
 		if (Origin.X * Attack >= GoalLine || FVector::DotProduct(ToCentre, Direction) < 0.86)
@@ -125,7 +132,7 @@ namespace HurlingPractice
 			return Direction;
 		}
 		const double Side = FMath::Clamp(FVector::CrossProduct(ToCentre, Direction).Z * 2.0, -1.0, 1.0);
-		return (FVector(Attack * GoalLine, Attack * Side * GoalHalfWidth * 0.65, 0) - Origin).GetSafeNormal2D();
+		return (FVector(Attack * GoalLine, Attack * Side * GoalHalfWidth * WidthFraction, 0) - Origin).GetSafeNormal2D();
 	}
 
 	inline EResult CrossedPosts(const FVector& Previous, const FVector& Current, double End = 1.0)

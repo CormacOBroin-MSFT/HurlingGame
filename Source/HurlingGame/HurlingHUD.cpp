@@ -579,10 +579,24 @@ void AHurlingHUD::DrawHUD()
 			const HurlingPractice::EStrikeStance Stance = Player->GetCurrentStrikeStance();
 			const TCHAR* StanceTag = Stance == HurlingPractice::EStrikeStance::Planted ? TEXT("PLANTED LONG")
 				: Stance == HurlingPractice::EStrikeStance::SoloRun ? TEXT("SOLO / SPRINT") : TEXT("ON THE RUN");
-			DrawLabel(FString::Printf(TEXT("%s  •  %s"), bGoal ? TEXT("GOAL SHOT") : TEXT("POINT SHOT"), StanceTag),
+			const float Loft = Player->GetStrikeLoftInput();
+			const float LoftDeadZone = UHurlStrikeTuning::GetDefault().StickLoftDeadZone;
+			const TCHAR* LoftTag = Loft > LoftDeadZone ? (bGoal ? TEXT("RS HIGH") : TEXT("RS LOFT"))
+				: Loft < -LoftDeadZone ? (bGoal ? TEXT("RS LOW") : TEXT("RS DRIVE")) : TEXT("RS HEIGHT");
+			DrawLabel(FString::Printf(TEXT("%s  •  %s  •  %s"), bGoal ? TEXT("GOAL SHOT") : TEXT("POINT SHOT"), StanceTag, LoftTag),
 				bGoal ? Rival : Gold, MeterX, MeterY, 8, true);
+			// The last stretch of the meter is the overcharge zone: more power, but every error sigma rises.
+			const float Power = Player->GetShotPower();
+			const float OverStart = UHurlStrikeTuning::GetDefault().OverchargeStart;
+			const FLinearColor Overcharge(1.f, .30f, .10f, 1.f);
 			Box(MeterX, MeterY + 15 * S, MeterW, 7 * S, FLinearColor(0.12f, 0.16f, 0.18f, 0.95f));
-			Box(MeterX, MeterY + 15 * S, MeterW * Player->GetShotPower(), 7 * S, bGoal ? Rival : Gold);
+			Box(MeterX + MeterW * OverStart, MeterY + 15 * S, MeterW * (1.f - OverStart), 7 * S, FLinearColor(0.42f, 0.08f, 0.06f, 0.95f));
+			Box(MeterX, MeterY + 15 * S, MeterW * FMath::Min(Power, OverStart), 7 * S, bGoal ? Rival : Gold);
+			if (Power > OverStart)
+			{
+				Box(MeterX + MeterW * OverStart, MeterY + 15 * S, MeterW * (Power - OverStart), 7 * S, Overcharge);
+			}
+			Box(MeterX + MeterW * OverStart - 1.f * S, MeterY + 13 * S, 2.f * S, 11 * S, White);
 		}
 		else if (!Player->HasSliotar() && Player->IsHighBallOverhead())
 		{

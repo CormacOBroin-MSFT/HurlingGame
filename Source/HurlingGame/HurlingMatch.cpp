@@ -216,6 +216,7 @@ void AHurlingPracticeMode::ResetMatch(AHurlingPracticeController& Controller)
 	PressingDefender.Reset();
 	RivalCarryTime = PressureTime = KeeperShotAge = 0.f;
 	KeeperSetY = 0.0;
+	KeeperRead = {};
 	Sliotar->ClearHistory();
 	if (Sliotar->GetStateComponent())
 	{
@@ -755,7 +756,10 @@ void AHurlingPracticeMode::TickMatch(float DeltaSeconds)
 			const bool bPenalty = ReadySetPiece == ERestart::Penalty;
 			const bool bShoot = bPenalty || ((ReadySetPiece == ERestart::Free || ReadySetPiece == ERestart::SixtyFive)
 				&& GoalLine - At.X * Attack < 6700 && TowardGoal.X * Attack > .72);
-			if (!bShoot || !Taker->TryAIShot(TowardGoal, 1.f, bPenalty))
+			const float SetPiecePower = !bShoot ? 0.f : bPenalty ? UHurlAITuning::GetDefault().GoalShotPower
+				: UHurlStrikeTuning::GetDefault().SolveAIPointPower(Sliotar->GetActorLocation(), TowardGoal, Attack,
+					Taker->GetCurrentStrikeStance(), GetWorld()->GetGravityZ());
+			if (!bShoot || !Taker->TryAIShot(TowardGoal, SetPiecePower, bPenalty))
 			{
 				const FVector Aim = FVector(Attack, -FMath::Clamp(At.Y / 3900.0, -1.0, 1.0), 0).GetSafeNormal2D();
 				if (!Taker->TryAIPass(Aim))
@@ -856,6 +860,28 @@ void AHurlingPracticeMode::TickMatch(float DeltaSeconds)
 		const double NearestOppCm = Pressure ? FVector::Dist2D(Position, Pressure->GetActorLocation()) : 10000.0;
 		const bool bPressed = NearestOppCm < static_cast<double>(AI.PressRangeCm);
 		const bool bClosePressure = NearestOppCm < static_cast<double>(AITuning.ClosePressureDistCm);
+		const UHurlStrikeTuning& StrikeTuning = UHurlStrikeTuning::GetDefault();
+		const auto PointPower = [&]()
+		{
+			return StrikeTuning.SolveAIPointPower(Position, AimGoal, Attack, Carrier->GetCurrentStrikeStance(), GetWorld()->GetGravityZ());
+		};
+		// Unpressured strikers also take on longer points while the strike model still rates them as likely to score.
+		const auto LongPointOn = [&](float ShotPower)
+		{
+			if (bPressed || Range >= static_cast<double>(AI.PointRangeCm + StrikeTuning.AILongPointMaxExtraRangeCm))
+			{
+				return false;
+			}
+			FHurlStrikeErrorContext Ctx;
+			Ctx.DistanceCm = static_cast<float>(FVector::Dist2D(Position, FVector(GoalLine * Attack, 0, 0)));
+			Ctx.NearestOpponentCm = static_cast<float>(NearestOppCm);
+			Ctx.StrikerSpeedCmS = static_cast<float>(Carrier->GetVelocity().Size2D());
+			Ctx.Stamina = Carrier->GetStamina();
+			Ctx.Charge = ShotPower;
+			Ctx.SkillFactor = GetStrikeSkillFactor();
+			return StrikeTuning.EstimatePointSuccess(Ctx, (GoalHalfWidth - BallRadius) * FMath::Abs(AimGoal.X))
+				>= StrikeTuning.AILongPointMinSuccess;
+		};
 
 		// Phase 2.1: First-time strikes allowed ONLY when ball arrived in air at good height, player faces target,
 		// and skill roll passes (hard-capped <= 25% of receptions).
@@ -899,11 +925,7 @@ void AHurlingPracticeMode::TickMatch(float DeltaSeconds)
 					{
 						const bool bGoal = Range < static_cast<double>(AITuning.GoalAttemptRangeCm)
 							&& FMath::Abs(Position.Y) < static_cast<double>(bPressed ? AITuning.GoalAttemptMaxYPressuredCm : AITuning.GoalAttemptMaxYUnpressuredCm);
-						const float Power = FMath::GetMappedRangeValueClamped(
-							FVector2f(AITuning.PointPowerMinDistCm, AITuning.PointPowerMaxDistCm),
-							FVector2f(AITuning.PointPowerMin, AITuning.PointPowerMax),
-							static_cast<float>(Range));
-						Carrier->TryAIShot(AimGoal, bGoal ? AITuning.GoalShotPower : Power, bGoal);
+						Carrier->TryAIShot(AimGoal, bGoal ? AITuning.GoalShotPower : PointPower(), bGoal);
 					}
 					else if (FirstTimeMate)
 					{
@@ -919,15 +941,13 @@ void AHurlingPracticeMode::TickMatch(float DeltaSeconds)
 		const bool bSoloLocked = Sliotar->GetState() == ESliotarState::Solo && MatchCarry.ReturnsLeft() == 0;
 		if ((Sliotar->GetState() == ESliotarState::Carried || bSoloLocked) && Carrier->IsAIReadyToAct() && Rec.ActionCooldownSec <= 0.f)
 		{
-			const bool bInRange = Range < static_cast<double>(AI.PointRangeCm)
-				&& Range > static_cast<double>(AITuning.ShotMinRangeCm)
+			const bool bShotAngle = Range > static_cast<double>(AITuning.ShotMinRangeCm)
 				&& AimGoal.X * Attack > static_cast<double>(AITuning.ShotMinForwardDot);
 			const bool bGoal = Range < static_cast<double>(AITuning.GoalAttemptRangeCm)
 				&& FMath::Abs(Position.Y) < static_cast<double>(bPressed ? AITuning.GoalAttemptMaxYPressuredCm : AITuning.GoalAttemptMaxYUnpressuredCm);
-			const float Power = FMath::GetMappedRangeValueClamped(
-				FVector2f(AITuning.PointPowerMinDistCm, AITuning.PointPowerMaxDistCm),
-				FVector2f(AITuning.PointPowerMin, AITuning.PointPowerMax),
-				static_cast<float>(Range));
+			const bool bPresetRange = Range < static_cast<double>(AI.PointRangeCm);
+			const float Power = bShotAngle && !bGoal && (bPresetRange || !bPressed) ? PointPower() : 1.f;
+			const bool bInRange = bShotAngle && (bPresetRange || (!bGoal && LongPointOn(Power)));
 			const bool bShot = bInRange && (!bPressed || Range < static_cast<double>(AITuning.PressuredShotMaxRangeCm))
 				&& Carrier->TryAIShot(AimGoal, bGoal ? AITuning.GoalShotPower : Power, bGoal);
 
@@ -1140,6 +1160,16 @@ void AHurlingPracticeMode::GuideMatchSide(bool bHome, const FVector& Ball, AHurl
 			{
 				const double Travel = FMath::Clamp((Depth - Ball.X) / BallVelocity.X, 0.0, 1.5);
 				Cover = FMath::Clamp(Ball.Y + Travel * BallVelocity.Y, -245.0, 245.0);
+				if (KeeperRead.Keeper.Get() == Player)
+				{
+					// Hold the set position until he reacts, then step toward the lane within his visible correction.
+					const UHurlStrikeTuning& Strike = UHurlStrikeTuning::GetDefault();
+					const bool bReacted = GetWorld()->GetTimeSeconds() - KeeperRead.StruckAt
+						>= Strike.ComputeKeeperReactionSec(GetStrikeSkillFactor());
+					const double Correction = static_cast<double>(Strike.KeeperLaneCorrectionCm);
+					Cover = bReacted ? FMath::Clamp(Cover, KeeperRead.KeeperY - Correction, KeeperRead.KeeperY + Correction)
+						: KeeperRead.KeeperY;
+				}
 			}
 			if (Sliotar->GetState() == ESliotarState::Loose && IsKeeperPickupArea(Ball, -Attack))
 			{

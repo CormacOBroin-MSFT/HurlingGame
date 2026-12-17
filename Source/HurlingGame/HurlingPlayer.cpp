@@ -21,6 +21,7 @@
 #include "HurlInputRecorder.h"
 #include "HurlMetaHumanRigComponent.h"
 #include "HurlMovementTuning.h"
+#include "HurlStrikeTuning.h"
 #include "HurlerMotionTable.h"
 #include "SkeletalMeshComponentBudgeted.h"
 #include "HurlingAudioSubsystem.h"
@@ -1275,6 +1276,7 @@ bool AHurlingPlayer::TryAIShot(const FVector& Direction, float Power, bool bGoal
 		return false;
 	}
 	ShotPower = Power;
+	ShotLoftInput = 0.f;
 	bGoalAttempt = bGoal;
 	QueuedSwing = ESwing::Shot;
 	QueuedShotAim = Direction;
@@ -1529,7 +1531,7 @@ bool AHurlingPlayer::StartContact(HurlingPractice::EContact Action)
 float AHurlingPlayer::GetShotPower() const
 {
 	return IsChargingShot()
-		? FMath::Clamp(static_cast<float>(GetWorld()->GetTimeSeconds() - *ShotStartedAt) / HurlingPractice::ChargeDuration, 0.f, 1.f)
+		? UHurlStrikeTuning::GetDefault().ChargeFromHeldSeconds(GetWorld()->GetTimeSeconds() - *ShotStartedAt)
 		: 0.f;
 }
 
@@ -1907,6 +1909,7 @@ void AHurlingPlayer::EndShot()
 	if (IsChargingShot())
 	{
 		ShotPower = GetShotPower();
+		ShotLoftInput = StrikeLoftInput;
 		bGoalAttempt = IsGoalModifierHeld()
 			|| (PracticeMode && PracticeMode->IsSetPieceTaker(*this) && PracticeMode->GetReadySetPiece() == HurlingMatch::ERestart::Penalty);
 		ShotStartedAt.Reset();
@@ -1935,7 +1938,7 @@ void AHurlingPlayer::ResumeShotCharge(double StartedAt)
 	}
 }
 
-void AHurlingPlayer::QueueReceivedShot(float Power, bool bGoal, const FVector& Aim)
+void AHurlingPlayer::QueueReceivedShot(float Power, bool bGoal, const FVector& Aim, float LoftInput)
 {
 	if (!HasSliotar())
 	{
@@ -1945,6 +1948,7 @@ void AHurlingPlayer::QueueReceivedShot(float Power, bool bGoal, const FVector& A
 	if (CanSwing())
 	{
 		ShotPower = Power;
+		ShotLoftInput = LoftInput;
 		bGoalAttempt = bGoal;
 		QueuedSwing = ESwing::Shot;
 		QueuedShotAim = Aim.IsNearlyZero()
@@ -1985,59 +1989,46 @@ void AHurlingPlayer::PlayBall()
 	else
 	{
 		const double Attack = AttackEnd();
-		const FVector Direction = AimAtPosts(Origin, SwingDirection, Attack);
-		// Stance-driven strike parameters: planted & clear players can cannon a score from well behind halfway
-		// (~95-105 m), running strikes stay strong (~68-76 m), and full-sprint / solo-run strikes trade top range
-		// (~56-65 m) for quick, fluid execution on the move.
-		const EStrikeStance Stance = GetCurrentStrikeStance();
-		double MinSpeed = 2420.0;
-		double MaxSpeed = 3560.0;
-		if (Stance == EStrikeStance::Running)
+		const UHurlStrikeTuning& Strike = UHurlStrikeTuning::GetDefault();
+		const bool bMatch = PracticeMode && PracticeMode->IsMatch();
+		const bool bAIStriker = !IsPlayerControlled();
+		FHurlStrikeLaunchInput Launch;
+		Launch.Kind = bGoalAttempt ? EHurlStrikeKind::Goal : EHurlStrikeKind::Point;
+		Launch.Stance = GetCurrentStrikeStance();
+		Launch.Power = ShotPower;
+		Launch.LoftInput = bAIStriker ? 0.f : ShotLoftInput;
+		Launch.Origin = Origin;
+		Launch.Attack = Attack;
+		Launch.GravityZ = GetWorld()->GetGravityZ();
+		Launch.bJostled = JostleState.bEngaged;
+		Launch.Direction = bGoalAttempt ? AimAtPosts(Origin, SwingDirection, Attack, Strike.GoalAimMaxWidthFrac)
+			: AimAtPosts(Origin, SwingDirection, Attack);
+		FVector Target(GoalLine * Attack, 0.0, 0.0);
+		const bool bTowardPosts = GoalLine - Origin.X * Attack > 0.0 && Launch.Direction.X * Attack > Strike.TowardPostsMinDot;
+		if (bAIStriker && bTowardPosts && PracticeMode)
 		{
-			MinSpeed = 2200.0;
-			MaxSpeed = 3120.0;
+			// The AI picks its spot in the mouth away from the keeper and aims off for the wind it reads.
+			const float Skill = PracticeMode->GetStrikeSkillFactor();
+			if (bGoalAttempt && bMatch)
+			{
+				const AHurlingPlayer* Keeper = PracticeMode->GetDefendingKeeper(*this);
+				const FVector2D Spot = Strike.ChooseAIGoalTarget(Keeper ? Keeper->GetActorLocation().Y : 0.0, Skill,
+					FVector::Dist2D(Origin, Target), PracticeMode->GetMatchAIRng());
+				Target.Y = Spot.X;
+				Launch.GoalTargetHeightCm = Spot.Y;
+			}
+			Launch.Direction = Strike.CompensateWind(Launch, Target, PracticeMode->GetBallWindAcceleration(), Skill);
 		}
-		else if (Stance == EStrikeStance::SoloRun)
+		if (bMatch)
 		{
-			MinSpeed = 2050.0;
-			MaxSpeed = 2900.0;
+			// Every match shot carries the Phase 4 execution error; off the hurley it stacks the solo penalty.
+			const FHurlStrikeErrorSample Error = PracticeMode->SampleMatchShotError(*this, Launch.Direction,
+				FVector::Dist2D(Origin, Target), Launch.Kind, ShotPower, bPopUpStrike);
+			Launch.DirectionErrorDeg = Error.DirectionErrorDeg;
+			Launch.ElevationErrorDeg = Error.ElevationErrorDeg;
+			Launch.PowerMultiplier = Error.PowerMultiplier;
 		}
-		FHurlPassErrorSample SoloError;
-		if (bPopUpStrike && PracticeMode && PracticeMode->IsMatch())
-		{
-			// Strikes from the hand stay true; off the hurley they carry the skill-scaled Phase 2 execution error.
-			SoloError = PracticeMode->SampleMatchStrikeError(*this, Direction,
-				FVector::Dist2D(Origin, FVector(GoalLine * Attack, 0.0, 0.0)), false, true, false);
-		}
-		double Speed = FMath::Lerp(MinSpeed, MaxSpeed, ShotPower) * static_cast<double>(SoloError.PowerMultiplier);
-		if (JostleState.bEngaged)
-		{
-			Speed *= 0.91;
-		}
-		const double ToLine = GoalLine - Origin.X * Attack;
-		const double Toward = Direction.X * Attack;
-		const bool bTowardPosts = ToLine > 0 && Toward > .65;
-		double Loft = FMath::DegreesToRadians(bGoalAttempt ? 9.0 : 20.0);
-		if (!bGoalAttempt && bTowardPosts)
-		{
-			// A point attempt needs extra loft at close range, and an optimal ~33 deg arc on long planted bombs.
-			const double Distance = ToLine / Toward;
-			const double LongArcDeg = Stance == EStrikeStance::Planted ? 33.0 : 27.0;
-			Loft = FMath::Lerp(Loft, FMath::DegreesToRadians(LongArcDeg), FMath::SmoothStep(4900.0, 6800.0, Distance));
-			Loft = FMath::Clamp(FMath::Atan2(CrossbarHeight + 100.0 - Origin.Z, Distance), Loft,
-				FMath::DegreesToRadians(65.0));
-		}
-		const double ForwardSpeed = Speed * FMath::Cos(Loft);
-		double Lift = Speed * FMath::Sin(Loft);
-		if (bGoalAttempt && bTowardPosts)
-		{
-			// Aim through the lower half of the mouth without turning a long goal attempt into a lob.
-			const double Travel = FMath::Max(.12, ToLine / (Toward * ForwardSpeed));
-			Lift = FMath::Clamp((115.0 - Origin.Z) / Travel - .5 * GetWorld()->GetGravityZ() * Travel,
-				-.21 * ForwardSpeed, .25 * ForwardSpeed);
-		}
-		const FVector StrikeDirection = Direction.RotateAngleAxis(static_cast<double>(SoloError.DirectionErrorDeg), FVector::UpVector);
-		Sliotar->Strike(StrikeDirection * ForwardSpeed + FVector(0, 0, Lift), ShotPower, bGoalAttempt);
+		Sliotar->Strike(Strike.ComputeLaunch(Launch).Velocity, ShotPower, bGoalAttempt);
 	}
 }
 
@@ -2159,6 +2150,7 @@ bool AHurlingPlayer::ResetAt(const FTransform& Start)
 	AISoloHoldRemaining = 0.f;
 	HighFieldLeapRemaining = JumpCatchCooldown = AITackleCooldown = AIPressCloseTime = 0.f;
 	StrikeLaunchSpeed = ShotPower = 0.f;
+	StrikeLoftInput = ShotLoftInput = 0.f;
 	bGoalAttempt = false;
 	MotionMatcher.Reset();
 	InputBuffer.Clear();

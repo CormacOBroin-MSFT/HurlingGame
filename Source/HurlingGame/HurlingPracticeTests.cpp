@@ -939,13 +939,26 @@ namespace
 			{
 				Test.TestTrue(TEXT("A save includes a visible lateral lunge"), FMath::Abs(Mode->GetKeeper()->GetActorLocation().Y) > 20);
 				Mode->ResetDrill(*PC, false);
+				// Phase 4 keeper: a soft tap into the corner is now reachable, so strike it hard and low (right stick down).
 				StageFinish(*Mode, *Shooter, 28);
 				SendInput(*PC, EKeys::Gamepad_LeftShoulder, IE_Pressed);
-				TapInput(*PC, EKeys::Gamepad_FaceButton_Right);
+				SendInput(*PC, EKeys::Gamepad_RightY, IE_Axis, -1.f);
+				SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Pressed);
+				CornerChargeAt = Now;
 				++Phase;
+			}
+			else if (Phase == 5 && CornerChargeAt.IsSet())
+			{
+				SendInput(*PC, EKeys::Gamepad_RightY, IE_Axis, -1.f);
+				if (Now - CornerChargeAt.GetValue() >= .73)
+				{
+					SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Released);
+					CornerChargeAt.Reset();
+				}
 			}
 			else if (Phase == 5 && Shot.Number == 2 && (Shot.bLanded || Shot.Result == EResult::Saved || Shot.Result == EResult::Blocked))
 			{
+				SendInput(*PC, EKeys::Gamepad_RightY, IE_Axis, 0.f);
 				if (Shot.bLanded && !GoalLandedAt.IsSet())
 				{
 					GoalLandedAt = Now;
@@ -954,7 +967,8 @@ namespace
 				{
 					return false;
 				}
-				Test.TestTrue(TEXT("A low shot into the open corner can beat the keeper and reach the goal net"),
+				Test.TestTrue(FString::Printf(TEXT("A hard, low shot into the open corner beats the keeper and reaches the goal net (result %d, net %d, %.1f m/s, ball %s)"),
+					static_cast<int32>(Shot.Result), static_cast<int32>(Shot.Net), Shot.SpeedMetresPerSecond, *Ball->GetActorLocation().ToCompactString()),
 					Shot.Result == EResult::Goal && Shot.Net == EShotNet::Goal);
 				const UCameraComponent* Lens = Shooter->FindComponentByClass<UCameraComponent>();
 				FVector View;
@@ -1020,6 +1034,7 @@ namespace
 		int32 Phase = 0;
 		double PhaseAt = 0.0;
 		TOptional<double> GoalLandedAt;
+		TOptional<double> CornerChargeAt;
 	};
 }
 
