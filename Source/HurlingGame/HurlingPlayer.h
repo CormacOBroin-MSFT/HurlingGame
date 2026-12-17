@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "HurlAITuning.h"
+#include "HurlPassingTuning.h"
 #include "HurlerAnim.h"
 #include "HurlingKinesthetics.h"
 #include "HurlingMotionMatcher.h"
@@ -56,6 +57,10 @@ public:
 	AHurlingPlayer();
 	void ApplyDriveInput(const FVector2D& RawStick, float RawSprint, bool bGuard, float DeltaSeconds, bool bSolo = false);
 	void GuideTo(const FVector& Destination, float Pace, bool bGuard, float DeltaSeconds, bool bWantsSprint = false);
+	/** AI timed run: steer at Destination holding SpeedCmS (capped by this hurler's top speed and stamina). */
+	void RunTimedTo(const FVector& Destination, float SpeedCmS, float DeltaSeconds);
+	/** Fastest this hurler can run right now (sprint, or run pace when exhausted; cm/s). */
+	float GetMaxRunSpeed() const;
 	void SetDrillRole(EHurlerRole InRole, int32 InShirtNumber) { DrillRole = InRole; ShirtNumber = InShirtNumber; }
 	void SetMatchClub(int32 ClubIndex);
 	void ApplyTeamLook();
@@ -132,6 +137,12 @@ public:
 	void NotifyPassCatch(bool bHighField, const FVector& CatchWorld = FVector::ZeroVector);
 	void NotifyHookAttempt(bool bFromBehind);
 	void Pass();
+	/** Y / Triangle: with the sliotar it charges a through ball (hold = power); without it, a shoulder challenge. */
+	void PressThroughBall();
+	void ReleaseThroughBall();
+	bool IsChargingThroughBall() const { return ThroughStartedAt.IsSet(); }
+	/** Through-ball meter value while Y is held (0-1). */
+	float GetThroughBallPower() const;
 	bool ResetAt(const FTransform& Start);
 	void ResetForNewMatch();
 	void ReactToSave(const FVector& ContactPoint, double ParrySide);
@@ -190,6 +201,7 @@ private:
 	void Scoop();
 	void Shoulder();
 	void Move(const FVector& Direction, float Strength, float SpeedLimit, bool bGuard, float DeltaSeconds);
+	void StepSprintRamp(bool bSprinting, float DeltaSeconds);
 	void BeginStrike();
 	void AdvanceStrike(float DeltaSeconds);
 	void FinishStrike();
@@ -355,6 +367,12 @@ private:
 	float StrikeLoftInput = 0.f;
 	float ShotLoftInput = 0.f;
 	bool bGoalAttempt = false;
+	// Phase 5 passing options: the Y through-ball charge and the kind of pass queued and being struck.
+	TOptional<double> ThroughStartedAt;
+	EHurlPassKind QueuedPassKind = EHurlPassKind::Standard;
+	EHurlPassKind SwingPassKind = EHurlPassKind::Standard;
+	float ThroughPower = 0.f;
+	EHurlPassAssist ThroughAssist = EHurlPassAssist::Assisted;
 	FString PracticeCue;
 	double CueUntil = 0.0;
 

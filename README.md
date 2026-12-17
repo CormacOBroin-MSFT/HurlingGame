@@ -28,10 +28,11 @@ Open `HurlingGame.uproject` in Unreal Editor after building. To regenerate VS Co
 
 Press **Play** in Unreal Editor to open **Match Setup**. Use **D-pad up/down** to highlight an option, **left/right** to change clubs, half length or difficulty (**Amateur**, **Club** [default], **Inter-county**, **All-Star**), and **A** to start. You control one hurler at a time; the other 29 use AI tuned via `Content/Ashfield/Data/DA_HurlAITuning.uasset` (`UHurlAITuning`). Both sides start with a keeper, three full backs, three half backs, two midfielders, three half forwards and three full forwards.
 
-**Menu** pauses a match; **A** resumes, **B** returns to team setup, and **View** restarts. At full-time, **A** plays a rematch. From team setup, **Menu** opens First Touch, Contact and Solo in succession, then returns to setup.
+**Menu** pauses a match; **A** resumes, **B** returns to team setup, **View** restarts, and **Y** cycles the through-ball assist (**Assisted** [default], **Semi**, **Manual**; also `hurl.Pass.Assist`). At full-time, **A** plays a rematch. From team setup, **Menu** opens First Touch, Contact and Solo in succession, then returns to setup.
 
 - Off the ball, tap **LB** to switch to the nearest available hurler to the sliotar (or to its expected landing area on a puck-out). To choose someone else, click **R3**, aim with the right stick, and tap **LB** to take over the highlighted hurler. You can release the right stick before switching. A teammate who catches your pass or gathers the ball still takes over automatically.
-- Aim the left stick at a teammate and press **A**: nearby teammates get a one-handed hand pass; longer passes use a two-handed hurley strike. **Hold RB** to run with the sliotar balanced on the bas; **release RB** to take it back into the hand while you have a hand return left. **X** scoops or tackles; **hold LB** to guard and **Y** to shoulder.
+- Aim the left stick at a teammate and press **A**: nearby teammates get a one-handed hand pass; longer passes use a two-handed hurley strike. **Hold RB** to run with the sliotar balanced on the bas; **release RB** to take it back into the hand while you have a hand return left. **X** scoops or tackles; **hold LB** to guard. Off the ball, **Y** is a shoulder challenge.
+- With the sliotar, **Y** plays a **through ball** into a teammate's run. On **Assisted** it locks onto the best runner in the stick direction and leads him by his speed times the ball's flight time (on the sliotar's own drag and the wind), so he meets it in stride; a standing teammate starts a run when you let go of **Y**, and a runner carries on with his. **Semi** keeps that aim but the power comes from how long you hold **Y** (about 11 m for a quick tap, 41 m for a full 0.8 s hold); **Manual** plays it along the stick with the hold power and no target lock. **LB + A** is the **lob**: it goes up at 40–55° (steeper the shorter it is) and drops over defenders onto your teammate, ahead of him if he is running, or into space if nobody is in the stick direction. It stays in the air about twice as long as an **A** pass over the same distance (2.4 s against 1.25 s at 25 m), so defenders can get to the drop. Using **LB** for the lob never switches hurlers. In a match every pass carries the Phase 2 aim and power error; through balls carry 1.6 times the error of an **A** pass and lobs 1.15 times. These tunables live in `Content/Ashfield/Data/DA_HurlPassingTuning.uasset` (`UHurlPassingTuning`).
 - **B** aims above the crossbar for a point. Hold **LB** through the release of **B** to strike for goal. You can shoot as you ease off **RT**, without stopping. Pressing **B** during a solo pops the sliotar up off the bas and strikes it off the hurley without a catch: contact comes about 0.42 s after the input, with 20–30% more aim error than a strike from the hand (less for skilled hurlers). Hold **B** to charge while the sliotar stays on the bas. **A** during a solo also strikes the pass off the hurley, unless a nearby teammate can take a hand pass and you still have a hand return left. Each goal is worth three points. Follow the match score, half, clock and attacking direction on the broadcast HUD.
 - Holding **B** fills the power meter in about 0.7 s, quickly at first and slower near the top. The last 10% is the red overcharge zone: the strike goes furthest, but its aim error grows. A full, clean, planted strike carries about 97 m. While you charge, push the **right stick** up to loft a point higher or down to drive it flatter; on a goal attempt it picks the top or bottom corner. In a match every shot carries aim error that grows with distance, pressure, running speed, a weak-side swing and fatigue. The AI uses the same model, and reads the wind. Keepers react 0.20–0.35 s after the strike, depending on difficulty, then lunge and dive as far as their body and hurley reach. Shot speed and placement decide the save: a hard shot into a low corner from 13 m usually beats the keeper, and one straight at him rarely does. Striking and keeper tunables live in `Content/Ashfield/Data/DA_HurlStrikeTuning.uasset` (`UHurlStrikeTuning`).
 - **D-pad left/right** cycles **Pro Angled** (default), **Broadcast**, and **End-to-End** in live play or from the Pause menu; **D-pad up/down** adjusts camera zoom depth (**Very Close** through **Very Wide**, also via `hurl.Camera.Zoom`). Camera angle and zoom depth stay active when switching hurlers. All camera and replay tunables live in `Content/Ashfield/Data/DA_HurlCameraTuning.uasset` (`UHurlCameraTuning`).
@@ -75,10 +76,12 @@ Pro Angled (default) keeps the diagonal northwest match angle with active player
 | Sprint | Shift | RT (pressure-sensitive) |
 | Balance the sliotar on the run | Hold Space; release to catch | Hold RB; release to catch |
 | Pass to the marked runner | J | A |
+| Through ball (with the sliotar; hold for power on Semi and Manual) | F | Y |
+| Lob / high pass | Q + J | LB (L1) + A |
 | Aim for a point | K | B |
 | Aim low for a goal | Q + K | LB (L1) + B |
 | Poke tackle / scoop a loose sliotar | E | X |
-| Shoulder / nudge | F | Y |
+| Shoulder / nudge (off the ball) | F | Y |
 | Hold to guard, jockey or shield | Q | LB |
 | Switch hurlers when off the ball | Tab | Tap LB (L3 also works) |
 | Choose a switch target in a match | — | R3, aim right stick, tap LB |
@@ -89,7 +92,7 @@ Pro Angled (default) keeps the diagonal northwest match angle with active player
 
 1. Draw the closest red defender toward you, then look for a gap between the other two. Aim toward the blue runner until **LINK** appears and press **A**. Control switches on the catch. The purple keeper covers the angle, reacts a moment after the strike, lunges at low shots, and gathers loose balls. Try drawing the keeper across before using **LB + B** to shoot into the open corner; a hard, low shot there beats him most often.
 2. Restart on defence to give the rival the sliotar. Close down and poke it loose, or hold guard in the lane when **CLEARANCE COMING** appears. A block deflects the ball; chase it down before the rival.
-3. Use shoulder while closing side-on at pace to knock the ball loose or make space as the carrier. At low speed or head-on it's a nudge: it moves the opponent but doesn't win the ball by itself.
+3. Use shoulder (**Y** off the ball) while closing side-on at pace to knock the ball loose. At low speed or head-on it's a nudge: it moves the opponent but doesn't win the ball by itself. With the sliotar, **Y** plays a through ball to the runner instead.
 4. Toggle **Solo practice** to compare targets from the same mark. **B** aims above the bar; hold **LB** through the release of **B** to aim below it. Holding **B** longer adds power in either mode. Stick direction, wind and defenders still matter. Restarting a rep keeps its counters; toggling drills starts a fresh set.
 
 Both ends have a net below the crossbar and a separate, taller ball-stop net behind it. The 13 m-radius hurling arc is centred on the 20 m line and curves toward midfield at each end, as specified by [GAA Official Guide, Part 2, Rule 1.4](https://learning.gaa.ie/sites/default/files/2026-04/GAA%20Rule%20Book%20April%202026.pdf). The marks do not enforce penalty positioning in this drill.
@@ -100,7 +103,7 @@ The original defence drill still has a runner, three field defenders, and a keep
 
 ## Presentation assets
 
-- [Playtest Fixes Plan](Docs/PlaytestFixesPlan.md): active Phases 0–7 roadmap (Phases 0–4 complete, Phases 5–7 next, updated Phase 3/6 rules & build notes).
+- [Playtest Fixes Plan](Docs/PlaytestFixesPlan.md): active Phases 0–7 roadmap (Phases 0–5 complete, Phases 6–7 next, updated Phase 3/6 rules & build notes).
 - [AAA Locomotion & Feel Implementation Plan](Docs/AAA_Locomotion_Implementation_Plan.md): Phases 0–8 Pose Search, MetaHuman, movement, carry, and presentation spec (landed).
 - [Match delivery plan](Docs/AshfieldMatchDelivery.md): release scope, match laws, AI and the Windows handoff.
 - [Runtime animation and asset rebuild](Docs/AshfieldRuntimeAnimation.md): the hero kit, pose clips, crowd atlas, stadium imports and staged Unreal captures.

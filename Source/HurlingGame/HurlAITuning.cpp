@@ -390,8 +390,8 @@ float UHurlAITuning::SampleStandardNormal(FRandomStream& Rng)
 	return FMath::Sqrt(-2.f * FMath::Loge(U1)) * FMath::Cos(2.f * UE_PI * U2);
 }
 
-FHurlPassErrorSample UHurlAITuning::SamplePassError(const FHurlPassErrorContext& Ctx,
-	const FHurlAIDifficultyPreset& Preset, FRandomStream& Rng) const
+FHurlPassErrorSample UHurlAITuning::ComputePassErrorSigmas(const FHurlPassErrorContext& Ctx,
+	const FHurlAIDifficultyPreset& Preset) const
 {
 	FHurlPassErrorSample Sample;
 	const float Severity = ComputeErrorSeverity01(Ctx, Preset);
@@ -423,7 +423,13 @@ FHurlPassErrorSample UHurlAITuning::SamplePassError(const FHurlPassErrorContext&
 	Sample.DirectionSigmaDeg = FMath::Max(0.f, DirSigma);
 	Sample.PowerSigmaFrac = FMath::Max(0.f, PowSigma);
 	Sample.MishitChance = FMath::Clamp(MishitProb, 0.f, 0.25f);
+	return Sample;
+}
 
+FHurlPassErrorSample UHurlAITuning::SamplePassError(const FHurlPassErrorContext& Ctx,
+	const FHurlAIDifficultyPreset& Preset, FRandomStream& Rng) const
+{
+	FHurlPassErrorSample Sample = ComputePassErrorSigmas(Ctx, Preset);
 	const float ZDir = FMath::Clamp(SampleStandardNormal(Rng), -NormalClampSigmas, NormalClampSigmas);
 	const float ZPow = FMath::Clamp(SampleStandardNormal(Rng), -NormalClampSigmas, NormalClampSigmas);
 	Sample.DirectionErrorDeg = ZDir * Sample.DirectionSigmaDeg;

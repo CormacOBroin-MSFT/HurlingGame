@@ -20,8 +20,8 @@
 | **PT P2** | **DONE** | `cormacobroin-msft-pt-p2-ai-passing` (`55bc206`, PR #4) | `UHurlAITuning` (`DA_HurlAITuning.uasset`), control/decision phases + ≤25% first-time strikes, 140° vision cone + 1.5 s scan memory + head-turn hook, pass cost terms & >35 m switch gate, deterministic Gaussian errors & mishits (both teams + human assist bounds), AI sprinting with stamina, 4-tier difficulty (`Amateur / Club [default] / Inter-county / All-Star`), `HurlingGame.PT.AI.*`, `Docs/Baselines/pt_p2_ai_club_3x10.csv` (`1.367 s` median hold, `69.48%` Club completion, `0.19%` >40 m, `0.00` switches) |
 | **PT P3** | **DONE** | `cormacobroin-msft-pt-p3-handling-solo-strike` (PR pending, stacked on PR #4) | `UHurlHandlingTuning` (`DA_HurlHandlingTuning.uasset`), `EHurlPossessionStart` + `FCarry` hand-return ledger (caught + 1 / lifted + 2, `MaxHandTakes` / `bLiftCountsAsHandTake` / `bAllowHandPass` ruleset toggles), pop-up strike off the hurley (`0.42 s` input→contact, `σ ×1.2–1.3` skill-scaled), catch input inert with no returns, AI locked-solo strike/pass off the hurley (`≤ 3 s`), HUD return pips + last-return rumble/cue, `HurlingGame.PT.Handling.*` |
 | **PT P4** | **DONE** | `cormacobroin-msft-pt-p4-striking-keeper` (PR pending, stacked on P3) | `UHurlStrikeTuning` (`DA_HurlStrikeTuning.uasset`): 0.70 s ease-out power meter (100 % after 0.69 s) with a 90–100 % overcharge zone (sigma ×1.0→×1.5); planted max 35.6→36.0 m/s and a 33→36° long loft (Chaos carry 93.3→97.3–98.3 m); right-stick loft (+8°/−10°, goal top/bottom corner); distance/pressure/speed/weak-side/fatigue shot error on every match strike (AI and bounded human assist, solo ×1.2–1.3 stacked); AI wind read, power solver and keeper-aware goal placement; keeper reaction 0.20–0.35 s by skill, body-dimension reach/dive, speed/placement save chance; `HurlingGame.PT.Strike.*` |
-| **PT P5** | **NEXT** | `pt-p5-passing-options` | Through ball (`Y`/Triangle) & Lob/high pass (`LB+A`) |
-| **PT P6** | Pending | `pt-p6-tackling` | Ball-state dispossession rules (Section 6.0), contextual stick tackle (`X`) + shoulder (`B`) + jockey (`LT`), context/no-tackle icon (`UHurlTackleTuning`) |
+| **PT P5** | **DONE** | `cormacobroin-msft-pt-p5-passing-options` (PR pending, stacked on P4) | `UHurlPassingTuning` (`DA_HurlPassingTuning.uasset`): `Y` with the sliotar = through ball (hold = power), off the ball still the shoulder; `LB + A` = lob at 40–55° (`LB` used for a lob never switches); Assisted / Semi / Manual assist (pause menu `Y`, `hurl.Pass.Assist`, default Assisted); lead = receiver run × flight time on the sliotar's drag, damping and wind; the receiver starts or keeps his run on release and times it to the struck ball; through-ball sigma ×1.6 and lob ×1.15 on the Phase 2.3 model (fixed 9 draws, solo scale stacks); defenders read a lob's drop; **45/45 (100 %)** live Assisted through balls received in stride (model: 96.8 % of 2,000); `HurlingGame.PT.Pass.*` |
+| **PT P6** | **NEXT** | `pt-p6-tackling` | Ball-state dispossession rules (Section 6.0), contextual stick tackle (`X`) + shoulder (`B`) + jockey (`LT`), context/no-tackle icon (`UHurlTackleTuning`) |
 | **PT P7** | Pending | `pt-p7-be-a-pro` | Be a Pro fixed single-player mode + hybrid follow cam + match rating |
 
 ---
@@ -177,7 +177,7 @@ Documents exact file:line, current values, per-frame update order, and tick grou
 
 ---
 
-## Phase 5 — New passing options
+## Phase 5 — New passing options *(DONE)*
 
 Adjust to fit the input map, keeping FIFA conventions where possible (controller-only HUD prompts):
 
@@ -188,6 +188,16 @@ Adjust to fit the input map, keeping FIFA conventions where possible (controller
 
 - Errors per 2.3 apply; through balls are more error-prone than standard passes.
 - Automated test (`HurlingGame.PT.Pass.*`): through ball to running receiver in open space received in stride `≥ 80%` (Assisted, no defenders).
+
+### 5.1 Implemented (`UHurlPassingTuning` + `Content/Ashfield/Data/DA_HurlPassingTuning.uasset`)
+- **Measured before (`09bb0e3`):** `Y` with the sliotar was a carrier shoulder (no pass) and `LB + A` was the plain `A` pass. In a live match it launched at **10.0–10.1°** and **20.5 m/s** across the ground to a teammate 15 m away (`A` alone: 9.9°, 20.8 m/s). The `A` pass (`LinkPass`) takes its flight time from a nominal 19.5 m/s (clamped to 0.22–1.28 s), aims with vacuum gravity compensation and leads only by the receiver's live velocity. On the live drag and wind it reached a 20 m runner's meet point 1.0–1.3 m off (3–7 m/s runs), and a standing receiver was never sent on a run. There was no assist setting. Human pass sigma at Club, 25 m, open play: 0.94° / 2.1 %.
+- **Input map:** `Y` / Triangle (action `ThroughBall`, now bound on the controller) is the through ball with the sliotar and the shoulder without it; Phase 6 moves the shoulder to `B`. With the sliotar, `Y` never shoulders (a buffered shoulder is dropped once you have the ball). `LB + A` in open play is the lob; on restarts `LB + A` is still the puck or pass. Pressing `A` while `LB` is held cancels the pending `LB` switch tap, so a lob never switches hurlers. Tapping `LB` (switch), holding it for 0.22 s or more (guard or shield) and holding it through the `B` release (goal) are unchanged, as is the Phase 4 right-stick loft on `B`. HUD: a through-ball meter (`THROUGH BALL • ASSISTED • RELEASE Y` / `HOLD Y FOR POWER`), the chevron marks the locked runner while `Y` is held, the shield label shows `A LOB • B GOAL`, and the pause menu has a **Through-ball Assist** row (`Y`). All prompts are controller-only.
+- **Assist level** (user setting, default **Assisted**; pause menu `Y` or `hurl.Pass.Assist assisted|semi|manual`): **Assisted** locks onto the best runner within 50° of the stick (alignment, a run away into space, ground gained, room, distance) and solves the power. **Semi** takes the Assisted aim, but the hold sets the power: a 0.8 s ease-out meter from 13 to 29 m/s at 16°, about 11 m for a tap and 41 m for a full hold. **Manual** plays along the stick with the hold power and no lock; the teammate best placed to reach it runs onto it.
+- **Through-ball lead:** a running receiver (faster than 2.5 m/s) continues his run; a standing one starts a 6 m/s run between the pass line and the attack, with a 0.18 s start lag. Lead = run × flight time. The flight time comes from a 20.5 m/s nominal ball speed (0.45–1.9 s), and the launch is solved on the sliotar's own gravity, quadratic drag, Chaos damping and the live wind. The receiver starts or keeps his run on the `Y` release. At the strike he re-plans to the point where the struck ball (error included) drops through his catch band (0.6–1.7 m) closest to his run, and times his speed to arrive with it without stopping or turning back.
+- **Lob:** 55° at 10 m or less, easing to 40° at 40 m and beyond. The speed is bisected on the flight model so the ball drops through catch height onto the receiver (or ahead of a runner), aimed off for the wind. With nobody in the stick direction it drops into space 22 m along the stick. Opposition chasers run to the lob's drop point, so it can be contested.
+- **Error:** the Phase 2.3 pass model with the human assist bounds; through balls ×1.6 (`ThroughSigmaScale`), lobs ×1.15 (`LobSigmaScale`), and the Phase 3 solo scale stacks. Every draw consumes exactly 9 values from the seeded `MatchAIRng`. Club human, 25 m, open play: through 1.50° / 3.4 %, lob 1.08° / 2.5 %, `A` 0.94° / 2.1 % (AI: 4.29° against 2.68°). The AI uses neither option, so Phase 2 AI passing is unchanged.
+- **Results:** in a live Club match with no defenders, 45 seeded Assisted through balls to receivers sprinting at 7.4 m/s were **all caught in stride (100 %)**; the model gives 96.8 % over 2,000 seeded trials with Club human error. Lead = run × flight in all 144 lead cases (0–7 m/s, 12–40 m), with the ball within 0.5 cm of the meet point at catch height. Lob (model): 55.0° and 5.4 m/s across the ground at 8 m, 47.5° and 11.1 m/s at 25 m, 40.0° and 17.4 m/s at 45 m, against 19.5–35.2 m/s for `A`. At 25 m it is 2.4 s in the air against 1.25 s, so a defender covers 8–11 m more to the drop. Live: `LB + A` to a 15 m teammate launched at 52.5–52.8° and 7.7 m/s across the ground (`A`: 9.9°, 20.8 m/s), and 3/3 were caught.
+- **Tests:** `HurlingGame.PT.Pass.ThroughBallInStride`, `LobInWorld`, `AssistSetting` and `InputMap` (live world, input-driven, also run on `09bb0e3`); `ThroughBallLead`, `InStrideModel`, `AssistLevels`, `LobLaunch` and `ErrorModel` (model).
 
 ---
 
@@ -238,7 +248,7 @@ AAA P0–P8 (DONE on a7ca324)
   ─► PT P2 AI passing (DONE, PR #4)
   ─► PT P3 handling rule + strike from the solo (DONE)
   ─► PT P4 striking power/range/keeper (DONE)
-  ─► PT P5 passing options (NEXT)
-  ─► PT P6 tackling (ball-state rules)
+  ─► PT P5 passing options (DONE)
+  ─► PT P6 tackling (ball-state rules) (NEXT)
   ─► PT P7 Be a Pro
 ```
