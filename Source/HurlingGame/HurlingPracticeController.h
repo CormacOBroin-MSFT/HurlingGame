@@ -37,6 +37,9 @@ public:
 	void SetPassAssist(EHurlPassAssist NewAssist);
 	void CyclePassAssist(int32 Direction);
 	const TCHAR* GetPassAssistName() const;
+	/** Tackle context icon above the rival X would challenge (user setting: X in the pause menu or hurl.Tackle.Icon). */
+	bool IsTackleIconEnabled() const;
+	void SetTackleIconEnabled(bool bEnabled) { bTackleIcon = bEnabled; }
 	/** Normalized zoom depth in [-1..+1]: -1 = Very Close, 0 = Normal (1.0x), +1 = Very Wide. */
 	float GetCameraZoomNormalized() const;
 	FVector ScreenToField(const FVector2D& Input, double AttackEnd) const;
@@ -59,6 +62,8 @@ private:
 	void ConfirmOrPass();
 	void PressThroughBall();
 	void ReleaseThroughBall();
+	/** X / Square: the stick tackle, scoop or leap in play; toggles the tackle icon in the pause menu. */
+	void PressStickTackle();
 	void MoveSetupRow(int32 Direction);
 	void NextSetupRow() { MoveSetupRow(1); }
 	void CycleCameraView(int32 Direction);
@@ -94,6 +99,10 @@ private:
 	bool bSelectingSwitchTarget = false;
 	TOptional<double> ReceiveChargeAt;
 	TOptional<double> ReceiveReleasedAt;
+	/** Y off the ball with a pass on its way to a teammate: a first-time through ball on the catch. */
+	TOptional<double> ReceiveThroughAt;
+	TOptional<double> ReceiveThroughReleasedAt;
+	TOptional<bool> bTackleIcon;
 	FVector ReceiveAim = FVector::ZeroVector;
 	float ReceiveLoft = 0.f;
 	bool bReceiveGoal = false;

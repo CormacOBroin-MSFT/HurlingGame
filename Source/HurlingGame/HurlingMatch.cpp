@@ -215,7 +215,7 @@ void AHurlingPracticeMode::ResetMatch(AHurlingPracticeController& Controller)
 	PassRunTarget = FVector::ZeroVector;
 	ClearPlannedRun();
 	PressingDefender.Reset();
-	RivalCarryTime = PressureTime = KeeperShotAge = 0.f;
+	RivalCarryTime = KeeperShotAge = 0.f;
 	KeeperSetY = 0.0;
 	KeeperRead = {};
 	Sliotar->ClearHistory();
@@ -1218,19 +1218,19 @@ void AHurlingPracticeMode::GuideMatchSide(bool bHome, const FVector& Ball, AHurl
 				}
 				const bool bCarrierPastGather = Carrier->IsPlayerControlled()
 					|| Carrier->GetAITimeOnBall() >= AITuning.AITackleMinCarrierHoldSec;
-				if (!bJostleDispossessed && bCarrierPastGather
-					&& GapSq < FMath::Square(static_cast<double>(AITuning.AITackleEngageDistCm)))
+				if (!bJostleDispossessed && bCarrierPastGather)
 				{
-					Player->TickAIPokePressure(DeltaSeconds, AI.TackleTelegraphSec, AI.TackleCooldownSec);
+					// Phase 6: the same ball-state rules as the human: press the hand, flick the solo, hook or block the toss.
+					Player->TickAITackle(*Carrier, DeltaSeconds, AI, MatchAIRng);
 				}
 				else
 				{
-					Player->ResetAIPokePressure();
+					Player->ResetAITackle();
 				}
 			}
 			else
 			{
-				Player->ResetAIPokePressure();
+				Player->ResetAITackle();
 			}
 			continue;
 		}

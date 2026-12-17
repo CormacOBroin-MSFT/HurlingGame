@@ -99,11 +99,11 @@ struct HURLINGGAME_API FHurlAIDifficultyPreset
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tactics", meta = (ClampMin = "0.70", ClampMax = "1.20"))
 	float ChasePace = 0.98f;
 
-	/** Cooldown between AI poke tackle attempts (seconds). */
+	/** Cooldown after any AI tackle attempt: flick, hook, block or shoulder (seconds; Phase 6 rebalance). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tactics", meta = (ClampMin = "0.40", ClampMax = "3.00"))
 	float TackleCooldownSec = 1.35f;
 
-	/** Telegraph close-in duration before an AI chaser fires a poke tackle (seconds). */
+	/** Time an AI marker settles in reach before it flicks a solo or shoulders (seconds; Phase 6 rebalance). Hooks and blocks on a strike toss use the UHurlTackleTuning reaction instead. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tactics", meta = (ClampMin = "0.08", ClampMax = "0.80"))
 	float TackleTelegraphSec = 0.28f;
 
@@ -712,7 +712,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stamina", meta = (ClampMin = "120.0", ClampMax = "600.0"))
 	float AIDefenderJockeyDistCm = 300.f;
 
-	/** Planar distance within which an AI chaser builds poke-tackle telegraph timer against the carrier (cm). */
+	/** Phase 2 poke engage distance (cm). Unused since Phase 6: AI tackle reach is UHurlTackleTuning::AIStickReachFrac / AIShoulderReachFrac. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stamina", meta = (ClampMin = "80.0", ClampMax = "200.0"))
 	float AITackleEngageDistCm = 142.f;
 

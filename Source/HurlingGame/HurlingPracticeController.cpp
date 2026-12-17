@@ -117,6 +117,36 @@ namespace
 				PC->GetCameraZoomName(), PC->GetCameraZoomNormalized());
 		}));
 
+	FAutoConsoleCommandWithWorldAndArgs CmdTackleIcon(
+		TEXT("hurl.Tackle.Icon"),
+		TEXT("Tackle context icon above the rival X would challenge: on | off | 1 | 0 (no argument prints the setting)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			auto* PC = World ? World->GetFirstPlayerController<AHurlingPracticeController>() : nullptr;
+			if (!PC)
+			{
+				return;
+			}
+			if (!Args.IsEmpty())
+			{
+				const FString Token = Args[0].TrimStartAndEnd();
+				if (Token.Equals(TEXT("on"), ESearchCase::IgnoreCase) || Token == TEXT("1"))
+				{
+					PC->SetTackleIconEnabled(true);
+				}
+				else if (Token.Equals(TEXT("off"), ESearchCase::IgnoreCase) || Token == TEXT("0"))
+				{
+					PC->SetTackleIconEnabled(false);
+				}
+				else
+				{
+					UE_LOG(LogHurlingGame, Warning, TEXT("hurl.Tackle.Icon: unknown value '%s'. Use on | off | 1 | 0."), *Token);
+					return;
+				}
+			}
+			UE_LOG(LogHurlingGame, Display, TEXT("hurl.Tackle.Icon = %s"), PC->IsTackleIconEnabled() ? TEXT("on") : TEXT("off"));
+		}));
+
 	FAutoConsoleCommandWithWorldAndArgs CmdPassAssist(
 		TEXT("hurl.Pass.Assist"),
 		TEXT("Through-ball assist level: assisted | semi | manual | 0..2"),
@@ -263,6 +293,7 @@ void AHurlingPracticeController::SetupInputComponent()
 	InputComponent->BindAction(TEXT("Shoot"), IE_Released, this, &AHurlingPracticeController::ReleaseShoot);
 	InputComponent->BindAction(TEXT("ThroughBall"), IE_Pressed, this, &AHurlingPracticeController::PressThroughBall).bExecuteWhenPaused = true;
 	InputComponent->BindAction(TEXT("ThroughBall"), IE_Released, this, &AHurlingPracticeController::ReleaseThroughBall);
+	InputComponent->BindAction(TEXT("Scoop"), IE_Pressed, this, &AHurlingPracticeController::PressStickTackle).bExecuteWhenPaused = true;
 }
 
 void AHurlingPracticeController::PressSwitchBumper()
@@ -408,6 +439,11 @@ const TCHAR* AHurlingPracticeController::GetPassAssistName() const
 	}
 }
 
+bool AHurlingPracticeController::IsTackleIconEnabled() const
+{
+	return bTackleIcon.Get(UHurlTackleTuning::GetDefault().bShowContextIconByDefault);
+}
+
 void AHurlingPracticeController::MoveSetupRow(int32 Direction)
 {
 	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
@@ -537,15 +573,61 @@ void AHurlingPracticeController::PressThroughBall()
 	}
 	if (auto* Hurler = Cast<AHurlingPlayer>(GetPawn()))
 	{
+		// Off the ball Y never shoulders. With a pass on its way to a teammate it queues a first-time through ball,
+		// like B queues a first-time shot; otherwise it does nothing.
+		if (!Hurler->HasSliotar())
+		{
+			const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
+			const auto* Ball = Hurler->GetSliotar();
+			if (Mode && (Mode->IsFirstTouchDrill() || Mode->IsMatch()) && !Mode->IsPlayStopped()
+				&& Ball && Ball->GetReceiver() && Ball->GetReceiver()->IsHome())
+			{
+				ClearReception();
+				IntendedReceiver = Ball->GetReceiver();
+				ReceiveThroughAt = GetWorld()->GetTimeSeconds();
+				Hurler->ShowCue(TEXT("First-time through ball queued."));
+			}
+			return;
+		}
 		Hurler->PressThroughBall();
 	}
 }
 
 void AHurlingPracticeController::ReleaseThroughBall()
 {
+	if (ReceiveThroughAt.IsSet())
+	{
+		ReceiveThroughReleasedAt = GetWorld()->GetTimeSeconds();
+		return;
+	}
 	if (auto* Hurler = Cast<AHurlingPlayer>(GetPawn()))
 	{
 		Hurler->ReleaseThroughBall();
+	}
+}
+
+void AHurlingPracticeController::PressStickTackle()
+{
+	if (bSimulationSpectator)
+	{
+		return;
+	}
+	if (IsPaused())
+	{
+		const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
+		if (Mode && Mode->IsMatch() && Mode->GetMatchRestart() != HurlingMatch::ERestart::FullTime)
+		{
+			SetTackleIconEnabled(!IsTackleIconEnabled());
+		}
+		return;
+	}
+	if (auto* Replay = GetWorld()->GetSubsystem<UHurlingReplaySubsystem>(); Replay && Replay->IsPlayingReplay())
+	{
+		return;
+	}
+	if (auto* Hurler = Cast<AHurlingPlayer>(GetPawn()))
+	{
+		Hurler->Scoop();
 	}
 }
 
@@ -572,6 +654,8 @@ void AHurlingPracticeController::ClearReception()
 	IntendedReceiver.Reset();
 	ReceiveChargeAt.Reset();
 	ReceiveReleasedAt.Reset();
+	ReceiveThroughAt.Reset();
+	ReceiveThroughReleasedAt.Reset();
 }
 
 void AHurlingPracticeController::PressShoot()
@@ -599,6 +683,12 @@ void AHurlingPracticeController::PressShoot()
 		IntendedReceiver = Ball->GetReceiver();
 		ReceiveChargeAt = GetWorld()->GetTimeSeconds();
 		Hurler->ShowCue(TEXT("Shot queued for the runner."));
+		return;
+	}
+	if (!Hurler->HasSliotar())
+	{
+		// Phase 6: off the ball B is the shoulder (B with the sliotar stays the shot).
+		Hurler->PressShoulder();
 		return;
 	}
 	Hurler->BeginShot();
@@ -640,6 +730,18 @@ void AHurlingPracticeController::CompleteReception(AHurlingPlayer& Receiver)
 		{
 			const float Power = UHurlStrikeTuning::GetDefault().ChargeFromHeldSeconds(*ReceiveReleasedAt - *ReceiveChargeAt);
 			Receiver.QueueReceivedShot(Power, bReceiveGoal, ReceiveAim, ReceiveLoft);
+		}
+	}
+	else if (GetPawn() == &Receiver && IntendedReceiver.Get() == &Receiver && ReceiveThroughAt.IsSet())
+	{
+		// The first-time through ball: Y still held keeps charging; released just before the catch, it is played now.
+		if (!ReceiveThroughReleasedAt.IsSet())
+		{
+			Receiver.ResumeThroughCharge(*ReceiveThroughAt);
+		}
+		else if (Now - *ReceiveThroughReleasedAt <= UHurlPassingTuning::GetDefault().FirstTimeThroughWindowSec)
+		{
+			Receiver.QueueReceivedThroughBall(*ReceiveThroughReleasedAt - *ReceiveThroughAt);
 		}
 	}
 	ClearReception();
@@ -758,7 +860,7 @@ void AHurlingPracticeController::PostProcessInput(float DeltaTime, bool bGamePau
 	{
 		return;
 	}
-	if (ReceiveChargeAt.IsSet() && (!Hurler->GetSliotar()
+	if ((ReceiveChargeAt.IsSet() || ReceiveThroughAt.IsSet()) && (!Hurler->GetSliotar()
 		|| Hurler->GetSliotar()->GetReceiver() != IntendedReceiver.Get()))
 	{
 		ClearReception();
@@ -782,6 +884,9 @@ void AHurlingPracticeController::PostProcessInput(float DeltaTime, bool bGamePau
 	}
 	// While a strike charges, the right stick's vertical sets its loft (the ball carrier cannot switch hurlers).
 	Hurler->SetStrikeLoftInput(LoftStick);
+	// Hold LT: the jockey (DefendHook) stance off the ball.
+	Hurler->SetJockeyInput(PlayerInput->IsPressed(EKeys::LeftControl)
+		|| PlayerInput->GetRawKeyValue(EKeys::Gamepad_LeftTriggerAxis) >= UHurlTackleTuning::GetDefault().JockeyTriggerThreshold);
 	const FVector StickWorld = ScreenToField(Stick, Hurler->AttackEnd());
 	LatestStickWorldDir = Stick.SizeSquared() >= FMath::Square(0.18) ? StickWorld.GetSafeNormal2D() : FVector::ZeroVector;
 	Hurler->ApplyDriveInput(Stick, Sprint, bGuard, DeltaTime, bSolo);

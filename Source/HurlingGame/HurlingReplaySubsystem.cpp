@@ -25,6 +25,36 @@ namespace
 {
 	TOptional<EHurlReplayCamAngle> GReplayCamOverride;
 
+	FAutoConsoleCommandWithWorldAndArgs GTackleReplayConsoleCmd(
+		TEXT("hurl.Replay.TackleSlowMo"),
+		TEXT("Slow-motion replays of whistled tackles: on | off | 1 | 0 (no argument prints the setting)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			UHurlingReplaySubsystem* Sub = World ? World->GetSubsystem<UHurlingReplaySubsystem>() : nullptr;
+			if (!Sub)
+			{
+				return;
+			}
+			if (!Args.IsEmpty())
+			{
+				const FString Token = Args[0].TrimStartAndEnd();
+				if (Token.Equals(TEXT("on"), ESearchCase::IgnoreCase) || Token == TEXT("1"))
+				{
+					Sub->SetTackleReplaysEnabled(true);
+				}
+				else if (Token.Equals(TEXT("off"), ESearchCase::IgnoreCase) || Token == TEXT("0"))
+				{
+					Sub->SetTackleReplaysEnabled(false);
+				}
+				else
+				{
+					UE_LOG(LogHurlingGame, Warning, TEXT("hurl.Replay.TackleSlowMo: unknown value '%s'. Use on | off | 1 | 0."), *Token);
+					return;
+				}
+			}
+			UE_LOG(LogHurlingGame, Display, TEXT("hurl.Replay.TackleSlowMo = %s"), Sub->AreTackleReplaysEnabled() ? TEXT("on") : TEXT("off"));
+		}));
+
 	FAutoConsoleCommand GReplayCamConsoleCmd(
 		TEXT("hurl.Replay.Camera"),
 		TEXT("Select replay camera angle: broadcast | low | behindgoal | auto"),
@@ -644,6 +674,26 @@ void UHurlingReplaySubsystem::TriggerScoreReplay(bool bGoal, double ScoringEnd, 
 	UpdateReplayCamera(0.f, InitialBallPos, InitialStrikerPos, InitialSubjectPos, 0.f, true);
 }
 
+void UHurlingReplaySubsystem::TriggerTackleReplay(const FVector& FocusPoint, const FString& Label)
+{
+	if (bPlayingReplay || IsReplayBypassed() || BufferedCount < 2)
+	{
+		return;
+	}
+	const UHurlTackleTuning& Tackle = UHurlTackleTuning::GetDefault();
+	// Side-on from the stand, never from behind a goal: the tackle is the subject. A console override still wins.
+	const bool bWasLocked = bCameraAngleLocked;
+	if (!GReplayCamOverride.IsSet())
+	{
+		ActiveCameraAngle = EHurlReplayCamAngle::Broadcast;
+		bCameraAngleLocked = true;
+	}
+	TriggerScoreReplay(false, FocusPoint.X >= 0.0 ? 1.0 : -1.0, FocusPoint, Tackle.TackleReplayDurationSec, Tackle.TackleReplayTimeScale);
+	bCameraAngleLocked = GReplayCamOverride.IsSet() || bWasLocked;
+	bTackleReplay = bPlayingReplay;
+	TackleReplayLabel = Label;
+}
+
 void UHurlingReplaySubsystem::SkipReplay()
 {
 	if (!bPlayingReplay)
@@ -719,6 +769,10 @@ FString UHurlingReplaySubsystem::GetReplayBannerText() const
 	if (!bPlayingReplay)
 	{
 		return FString();
+	}
+	if (bTackleReplay)
+	{
+		return FString::Printf(TEXT("TACKLE REPLAY  \u2022  %s  \u2022  SLOW-MO"), *TackleReplayLabel);
 	}
 	const TCHAR* EventLabel = bReplayGoal ? TEXT("GOAL") : TEXT("POINT");
 	return FString::Printf(TEXT("INSTANT REPLAY  \u2022  %s  \u2022  %s"),
@@ -1526,6 +1580,7 @@ void UHurlingReplaySubsystem::UpdateReplayCamera(float Progress, const FVector& 
 void UHurlingReplaySubsystem::FinishReplay(APlayerController* PreferredPC)
 {
 	bPlayingReplay = false;
+	bTackleReplay = false;
 	bReplayCutThisFrame = false;
 	ReplayElapsed = 0.f;
 	bCamRigInitialized = false;

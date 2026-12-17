@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "HurlTackleTuning.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "HurlingAudioSubsystem.generated.h"
 
@@ -58,6 +59,9 @@ public:
 	void PlayTurfSkid(const FVector& At);
 	void PlayWhistle(bool bFullTime, bool bDouble);
 	void PlayPAChime();
+	/** Phase 6 tackle feedback: distinct won, missed and foul cues, and the clash when hurleys meet. */
+	void PlayTackleFeedback(EHurlTackleOutcome Outcome, bool bStick, bool bStickContact, const FVector& At);
+	int32 GetTackleFeedbackCount(EHurlTackleOutcome Outcome) const;
 
 	// ---- Telemetry / Inspection Getters ----
 	float GetCurrentCrowdTension() const { return SmoothedTension; }
@@ -126,6 +130,9 @@ private:
 	TObjectPtr<USoundBase> StadiumPAChimeSound;
 
 	UPROPERTY(Transient)
+	TObjectPtr<USoundBase> TackleThudSound;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> CrowdBedComponent;
 
 	UPROPERTY(Transient)
@@ -186,6 +193,7 @@ private:
 	int32 HurleyClashPlayCount = 0;
 	int32 BootImpactPlayCount = 0;
 	int32 StrikePlayCounts[3] = {0, 0, 0};
+	int32 TackleFeedbackCounts[static_cast<int32>(EHurlTackleOutcome::Shielded) + 1] = {};
 	EHurlSliotarStrikeLayer LastStrikeLayer = EHurlSliotarStrikeLayer::HandPass;
 
 	bool bAssetsLoaded = false;

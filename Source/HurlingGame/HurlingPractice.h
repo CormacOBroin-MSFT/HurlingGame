@@ -37,6 +37,7 @@ namespace HurlingPractice
 		Unresolved, Goal, Point, Wide, Short, OutOfBounds, Reset, Blocked, Saved
 	};
 
+	/** Poke: X, the contextual stick tackle (flick, hook or block by the carrier's ball state). Shoulder: B off the ball. */
 	enum class EContact : uint8 { None, Poke, Shoulder };
 	enum class EShotNet : uint8 { None, Goal, Backstop };
 	enum class EStrikeStance : uint8 { Planted, Running, SoloRun };

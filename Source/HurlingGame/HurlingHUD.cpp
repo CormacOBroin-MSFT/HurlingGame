@@ -188,7 +188,7 @@ void AHurlingHUD::DrawHUD()
 		const FOptions& Options = Mode->GetMatchOptions();
 		const bool bShowControls = Mode->IsSetup() || Controller->IsPaused();
 		const float ModalW = 580.f * S;
-		const float ModalH = (Mode->IsSetup() ? 518.f : bShowControls ? 558.f : 332.f) * S;
+		const float ModalH = (Mode->IsSetup() ? 518.f : bShowControls ? 598.f : 332.f) * S;
 		const float X = (Width - ModalW) * 0.5f;
 		const float Y = (Height - ModalH) * 0.5f;
 		Box(0, 0, Width, Height, FLinearColor(0.01f, 0.018f, 0.024f, 0.62f));
@@ -267,18 +267,25 @@ void AHurlingHUD::DrawHUD()
 				DrawLabel(FString::Printf(TEXT("<  %s  >"), PracticeController->GetPassAssistName()),
 					Gold, X + 206 * S, AssistRowY + 2 * S, 13, true);
 				DrawLabel(TEXT("Y"), Quiet, X + 458 * S, AssistRowY + 4 * S, 11, true);
+
+				const float IconRowY = Y + 356.f * S;
+				Box(X + 18 * S, IconRowY - 5 * S, ModalW - 36 * S, 34 * S, FLinearColor(0.11f, 0.24f, 0.28f, 0.88f));
+				DrawLabel(TEXT("Tackle Icon"), White, X + 30 * S, IconRowY + 2 * S, 13, true);
+				DrawLabel(FString::Printf(TEXT("<  %s  >"), PracticeController->IsTackleIconEnabled() ? TEXT("On") : TEXT("Off")),
+					Gold, X + 206 * S, IconRowY + 2 * S, 13, true);
+				DrawLabel(TEXT("X"), Quiet, X + 458 * S, IconRowY + 4 * S, 11, true);
 			}
 			DrawLabel(bFullTime ? TEXT("A  Rematch     B  Team setup") : TEXT("A / Menu  Resume     View  Restart     B  Team setup"),
-				Mint, X + 26 * S, Y + (bFullTime ? 272.f : 366.f) * S, 12, true);
+				Mint, X + 26 * S, Y + (bFullTime ? 272.f : 406.f) * S, 12, true);
 		}
 		if (bShowControls)
 		{
-			const float GuideY = Y + (Mode->IsSetup() ? 368.f : 408.f) * S;
+			const float GuideY = Y + (Mode->IsSetup() ? 368.f : 448.f) * S;
 			Box(X + 22 * S, GuideY - 6 * S, ModalW - 44 * S, 1.5f * S, FLinearColor(1.f, 1.f, 1.f, 0.14f));
 			DrawLabel(TEXT("CONTROLLER"), Gold, X + 26 * S, GuideY + 4 * S, 10, true);
 			DrawLabel(TEXT("LS Move   •   RT Sprint   •   Hold RB Solo on bas   •   D-pad Camera / Zoom"), White, X + 26 * S, GuideY + 26 * S, 11);
 			DrawLabel(TEXT("A Pass   •   LB + A Lob   •   Hold Y Through ball   •   B Point   •   LB + B Goal"), Quiet, X + 26 * S, GuideY + 48 * S, 11);
-			DrawLabel(TEXT("X Scoop / Jump catch / Tackle   •   Y Shoulder (off the ball)   •   Hold LB Guard"), Quiet, X + 26 * S, GuideY + 70 * S, 11);
+			DrawLabel(TEXT("Off the ball:  X Tackle / Scoop / Jump catch   •   B Shoulder   •   Hold LT Jockey   •   Hold LB Guard"), Quiet, X + 26 * S, GuideY + 70 * S, 11);
 			DrawLabel(TEXT("Tap LB Switch nearest   •   R3 + RS + Tap LB Pick teammate   •   B then A Feint"), Quiet, X + 26 * S, GuideY + 92 * S, 11);
 		}
 		return;
@@ -658,6 +665,11 @@ void AHurlingHUD::DrawHUD()
 			DrawLabel(Player->HasSliotar() ? (bMatch ? TEXT("SHIELDING  •  A LOB  •  B GOAL") : TEXT("SHIELDING")) : TEXT("GUARDING"),
 				Quiet, MeterX, MeterY + 4 * S, 10, true);
 		}
+		else if (Player->IsJockeying())
+		{
+			DrawLabel(Player->IsJockeySet() ? TEXT("JOCKEY SET  •  X TACKLE  •  B SHOULDER") : TEXT("JOCKEY"),
+				Player->IsJockeySet() ? Gold : Quiet, MeterX, MeterY + 4 * S, 10, true);
+		}
 		else
 		{
 			const FString ClubText = HomeClub ? FString(HomeClub->Name).ToUpper() : TEXT("ASHFIELD");
@@ -835,6 +847,47 @@ void AHurlingHUD::DrawHUD()
 				DrawLine(Screen.X + Side * Size, Screen.Y - Size * .8f, Screen.X, Screen.Y, ScoreBg, 4.f * S);
 			}
 			DrawLine(Screen.X + Side * Size, Screen.Y - Size * .8f, Screen.X, Screen.Y, Gold, 2 * S);
+		}
+	}
+
+	// Phase 6.2: the tackle X would play, above the rival carrier (controller prompts only), or the no-tackle icon when
+	// the sliotar is in his hand. A user setting: X in the pause menu or hurl.Tackle.Icon.
+	if ((bMatch || bContest) && PracticeController && PracticeController->IsTackleIconEnabled() && !Player->HasSliotar())
+	{
+		const AHurlingPlayer* TackleTarget = nullptr;
+		bool bInReach = false;
+		const EHurlTackleKind Preview = Player->PreviewStickTackle(TackleTarget, bInReach);
+		if (TackleTarget && Preview != EHurlTackleKind::None
+			&& Project(TackleTarget->GetActorLocation() + FVector(0, 0, UHurlTackleTuning::GetDefault().IconHeightCm), Screen))
+		{
+			const bool bNoTackle = Preview == EHurlTackleKind::StickAtHand;
+			const FLinearColor Ink = bNoTackle ? Rival : bInReach ? Gold : Quiet;
+			const float BadgeW = (bNoTackle ? 128.f : 86.f) * S;
+			const float BadgeH = 22.f * S;
+			Box(Screen.X - BadgeW * .5f, Screen.Y - BadgeH, BadgeW, BadgeH, DarkGlass);
+			Box(Screen.X - BadgeW * .5f, Screen.Y - 2.f * S, BadgeW, 2.f * S, Ink);
+			if (bNoTackle)
+			{
+				// A struck-through ring: the stick cannot win a ball held in the hand.
+				const float RingX = Screen.X - BadgeW * .5f + 13.f * S;
+				const float RingY = Screen.Y - BadgeH * .5f - 1.f * S;
+				const float Radius = 7.f * S;
+				constexpr int32 Segments = 12;
+				for (int32 Segment = 0; Segment < Segments; ++Segment)
+				{
+					const float A0 = UE_TWO_PI * Segment / Segments;
+					const float A1 = UE_TWO_PI * (Segment + 1) / Segments;
+					DrawLine(RingX + Radius * FMath::Cos(A0), RingY + Radius * FMath::Sin(A0),
+						RingX + Radius * FMath::Cos(A1), RingY + Radius * FMath::Sin(A1), Ink, 1.6f * S);
+				}
+				DrawLine(RingX - Radius * .7f, RingY + Radius * .7f, RingX + Radius * .7f, RingY - Radius * .7f, Ink, 1.6f * S);
+				DrawLabel(TEXT("NO TACKLE  •  B"), Ink, RingX + 12.f * S, Screen.Y - BadgeH + 3.f * S, 9, true);
+			}
+			else
+			{
+				DrawLabel(FString::Printf(TEXT("X  %s"), *FString(UHurlTackleTuning::GetKindName(Preview)).ToUpper()),
+					Ink, Screen.X, Screen.Y - BadgeH + 3.f * S, 9, true, true);
+			}
 		}
 	}
 

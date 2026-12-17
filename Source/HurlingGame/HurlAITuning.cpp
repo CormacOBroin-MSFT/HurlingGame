@@ -36,8 +36,8 @@ UHurlAITuning::UHurlAITuning()
 	AmateurPreset.PointRangeCm = 3600.f;
 	AmateurPreset.PressRangeCm = 430.f;
 	AmateurPreset.ChasePace = 0.92f;
-	AmateurPreset.TackleCooldownSec = 2.00f;
-	AmateurPreset.TackleTelegraphSec = 0.78f;
+	AmateurPreset.TackleCooldownSec = 1.60f;
+	AmateurPreset.TackleTelegraphSec = 0.45f;
 	AmateurPreset.SprintAggression = 0.55f;
 
 	// Club (Default): human 140 deg vision cone, 1.25-1.75 s scan cadence, realistic 65-80% completion target.
@@ -58,8 +58,8 @@ UHurlAITuning::UHurlAITuning()
 	ClubPreset.PointRangeCm = 4500.f;
 	ClubPreset.PressRangeCm = 520.f;
 	ClubPreset.ChasePace = 0.98f;
-	ClubPreset.TackleCooldownSec = 1.65f;
-	ClubPreset.TackleTelegraphSec = 0.55f;
+	ClubPreset.TackleCooldownSec = 1.20f;
+	ClubPreset.TackleTelegraphSec = 0.30f;
 	ClubPreset.SprintAggression = 0.80f;
 
 	// Inter-county: sharper touch & scanning, tighter error sigma, stronger sprinting & range.
@@ -80,8 +80,8 @@ UHurlAITuning::UHurlAITuning()
 	InterCountyPreset.PointRangeCm = 5200.f;
 	InterCountyPreset.PressRangeCm = 620.f;
 	InterCountyPreset.ChasePace = 1.02f;
-	InterCountyPreset.TackleCooldownSec = 1.40f;
-	InterCountyPreset.TackleTelegraphSec = 0.45f;
+	InterCountyPreset.TackleCooldownSec = 1.00f;
+	InterCountyPreset.TackleTelegraphSec = 0.24f;
 	InterCountyPreset.SprintAggression = 0.92f;
 
 	// All-Star: elite touch (0.25 s clean catch), rapid scans, ~1.5 deg elite short pass sigma, max 24% first-time skill.
@@ -102,8 +102,8 @@ UHurlAITuning::UHurlAITuning()
 	AllStarPreset.PointRangeCm = 5800.f;
 	AllStarPreset.PressRangeCm = 700.f;
 	AllStarPreset.ChasePace = 1.06f;
-	AllStarPreset.TackleCooldownSec = 1.15f;
-	AllStarPreset.TackleTelegraphSec = 0.38f;
+	AllStarPreset.TackleCooldownSec = 0.85f;
+	AllStarPreset.TackleTelegraphSec = 0.20f;
 	AllStarPreset.SprintAggression = 1.00f;
 }
 

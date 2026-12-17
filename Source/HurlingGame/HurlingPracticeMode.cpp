@@ -1,6 +1,7 @@
 #include "HurlingPracticeMode.h"
 
 #include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerStart.h"
 #include "HurlHandlingTuning.h"
 #include "HurlingAudioSubsystem.h"
@@ -78,7 +79,6 @@ AHurlingPracticeMode::AHurlingPracticeMode()
 	PlayerControllerClass = AHurlingPracticeController::StaticClass();
 	HUDClass = AHurlingHUD::StaticClass();
 	WhistleSound = HurlingVisuals::Find<USoundBase>(TEXT("Audio"), TEXT("SW_Whistle"));
-	TackleSound = HurlingVisuals::Find<USoundBase>(TEXT("Audio"), TEXT("SW_Tackle"));
 }
 
 void AHurlingPracticeMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
@@ -326,7 +326,7 @@ void AHurlingPracticeMode::ResetDrill(AHurlingPracticeController& Controller, bo
 
 	PressingDefender.Reset();
 	ClearPlannedRun();
-	RivalCarryTime = PressureTime = KeeperShotAge = 0.f;
+	RivalCarryTime = KeeperShotAge = 0.f;
 	KeeperRead = {};
 	bRepEngaged = bDefending;
 	bRepStarted = false;
@@ -1010,77 +1010,134 @@ void AHurlingPracticeMode::ResolveContact(AHurlingPlayer& Initiator, HurlingPrac
 		return;
 	}
 	using HurlingPractice::EContact;
-	AHurlingPlayer* Opponent = Sliotar->GetCarrier();
-	const bool bChallengingCarrier = Opponent && Opponent->IsHome() != Initiator.IsHome();
-	if (!bChallengingCarrier && Action == EContact::Shoulder && Initiator.HasSliotar())
+	const UHurlTackleTuning& Tackle = UHurlTackleTuning::GetDefault();
+	const bool bShoulder = Action == EContact::Shoulder;
+	AHurlingPlayer* Carrier = Sliotar->GetCarrier();
+	AHurlingPlayer* Opponent = Carrier && Carrier->IsHome() != Initiator.IsHome() ? Carrier : nullptr;
+	const AHurlingPlayer* Target = Initiator.GetContactTarget();
+	if (!bShoulder && Target && Target != Opponent)
 	{
-		if (IsMatch())
-		{
-			Opponent = NearestMatchPlayer(!Initiator.IsHome(), Initiator.GetActorLocation(), nullptr, Initiator.GetActorForwardVector(), true);
-		}
-		else if (Initiator.IsHome())
-		{
-			Opponent = ClosestDefender(Initiator.GetActorLocation(), Initiator.GetActorForwardVector());
-		}
-		else
-		{
-			Opponent = FVector::DistSquared2D(Initiator.GetActorLocation(), Captain->GetActorLocation())
-				< FVector::DistSquared2D(Initiator.GetActorLocation(), Teammate->GetActorLocation()) ? Captain : Teammate;
-		}
+		// Pressed at a carrier in reach who struck, passed or lost the sliotar before it landed: an attempt that came too late.
+		ResolveMissedTackle(Initiator, *Target, Initiator.GetContactTackleKind(), TEXT(" (too late)"));
+		Initiator.ShowCue(TEXT("Too late. The sliotar has gone."));
+		return;
 	}
-	else if (!bChallengingCarrier)
+	if (!Opponent && bShoulder)
 	{
-		Opponent = nullptr;
+		// Off the carrier the shoulder meets whoever is in front of the tackler; it is legal only if both are playing the ball.
+		Opponent = FindChallengedOpponent(Initiator, Tackle.ShoulderReachCm);
 	}
 	if (!Opponent)
 	{
-		Initiator.ShowCue(TEXT("Challenge the ball carrier or protect your own carry."));
+		Initiator.ShowCue(bShoulder ? TEXT("No one to shoulder. Get side-on to a rival going for the ball.")
+			: TEXT("Challenge the ball carrier."));
 		return;
 	}
-
+	const bool bOnCarrier = Opponent == Carrier;
 	const FVector Offset = Opponent->GetActorLocation() - Initiator.GetActorLocation();
 	const FVector Toward = Offset.GetSafeNormal2D();
-	const double Distance = Offset.Size2D();
-	const bool bPoke = Action == EContact::Poke;
-	if (Distance > (bPoke ? 190.0 : 155.0) || FMath::Abs(Offset.Z) > 85
-		|| FVector::DotProduct(Initiator.GetActorForwardVector(), Toward) < .20)
+
+	// Phase 6.0: the ball state is checked again as the tackle lands, and it decides what the stick can do.
+	FHurlTackleContext Ctx;
+	Ctx.BallState = bOnCarrier ? Opponent->GetTackleBallState() : GetBallTackleState();
+	Ctx.ApproachAngleDeg = HurlTackle::ApproachAngleDeg(Opponent->GetActorForwardVector(), -Offset);
+	Ctx.Kind = bShoulder ? EHurlTackleKind::Shoulder : Tackle.SelectStickTackle(Ctx.BallState, Ctx.ApproachAngleDeg);
+	const double Reach = bShoulder ? Tackle.ShoulderReachCm : Tackle.StickReachCm;
+	if (Offset.Size2D() > Reach || FMath::Abs(Offset.Z) > Tackle.MaxVerticalSeparationCm
+		|| FVector::DotProduct(Initiator.GetActorForwardVector(), Toward) < Tackle.MinFacingDot)
 	{
+		// Out of reach: the swing meets nothing, and costs nothing more than the action. Pressed in reach, it was an attempt.
+		if (bOnCarrier && Target == Opponent)
+		{
+			ResolveMissedTackle(Initiator, *Opponent, Ctx.Kind, TEXT(" (out of reach)"));
+		}
+		else if (auto* Audio = GetWorld()->GetSubsystem<UHurlingAudioSubsystem>())
+		{
+			Audio->PlayTackleFeedback(EHurlTackleOutcome::Missed, !bShoulder, false, Opponent->GetActorLocation());
+		}
 		Initiator.ShowCue(TEXT("Missed. Get close and face the challenge."));
 		return;
 	}
-
-	const double Side = FVector::DotProduct(Opponent->GetActorForwardVector(), Toward);
-	if (IsMatch() && !bPoke && FMath::Abs(Side) >= .70 && FVector::DotProduct(Approach, Toward) > 230.0)
+	if (bOnCarrier)
 	{
 		if (auto* Stats = UHurlPlaytestSim::ActiveStats(GetWorld()))
 		{
-			++Stats->TackleFouls;
+			++Stats->Tackles;
 		}
-		AwardMatchFoul(Initiator, Opponent->GetActorLocation(), TEXT("Illegal charge"), true);
-		return;
 	}
-	if (bPoke && Opponent->IsGuarding() && Side < -.12)
+	Ctx.bCarryHandSide = HurlTackle::IsCarryHandSide(Opponent->GetActorForwardVector(), -Offset);
+	Ctx.TimingErrorSec = bOnCarrier ? Opponent->GetTackleTimingErrorSec(Ctx.Kind) : 0.f;
+	Ctx.ClosingSpeedCmS = static_cast<float>(FVector::DotProduct(Approach, Toward));
+	const FVector CarrierVelocity = Opponent->GetVelocity();
+	Ctx.CarrierEscapeSpeedCmS = static_cast<float>(FVector::DotProduct(FVector(CarrierVelocity.X, CarrierVelocity.Y, 0.0), Toward));
+	Ctx.TacklerBalance = Initiator.GetAthleteProfile().BalanceScale;
+	Ctx.CarrierBalance = Opponent->GetAthleteProfile().BalanceScale;
+	Ctx.TacklerSkill = GetStrikeSkillFactor();
+	Ctx.bJockeySet = Initiator.WasContactFromJockey();
+	Ctx.bCarrierShielding = bOnCarrier && Opponent->IsGuarding();
+	const FVector Ball = Sliotar->GetActorLocation();
+	Ctx.bPlayingBall = bOnCarrier || (FVector::Dist2D(Ball, Initiator.GetActorLocation()) <= Tackle.PlayingBallDistCm
+		&& FVector::Dist2D(Ball, Opponent->GetActorLocation()) <= Tackle.PlayingBallDistCm);
+	ApplyTackleResult(Initiator, *Opponent, Ctx, Tackle.ResolveTackle(Ctx, MatchAIRng), bOnCarrier);
+}
+
+void AHurlingPracticeMode::ResolveMissedTackle(const AHurlingPlayer& Initiator, const AHurlingPlayer& Target, EHurlTackleKind Kind,
+	const TCHAR* Note)
+{
+	const UHurlTackleTuning& Tackle = UHurlTackleTuning::GetDefault();
+	if (auto* Stats = UHurlPlaytestSim::ActiveStats(GetWorld()))
 	{
-		Initiator.ShowCue(TEXT("Shielded. Try the open side."));
-		return;
+		++Stats->Tackles;
 	}
-	const bool bShoulder = !bPoke && FMath::Abs(Side) < .70 && FVector::DotProduct(Approach, Toward) > 230.0;
-	const bool bSpill = bChallengingCarrier && (bPoke || bShoulder);
-	if (TackleSound)
+	const bool bStillCarrying = Sliotar->GetCarrier() == &Target;
+	const FVector Offset = Target.GetActorLocation() - Initiator.GetActorLocation();
+	FHurlTackleContext Ctx;
+	Ctx.Kind = Kind;
+	Ctx.BallState = bStillCarrying ? Target.GetTackleBallState() : GetBallTackleState();
+	Ctx.ApproachAngleDeg = HurlTackle::ApproachAngleDeg(Target.GetActorForwardVector(), -Offset);
+	Ctx.TimingErrorSec = bStillCarrying ? Target.GetTackleTimingErrorSec(Kind) : Tackle.IdealWindowSec + Tackle.TimingFalloffSec;
+	Ctx.bJockeySet = Initiator.WasContactFromJockey();
+	Ctx.bMissedContact = true;
+	// Resolved like any tackle (the same fixed draws) so the seeded stream does not depend on how the attempt failed.
+	const FHurlTackleResult Result = Tackle.ResolveTackle(Ctx, MatchAIRng);
+	LogTackleAttempt(Initiator, Ctx, Result, Note);
+	if (auto* Audio = GetWorld()->GetSubsystem<UHurlingAudioSubsystem>())
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, TackleSound, Opponent->GetActorLocation(), bShoulder ? .72f : .48f, bPoke ? 1.15f : .95f);
+		Audio->PlayTackleFeedback(Result.Outcome, Kind != EHurlTackleKind::Shoulder, false, Target.GetActorLocation());
 	}
-	if (bPoke)
+}
+
+void AHurlingPracticeMode::LogTackleAttempt(const AHurlingPlayer& Initiator, const FHurlTackleContext& Ctx, const FHurlTackleResult& Result,
+	const TCHAR* Note) const
+{
+	UE_LOG(LogHurlingGame, Log, TEXT("[Tackle] %s #%d %s on %s from %.0f deg, timing %+.2f s, chance %.2f%s%s -> outcome %d %s"),
+		Initiator.IsPlayerControlled() ? TEXT("Player") : TEXT("AI"), Initiator.GetShirtNumber(), UHurlTackleTuning::GetKindName(Ctx.Kind),
+		UHurlTackleTuning::GetBallStateName(Ctx.BallState), Ctx.ApproachAngleDeg, Ctx.TimingErrorSec, Result.SuccessChance,
+		Ctx.bJockeySet ? TEXT(" (jockey)") : TEXT(""), Note, static_cast<int32>(Result.Outcome), UHurlTackleTuning::GetFoulReason(Result.Foul));
+}
+
+void AHurlingPracticeMode::ApplyTackleResult(AHurlingPlayer& Initiator, AHurlingPlayer& Opponent, const FHurlTackleContext& Ctx,
+	const FHurlTackleResult& Result, bool bOnCarrier)
+{
+	const UHurlTackleTuning& Tackle = UHurlTackleTuning::GetDefault();
+	const bool bShoulder = Ctx.Kind == EHurlTackleKind::Shoulder;
+	const bool bStick = !bShoulder;
+	LogTackleAttempt(Initiator, Ctx, Result, TEXT(""));
+	const FVector Toward = (Opponent.GetActorLocation() - Initiator.GetActorLocation()).GetSafeNormal2D();
+	const FVector Sideways = FVector::CrossProduct(FVector::UpVector, Toward);
+	const FVector At = Opponent.GetActorLocation();
+	HurlPlaytest::FMatchStats* Stats = UHurlPlaytestSim::ActiveStats(GetWorld());
+	if (auto* Audio = GetWorld()->GetSubsystem<UHurlingAudioSubsystem>())
 	{
-		Initiator.NotifyHookAttempt(Side > 0.35);
-		if (auto* Audio = GetWorld()->GetSubsystem<UHurlingAudioSubsystem>())
+		Audio->PlayTackleFeedback(Result.Outcome, bStick, Result.bStickContact, At);
+	}
+	const auto ShoulderMarks = [this, &Opponent, &Initiator, &Toward]()
+	{
+		if (!Pitch)
 		{
-			Audio->PlayHurleyHook(Opponent->GetActorLocation());
+			return;
 		}
-	}
-	else if (bShoulder && Pitch)
-	{
-		const FVector FootAt = Opponent->GetActorLocation() - FVector(0.0, 0.0, HurlingPractice::CapsuleHalfHeight - 4.0);
+		const FVector FootAt = Opponent.GetActorLocation() - FVector(0.0, 0.0, HurlingPractice::CapsuleHalfHeight - 4.0);
 		if (Pitch->GetLiveProps())
 		{
 			Pitch->GetLiveProps()->SpawnTurfBurst(FootAt, (Toward + FVector(0.0, 0.0, 0.45)).GetSafeNormal(), 12);
@@ -1089,36 +1146,183 @@ void AHurlingPracticeMode::ResolveContact(AHurlingPlayer& Initiator, HurlingPrac
 		{
 			Pitch->GetTurfShells()->StampTurfMark(FootAt, Toward.Rotation().Yaw, 1.15f);
 		}
-		Opponent->AddKitWear(0.16f, 0.18f, 0.05f);
+		Opponent.AddKitWear(0.16f, 0.18f, 0.05f);
 		Initiator.AddKitWear(0.10f, 0.12f, 0.04f);
-	}
-	Opponent->ReceiveContact(Toward * (bPoke ? 125.0 : bShoulder ? 455.0 : 235.0),
-		bSpill ? (bPoke ? .52f : .68f) : (bPoke ? .22f : .18f));
-	if (bSpill)
+	};
+
+	switch (Result.Outcome)
 	{
-		if (auto* Stats = UHurlPlaytestSim::ActiveStats(GetWorld()))
+	case EHurlTackleOutcome::Won:
+	{
+		if (Stats && bOnCarrier)
 		{
 			++Stats->TacklesWon;
 		}
+		const FVector Profile = Ctx.Kind == EHurlTackleKind::Flick ? Tackle.FlickBallVelocity
+			: Ctx.Kind == EHurlTackleKind::Hook ? Tackle.HookBallVelocity
+			: Ctx.Kind == EHurlTackleKind::Block ? Tackle.BlockBallVelocity : Tackle.ShoulderBallVelocity;
 		Sliotar->MarkTouch(Initiator);
-		const FVector Sideways = FVector::CrossProduct(FVector::UpVector, Toward);
-		Sliotar->KnockLoose(Sliotar->GetActorLocation(), Toward * 480.0 + Sideways * 410.0 + FVector(0, 0, 145), &Initiator);
-		// Tackler commits briefly to the follow-through instead of vacuum-stealing on frame 1.
-		Initiator.ReceiveContact(-Toward * 60.0, .14f);
+		Sliotar->KnockLoose(Sliotar->GetActorLocation(), Toward * Profile.X + Sideways * Profile.Y + FVector(0.0, 0.0, Profile.Z), &Initiator);
+		Opponent.ReceiveContact(Toward * (bShoulder ? Tackle.ShoulderImpulseCmS : Tackle.StickImpulseCmS),
+			bShoulder ? Tackle.ShoulderWonRecoverySec : Tackle.StickWonRecoverySec);
+		// The tackler commits briefly to the follow-through instead of vacuum-stealing on frame 1.
+		Initiator.CommitAfterTackle(Tackle.TacklerFollowThroughSec);
+		Initiator.GetCharacterMovement()->AddImpulse(-Toward * Tackle.FollowThroughPushCmS, true);
+		if (bShoulder)
+		{
+			ShoulderMarks();
+			Initiator.PlayTackleClip(EHurlerClip::ShoulderCharge);
+		}
+		if (Initiator.IsHome())
+		{
+			++Contest.Tackles;
+			Contest.Shoulders += bShoulder ? 1 : 0;
+		}
+		else
+		{
+			NotifyPlayer(TEXT("Tackled! The sliotar is loose."));
+		}
+		if (auto* Replay = GetWorld()->GetSubsystem<UHurlingReplaySubsystem>())
+		{
+			Replay->NotifyReplayEvent(EHurlReplayEventType::Tackle);
+		}
+		Initiator.ShowCue(Ctx.Kind == EHurlTackleKind::Flick ? TEXT("Flicked off the bas. Sliotar loose!")
+			: Ctx.Kind == EHurlTackleKind::Hook ? TEXT("Hooked! The strike is stopped.")
+			: Ctx.Kind == EHurlTackleKind::Block ? TEXT("Blocked! Chase the loose sliotar.") : TEXT("Shoulder won. Sliotar loose!"));
+		break;
 	}
-	if (Initiator.IsHome())
+	case EHurlTackleOutcome::Foul:
 	{
-		Contest.Tackles += bSpill ? 1 : 0;
-		Contest.Shoulders += bShoulder ? 1 : 0;
-		Contest.Nudges += !bPoke && !bShoulder ? 1 : 0;
+		if (Stats)
+		{
+			++Stats->TackleFouls;
+		}
+		const TCHAR* Reason = UHurlTackleTuning::GetFoulReason(Result.Foul);
+		Opponent.ReceiveContact(Toward * (bShoulder ? Tackle.ShoulderImpulseCmS : Tackle.StickImpulseCmS), Tackle.BrushRecoverySec);
+		Initiator.PlayTackleClip(EHurlerClip::Nudge);
+		if (IsMatch())
+		{
+			AwardMatchFoul(Initiator, Opponent.GetActorLocation(), Reason, true);
+			auto* Replay = GetWorld()->GetSubsystem<UHurlingReplaySubsystem>();
+			if (Replay && Replay->AreTackleReplaysEnabled())
+			{
+				Replay->TriggerTackleReplay(At, FString(Reason).ToUpper());
+			}
+		}
+		else if (auto* Audio = GetWorld()->GetSubsystem<UHurlingAudioSubsystem>())
+		{
+			Audio->PlayWhistle(false, false);
+		}
+		Initiator.ShowCue(*FString::Printf(TEXT("Foul: %s."), Reason));
+		if (!Initiator.IsHome())
+		{
+			NotifyPlayer(*FString::Printf(TEXT("Foul on you: %s. Free."), Reason));
+		}
+		break;
 	}
-	if (!Initiator.IsHome() && bSpill)
+	case EHurlTackleOutcome::OffBalance:
+		Opponent.ReceiveContact(Toward * Tackle.ShoulderImpulseCmS, Tackle.OffBalanceRecoverySec);
+		ShoulderMarks();
+		Initiator.PlayTackleClip(EHurlerClip::ShoulderCharge);
+		Contest.Shoulders += Initiator.IsHome() ? 1 : 0;
+		Initiator.ShowCue(bOnCarrier ? TEXT("Shoulder won. Space to play.") : TEXT("Shoulder won. Knocked him off the ball."));
+		break;
+	case EHurlTackleOutcome::Nudge:
+		Opponent.ReceiveContact(Toward * Tackle.NudgeImpulseCmS, Tackle.BrushRecoverySec);
+		Contest.Nudges += Initiator.IsHome() ? 1 : 0;
+		Initiator.ShowCue(TEXT("Nudge. No change of possession."));
+		break;
+	case EHurlTackleOutcome::Shielded:
+		Initiator.ShowCue(TEXT("Shielded. Try the open side."));
+		break;
+	default:
+		// A whiff: the tackler over-reaches; a failed block in front of the striker can take the swing.
+		Initiator.CommitAfterTackle(Tackle.WhiffRecoverySec);
+		Initiator.PlayTackleClip(EHurlerClip::StumbleRecover);
+		if (Result.bTacklerStruck)
+		{
+			Initiator.ReceiveContact(-Toward * Tackle.StickImpulseCmS, Tackle.StruckRecoverySec);
+		}
+		Initiator.ShowCue(Ctx.Kind == EHurlTackleKind::StickAtHand ? TEXT("No tackle: the sliotar is in his hand. Shoulder or press.")
+			: Result.bTacklerStruck ? TEXT("Late block. You took the swing.")
+			: Ctx.Kind == EHurlTackleKind::None ? TEXT("Missed.") : *FString::Printf(TEXT("Missed the %s."), *FString(UHurlTackleTuning::GetKindName(Ctx.Kind)).ToLower()));
+		break;
+	}
+}
+
+double AHurlingPracticeMode::GetNearestOpponentDistanceCm(const AHurlingPlayer& Player, const FVector& From) const
+{
+	double Best = TNumericLimits<double>::Max();
+	const auto Consider = [&Best, &From, &Player](const AHurlingPlayer* Other)
 	{
-		NotifyPlayer(TEXT("Tackled! The sliotar is loose."));
+		if (IsValid(Other) && Other != &Player && Other->IsHome() != Player.IsHome())
+		{
+			Best = FMath::Min(Best, FVector::Dist2D(Other->GetActorLocation(), From));
+		}
+	};
+	if (IsMatch())
+	{
+		for (const AHurlingPlayer* Other : GetMatchTeam(!Player.IsHome()))
+		{
+			Consider(Other);
+		}
+		return Best;
 	}
-	Initiator.ShowCue(bPoke ? TEXT("Poke tackle. Sliotar loose!")
-		: bShoulder ? (bSpill ? TEXT("Shoulder won. Sliotar loose!") : TEXT("Shoulder won. Space to play."))
-		: TEXT("Nudge. No change of possession."));
+	Consider(Captain);
+	Consider(Teammate);
+	Consider(Keeper);
+	for (const AHurlingPlayer* Defender : Defenders)
+	{
+		Consider(Defender);
+	}
+	return Best;
+}
+
+EHurlTackleBallState AHurlingPracticeMode::GetBallTackleState() const
+{
+	if (const AHurlingPlayer* Carrier = Sliotar ? Sliotar->GetCarrier() : nullptr)
+	{
+		return Carrier->GetTackleBallState();
+	}
+	return Sliotar && (Sliotar->GetState() == ESliotarState::Pass || Sliotar->GetState() == ESliotarState::Shot)
+		? EHurlTackleBallState::Airborne : EHurlTackleBallState::Loose;
+}
+
+AHurlingPlayer* AHurlingPracticeMode::FindChallengedOpponent(const AHurlingPlayer& Initiator, double Reach) const
+{
+	const UHurlTackleTuning& Tackle = UHurlTackleTuning::GetDefault();
+	AHurlingPlayer* Best = nullptr;
+	double BestDistance = Reach;
+	const auto Consider = [&](AHurlingPlayer* Other)
+	{
+		if (!IsValid(Other) || Other->IsHome() == Initiator.IsHome())
+		{
+			return;
+		}
+		const FVector Offset = Other->GetActorLocation() - Initiator.GetActorLocation();
+		const double Distance = Offset.Size2D();
+		if (Distance <= BestDistance && FVector::DotProduct(Initiator.GetActorForwardVector(), Offset.GetSafeNormal2D()) >= Tackle.MinFacingDot)
+		{
+			BestDistance = Distance;
+			Best = Other;
+		}
+	};
+	if (IsMatch())
+	{
+		for (AHurlingPlayer* Other : GetMatchTeam(!Initiator.IsHome()))
+		{
+			Consider(Other);
+		}
+		return Best;
+	}
+	Consider(Captain);
+	Consider(Teammate);
+	Consider(Keeper);
+	for (AHurlingPlayer* Defender : Defenders)
+	{
+		Consider(Defender);
+	}
+	return Best;
 }
 
 bool AHurlingPracticeMode::ContestFlight(const FVector& Previous, const FVector& Current)
@@ -1367,8 +1571,11 @@ void AHurlingPracticeMode::TickDefenders(float DeltaSeconds)
 	AHurlingPlayer* Press = (bHomeCarry || bLoose) ? ClosestDefender(Ball, FVector::ZeroVector, PressingDefender.Get()) : nullptr;
 	if (PressingDefender.Get() != Press)
 	{
+		if (AHurlingPlayer* Previous = PressingDefender.Get())
+		{
+			Previous->ResetAITackle();
+		}
 		PressingDefender = Press;
-		PressureTime = 0.f;
 	}
 
 	for (int32 Index = 0; Index < Defenders.Num(); ++Index)
@@ -1394,11 +1601,9 @@ void AHurlingPracticeMode::TickDefenders(float DeltaSeconds)
 			const FVector ToGoal = (FVector(GoalLine, 0, 0) - CarrierPosition).GetSafeNormal2D();
 			const double Gap = FVector::Dist2D(Defender->GetActorLocation(), CarrierPosition);
 			Defender->GuideTo(OnPitch(CarrierPosition + ToGoal * (Gap < 550 ? 133.0 : 265.0)), .93f, Gap < 460, DeltaSeconds);
-			PressureTime = Gap < 170 ? PressureTime + DeltaSeconds : 0.f;
-			if (PressureTime > .48f && Defender->StartContact(EContact::Poke))
-			{
-				PressureTime = 0.f;
-			}
+			// Phase 6: the drill defender tackles by the same ball-state rules as the match AI (no stick on the hand).
+			const UHurlAITuning& AITuning = UHurlAITuning::GetDefault();
+			Defender->TickAITackle(*Carrier, DeltaSeconds, AITuning.GetPreset(MatchOptions.Difficulty), MatchAIRng);
 		}
 		else if (Defender == Press && bLoose)
 		{
@@ -1530,10 +1735,15 @@ bool AHurlingPracticeMode::TickFirstTouch(float DeltaSeconds, const AHurlingPlay
 		const FVector Route = Index == 0 ? FVector(FirstTouchX + 720 - 540 * Sweep, 330 - 350 * Sweep, 0)
 			: FVector(FirstTouchX + 1530 - 750 * Sweep, -490 + 490 * Sweep, 0);
 		Defender.GuideTo(Route, .76f, FVector::DistSquared2D(Route, Ball) < FMath::Square(360.0), DeltaSeconds);
-		if (Carrier && Carrier->IsHome()
-			&& FVector::DistSquared2D(Defender.GetActorLocation(), Ball) < FMath::Square(158.0))
+		if (Carrier && Carrier->IsHome())
 		{
-			Defender.StartContact(EContact::Poke);
+			// Phase 6: the same ball-state rules as the match AI.
+			const UHurlAITuning& AITuning = UHurlAITuning::GetDefault();
+			Defender.TickAITackle(*Carrier, DeltaSeconds, AITuning.GetPreset(MatchOptions.Difficulty), MatchAIRng);
+		}
+		else
+		{
+			Defender.ResetAITackle();
 		}
 	}
 	return true;
