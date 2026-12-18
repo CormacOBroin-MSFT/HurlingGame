@@ -1,5 +1,6 @@
 #pragma once
 
+#include "HurlHandlingTuning.h"
 #include "HurlingPractice.h"
 
 namespace HurlingMatch
@@ -7,7 +8,7 @@ namespace HurlingMatch
 	inline constexpr int32 TeamSize = 15;
 	inline constexpr float HalfSeconds = 180.f;
 
-	enum class ESetupRow : uint8 { Home, Away, Length, Difficulty, Count };
+	enum class ESetupRow : uint8 { Home, Away, Length, Difficulty, Mode, Count };
 	enum class EDifficulty : uint8 { Amateur, Club, InterCounty, AllStar, Count };
 
 	struct FClub
@@ -35,6 +36,9 @@ namespace HurlingMatch
 		int32 Away = 1;
 		int32 HalfLength = 1;
 		EDifficulty Difficulty = EDifficulty::Club;
+		/** Phase 7 Be a Pro: the human plays one fixed home hurler (ProShirt) for the whole match. */
+		bool bBeAPro = false;
+		int32 ProShirt = 11;
 
 		void Adjust(ESetupRow Row, int32 Direction);
 		int32 ClubIndex(bool bHome) const { return bHome ? Home : Away; }
@@ -63,12 +67,25 @@ namespace HurlingMatch
 
 	enum class ECarryFoul : uint8 { None, Overcarry, ThirdCatch };
 
+	// One possession's in-hand budget plus its hurley-to-hand return ledger. A ground bounce, a strike, a hand pass or
+	// a lost ball leaves the carrier with no sliotar, which ends the possession; the next carrier calls Begin.
 	struct FCarry
 	{
 		double Distance = 0.0;
 		float Held = 0.f;
-		int32 Catches = 1;
+		EHurlPossessionStart Start = EHurlPossessionStart::Caught;
+		int32 HandReturnsUsed = 0;
+		int32 AllowedHandReturns = FHurlHandlingRules().AllowedHandReturns(EHurlPossessionStart::Caught);
 		bool bReleased = false;
+
+		void Begin(EHurlPossessionStart InStart, const FHurlHandlingRules& Rules)
+		{
+			*this = FCarry();
+			Start = InStart;
+			AllowedHandReturns = Rules.AllowedHandReturns(InStart);
+		}
+
+		int32 ReturnsLeft() const { return FMath::Max(0, AllowedHandReturns - HandReturnsUsed); }
 
 		ECarryFoul Advance(double Travel, float DeltaSeconds, bool bInHand)
 		{
@@ -82,7 +99,7 @@ namespace HurlingMatch
 			if (bReleased)
 			{
 				bReleased = false;
-				return ++Catches > 2 ? ECarryFoul::ThirdCatch : ECarryFoul::None;
+				return ++HandReturnsUsed > AllowedHandReturns ? ECarryFoul::ThirdCatch : ECarryFoul::None;
 			}
 			Distance += Travel;
 			Held += DeltaSeconds;

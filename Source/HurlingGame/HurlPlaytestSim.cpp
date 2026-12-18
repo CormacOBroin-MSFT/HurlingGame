@@ -24,7 +24,7 @@ namespace
 	constexpr int32 CameraBufferChars = 256 * 1024;
 	constexpr double ThrowInSpreadCm = 30.0;
 	const TCHAR* CameraHeader = TEXT("match,seed,frame,seconds,dt,in_play,replay,view,cut,camera_x_cm,camera_y_cm,camera_z_cm,")
-		TEXT("pitch_deg,yaw_deg,roll_deg,fov_deg,aspect,ball_u,ball_v,ball_in_front,player_u,player_v,player_in_front,player_shirt,player_home\n");
+		TEXT("pitch_deg,yaw_deg,roll_deg,fov_deg,aspect,ball_u,ball_v,ball_in_front,player_u,player_v,player_in_front,player_shirt,player_home,ball_arrow,player_attack\n");
 
 	FAutoConsoleCommandWithWorldAndArgs RunSim(
 		TEXT("hurl.Sim.Run"),
@@ -307,13 +307,14 @@ void UHurlPlaytestSim::CaptureCamera(const AHurlPlayerCameraManager& Camera, con
 	const TCHAR* View = bReplay ? Replay->GetReplayCameraAngleName(Replay->GetActiveReplayCameraAngle())
 		: Controller && Target && Target->IsA<AHurlingPlayer>() ? Controller->GetCameraViewName() : TEXT("External");
 	CameraBuffer.Appendf(
-		TEXT("%d,%d,%d,%.6f,%.8f,%d,%d,%s,%d,%.4f,%.4f,%.4f,%.5f,%.5f,%.5f,%.5f,%.6f,%.6f,%.6f,%d,%.6f,%.6f,%d,%d,%d\n"),
+		TEXT("%d,%d,%d,%.6f,%.8f,%d,%d,%s,%d,%.4f,%.4f,%.4f,%.5f,%.5f,%.5f,%.5f,%.6f,%.6f,%.6f,%d,%.6f,%.6f,%d,%d,%d,%d,%d\n"),
 		Match, Options.Seed + (Match - 1), ++Frame, MatchElapsed, DeltaSeconds,
 		!bReplay && !Mode->IsPlayStopped() && Mode->GetReadySetPiece() == HurlingMatch::ERestart::None,
 		bReplay, View, Camera.bGameCameraCutThisFrame || Camera.DidRigCut(),
 		POV.Location.X, POV.Location.Y, POV.Location.Z, POV.Rotation.Pitch, POV.Rotation.Yaw, POV.Rotation.Roll, POV.FOV, Aspect,
 		BallUV.X, BallUV.Y, bBallProjected, PlayerUV.X, PlayerUV.Y, bPlayerProjected,
-		ActivePlayer ? ActivePlayer->GetShirtNumber() : 0, ActivePlayer && ActivePlayer->IsHome());
+		ActivePlayer ? ActivePlayer->GetShirtNumber() : 0, ActivePlayer && ActivePlayer->IsHome(),
+		Camera.IsBallOffScreen(), ActivePlayer && ActivePlayer->AttackEnd() < 0.0 ? -1 : 1);
 	if (CameraBuffer.Len() >= CameraBufferChars)
 	{
 		FlushCamera();

@@ -49,11 +49,12 @@ bool FHurlingMatchBoundaryTest::RunTest(const FString&)
 	TestTrue(TEXT("Holding for 2.55 s without moving is legal"), Hold.Advance(0, 2.55f, true) == ECarryFoul::None);
 	TestTrue(TEXT("A player can still overhold without moving"), Hold.Advance(0, .1f, true) == ECarryFoul::Overcarry);
 	FCarry Carry;
-	TestTrue(TEXT("A legal solo resets the carry budget but not the catch count"),
+	TestTrue(TEXT("A caught ball's one legal return resets the carry budget and spends the return"),
 		Carry.Advance(370, .55f, true) == ECarryFoul::None && Carry.Advance(300, .5f, false) == ECarryFoul::None
-		&& Carry.Advance(0, .04f, true) == ECarryFoul::None && Carry.Catches == 2 && Carry.Fraction() < .05f);
+		&& Carry.Advance(0, .04f, true) == ECarryFoul::None && Carry.HandReturnsUsed == 1 && Carry.ReturnsLeft() == 0
+		&& Carry.Fraction() < .05f);
 	Carry.Advance(0, .5f, false);
-	TestTrue(TEXT("A second solo produces a third catch until the ball has been played away"),
+	TestTrue(TEXT("A second return after a catch is a third catch until the ball has been played away"),
 		Carry.Advance(0, .04f, true) == ECarryFoul::ThirdCatch);
 	TestTrue(TEXT("Technical fouls from the large rectangle move to the centre of either 20"),
 		FoulSpot(FVector(GoalLine - 760, 420, 10), 1.0).Equals(FVector(GoalLine - TwentyMetreLine, 0, 0))
@@ -209,7 +210,7 @@ namespace
 				Home[13]->ResetAt(FTransform(FVector(2590, -2520, CapsuleHalfHeight + 2)));
 				Ball.GiveTo(*Home[10]);
 				Controller->SelectHurler(*Home[10], false);
-				Tap(EKeys::Gamepad_DPad_Right); // Switch from Pro Angled to Broadcast before the possession changes.
+				Tap(EKeys::Gamepad_DPad_Right); // Switch from Broadcast (the team-play default) to End-to-End before the possession changes.
 				Tap(EKeys::Gamepad_FaceButton_Bottom);
 				++Phase;
 			}
@@ -226,9 +227,9 @@ namespace
 			else if (Phase == 12 && PassTarget.IsValid() && Ball.GetCarrier() == PassTarget.Get())
 			{
 				Test.TestTrue(TEXT("Catching the pass hands over controller possession"), Controller->GetPawn() == PassTarget.Get());
-				Test.TestTrue(TEXT("Handing over possession retains the selected Broadcast view"),
-					Controller->GetCameraView() == EHurlingCameraView::Broadcast);
-				Tap(EKeys::Gamepad_DPad_Left);
+				Test.TestTrue(TEXT("Handing over possession retains the selected End-to-End view"),
+					Controller->GetCameraView() == EHurlingCameraView::EndToEnd);
+				Tap(EKeys::Gamepad_DPad_Left); // Back to Broadcast, where the stick's X runs along the pitch.
 				Axis(1.f);
 				++Phase;
 			}
@@ -602,9 +603,9 @@ namespace
 			}
 			else if (Phase == 2 && Now - At > .46)
 			{
-				Test.TestTrue(TEXT("The first recatch is legal and starts a fresh hand-carry budget"),
+				Test.TestTrue(TEXT("The one legal return after a catch starts a fresh hand-carry budget"),
 					Ball.GetCarrier() == Player && Ball.GetState() == ESliotarState::Carried && !Mode->IsPlayStopped()
-					&& Mode->GetCarryFraction() > .02f && Mode->GetCarryFraction() < .4f);
+					&& Mode->GetCarryFraction() > .02f && Mode->GetCarryFraction() < .4f && Mode->GetHandReturnsLeft(*Player) == 0);
 				SendMatchInput(*PC, EKeys::Gamepad_RightShoulder, IE_Pressed);
 				At = Now;
 				++Phase;
@@ -614,14 +615,14 @@ namespace
 				Test.TestTrue(TEXT("Time balancing on a second solo does not register a third catch"),
 					Ball.GetState() == ESliotarState::Solo && Ball.GetCarrier() == Player && !Mode->IsPlayStopped());
 				SendMatchInput(*PC, EKeys::Gamepad_RightShoulder, IE_Released);
-				TapMatchInput(*PC, EKeys::Gamepad_FaceButton_Right);
+				At = Now;
 				++Phase;
 			}
-			else if (Phase == 4 && Mode->IsPlayStopped())
+			else if (Phase == 4 && Now - At > .6)
 			{
-				Test.TestTrue(TEXT("A queued shot cannot bypass the third-catch free"),
-					Ball.GetState() == ESliotarState::Carried && Mode->GetMatchRestart() == HurlingMatch::ERestart::Free
-					&& FString(Mode->GetMatchMessage()).StartsWith(TEXT("Third catch")) && Ball.GetLastShot().Number == 0);
+				// HurlingGame.PT.Handling.SoloStrikeOffHurley covers striking it from here.
+				Test.TestTrue(TEXT("With no returns left, releasing RB keeps the sliotar on the bas without a free"),
+					Ball.GetState() == ESliotarState::Solo && Ball.GetCarrier() == Player && !Mode->IsPlayStopped());
 				return true;
 			}
 			return false;
@@ -738,7 +739,7 @@ namespace
 					const auto* Anim = Cast<UHurlerAnimInstance>(Player->GetMesh()->GetAnimInstance());
 					if (bFromSolo)
 					{
-						Test.TestTrue(TEXT("The solo returns to the hand before the buffered shot"), bSawCatch);
+						Test.TestFalse(TEXT("The solo strike plays straight off the hurley without a catch"), bSawCatch);
 					}
 					Test.TestTrue(bFromSolo ? TEXT("LB+B on solo release plays a running goal strike")
 						: TEXT("A point committed within the carry limit is not cancelled during wind-up"),
@@ -1217,12 +1218,18 @@ bool FHurlingMatchPlaytestFixesTest::RunTest(const FString&)
 				Test.TestTrue(TEXT("Leaping BEFORE contact catches the 220 cm high pass cleanly"),
 					bLeapCaught && Ball.GetCarrier() == Player && Player->IsHighFieldLeaping());
 
-				// 2. Tackle dispossession: victim loses ball & cannot immediately regain; tackler also has delay.
+				// 2. Tackle dispossession: victim loses ball & cannot immediately regain; tackler also has delay. Since Phase 6 the
+				// stick cannot win a ball in the hand, so this is a legal side-on shoulder at charging speed, seeded to win.
 				Player->ResetAt(FTransform(FVector(-1200, 0, CapsuleHalfHeight + 2.0)));
 				AHurlingPlayer* Tackler = Mode->GetMatchTeam(false)[6].Get();
-				Tackler->ResetAt(FTransform(FRotator(0, 180, 0), FVector(-1080, 0, CapsuleHalfHeight + 2.0)));
+				Tackler->ResetAt(FTransform(FRotator(0, -90, 0), FVector(-1200, 120, CapsuleHalfHeight + 2.0)));
 				Ball.GiveTo(*Player);
-				Mode->ResolveContact(*Tackler, EContact::Poke, FVector(-300, 0, 0));
+				int32 WinningSeed = 1;
+				for (FRandomStream Probe(WinningSeed); Probe.GetFraction() >= .02f; Probe.Initialize(++WinningSeed))
+				{
+				}
+				Mode->SeedMatchAIRng(WinningSeed);
+				Mode->ResolveContact(*Tackler, EContact::Shoulder, FVector(0, -475, 0));
 				Test.TestTrue(TEXT("Tackle dispossesses carrier and blocks instant regain for BOTH victim and tackler"),
 					Ball.GetState() == ESliotarState::Loose && !Ball.CanCollect(*Player) && !Ball.CanCollect(*Tackler));
 

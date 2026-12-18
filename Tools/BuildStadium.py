@@ -91,6 +91,8 @@ def build_scene(args, tex_dir):
     add(per["per"], "Perimeter")
     add(per["glass"], "Perimeter")
     info["ballstop_pole_sockets_ue"] = per["info"]["ballstop_pole_sockets"]
+    # The game builds the ball-stop nets (AHurlingPitch: GoalLine + 625 cm, 9.05 m high); their bounds keep cameras clear.
+    info["ballstop"] = dict(x=C.BALLSTOP_X, half_width_y=1230.0, top_z=905.0)
     fl = FL.build()
     origin_light = add(fl["geo"], "Floodlights")
     names = ["Floodlight_NE", "Floodlight_NW", "Floodlight_SE", "Floodlight_SW"]
@@ -115,14 +117,16 @@ def build_scene(args, tex_dir):
         add(end["geo"], "EndTerrace")
         add(end["fence"], "EndTerrace")
         crowd_rows += end["crowd_rows"]
-        info["end_terrace"] = dict(top_z=end["top_z"], back_x=end["back_x"], mirrored_by_game="rotate 180 degrees about Z for the -X end")
+        info["end_terrace"] = dict(top_z=end["top_z"], back_x=end["back_x"], front_x=end["front_x"],
+                                   front_fence_top_z=end["front_fence_top_z"], back_fence_top_z=end["back_fence_top_z"],
+                                   half_width_y=end["half_width_y"], mirrored_by_game="rotate 180 degrees about Z for the -X end")
 
     if args.phase >= 3:
         import BuildStadiumDetails as DT
         board = DT.scoreboard()
         add(board["geo"], "Scoreboard")
         info["scoreboard"] = dict(centre_ue=C.ue(board["position"]), facing="toward the pitch (-X in Blender/Unreal)",
-                                  panels=["ScorePanel (4 emissive blank quads, UV 0-1 each)"])
+                                  panels=["ScorePanel (4 emissive blank quads, UV 0-1 each)"], **board["bounds"])
         flag = DT.flags()
         add(flag["poles"], "Flags")
         add(flag["flag"], "Flags")

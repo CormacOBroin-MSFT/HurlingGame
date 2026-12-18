@@ -774,7 +774,7 @@ FMatchCameraDirectorOutput UMatchCameraDirector::Evaluate(float DeltaSeconds)
 			Params.LinearDamping = 0.015;
 			const auto* Mode = W ? W->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
 			const double WindTime = Mode ? Mode->GetBallWindTime() : InternalTimeSec;
-			Params.WindAcceleration = HurlingPractice::WindAt(WindTime) * 0.064;
+			Params.WindAcceleration = HurlingPractice::WindAccelerationAt(WindTime);
 			FallbackAirbornePrediction = FSliotarPredictor::Simulate(RawBallPos, RawBallVel, InternalTimeSec, Params);
 			ActiveFlightStartInternalSec = InternalTimeSec;
 			bHasFallbackPrediction = FallbackAirbornePrediction.bValid;

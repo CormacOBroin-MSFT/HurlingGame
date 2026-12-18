@@ -295,4 +295,6 @@ def build_end(seed=51):
             rows.append(dict(stand="EndTerracePlusX", row=step + 1, start=C.ue(start), direction=[0.0, -1.0, 0.0], count=count, spacing=48.0,
                              facing_yaw_degrees=180.0, seat_height_cm=round(z, 2), floor_z_cm=round(z, 2), kind="standing",
                              note="+X end; the game rotates the whole end set 180 degrees about Z for the -X end"))
-    return dict(geo=geo, fence=fence, crowd_rows=rows, top_z=z_top, back_x=C.END_FRONT_X + 30 + END_GOING * END_STEPS + END_BACK_WALK + 30.0)
+    # Camera clearance bounds (PT P8a): the front wall's fence top, the back fence top and the half-width along Y.
+    return dict(geo=geo, fence=fence, crowd_rows=rows, top_z=z_top, back_x=C.END_FRONT_X + 30 + END_GOING * END_STEPS + END_BACK_WALK + 30.0,
+                front_x=C.END_FRONT_X, front_fence_top_z=110.0 + 240.0, back_fence_top_z=z_top + 140.0 + 200.0, half_width_y=C.END_HALF_Y)

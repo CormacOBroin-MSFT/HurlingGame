@@ -139,6 +139,27 @@ namespace
 		}
 	}
 
+	void SynthesizeCallShout(TArray<int16>& Out, int32 SampleRate)
+	{
+		// A short shouted "hup!": a falling ~230 Hz voiced pulse through two vowel formants (~700 Hz, ~1150 Hz) plus breath.
+		const int32 NumSamples = FMath::RoundToInt(0.26f * static_cast<float>(SampleRate));
+		Out.SetNumUninitialized(NumSamples);
+		FLcgNoise Noise(0x6677A8B9u);
+		float Breath = 0.f;
+		float Phase = 0.f;
+		for (int32 I = 0; I < NumSamples; ++I)
+		{
+			const float T = static_cast<float>(I) / static_cast<float>(SampleRate);
+			const float Env = FMath::Min(1.f, T / 0.014f) * FMath::Exp(-FMath::Max(0.f, T - 0.06f) * 16.f);
+			const float F0 = 232.f - 70.f * T;
+			Phase += 2.f * PI * F0 / static_cast<float>(SampleRate);
+			const float Voice = 0.50f * FMath::Sin(Phase) + 0.30f * FMath::Sin(3.f * Phase) * (0.5f + 0.5f * FMath::Sin(2.f * PI * 700.f * T))
+				+ 0.20f * FMath::Sin(5.f * Phase) * (0.5f + 0.5f * FMath::Sin(2.f * PI * 1150.f * T));
+			Breath = FMath::Lerp(Breath, Noise.NextSigned(), 0.30f);
+			Out[I] = FloatToPcm16((Voice * 0.62f + Breath * FMath::Exp(-T * 30.f) * 0.18f) * Env);
+		}
+	}
+
 	void SynthesizeBootImpact(TArray<int16>& Out, int32 SampleRate)
 	{
 		// Subtle grounded grass boot thud (~82 Hz soft turf impulse + muted cleat brush).
@@ -328,6 +349,7 @@ void UHurlingAudioSubsystem::LoadAudioAssets()
 	WhistleDoubleSound = LoadCue(TEXT("SW_WhistleDouble"));
 	WhistleFullTimeSound = LoadCue(TEXT("SW_WhistleFullTime"));
 	StadiumPAChimeSound = LoadCue(TEXT("SW_StadiumPAChime"));
+	TackleThudSound = LoadCue(TEXT("SW_Tackle"));
 }
 
 void UHurlingAudioSubsystem::BuildProceduralPcmBuffers()
@@ -347,6 +369,7 @@ void UHurlingAudioSubsystem::BuildProceduralPcmBuffers()
 	SynthesizeCrowdBed(CrowdBedPcm, ProceduralSampleRate);
 	SynthesizeCrowdSwellCue(PointSwellPcm, ProceduralSampleRate, 1.35f, 220.f, 0x88192A3Bu);
 	SynthesizeCrowdSwellCue(GoalRoarPcm, ProceduralSampleRate, 2.40f, 130.f, 0x992A3B4Cu);
+	SynthesizeCallShout(CallShoutPcm, ProceduralSampleRate);
 }
 
 void UHurlingAudioSubsystem::EnsureProceduralAssetsReady()
@@ -925,6 +948,60 @@ int32 UHurlingAudioSubsystem::GetStrikeLayerPlayCount(EHurlSliotarStrikeLayer La
 {
 	const int32 Idx = FMath::Clamp(static_cast<int32>(Layer), 0, 2);
 	return StrikePlayCounts[Idx];
+}
+
+void UHurlingAudioSubsystem::PlayTackleFeedback(EHurlTackleOutcome Outcome, bool bStick, bool bStickContact, const FVector& At)
+{
+	EnsureProceduralAssetsReady();
+	const UHurlTackleTuning& Tackle = UHurlTackleTuning::GetDefault();
+	const int32 Index = static_cast<int32>(Outcome);
+	if (Index >= 0 && Index < UE_ARRAY_COUNT(TackleFeedbackCounts))
+	{
+		++TackleFeedbackCounts[Index];
+	}
+	if (bStickContact)
+	{
+		// Ash on ash whenever the hurleys meet, won or not.
+		PlayHurleyClash(At, Tackle.ClashIntensity);
+	}
+	if (IsAudioSuppressed())
+	{
+		return;
+	}
+	switch (Outcome)
+	{
+	case EHurlTackleOutcome::Won:
+	case EHurlTackleOutcome::OffBalance:
+		PlayOneShotAt(TackleThudSound, At, Tackle.WonVolume, Tackle.WonPitch, Tackle.WonPitch);
+		break;
+	case EHurlTackleOutcome::Foul:
+		PlayOneShotAt(TackleThudSound, At, Tackle.FoulVolume, Tackle.FoulPitch, Tackle.FoulPitch);
+		break;
+	case EHurlTackleOutcome::Missed:
+	case EHurlTackleOutcome::Nudge:
+		// A whiff is a light swish of the hurley (or a scuff of boots for a shoulder that never connects).
+		PlayOneShotAt(bStick ? HurleyHookSound.Get() : TurfSkidSound.Get(), At, Tackle.MissVolume, Tackle.MissPitch, Tackle.MissPitch);
+		break;
+	default:
+		break;
+	}
+}
+
+int32 UHurlingAudioSubsystem::GetTackleFeedbackCount(EHurlTackleOutcome Outcome) const
+{
+	const int32 Index = static_cast<int32>(Outcome);
+	return Index >= 0 && Index < UE_ARRAY_COUNT(TackleFeedbackCounts) ? TackleFeedbackCounts[Index] : 0;
+}
+
+void UHurlingAudioSubsystem::PlayCallForPass(const FVector& At, float Volume, float Pitch)
+{
+	EnsureProceduralAssetsReady();
+	++CallForPassPlayCount;
+	if (IsAudioSuppressed())
+	{
+		return;
+	}
+	PlayOneShotAt(CreateOrResetOneShotWave(ProceduralCallShoutWave, CallShoutPcm), At, Volume, Pitch, Pitch);
 }
 
 bool UHurlingAudioSubsystem::GetStrikeLayerAcousticProfile(

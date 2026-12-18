@@ -36,8 +36,8 @@ UHurlAITuning::UHurlAITuning()
 	AmateurPreset.PointRangeCm = 3600.f;
 	AmateurPreset.PressRangeCm = 430.f;
 	AmateurPreset.ChasePace = 0.92f;
-	AmateurPreset.TackleCooldownSec = 2.00f;
-	AmateurPreset.TackleTelegraphSec = 0.78f;
+	AmateurPreset.TackleCooldownSec = 1.60f;
+	AmateurPreset.TackleTelegraphSec = 0.45f;
 	AmateurPreset.SprintAggression = 0.55f;
 
 	// Club (Default): human 140 deg vision cone, 1.25-1.75 s scan cadence, realistic 65-80% completion target.
@@ -58,8 +58,8 @@ UHurlAITuning::UHurlAITuning()
 	ClubPreset.PointRangeCm = 4500.f;
 	ClubPreset.PressRangeCm = 520.f;
 	ClubPreset.ChasePace = 0.98f;
-	ClubPreset.TackleCooldownSec = 1.65f;
-	ClubPreset.TackleTelegraphSec = 0.55f;
+	ClubPreset.TackleCooldownSec = 1.20f;
+	ClubPreset.TackleTelegraphSec = 0.30f;
 	ClubPreset.SprintAggression = 0.80f;
 
 	// Inter-county: sharper touch & scanning, tighter error sigma, stronger sprinting & range.
@@ -80,8 +80,8 @@ UHurlAITuning::UHurlAITuning()
 	InterCountyPreset.PointRangeCm = 5200.f;
 	InterCountyPreset.PressRangeCm = 620.f;
 	InterCountyPreset.ChasePace = 1.02f;
-	InterCountyPreset.TackleCooldownSec = 1.40f;
-	InterCountyPreset.TackleTelegraphSec = 0.45f;
+	InterCountyPreset.TackleCooldownSec = 1.00f;
+	InterCountyPreset.TackleTelegraphSec = 0.24f;
 	InterCountyPreset.SprintAggression = 0.92f;
 
 	// All-Star: elite touch (0.25 s clean catch), rapid scans, ~1.5 deg elite short pass sigma, max 24% first-time skill.
@@ -102,8 +102,8 @@ UHurlAITuning::UHurlAITuning()
 	AllStarPreset.PointRangeCm = 5800.f;
 	AllStarPreset.PressRangeCm = 700.f;
 	AllStarPreset.ChasePace = 1.06f;
-	AllStarPreset.TackleCooldownSec = 1.15f;
-	AllStarPreset.TackleTelegraphSec = 0.38f;
+	AllStarPreset.TackleCooldownSec = 0.85f;
+	AllStarPreset.TackleTelegraphSec = 0.20f;
 	AllStarPreset.SprintAggression = 1.00f;
 }
 
@@ -390,8 +390,8 @@ float UHurlAITuning::SampleStandardNormal(FRandomStream& Rng)
 	return FMath::Sqrt(-2.f * FMath::Loge(U1)) * FMath::Cos(2.f * UE_PI * U2);
 }
 
-FHurlPassErrorSample UHurlAITuning::SamplePassError(const FHurlPassErrorContext& Ctx,
-	const FHurlAIDifficultyPreset& Preset, FRandomStream& Rng) const
+FHurlPassErrorSample UHurlAITuning::ComputePassErrorSigmas(const FHurlPassErrorContext& Ctx,
+	const FHurlAIDifficultyPreset& Preset) const
 {
 	FHurlPassErrorSample Sample;
 	const float Severity = ComputeErrorSeverity01(Ctx, Preset);
@@ -413,11 +413,23 @@ FHurlPassErrorSample UHurlAITuning::SamplePassError(const FHurlPassErrorContext&
 		const bool bCleanShort = Pressure01 < 0.05f && !Ctx.bWeakSide && Ctx.DistanceCm <= HumanCleanShortSafeDistCm;
 		MishitProb = bCleanShort ? 0.f : MishitProb * HumanAssistMishitScale;
 	}
+	DirSigma *= FMath::Max(Ctx.SigmaScale, 0.f);
+	PowSigma *= FMath::Max(Ctx.SigmaScale, 0.f);
+	if (!Ctx.bAllowMishit)
+	{
+		MishitProb = 0.f;
+	}
 
 	Sample.DirectionSigmaDeg = FMath::Max(0.f, DirSigma);
 	Sample.PowerSigmaFrac = FMath::Max(0.f, PowSigma);
 	Sample.MishitChance = FMath::Clamp(MishitProb, 0.f, 0.25f);
+	return Sample;
+}
 
+FHurlPassErrorSample UHurlAITuning::SamplePassError(const FHurlPassErrorContext& Ctx,
+	const FHurlAIDifficultyPreset& Preset, FRandomStream& Rng) const
+{
+	FHurlPassErrorSample Sample = ComputePassErrorSigmas(Ctx, Preset);
 	const float ZDir = FMath::Clamp(SampleStandardNormal(Rng), -NormalClampSigmas, NormalClampSigmas);
 	const float ZPow = FMath::Clamp(SampleStandardNormal(Rng), -NormalClampSigmas, NormalClampSigmas);
 	Sample.DirectionErrorDeg = ZDir * Sample.DirectionSigmaDeg;

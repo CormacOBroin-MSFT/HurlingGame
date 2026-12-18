@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "HurlTackleTuning.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "HurlingAudioSubsystem.generated.h"
 
@@ -58,6 +59,12 @@ public:
 	void PlayTurfSkid(const FVector& At);
 	void PlayWhistle(bool bFullTime, bool bDouble);
 	void PlayPAChime();
+	/** Phase 6 tackle feedback: distinct won, missed and foul cues, and the clash when hurleys meet. */
+	void PlayTackleFeedback(EHurlTackleOutcome Outcome, bool bStick, bool bStickContact, const FVector& At);
+	int32 GetTackleFeedbackCount(EHurlTackleOutcome Outcome) const;
+	/** Phase 7 Be a Pro: the pro's shouted call for the sliotar (A off the ball). */
+	void PlayCallForPass(const FVector& At, float Volume, float Pitch);
+	int32 GetCallForPassPlayCount() const { return CallForPassPlayCount; }
 
 	// ---- Telemetry / Inspection Getters ----
 	float GetCurrentCrowdTension() const { return SmoothedTension; }
@@ -126,6 +133,9 @@ private:
 	TObjectPtr<USoundBase> StadiumPAChimeSound;
 
 	UPROPERTY(Transient)
+	TObjectPtr<USoundBase> TackleThudSound;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> CrowdBedComponent;
 
 	UPROPERTY(Transient)
@@ -161,6 +171,9 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<USoundWaveProcedural> ProceduralGoalRoarWave;
 
+	UPROPERTY(Transient)
+	TObjectPtr<USoundWaveProcedural> ProceduralCallShoutWave;
+
 	/** Thread-safe ring of immutable one-shot procedural waves (never calls ResetAudio on a live playing wave). */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<USoundWaveProcedural>> OneShotWaveRing;
@@ -175,6 +188,8 @@ private:
 	TArray<int16> BootImpactPcm;
 	TArray<int16> PointSwellPcm;
 	TArray<int16> GoalRoarPcm;
+	TArray<int16> CallShoutPcm;
+	int32 CallForPassPlayCount = 0;
 
 	float SmoothedTension = 0.f;
 	float CrowdBedIntensity = 0.f;
@@ -186,6 +201,7 @@ private:
 	int32 HurleyClashPlayCount = 0;
 	int32 BootImpactPlayCount = 0;
 	int32 StrikePlayCounts[3] = {0, 0, 0};
+	int32 TackleFeedbackCounts[static_cast<int32>(EHurlTackleOutcome::Shielded) + 1] = {};
 	EHurlSliotarStrikeLayer LastStrikeLayer = EHurlSliotarStrikeLayer::HandPass;
 
 	bool bAssetsLoaded = false;

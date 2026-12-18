@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "HurlAITuning.h"
+#include "HurlPassingTuning.h"
+#include "HurlTackleTuning.h"
 #include "HurlerAnim.h"
 #include "HurlingKinesthetics.h"
 #include "HurlingMotionMatcher.h"
@@ -56,6 +58,10 @@ public:
 	AHurlingPlayer();
 	void ApplyDriveInput(const FVector2D& RawStick, float RawSprint, bool bGuard, float DeltaSeconds, bool bSolo = false);
 	void GuideTo(const FVector& Destination, float Pace, bool bGuard, float DeltaSeconds, bool bWantsSprint = false);
+	/** AI timed run: steer at Destination holding SpeedCmS (capped by this hurler's top speed and stamina). */
+	void RunTimedTo(const FVector& Destination, float SpeedCmS, float DeltaSeconds);
+	/** Fastest this hurler can run right now (sprint, or run pace when exhausted; cm/s). */
+	float GetMaxRunSpeed() const;
 	void SetDrillRole(EHurlerRole InRole, int32 InShirtNumber) { DrillRole = InRole; ShirtNumber = InShirtNumber; }
 	void SetMatchClub(int32 ClubIndex);
 	void ApplyTeamLook();
@@ -70,6 +76,13 @@ public:
 	bool TryAIPassTo(AHurlingPlayer& Target);
 	bool TryAIShot(const FVector& Direction, float Power, bool bGoal);
 	bool TrySolo();
+	/** Seconds the sliotar has sat balanced on the bas in the current solo. */
+	float GetSoloBalanceSec() const { return SoloBalanceSec; }
+	bool IsSoloing() const { return SoloAge.IsSet(); }
+	/** A strike or pass played straight off the hurley from the solo: the sliotar never returns to the hand. */
+	bool IsStrikingOffHurley() const { return bPopUpStrike; }
+	/** Called by the match ledger once the carrier spends the last legal hurley-to-hand return. */
+	void NotifyHandReturnsExhausted();
 
 	// Phase 2 AI reception control, scanning (with head-turn hook), and stamina APIs.
 	void BeginAIReception(EHurlReceptionKind Kind, double NowSec, bool bUnderPressure, bool bArrivedInAir,
@@ -85,6 +98,8 @@ public:
 	void TickAIScan(float DeltaSeconds, double NowSec, const TArray<TObjectPtr<AHurlingPlayer>>& Teammates,
 		const FHurlAIDifficultyPreset& Preset, const UHurlAITuning& Tuning, FRandomStream& Rng);
 	void RecordScannedTeammate(const AHurlingPlayer* Teammate, double NowSec);
+	/** Be a Pro: this carrier heard the human call for the sliotar. He has seen the caller (a fresh scan) and looks round at him. */
+	void HearCall(const AHurlingPlayer& Caller, double NowSec, float HeadTurnSec, float LookHeightCm);
 	void SeedInitialScanCooldown(float CooldownSec) { ScanCooldownSec = FMath::Max(0.f, CooldownSec); }
 	void ClearAIScanMemory();
 	bool HasRecentlyScanned(const AHurlingPlayer* Teammate, double NowSec, float MemorySec) const;
@@ -111,8 +126,47 @@ public:
 	bool IsHighFieldLeaping() const { return HighFieldLeapRemaining > 0.08f; }
 	bool IsHighBallOverhead(FVector* OutInterceptWorld = nullptr) const;
 	bool TickJostleWith(AHurlingPlayer& Defender, float DeltaSeconds);
-	bool TickAIPokePressure(float DeltaSeconds, float TelegraphSec, float CooldownSec);
-	void ResetAIPokePressure() { AIPressCloseTime = 0.f; }
+
+	// ---- Phase 6 tackling ----
+	/** Clip seconds per real second of every strike clip (outside the toss window). */
+	static constexpr float StrikeClipRate = 1.65f;
+	/** Where this carrier's sliotar is for a tackle (InHand, OnHurley or StrikeToss); Loose when he has none. */
+	EHurlTackleBallState GetTackleBallState() const;
+	/** Real seconds until the committed strike meets the ball (negative when no strike is coming). */
+	float GetStrikeTimeToContactSec() const;
+	/** Toss-to-contact window of the current strike (s), 0 when the strike has no toss. */
+	float GetTossWindowSec() const { return TossWindowSec; }
+	/** Seconds from now to the moment the solo's sliotar next sits on the bas (0 if it is there now). */
+	float GetTimeToBasContactSec() const;
+	/** How far a stick tackle landing now is from its ideal instant for this kind (s; negative = early). */
+	float GetTackleTimingErrorSec(EHurlTackleKind Kind) const;
+	/** X preview: the rival carrier X would challenge and the tackle it would play (StickAtHand = the no-tackle icon). */
+	EHurlTackleKind PreviewStickTackle(const AHurlingPlayer*& OutTarget, bool& bOutInReach) const;
+	/** B off the ball: the shoulder. */
+	void PressShoulder() { Shoulder(); }
+	/** LT held this frame (set by the controller before the drive input). */
+	void SetJockeyInput(bool bHeld) { bJockeyInput = bHeld; }
+	/** The LT jockey (DefendHook) stance: facing the ball carrier at a capped shuffle. */
+	bool IsJockeying() const;
+	/** The stance (or an AI marker's close tracking) has been held long enough to give the tackle its jockey credit. */
+	bool IsJockeySet() const;
+	/** Whether the tackle in progress was pressed from a set jockey. */
+	bool WasContactFromJockey() const { return bContactFromJockey; }
+	/** The rival carrier the tackle in progress was pressed at while he was in reach (null if none was). */
+	const AHurlingPlayer* GetContactTarget() const { return ContactTarget.Get(); }
+	/** The stick tackle X called for at the press (flick, hook, block or the no-tackle swing). */
+	EHurlTackleKind GetContactTackleKind() const { return ContactTackleKind; }
+	/** AI marker: decides (by the same ball-state rules as the human) when to flick, hook, block or shoulder the carrier. */
+	bool TickAITackle(const AHurlingPlayer& Carrier, float DeltaSeconds, const FHurlAIDifficultyPreset& Preset, FRandomStream& Rng);
+	void ResetAITackle();
+	/** Tackle feedback: the tackler's animation for the result, and the carrier's reaction. */
+	void PlayTackleClip(EHurlerClip Clip);
+	void PlayReaction(EHurlerClip Clip);
+	/** Commits the tackler after the tackle resolves (whiff overreach, follow-through, struck by a swing). */
+	void CommitAfterTackle(float RecoverySec) { RecoveryTime = FMath::Max(RecoveryTime, RecoverySec); }
+	/** A first-time through ball: Y held before the catch keeps charging; released before it, played on the catch. */
+	void ResumeThroughCharge(double StartedAt);
+	void QueueReceivedThroughBall(double HeldSec);
 	HurlingPractice::EStrikeStance GetCurrentStrikeStance() const;
 	FColor GetHelmetColor() const { return HelmetColor; }
 	FColor GetSkinColor() const { return SkinColor; }
@@ -125,6 +179,12 @@ public:
 	void NotifyPassCatch(bool bHighField, const FVector& CatchWorld = FVector::ZeroVector);
 	void NotifyHookAttempt(bool bFromBehind);
 	void Pass();
+	/** Y / Triangle: with the sliotar it charges a through ball (hold = power). Off the ball it does nothing here (the controller queues a first-time through ball on an incoming pass). */
+	void PressThroughBall();
+	void ReleaseThroughBall();
+	bool IsChargingThroughBall() const { return ThroughStartedAt.IsSet(); }
+	/** Through-ball meter value while Y is held (0-1). */
+	float GetThroughBallPower() const;
 	bool ResetAt(const FTransform& Start);
 	void ResetForNewMatch();
 	void ReactToSave(const FVector& ContactPoint, double ParrySide);
@@ -148,7 +208,12 @@ public:
 	void BeginShot();
 	void EndShot();
 	void ResumeShotCharge(double StartedAt);
-	void QueueReceivedShot(float Power, bool bGoal, const FVector& Aim);
+	void QueueReceivedShot(float Power, bool bGoal, const FVector& Aim, float LoftInput = 0.f);
+	/** X / Square: the contextual stick tackle on a rival carrier, the high-field leap, the scoop, or a ground flick. */
+	void Scoop();
+	/** Right-stick vertical while charging (-1 drive it low/flat, +1 loft it); locked in when the strike is released. */
+	void SetStrikeLoftInput(float Value) { StrikeLoftInput = FMath::Clamp(Value, -1.f, 1.f); }
+	float GetStrikeLoftInput() const { return StrikeLoftInput; }
 	// Reactions to a score: the striker celebrates, the keeper who conceded a goal is dejected.
 	void AddKitWear(float MudDelta, float GrassDelta, float SweatDelta = 0.f);
 	void ResetKitWear();
@@ -168,7 +233,6 @@ private:
 	};
 
 	virtual void BeginPlay() override;
-	virtual void PossessedBy(AController* NewController) override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
 
@@ -177,19 +241,20 @@ private:
 	void AdvanceSolo(float DeltaSeconds);
 	void ResetSolo();
 	FVector SoloBasPosition() const;
-	void Scoop();
 	void Shoulder();
 	void Move(const FVector& Direction, float Strength, float SpeedLimit, bool bGuard, float DeltaSeconds);
+	void StepSprintRamp(bool bSprinting, float DeltaSeconds);
 	void BeginStrike();
 	void AdvanceStrike(float DeltaSeconds);
 	void FinishStrike();
 	void StartStrikeTravel();
 	void StopStrikeTravel();
+	/** Real seconds the current strike clip takes between two clip times (the toss window slows the loading phase). */
+	float StrikeRealSeconds(float FromClip, float ToClip) const { return TossWarp.RealSeconds(FromClip, ToClip); }
+	void GroundFlick();
 	bool CanSwing(bool bAllowSolo = false) const;
 	bool TryCollect(double Reach, double Height);
 	void PlayBall();
-	void UpdateCamera(float DeltaSeconds);
-	void UpdateUpfieldCamera(float DeltaSeconds, const AHurlingPracticeController& ViewController);
 	// Reads UHurlingLookSettings: the lens, the arm and the colour grade of this player's broadcast camera.
 	void ApplyLook();
 
@@ -199,7 +264,11 @@ private:
 	void UpdateAnimation(float DeltaSeconds);
 	FActionChoice ChooseAction() const;
 	float StrikeClipTime() const;
-	EHurlerClip StrikeClip(bool bRun) const;
+	EHurlerClip StrikeClip(ESwing InSwing, bool bRun, bool bHandPass) const;
+	bool CanHandPassTo(const AHurlingPlayer* Receiver) const;
+	bool CanReturnSoloToHand() const;
+	void StartPopUpStrike();
+	FTransform CarryMeshTransform() const;
 	FVector SocketWorld(FName Socket) const;
 	void SnapBallToHand();
 
@@ -284,6 +353,9 @@ private:
 	float StrikeTravelEndAt = 0.f;
 	uint16 StrikeTravelId = 0;
 	bool bStrikeRun = false;
+	/** Phase 6 strike toss window: slows the clip between the toss and the top of the backswing. */
+	FHurlStrikeTossWarp TossWarp;
+	float TossWindowSec = 0.f;
 	FVector TossStartLocal = FVector::ZeroVector;
 	FVector SoloFaceInGrip = FVector::ZeroVector;
 	float ScoopAge = 10.f;
@@ -301,11 +373,30 @@ private:
 	bool bSoloSuppressedUntilRelease = false;
 	bool bSoloBasContact = false;
 	bool bStrikeFromSolo = false;
+	// Strike from the solo: the bas pops the sliotar up towards chest height and the strike meets it off the hurley.
+	bool bPopUpStrike = false;
+	bool bPopUpRun = false;
+	float PopUpElapsed = 0.f;
+	float PopUpLead = 0.f;
+	float PopUpStrikeLead = 0.f;
+	FVector PopUpStartLocal = FVector::ZeroVector;
+	FVector PopUpContactLocal = FVector::ZeroVector;
+	float SoloBalanceSec = 0.f;
 	float StrikeLaunchSpeed = 0.f;
 	float HighFieldLeapRemaining = 0.f;
 	float JumpCatchCooldown = 0.f;
 	float AITackleCooldown = 0.f;
-	float AIPressCloseTime = 0.f;
+	/** Phase 6 AI tackle plan: the tackle chosen, the seconds left until it is pressed, and the time spent in range. */
+	EHurlTackleKind AIPlannedTackle = EHurlTackleKind::None;
+	float AIPlannedTackleIn = 0.f;
+	float AIEngagedSec = 0.f;
+	/** LT jockey: held this frame, and how long the stance (or an AI marker's close tracking) has been held. */
+	bool bJockeyInput = false;
+	float JockeyHeldSec = 0.f;
+	bool bContactFromJockey = false;
+	TWeakObjectPtr<const AHurlingPlayer> ContactTarget;
+	EHurlTackleKind ContactTackleKind = EHurlTackleKind::None;
+	EHurlerClip ContactClip = EHurlerClip::None;
 	float StrikeAge = 0.f;
 	ESwing QueuedSwing = ESwing::None;
 	ESwing Swing = ESwing::None;
@@ -329,7 +420,15 @@ private:
 	bool bHandPassSwing = false;
 	TOptional<double> ShotStartedAt;
 	float ShotPower = 0.f;
+	float StrikeLoftInput = 0.f;
+	float ShotLoftInput = 0.f;
 	bool bGoalAttempt = false;
+	// Phase 5 passing options: the Y through-ball charge and the kind of pass queued and being struck.
+	TOptional<double> ThroughStartedAt;
+	EHurlPassKind QueuedPassKind = EHurlPassKind::Standard;
+	EHurlPassKind SwingPassKind = EHurlPassKind::Standard;
+	float ThroughPower = 0.f;
+	EHurlPassAssist ThroughAssist = EHurlPassAssist::Assisted;
 	FString PracticeCue;
 	double CueUntil = 0.0;
 

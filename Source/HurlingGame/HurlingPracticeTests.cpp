@@ -111,6 +111,20 @@ namespace
 		SendInput(Controller, Key, IE_Released);
 	}
 
+	/** Phase 6: a match-stream seed whose first draw (a tackle's success roll) is under any realistic success chance. */
+	int32 PracticeTackleWinningSeed()
+	{
+		constexpr float PracticeTackleRollCeiling = .02f;
+		for (int32 Seed = 1;; ++Seed)
+		{
+			FRandomStream Probe(Seed);
+			if (Probe.GetFraction() < PracticeTackleRollCeiling)
+			{
+				return Seed;
+			}
+		}
+	}
+
 	bool InCameraFrame(const FVector& Point, const FVector& View, const FRotator& Angle, const UCameraComponent& Lens)
 	{
 		const FVector Offset = Angle.UnrotateVector(Point - View);
@@ -765,6 +779,10 @@ namespace
 			case EPhase::Tackle:
 				if (Ball->GetCarrier() == Rival && FVector::Dist2D(Controlled->GetActorLocation(), Rival->GetActorLocation()) < 158)
 				{
+					// Phase 6: the stick cannot win a ball in the hand, so the rival goes on a solo; the flick lands as the
+					// sliotar settles on his bas. The match stream is seeded so the flick's success roll comes up.
+					Rival->TrySolo();
+					Mode->SeedMatchAIRng(PracticeTackleWinningSeed());
 					TapInput(*PC, EKeys::Gamepad_FaceButton_Left);
 					Next(EPhase::PokeHit, Now);
 				}
@@ -772,7 +790,7 @@ namespace
 			case EPhase::PokeHit:
 				if (Stats.Tackles == 1)
 				{
-					Test.TestTrue(TEXT("The close poke knocks the sliotar loose"), Ball->GetState() == ESliotarState::Loose);
+					Test.TestTrue(TEXT("The close flick knocks the sliotar off the bas"), Ball->GetState() == ESliotarState::Loose);
 					SendInput(*PC, EKeys::D, IE_Released);
 					TapInput(*PC, EKeys::C);
 					Next(EPhase::Nudge, Now);
@@ -782,7 +800,8 @@ namespace
 				if (Ball->GetCarrier() == Rival)
 				{
 					StageContact(*Controlled, *Rival, FVector(-123, 0, 0), 0.0, FVector::ZeroVector);
-					TapInput(*PC, EKeys::F);
+					// Phase 6: B (K on the keyboard) off the ball is the shoulder.
+					TapInput(*PC, EKeys::K);
 					Next(EPhase::NudgeHit, Now);
 				}
 				break;
@@ -798,7 +817,8 @@ namespace
 				if (Ball->GetCarrier() == Rival)
 				{
 					StageContact(*Controlled, *Rival, FVector(0, -141, 0), 90.0, FVector(0, 570, 0));
-					TapInput(*PC, EKeys::Gamepad_FaceButton_Top);
+					Mode->SeedMatchAIRng(PracticeTackleWinningSeed());
+					TapInput(*PC, EKeys::Gamepad_FaceButton_Right);
 					Next(EPhase::ShoulderHit, Now);
 				}
 				break;
@@ -939,13 +959,26 @@ namespace
 			{
 				Test.TestTrue(TEXT("A save includes a visible lateral lunge"), FMath::Abs(Mode->GetKeeper()->GetActorLocation().Y) > 20);
 				Mode->ResetDrill(*PC, false);
+				// Phase 4 keeper: a soft tap into the corner is now reachable, so strike it hard and low (right stick down).
 				StageFinish(*Mode, *Shooter, 28);
 				SendInput(*PC, EKeys::Gamepad_LeftShoulder, IE_Pressed);
-				TapInput(*PC, EKeys::Gamepad_FaceButton_Right);
+				SendInput(*PC, EKeys::Gamepad_RightY, IE_Axis, -1.f);
+				SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Pressed);
+				CornerChargeAt = Now;
 				++Phase;
+			}
+			else if (Phase == 5 && CornerChargeAt.IsSet())
+			{
+				SendInput(*PC, EKeys::Gamepad_RightY, IE_Axis, -1.f);
+				if (Now - CornerChargeAt.GetValue() >= .73)
+				{
+					SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Released);
+					CornerChargeAt.Reset();
+				}
 			}
 			else if (Phase == 5 && Shot.Number == 2 && (Shot.bLanded || Shot.Result == EResult::Saved || Shot.Result == EResult::Blocked))
 			{
+				SendInput(*PC, EKeys::Gamepad_RightY, IE_Axis, 0.f);
 				if (Shot.bLanded && !GoalLandedAt.IsSet())
 				{
 					GoalLandedAt = Now;
@@ -954,7 +987,8 @@ namespace
 				{
 					return false;
 				}
-				Test.TestTrue(TEXT("A low shot into the open corner can beat the keeper and reach the goal net"),
+				Test.TestTrue(FString::Printf(TEXT("A hard, low shot into the open corner beats the keeper and reaches the goal net (result %d, net %d, %.1f m/s, ball %s)"),
+					static_cast<int32>(Shot.Result), static_cast<int32>(Shot.Net), Shot.SpeedMetresPerSecond, *Ball->GetActorLocation().ToCompactString()),
 					Shot.Result == EResult::Goal && Shot.Net == EShotNet::Goal);
 				const UCameraComponent* Lens = Shooter->FindComponentByClass<UCameraComponent>();
 				FVector View;
@@ -1020,6 +1054,7 @@ namespace
 		int32 Phase = 0;
 		double PhaseAt = 0.0;
 		TOptional<double> GoalLandedAt;
+		TOptional<double> CornerChargeAt;
 	};
 }
 
@@ -1176,8 +1211,12 @@ namespace
 			case 6:
 				if (Ball->GetLastShot().Number == 1)
 				{
+					// Phase 6 makes the toss a readable 0.25-0.4 s. The old 0.3 s budget allowed about 0.16 s beyond its 0.14 s toss.
+					const double FirstTouchBudget = .16 + Runner->GetTossWindowSec();
+					UE_LOG(LogTemp, Display, TEXT("[PT6] FirstTouchRep: catch to launch %.3f s (toss %.3f s, budget %.3f s)"),
+						Now - CaughtAt, Runner->GetTossWindowSec(), FirstTouchBudget);
 					Test.TestTrue(TEXT("The buffered strike comes from the receiver on the first touch"),
-						Ball->GetLauncher() == Runner.Get() && Now - CaughtAt < .3 && !Ball->GetLastShot().bGoalAttempt);
+						Ball->GetLauncher() == Runner.Get() && Now - CaughtAt < FirstTouchBudget && !Ball->GetLastShot().bGoalAttempt);
 					Mode->ResetDrill(*PC, false);
 					// Stage a loss of possession without resetting the rep after it happens.
 					Ball->GiveTo(*Mode->GetDefenders()[0]);
@@ -1724,7 +1763,8 @@ namespace
 			{
 				SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Released);
 				SendInput(*PC, EKeys::Gamepad_LeftY, IE_Axis, 0.f);
-				PC->SetCameraView(EHurlingCameraView::ProAngled);
+				UHurlCameraUserSettings::SetStorageOverride(FString());
+				PC->SetCameraView(EHurlingCameraView::Broadcast);
 				Test.AddError(FString::Printf(TEXT("The camera review did not advance past phase %d."), Phase));
 				return true;
 			}
@@ -1736,10 +1776,20 @@ namespace
 			FVector View;
 			FRotator Angle;
 			PC->GetPlayerViewPoint(View, Angle);
+			// PT P8a / P8b: Broadcast is the team-play default and the D-pad cycles Broadcast, End-to-End, Pro, Pro Angled.
+			if (!bCheckedDefault)
+			{
+				Test.TestTrue(FString::Printf(TEXT("Default camera view is Broadcast, side-on (yaw %.1f)"), Angle.Yaw),
+					PC->GetCameraView() == EHurlingCameraView::Broadcast && FMath::Abs(FMath::FindDeltaAngleDegrees(Angle.Yaw, BroadcastYaw)) <= 9.0);
+				TapInput(*PC, EKeys::Gamepad_DPad_Left);
+				bCheckedDefault = true;
+				CheckAt = Now + .9;
+				return false;
+			}
 			switch (Phase)
 			{
 			case 0:
-				Test.TestTrue(TEXT("Default camera view is Pro Angled turning upfield without changing controls"),
+				Test.TestTrue(TEXT("D-pad Left wraps from Broadcast to Pro Angled, turning upfield without changing controls"),
 					PC->GetCameraView() == EHurlingCameraView::ProAngled && Angle.Yaw > BroadcastYaw + 14.0);
 				TapInput(*PC, EKeys::Gamepad_Special_Left);
 				CheckAt = Now + .15;
@@ -1764,11 +1814,20 @@ namespace
 					return false;
 				}
 				Test.TestTrue(TEXT("The long controller strike clears the crossbar"), Ball->GetLastShot().Result == EResult::Point);
+				// PT P8b: the Pro camera sits between End-to-End and Pro Angled in team play too.
 				TapInput(*PC, EKeys::Gamepad_DPad_Left);
-				CheckAt = Now + 1.15;
+				CheckAt = Now + .3;
 				break;
 			case 4:
-				Test.TestTrue(TEXT("D-pad Left wraps from Pro Angled to End-to-End"), PC->GetCameraView() == EHurlingCameraView::EndToEnd);
+				if (!bSawProCamera)
+				{
+					Test.TestTrue(TEXT("D-pad Left from Pro Angled selects the Pro camera"), PC->GetCameraView() == EHurlingCameraView::BeAPro);
+					bSawProCamera = true;
+					TapInput(*PC, EKeys::Gamepad_DPad_Left);
+					CheckAt = Now + 1.15;
+					return false;
+				}
+				Test.TestTrue(TEXT("D-pad Left again selects End-to-End"), PC->GetCameraView() == EHurlingCameraView::EndToEnd);
 				if (!Test.TestTrue(TEXT("Stage the behind-play view on the defensive 20"),
 					Player->ResetAt(FTransform(FVector(-GoalLine + 2000, -600, CapsuleHalfHeight + 2.0)))))
 				{
@@ -1780,11 +1839,11 @@ namespace
 			case 5:
 			{
 				const FVector Foot = Player->GetActorLocation() - FVector(0, 0, CapsuleHalfHeight);
-				Test.TestTrue(TEXT("End-to-End frames the player and looks down the pitch toward far uprights"),
+				// PT P8a: End-to-End's Standard preset is the raised Madden look: the pitch ahead, not the far posts 125 m away.
+				Test.TestTrue(TEXT("End-to-End frames the player and looks 35 m down the pitch from behind him"),
 					Angle.Vector().X > .88 && View.X < Player->GetActorLocation().X - 1400
 					&& InCameraFrame(Foot, View, Angle, *Lens)
-					&& InCameraFrame(FVector(GoalLine, -PostOffset, PostHeight), View, Angle, *Lens)
-					&& InCameraFrame(FVector(GoalLine, PostOffset, PostHeight), View, Angle, *Lens));
+					&& InCameraFrame(Foot + FVector(3500.0, 0.0, 0.0), View, Angle, *Lens));
 				Test.TestTrue(TEXT("The behind-play input basis follows the attacking end after halftime"),
 					PC->ScreenToField(FVector2D(0, 1), -1.0).Equals(-FVector::ForwardVector)
 					&& PC->ScreenToField(FVector2D(1, 0), -1.0).Equals(-FVector::RightVector));
@@ -1864,6 +1923,9 @@ namespace
 			case 12:
 				Test.TestTrue(TEXT("D-pad Left returns from Broadcast to Pro Angled"),
 					PC->GetCameraView() == EHurlingCameraView::ProAngled);
+				// The D-pad saved each camera: leave the run's settings (and the view) at their defaults for the next test.
+				UHurlCameraUserSettings::SetStorageOverride(FString());
+				PC->SetCameraView(EHurlingCameraView::Broadcast);
 				return true;
 			}
 			++Phase;
@@ -1912,7 +1974,9 @@ namespace
 		double CheckAt = 0.0;
 		double BroadcastPitch = 0.0;
 		float BroadcastFov = 0.f;
+		bool bSawProCamera = false;
 		int32 Phase = 0;
+		bool bCheckedDefault = false;
 		int32 FlightSamples = 0, BallMisses = 0, PostSamples = 0, PostMisses = 0;
 	};
 }

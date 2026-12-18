@@ -99,11 +99,11 @@ struct HURLINGGAME_API FHurlAIDifficultyPreset
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tactics", meta = (ClampMin = "0.70", ClampMax = "1.20"))
 	float ChasePace = 0.98f;
 
-	/** Cooldown between AI poke tackle attempts (seconds). */
+	/** Cooldown after any AI tackle attempt: flick, hook, block or shoulder (seconds; Phase 6 rebalance). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tactics", meta = (ClampMin = "0.40", ClampMax = "3.00"))
 	float TackleCooldownSec = 1.35f;
 
-	/** Telegraph close-in duration before an AI chaser fires a poke tackle (seconds). */
+	/** Time an AI marker settles in reach before it flicks a solo or shoulders (seconds; Phase 6 rebalance). Hooks and blocks on a strike toss use the UHurlTackleTuning reaction instead. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tactics", meta = (ClampMin = "0.08", ClampMax = "0.80"))
 	float TackleTelegraphSec = 0.28f;
 
@@ -150,6 +150,9 @@ struct HURLINGGAME_API FHurlPassErrorContext
 	bool bWeakSide = false;
 	bool bIsHuman = false;
 	bool bHandPass = false;
+	/** Multiplies the final direction/power sigmas (strike or pass off the solo). */
+	float SigmaScale = 1.f;
+	bool bAllowMishit = true;
 };
 
 struct HURLINGGAME_API FHurlPassErrorSample
@@ -444,7 +447,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CarrierDecision", meta = (ClampMin = "0.30", ClampMax = "2.50"))
 	float UnpressuredMinCarrySec = 1.48f;
 
-	/** Carry meter fraction at which an unpressured carrier attempts a solo run (if Catches == 1). */
+	/** Carry meter fraction at which an unpressured carrier attempts a solo run (with no returns left it must strike off the hurley). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CarrierDecision", meta = (ClampMin = "0.20", ClampMax = "0.85"))
 	float SoloAttemptCarryFraction = 0.40f;
 
@@ -487,20 +490,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CarrierDecision|Shot")
 	float GoalAttemptMaxYPressuredCm = 440.f;
 
+	/** Meter value for AI goal attempts: struck hard, at the top of the clean (pre-overcharge) zone. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CarrierDecision|Shot")
-	float GoalShotPower = 0.68f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CarrierDecision|Shot")
-	float PointPowerMinDistCm = 1800.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CarrierDecision|Shot")
-	float PointPowerMaxDistCm = 5000.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CarrierDecision|Shot")
-	float PointPowerMin = 0.46f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CarrierDecision|Shot")
-	float PointPowerMax = 1.00f;
+	float GoalShotPower = 0.90f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CarrierDecision|Shot")
 	float ClearForwardDistCm = 2800.f;
@@ -720,7 +712,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stamina", meta = (ClampMin = "120.0", ClampMax = "600.0"))
 	float AIDefenderJockeyDistCm = 300.f;
 
-	/** Planar distance within which an AI chaser builds poke-tackle telegraph timer against the carrier (cm). */
+	/** Phase 2 poke engage distance (cm). Unused since Phase 6: AI tackle reach is UHurlTackleTuning::AIStickReachFrac / AIShoulderReachFrac. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stamina", meta = (ClampMin = "80.0", ClampMax = "200.0"))
 	float AITackleEngageDistCm = 142.f;
 
@@ -767,6 +759,8 @@ public:
 	FHurlAIPassEvalResult EvaluatePassCandidate(const FHurlAIPassEvalInput& In, const FHurlAIDifficultyPreset& Preset) const;
 
 	float ComputeErrorSeverity01(const FHurlPassErrorContext& Ctx, const FHurlAIDifficultyPreset& Preset) const;
+	/** Direction/power sigmas and mishit chance for a pass (human assist bounds and SigmaScale applied), without drawing. */
+	FHurlPassErrorSample ComputePassErrorSigmas(const FHurlPassErrorContext& Ctx, const FHurlAIDifficultyPreset& Preset) const;
 	FHurlPassErrorSample SamplePassError(const FHurlPassErrorContext& Ctx, const FHurlAIDifficultyPreset& Preset, FRandomStream& Rng) const;
 
 	void StepStamina(FHurlStaminaState& State, bool bSprinting, float SprintRamp01, float CurrentSpeedCmS, float DeltaSeconds) const;
