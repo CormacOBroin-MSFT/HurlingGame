@@ -1,10 +1,13 @@
 #include "HurlingSidelineCast.h"
 
 #include "Components/SceneComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Dom/JsonObject.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
+#include "HurlerAnim.h"
 #include "HurlingGame.h"
 #include "HurlingPlayer.h"
 #include "HurlingPractice.h"
@@ -22,6 +25,15 @@ namespace
 	constexpr float RestClothWave = 0.35f;
 	constexpr float PointClothWave = 1.45f;
 	constexpr float GoalClothWave = 1.70f;
+
+	const FName RefereeChestBone(TEXT("spine_03"));
+	// Below this speed the referee turns to face the ball; above the upper one it runs facing its travel (cm/s).
+	constexpr double RefereeFaceBallSpeed = 80.0;
+	constexpr double RefereeFaceTravelSpeed = 220.0;
+	constexpr float RefereeLookWeightTarget = .85f;
+	// Hurling gear on the Ashfield hurler mesh that a referee does not carry.
+	const TCHAR* const RefereeHiddenSlots[] = {
+		TEXT("Hurley"), TEXT("HurleyGrip"), TEXT("HurleyBand"), TEXT("Helmet"), TEXT("HelmetTrim"), TEXT("Cage"), TEXT("Numbers")};
 
 	double SmoothStep01(double Alpha)
 	{
@@ -134,6 +146,187 @@ FVector AHurlingSidelineCast::GetRefereeLocation() const
 	return RefereePivot ? RefereePivot->GetComponentLocation() : RefereePosition;
 }
 
+USceneComponent* AHurlingSidelineCast::GetRefereeBody() const
+{
+	return RefereeBodyMesh ? static_cast<USceneComponent*>(RefereeBodyMesh) : RefereeFallbackMesh;
+}
+
+bool AHurlingSidelineCast::GetRefereeAnimInput(FHurlerPoseInput& OutInput) const
+{
+	const auto* Anim = RefereeBodyMesh ? Cast<UHurlerAnimInstance>(RefereeBodyMesh->GetAnimInstance()) : nullptr;
+	if (!Anim)
+	{
+		return false;
+	}
+	OutInput = Anim->GetInput();
+	return true;
+}
+
+void AHurlingSidelineCast::BuildRefereeBody(const FString& MeshFolder, const FString& FallbackMeshFolder,
+	const FString& MaterialFolder, const FString& MeshName, const FString& FallbackName, const FString& MaterialName)
+{
+	if (USkeletalMesh* Hurler = HurlingVenue::TryLoad<USkeletalMesh>(TEXT("Hurler"), TEXT("SK_AshfieldHurler")))
+	{
+		// The hurler skeleton faces +Y in mesh space, so the body turns -90 degrees to face the pivot's +X.
+		RefereeBodyMesh = NewObject<USkeletalMeshComponent>(this, TEXT("MatchReferee_Body"));
+		AddInstanceComponent(RefereeBodyMesh);
+		RefereeBodyMesh->SetupAttachment(RefereePivot);
+		RefereeBodyMesh->SetMobility(EComponentMobility::Movable);
+		RefereeBodyMesh->SetRelativeRotation(FRotator(0.0, -90.0, 0.0));
+		RefereeBodyMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		RefereeBodyMesh->SetCollisionProfileName(TEXT("NoCollision"));
+		RefereeBodyMesh->SetGenerateOverlapEvents(false);
+		RefereeBodyMesh->SetCanEverAffectNavigation(false);
+		RefereeBodyMesh->SetCastShadow(true);
+		RefereeBodyMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+		RefereeBodyMesh->SetSkeletalMesh(Hurler);
+		RefereeBodyMesh->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+		RefereeBodyMesh->SetAnimInstanceClass(UHurlerAnimInstance::StaticClass());
+		RefereeBodyMesh->RegisterComponent();
+		DressReferee(*RefereeBodyMesh);
+		PushRefereeAnimation();
+		return;
+	}
+
+	UE_LOG(LogHurlingGame, Warning, TEXT("Living sideline cast: SK_AshfieldHurler is missing, so the referee is a static figure."));
+	UStaticMesh* RefMesh = LoadCastMesh(MeshFolder, FallbackMeshFolder, MeshName, FallbackName);
+	UMaterialInstanceDynamic* RefMat = CreateRoleMaterial(MaterialFolder, MaterialName, FColor(22, 24, 28), 0.3f, this);
+	RefereeFallbackMesh = AddZeroCollisionMesh(RefereePivot, TEXT("MatchReferee_Body"),
+		RefMesh, RefMat, FTransform(FRotator(0.0, -90.0, 0.0), FVector::ZeroVector));
+}
+
+void AHurlingSidelineCast::DressReferee(USkeletalMeshComponent& Body)
+{
+	// Black kit with white trim, tinted slot by slot as AHurlingPlayer::TintPlayer does for the hurlers.
+	const FColor Kit(22, 24, 28);
+	const FColor Trim(232, 234, 230);
+	const FColor Skin(202, 144, 116);
+	const FColor Hair(52, 36, 26);
+	UMaterialInterface* Tint = HurlingVenue::TryLoad<UMaterialInterface>(TEXT("Hurler"), TEXT("M_HurlerTint"));
+	const TArray<FName> Slots = Body.GetMaterialSlotNames();
+	for (int32 Index = 0; Index < Slots.Num(); ++Index)
+	{
+		const FString Slot = Slots[Index].ToString();
+		const FColor Colour = Slot.StartsWith(TEXT("Skin")) ? Skin
+			: (Slot.StartsWith(TEXT("Hair")) || Slot.StartsWith(TEXT("Brow")) || Slot.StartsWith(TEXT("Lash"))) ? Hair
+			: Slot.StartsWith(TEXT("JerseyTrim")) ? Trim
+			: (Slot.StartsWith(TEXT("Eye")) || Slot.StartsWith(TEXT("Teeth"))) ? FColor(227, 233, 223)
+			: Kit;
+		UMaterialInterface* Current = Body.GetMaterial(Index);
+		if (!Current || !Current->GetPathName().StartsWith(TEXT("/Game/Ashfield/Hurler/")))
+		{
+			Current = HurlingVenue::TryLoad<UMaterialInterface>(TEXT("Hurler/Surfaces"), TEXT("MI_Hurler_") + Slot);
+		}
+		UMaterialInstanceDynamic* Dynamic = Current ? Body.CreateDynamicMaterialInstance(Index, Current)
+			: Tint ? HurlingVisuals::Tint(Tint, this, Colour) : nullptr;
+		if (!Dynamic)
+		{
+			continue;
+		}
+		if (!Current)
+		{
+			Body.SetMaterial(Index, Dynamic);
+		}
+		const FLinearColor KitLinear = FLinearColor::FromSRGBColor(Kit);
+		Dynamic->SetVectorParameterValue(TEXT("Color"), FLinearColor::FromSRGBColor(Colour));
+		Dynamic->SetVectorParameterValue(TEXT("PrimaryColor"), KitLinear);
+		Dynamic->SetVectorParameterValue(TEXT("SecondaryColor"), FLinearColor::FromSRGBColor(Trim));
+		Dynamic->SetVectorParameterValue(TEXT("TrimColor"), FLinearColor::FromSRGBColor(Trim));
+		Dynamic->SetVectorParameterValue(TEXT("ShortsColor"), KitLinear);
+		Dynamic->SetVectorParameterValue(TEXT("SocksColor"), KitLinear);
+		DynamicMaterials.Add(Dynamic);
+	}
+	for (const TCHAR* Slot : RefereeHiddenSlots)
+	{
+		const int32 Material = Body.GetMaterialIndex(Slot);
+		if (Material == INDEX_NONE)
+		{
+			continue;
+		}
+		for (int32 LOD = 0; LOD < Body.GetNumLODs(); ++LOD)
+		{
+			Body.ShowMaterialSection(Material, INDEX_NONE, false, LOD);
+		}
+	}
+}
+
+void AHurlingSidelineCast::PushRefereeAnimation()
+{
+	auto* Anim = RefereeBodyMesh ? Cast<UHurlerAnimInstance>(RefereeBodyMesh->GetAnimInstance()) : nullptr;
+	if (!Anim)
+	{
+		return;
+	}
+	FHurlerPoseInput Input;
+	Input.Speed = RefereeSpeed;
+	Input.MoveLocal = RefereeMoveLocal;
+	Input.GaitPhase = RefereeGaitPhase;
+	Input.IdlePhase = RefereeIdlePhase;
+	Input.LookLocal = RefereeLookLocal;
+	Input.LookWeight = RefereeLookWeight;
+	Input.bDisableOffBallCarry = true;
+	Anim->SetInput(Input);
+}
+
+FReplayOfficialsSnapshot FReplayOfficialsSnapshot::Blend(const FReplayOfficialsSnapshot& A, const FReplayOfficialsSnapshot& B, float Alpha)
+{
+	const auto BlendXform = [Alpha](const FTransform& X0, const FTransform& X1)
+	{
+		FTransform Out;
+		Out.SetLocation(FMath::Lerp(X0.GetLocation(), X1.GetLocation(), static_cast<double>(Alpha)));
+		Out.SetRotation(FQuat::Slerp(X0.GetRotation(), X1.GetRotation(), static_cast<double>(Alpha)).GetNormalized());
+		Out.SetScale3D(FMath::Lerp(X0.GetScale3D(), X1.GetScale3D(), static_cast<double>(Alpha)));
+		return Out;
+	};
+	const auto BlendPhase = [Alpha](float P0, float P1)
+	{
+		const float Delta = FMath::Fmod(P1 - P0 + 1.5f, 1.f) - .5f;
+		return FMath::Fmod(P0 + Delta * Alpha + 1.f, 1.f);
+	};
+
+	FReplayOfficialsSnapshot Out;
+	Out.bHasReferee = A.bHasReferee || B.bHasReferee;
+	if (A.bHasReferee && B.bHasReferee)
+	{
+		Out.RefereeTransform = BlendXform(A.RefereeTransform, B.RefereeTransform);
+		Out.RefereeSpeed = FMath::Lerp(A.RefereeSpeed, B.RefereeSpeed, Alpha);
+		Out.RefereeMoveLocal = FMath::Lerp(A.RefereeMoveLocal, B.RefereeMoveLocal, Alpha);
+		Out.RefereeGaitPhase = BlendPhase(A.RefereeGaitPhase, B.RefereeGaitPhase);
+		Out.RefereeIdlePhase = BlendPhase(A.RefereeIdlePhase, B.RefereeIdlePhase);
+		Out.RefereeLookLocal = FMath::Lerp(A.RefereeLookLocal, B.RefereeLookLocal, Alpha);
+		Out.RefereeLookWeight = FMath::Lerp(A.RefereeLookWeight, B.RefereeLookWeight, Alpha);
+	}
+	else
+	{
+		const FReplayOfficialsSnapshot& Only = A.bHasReferee ? A : B;
+		Out.RefereeTransform = Only.RefereeTransform;
+		Out.RefereeSpeed = Only.RefereeSpeed;
+		Out.RefereeMoveLocal = Only.RefereeMoveLocal;
+		Out.RefereeGaitPhase = Only.RefereeGaitPhase;
+		Out.RefereeIdlePhase = Only.RefereeIdlePhase;
+		Out.RefereeLookLocal = Only.RefereeLookLocal;
+		Out.RefereeLookWeight = Only.RefereeLookWeight;
+	}
+
+	const int32 Count = FMath::Max(A.Umpires.Num(), B.Umpires.Num());
+	Out.Umpires.Reserve(Count);
+	for (int32 I = 0; I < Count; ++I)
+	{
+		if (A.Umpires.IsValidIndex(I) && B.Umpires.IsValidIndex(I))
+		{
+			FReplayOfficialUmpirePose& Pose = Out.Umpires.AddDefaulted_GetRef();
+			Pose.Root = BlendXform(A.Umpires[I].Root, B.Umpires[I].Root);
+			Pose.WhiteFlag = BlendXform(A.Umpires[I].WhiteFlag, B.Umpires[I].WhiteFlag);
+			Pose.GreenFlag = BlendXform(A.Umpires[I].GreenFlag, B.Umpires[I].GreenFlag);
+		}
+		else
+		{
+			Out.Umpires.Add(A.Umpires.IsValidIndex(I) ? A.Umpires[I] : B.Umpires[I]);
+		}
+	}
+	return Out;
+}
+
 void AHurlingSidelineCast::GetCharacterLocations(TArray<FVector>& OutLocations) const
 {
 	OutLocations.Reset();
@@ -168,6 +361,12 @@ void AHurlingSidelineCast::CaptureOfficialsSnapshot(FReplayOfficialsSnapshot& Ou
 {
 	OutSnapshot.bHasReferee = (RefereePivot != nullptr);
 	OutSnapshot.RefereeTransform = RefereePivot ? RefereePivot->GetRelativeTransform() : FTransform::Identity;
+	OutSnapshot.RefereeSpeed = RefereeSpeed;
+	OutSnapshot.RefereeMoveLocal = RefereeMoveLocal;
+	OutSnapshot.RefereeGaitPhase = RefereeGaitPhase;
+	OutSnapshot.RefereeIdlePhase = RefereeIdlePhase;
+	OutSnapshot.RefereeLookLocal = RefereeLookLocal;
+	OutSnapshot.RefereeLookWeight = RefereeLookWeight;
 	OutSnapshot.Umpires.Reset(Umpires.Num());
 	for (const FUmpireRig& Ump : Umpires)
 	{
@@ -194,8 +393,15 @@ void AHurlingSidelineCast::ApplyInterpolatedOfficialsSnapshot(
 
 	if (RefereePivot && A.bHasReferee)
 	{
-		const FTransform RefX = B.bHasReferee ? BlendXform(A.RefereeTransform, B.RefereeTransform) : A.RefereeTransform;
-		RefereePivot->SetRelativeTransform(RefX, false, nullptr, ETeleportType::TeleportPhysics);
+		const FReplayOfficialsSnapshot Referee = B.bHasReferee ? FReplayOfficialsSnapshot::Blend(A, B, Alpha) : A;
+		RefereePivot->SetRelativeTransform(Referee.RefereeTransform, false, nullptr, ETeleportType::TeleportPhysics);
+		RefereeSpeed = Referee.RefereeSpeed;
+		RefereeMoveLocal = Referee.RefereeMoveLocal;
+		RefereeGaitPhase = Referee.RefereeGaitPhase;
+		RefereeIdlePhase = Referee.RefereeIdlePhase;
+		RefereeLookLocal = Referee.RefereeLookLocal;
+		RefereeLookWeight = Referee.RefereeLookWeight;
+		PushRefereeAnimation();
 	}
 	const int32 Count = FMath::Min(Umpires.Num(), A.Umpires.Num());
 	for (int32 I = 0; I < Count; ++I)
@@ -502,19 +708,19 @@ void AHurlingSidelineCast::BuildCastFromData()
 		RefereePivot->SetRelativeLocationAndRotation(RefereePosition, FRotator(0.0, RefereeYaw, 0.0));
 		RefereePivot->RegisterComponent();
 
-		UStaticMesh* RefMesh = LoadCastMesh(MeshFolder, FallbackMeshFolder,
-			(*RefObj)->GetStringField(TEXT("mesh")), (*RefObj)->GetStringField(TEXT("fallback_mesh")));
-		UMaterialInstanceDynamic* RefMat = CreateRoleMaterial(MaterialFolder,
-			(*RefObj)->GetStringField(TEXT("material")), FColor(22, 24, 28), 0.3f, this);
-		RefereeBodyMesh = AddZeroCollisionMesh(RefereePivot, TEXT("MatchReferee_Body"),
-			RefMesh, RefMat, FTransform(FRotator(0.0, -90.0, 0.0), FVector::ZeroVector));
+		BuildRefereeBody(MeshFolder, FallbackMeshFolder, MaterialFolder, (*RefObj)->GetStringField(TEXT("mesh")),
+			(*RefObj)->GetStringField(TEXT("fallback_mesh")), (*RefObj)->GetStringField(TEXT("material")));
 
-		// Compact metallic whistle on lanyard at chest height.
+		// Compact metallic whistle on lanyard at chest height, carried by the chest when the referee animates.
 		if (FallbackCylinder && FallbackTintMaterial)
 		{
 			UMaterialInstanceDynamic* WhistleMat = HurlingVisuals::Tint(FallbackTintMaterial, this, FColor(215, 220, 224));
-			AddZeroCollisionMesh(RefereePivot, TEXT("MatchReferee_Whistle"), FallbackCylinder.Get(), WhistleMat,
+			UStaticMeshComponent* Whistle = AddZeroCollisionMesh(RefereePivot, TEXT("MatchReferee_Whistle"), FallbackCylinder.Get(), WhistleMat,
 				FTransform(FRotator(90.0, 0.0, 0.0), FVector(15.0, 0.0, 134.0), FVector(0.032, 0.032, 0.065)));
+			if (Whistle && RefereeBodyMesh && RefereeBodyMesh->DoesSocketExist(RefereeChestBone))
+			{
+				Whistle->AttachToComponent(RefereeBodyMesh, FAttachmentTransformRules::KeepWorldTransform, RefereeChestBone);
+			}
 		}
 	}
 
@@ -749,31 +955,41 @@ void AHurlingSidelineCast::UpdateReferee(float DeltaSeconds, const FVector* Ball
 	RefereePosition.Y = FMath::Clamp(RefereePosition.Y, RefereeBoundsY.X, RefereeBoundsY.Y);
 	RefereePosition.Z = 0.0;
 
-	// Always turn smoothly to face the sliotar.
-	const FVector ToBall = FVector(Focus.X - RefereePosition.X, Focus.Y - RefereePosition.Y, 0.0);
-	if (ToBall.SizeSquared2D() > 100.0)
-	{
-		const double DesiredYaw = FMath::RadiansToDegrees(FMath::Atan2(ToBall.Y, ToBall.X));
-		const double DeltaYaw = FMath::FindDeltaAngleDegrees(RefereeYaw, DesiredYaw);
-		RefereeYaw += DeltaYaw * (1.0 - FMath::Exp(-6.5 * static_cast<double>(DeltaSeconds)));
-	}
-
 	const double Speed = RefereeVelocity.Size2D();
-	const double SpeedRatio = FMath::Clamp(Speed / FMath::Max(static_cast<double>(RefereeMaxSpeed), 1.0), 0.0, 1.0);
-	RefereeStridePhase += static_cast<float>(DeltaSeconds * (1.8 + 4.8 * SpeedRatio));
 
-	// Subtle athletic jog bob and lean without requiring a skeletal mesh.
-	const double StrideBob = SpeedRatio * 2.8 * FMath::Abs(FMath::Sin(static_cast<double>(RefereeStridePhase)));
-	const double ForwardLean = -SpeedRatio * 4.5;
-	const double StrideRoll = SpeedRatio * 2.2 * FMath::Sin(static_cast<double>(RefereeStridePhase));
-
-	RefereePivot->SetRelativeLocationAndRotation(
-		RefereePosition + FVector(0.0, 0.0, StrideBob),
-		FRotator(ForwardLean, RefereeYaw, StrideRoll));
-	if (RefereeBodyMesh)
+	// Run facing the travel so the run loops never slide sideways or backwards; face the ball when standing or walking.
+	const FVector ToBall = FVector(Focus.X - RefereePosition.X, Focus.Y - RefereePosition.Y, 0.0);
+	const double BallYaw = ToBall.SizeSquared2D() > 100.0 ? FMath::RadiansToDegrees(FMath::Atan2(ToBall.Y, ToBall.X)) : RefereeYaw;
+	const double TravelAlpha = FMath::Clamp((Speed - RefereeFaceBallSpeed) / (RefereeFaceTravelSpeed - RefereeFaceBallSpeed), 0.0, 1.0);
+	double DesiredYaw = BallYaw;
+	if (TravelAlpha > 0.0)
 	{
-		RefereeBodyMesh->SetRelativeRotation(FRotator(0.0, -90.0, 0.0));
+		const double TravelYaw = FMath::RadiansToDegrees(FMath::Atan2(RefereeVelocity.Y, RefereeVelocity.X));
+		DesiredYaw = BallYaw + FMath::FindDeltaAngleDegrees(BallYaw, TravelYaw) * TravelAlpha;
 	}
+	RefereeYaw += FMath::FindDeltaAngleDegrees(RefereeYaw, DesiredYaw) * (1.0 - FMath::Exp(-8.0 * static_cast<double>(DeltaSeconds)));
+
+	RefereePivot->SetRelativeLocationAndRotation(RefereePosition, FRotator(0.0, RefereeYaw, 0.0));
+	if (!RefereeBodyMesh)
+	{
+		return;
+	}
+
+	// Full-rate animation under automation so tests sample exact poses; budgeted by distance in play.
+	RefereeBodyMesh->bEnableUpdateRateOptimizations = !GIsAutomationTesting;
+	RefereeSpeed = static_cast<float>(Speed);
+	const FVector LocalVelocity = RefereePivot->GetComponentQuat().UnrotateVector(RefereeVelocity);
+	RefereeMoveLocal = Speed > 1.0 ? FVector2D(LocalVelocity.Y, LocalVelocity.X) / Speed : FVector2D::ZeroVector;
+	if (const auto* Anim = Cast<UHurlerAnimInstance>(RefereeBodyMesh->GetAnimInstance()))
+	{
+		RefereeGaitPhase = FMath::Fmod(RefereeGaitPhase + Anim->GaitRate(RefereeSpeed, false) * DeltaSeconds, 1.f);
+		RefereeIdlePhase = FMath::Fmod(RefereeIdlePhase + DeltaSeconds / FMath::Max(Anim->ClipLength(EHurlerClip::IdleFree), 1.f), 1.f);
+	}
+	// The head follows the ball in the body's component space, the space the pose's look target is in.
+	const FVector LookWorld = BallLocation ? *BallLocation : FVector(Focus.X, Focus.Y, 100.0);
+	RefereeLookLocal = RefereeBodyMesh->GetComponentTransform().InverseTransformPosition(LookWorld);
+	RefereeLookWeight = FMath::FInterpTo(RefereeLookWeight, BallLocation ? RefereeLookWeightTarget : 0.f, DeltaSeconds, 4.f);
+	PushRefereeAnimation();
 }
 
 void AHurlingSidelineCast::UpdateBroadcastCameras(float DeltaSeconds, const FVector* BallLocation)

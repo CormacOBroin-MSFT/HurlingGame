@@ -2663,7 +2663,20 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 	}
 	if (ActiveSkillEntry)
 	{
-		ActiveSkillAge += DeltaSeconds;
+		const bool bSwingDrivesOverlay = bReleasePending && Swing != ESwing::None && !bHandPassSwing
+			&& ActiveSkillEntry->Category == TEXT("Strike") && ActiveSkillEntry->ContactTime > 0.f
+			&& StrikeContactAt - StrikeEntryAt > UE_KINDA_SMALL_NUMBER;
+		if (bSwingDrivesOverlay)
+		{
+			// The strike clip runs under the toss warp, so the overlay follows its progress: the overlay's own contact
+			// lands on the release frame whatever the toss window or shot power.
+			const float Progress = FMath::Clamp((StrikeAge - StrikeEntryAt) / (StrikeContactAt - StrikeEntryAt), 0.f, 1.f);
+			ActiveSkillAge = ActiveSkillEntry->ContactTime * Progress;
+		}
+		else
+		{
+			ActiveSkillAge += DeltaSeconds;
+		}
 		const float SkillDur = FMath::Max(ActiveSkillEntry->Duration, 0.2f);
 		if (bActiveSkillLoop)
 		{
@@ -2869,7 +2882,13 @@ void AHurlingPlayer::BeginStrike()
 		const bool bGroundSetPiece = PracticeMode && PracticeMode->GetGroundSetPiece(*this).IsSet();
 		const bool bWeakSide = AimAngleDeg < -28.f;
 		const bool bPressured = JostleState.bEngaged || RecoveryTime > 0.f;
-		if (!bGroundSetPiece && (bWeakSide || bPressured))
+		const FHurlingSkillEntry* ForcedSkill = StrikeOverlayOverride.IsNone() ? nullptr
+			: FHurlingSkillLibrary::Get().FindById(StrikeOverlayOverride);
+		if (!bGroundSetPiece && ForcedSkill)
+		{
+			StartSkillOverlay(ForcedSkill, bStrikeRun ? 0.30f : 0.85f, false);
+		}
+		else if (!bGroundSetPiece && (bWeakSide || bPressured))
 		{
 			FHurlingSkillQuery StrikeQuery;
 			StrikeQuery.Category = TEXT("Strike");

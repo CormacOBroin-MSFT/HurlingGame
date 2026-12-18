@@ -189,33 +189,7 @@ namespace
 
 	FReplayOfficialsSnapshot BlendOfficialsSnapshot(const FReplayOfficialsSnapshot& A, const FReplayOfficialsSnapshot& B, float Alpha)
 	{
-		FReplayOfficialsSnapshot Out;
-		Out.bHasReferee = A.bHasReferee || B.bHasReferee;
-		Out.RefereeTransform = (A.bHasReferee && B.bHasReferee)
-			? BlendTransform(A.RefereeTransform, B.RefereeTransform, Alpha)
-			: (A.bHasReferee ? A.RefereeTransform : B.RefereeTransform);
-
-		const int32 Count = FMath::Max(A.Umpires.Num(), B.Umpires.Num());
-		Out.Umpires.Reserve(Count);
-		for (int32 I = 0; I < Count; ++I)
-		{
-			if (A.Umpires.IsValidIndex(I) && B.Umpires.IsValidIndex(I))
-			{
-				FReplayOfficialUmpirePose& Pose = Out.Umpires.AddDefaulted_GetRef();
-				Pose.Root = BlendTransform(A.Umpires[I].Root, B.Umpires[I].Root, Alpha);
-				Pose.WhiteFlag = BlendTransform(A.Umpires[I].WhiteFlag, B.Umpires[I].WhiteFlag, Alpha);
-				Pose.GreenFlag = BlendTransform(A.Umpires[I].GreenFlag, B.Umpires[I].GreenFlag, Alpha);
-			}
-			else if (A.Umpires.IsValidIndex(I))
-			{
-				Out.Umpires.Add(A.Umpires[I]);
-			}
-			else
-			{
-				Out.Umpires.Add(B.Umpires[I]);
-			}
-		}
-		return Out;
+		return FReplayOfficialsSnapshot::Blend(A, B, Alpha);
 	}
 
 	FReplayFrame BlendReplayFrames(const FReplayFrame& A, const FReplayFrame& B, float Alpha, double SampleTimestamp)

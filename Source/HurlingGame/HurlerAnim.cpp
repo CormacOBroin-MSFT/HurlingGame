@@ -549,7 +549,7 @@ struct FHurlerAnimProxy : public FAnimInstanceProxy
 		const float BusyAlpha = FMath::Max(
 			FMath::Max(Input.CarryAlpha, Input.GuardAlpha),
 			FMath::Max(Input.ActionWeight, Input.SkillOverlayWeight));
-		const float OffBallAlpha = (!Input.bKeeper && BusyAlpha < 0.25f
+		const float OffBallAlpha = (!Input.bKeeper && !Input.bDisableOffBallCarry && BusyAlpha < 0.25f
 			&& UpperArmR.GetInt() != INDEX_NONE && LowerArmR.GetInt() != INDEX_NONE
 			&& HandR.GetInt() != INDEX_NONE && HurleyGripR.GetInt() != INDEX_NONE && HurleyBasR.GetInt() != INDEX_NONE)
 			? Ease(1.f - BusyAlpha / 0.25f)

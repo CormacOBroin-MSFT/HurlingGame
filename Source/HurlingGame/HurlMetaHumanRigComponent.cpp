@@ -1122,6 +1122,48 @@ namespace
 		{TEXT("Skill_HandPass_RunLeft"), FVector(5.80, 23.90, 92.40)},
 		{TEXT("Skill_HandPass_PopShort"), FVector(22.90, 38.90, 126.50)},
 	};
+
+	/**
+	 * Grip and grip-to-bas offset under each Strike skill overlay (weak-side, pressured and directional strikes), standing
+	 * and running. The overlay's age follows the strike clip, so its own contact lands on the release frame; the pose is
+	 * measured there, averaged over the point and goal clips, both toss windows and low and high power (spread <= 10 cm).
+	 */
+	struct FRigStrikeOverlayRow
+	{
+		const TCHAR* Skill;
+		bool bRun;
+		FVector Grip;
+		FVector BasPerHurleyScale;
+	};
+
+	const FRigStrikeOverlayRow RigStrikeOverlayContacts[] = {
+		{TEXT("Skill_Strike_PowerRight"), false, FVector(4.48, 40.57, 117.60), FVector(-29.27, 52.32, 0.42)},
+		{TEXT("Skill_Strike_PowerRight"), true, FVector(-2.83, 21.52, 86.07), FVector(-34.72, 45.50, -18.05)},
+		{TEXT("Skill_Strike_PowerLeft"), false, FVector(-9.42, 40.89, 112.16), FVector(19.70, 35.71, -44.39)},
+		{TEXT("Skill_Strike_PowerLeft"), true, FVector(1.88, 19.60, 79.95), FVector(24.08, 11.45, -54.00)},
+		{TEXT("Skill_Strike_RunRight"), false, FVector(5.54, 41.39, 115.63), FVector(-23.93, 54.31, -8.55)},
+		{TEXT("Skill_Strike_RunRight"), true, FVector(4.82, 22.43, 84.27), FVector(-24.53, 47.85, -26.50)},
+		{TEXT("Skill_Strike_RunLeft"), false, FVector(-11.16, 40.86, 110.19), FVector(18.79, 36.34, -44.27)},
+		{TEXT("Skill_Strike_RunLeft"), true, FVector(-4.65, 21.10, 77.80), FVector(20.08, 14.01, -54.98)},
+		{TEXT("Skill_Strike_GroundRight"), false, FVector(-3.95, 45.75, 77.06), FVector(8.84, 43.60, -40.57)},
+		{TEXT("Skill_Strike_GroundRight"), true, FVector(-3.32, 18.96, 62.42), FVector(11.18, 34.60, -47.96)},
+		{TEXT("Skill_Strike_GroundLeft"), false, FVector(2.55, 43.84, 80.69), FVector(-6.98, 46.46, -37.63)},
+		{TEXT("Skill_Strike_GroundLeft"), true, FVector(5.23, 17.18, 66.70), FVector(-5.63, 39.52, -45.11)},
+		{TEXT("Skill_Strike_SidelineCut"), false, FVector(-4.71, 43.55, 78.47), FVector(12.84, 41.70, -41.51)},
+		{TEXT("Skill_Strike_SidelineCut"), true, FVector(-6.70, 16.35, 63.07), FVector(10.75, 30.61, -50.71)},
+		{TEXT("Skill_Strike_AerialPullRight"), false, FVector(8.69, 35.36, 128.71), FVector(-26.08, 53.16, 9.63)},
+		{TEXT("Skill_Strike_AerialPullRight"), true, FVector(1.92, 11.77, 83.28), FVector(-31.33, 49.75, -11.13)},
+		{TEXT("Skill_Strike_AerialPullLeft"), false, FVector(-11.11, 32.76, 128.85), FVector(34.58, 40.94, -27.14)},
+		{TEXT("Skill_Strike_AerialPullLeft"), true, FVector(-2.14, 9.61, 84.44), FVector(40.69, 20.51, -39.03)},
+		{TEXT("Skill_Strike_OffBalance"), false, FVector(7.30, 37.85, 117.81), FVector(-24.64, 54.55, -3.97)},
+		{TEXT("Skill_Strike_OffBalance"), true, FVector(12.45, 21.78, 107.66), FVector(-21.36, 52.29, -20.00)},
+	};
+
+	bool IsRunningStrikeClip(EHurlerClip Clip)
+	{
+		return Clip == EHurlerClip::StrikePointRun || Clip == EHurlerClip::StrikeGoalRun
+			|| Clip == EHurlerClip::StrikePassRun || Clip == EHurlerClip::StrikeClearRun;
+	}
 }
 
 bool UHurlMetaHumanRigComponent::GetStrikeContactLocal(EHurlerClip Clip, FName OverlaySkill, FVector& OutLocal) const
@@ -1142,7 +1184,18 @@ bool UHurlMetaHumanRigComponent::GetStrikeContactLocal(EHurlerClip Clip, FName O
 	{
 		if (Row.Clip == Clip)
 		{
-			OutLocal = Row.Grip + Row.BasPerHurleyScale * PlayerProfile.GetHurleyScale();
+			FVector Grip = Row.Grip;
+			FVector Bas = Row.BasPerHurleyScale;
+			const bool bRun = IsRunningStrikeClip(Clip);
+			for (const FRigStrikeOverlayRow& Overlay : RigStrikeOverlayContacts)
+			{
+				if (OverlaySkill == Overlay.Skill && Overlay.bRun == bRun)
+				{
+					Grip = Overlay.Grip;
+					Bas = Overlay.BasPerHurleyScale;
+				}
+			}
+			OutLocal = Grip + Bas * PlayerProfile.GetHurleyScale();
 			return true;
 		}
 	}
