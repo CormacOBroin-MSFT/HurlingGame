@@ -53,7 +53,7 @@ void USliotarStateComponent::RunFlightPrediction(const FVector& Origin, const FV
 	Params.GravityZ = GetWorld() ? static_cast<double>(GetWorld()->GetGravityZ()) : -980.0;
 	Params.QuadraticDragCm = FSliotarPredictor::DefaultQuadraticDragCm;
 	Params.LinearDamping = 0.015;
-	Params.WindAcceleration = HurlingPractice::WindAt(WindTime) * 0.064;
+	Params.WindAcceleration = HurlingPractice::WindAccelerationAt(WindTime);
 	Params.PreferredAttackEnd = PreferredAttackEnd;
 
 	ActivePrediction = FSliotarPredictor::Simulate(Origin, Velocity, Now, Params);

@@ -490,20 +490,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CarrierDecision|Shot")
 	float GoalAttemptMaxYPressuredCm = 440.f;
 
+	/** Meter value for AI goal attempts: struck hard, at the top of the clean (pre-overcharge) zone. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CarrierDecision|Shot")
-	float GoalShotPower = 0.68f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CarrierDecision|Shot")
-	float PointPowerMinDistCm = 1800.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CarrierDecision|Shot")
-	float PointPowerMaxDistCm = 5000.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CarrierDecision|Shot")
-	float PointPowerMin = 0.46f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CarrierDecision|Shot")
-	float PointPowerMax = 1.00f;
+	float GoalShotPower = 0.90f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CarrierDecision|Shot")
 	float ClearForwardDistCm = 2800.f;

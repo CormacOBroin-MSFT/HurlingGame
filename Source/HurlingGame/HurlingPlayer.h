@@ -155,7 +155,10 @@ public:
 	void BeginShot();
 	void EndShot();
 	void ResumeShotCharge(double StartedAt);
-	void QueueReceivedShot(float Power, bool bGoal, const FVector& Aim);
+	void QueueReceivedShot(float Power, bool bGoal, const FVector& Aim, float LoftInput = 0.f);
+	/** Right-stick vertical while charging (-1 drive it low/flat, +1 loft it); locked in when the strike is released. */
+	void SetStrikeLoftInput(float Value) { StrikeLoftInput = FMath::Clamp(Value, -1.f, 1.f); }
+	float GetStrikeLoftInput() const { return StrikeLoftInput; }
 	// Reactions to a score: the striker celebrates, the keeper who conceded a goal is dejected.
 	void AddKitWear(float MudDelta, float GrassDelta, float SweatDelta = 0.f);
 	void ResetKitWear();
@@ -349,6 +352,8 @@ private:
 	bool bHandPassSwing = false;
 	TOptional<double> ShotStartedAt;
 	float ShotPower = 0.f;
+	float StrikeLoftInput = 0.f;
+	float ShotLoftInput = 0.f;
 	bool bGoalAttempt = false;
 	FString PracticeCue;
 	double CueUntil = 0.0;

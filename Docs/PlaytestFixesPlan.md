@@ -19,8 +19,8 @@
 | **PT P1** | **DONE** | `cormacobroin-msft-pt-p1-camera` (`27c0ccd`, PR #2) | `UHurlCameraTuning` (`DA_HurlCameraTuning.uasset`), zero-judder critically damped springs (`TG_PostUpdateWork`), unified framing solver, Pro Angled / Broadcast / End-to-End modes + 5-step D-pad Zoom Depth, 60 Hz interpolated replays, `HurlingGame.PT.Camera.*` |
 | **PT P2** | **DONE** | `cormacobroin-msft-pt-p2-ai-passing` (`55bc206`, PR #4) | `UHurlAITuning` (`DA_HurlAITuning.uasset`), control/decision phases + ≤25% first-time strikes, 140° vision cone + 1.5 s scan memory + head-turn hook, pass cost terms & >35 m switch gate, deterministic Gaussian errors & mishits (both teams + human assist bounds), AI sprinting with stamina, 4-tier difficulty (`Amateur / Club [default] / Inter-county / All-Star`), `HurlingGame.PT.AI.*`, `Docs/Baselines/pt_p2_ai_club_3x10.csv` (`1.367 s` median hold, `69.48%` Club completion, `0.19%` >40 m, `0.00` switches) |
 | **PT P3** | **DONE** | `cormacobroin-msft-pt-p3-handling-solo-strike` (PR pending, stacked on PR #4) | `UHurlHandlingTuning` (`DA_HurlHandlingTuning.uasset`), `EHurlPossessionStart` + `FCarry` hand-return ledger (caught + 1 / lifted + 2, `MaxHandTakes` / `bLiftCountsAsHandTake` / `bAllowHandPass` ruleset toggles), pop-up strike off the hurley (`0.42 s` input→contact, `σ ×1.2–1.3` skill-scaled), catch input inert with no returns, AI locked-solo strike/pass off the hurley (`≤ 3 s`), HUD return pips + last-return rumble/cue, `HurlingGame.PT.Handling.*` |
-| **PT P4** | **NEXT** | `pt-p4-striking-keeper` | Striking power/range (90–100 m), scoring model targets, goalkeeper reaction/reach/dive model (`UHurlStrikeTuning`) |
-| **PT P5** | Pending | `pt-p5-passing-options` | Through ball (`Y`/Triangle) & Lob/high pass (`LB+A`) |
+| **PT P4** | **DONE** | `cormacobroin-msft-pt-p4-striking-keeper` (PR pending, stacked on P3) | `UHurlStrikeTuning` (`DA_HurlStrikeTuning.uasset`): 0.70 s ease-out power meter (100 % after 0.69 s) with a 90–100 % overcharge zone (sigma ×1.0→×1.5); planted max 35.6→36.0 m/s and a 33→36° long loft (Chaos carry 93.3→97.3–98.3 m); right-stick loft (+8°/−10°, goal top/bottom corner); distance/pressure/speed/weak-side/fatigue shot error on every match strike (AI and bounded human assist, solo ×1.2–1.3 stacked); AI wind read, power solver and keeper-aware goal placement; keeper reaction 0.20–0.35 s by skill, body-dimension reach/dive, speed/placement save chance; `HurlingGame.PT.Strike.*` |
+| **PT P5** | **NEXT** | `pt-p5-passing-options` | Through ball (`Y`/Triangle) & Lob/high pass (`LB+A`) |
 | **PT P6** | Pending | `pt-p6-tackling` | Ball-state dispossession rules (Section 6.0), contextual stick tackle (`X`) + shoulder (`B`) + jockey (`LT`), context/no-tackle icon (`UHurlTackleTuning`) |
 | **PT P7** | Pending | `pt-p7-be-a-pro` | Be a Pro fixed single-player mode + hybrid follow cam + match rating |
 
@@ -126,13 +126,13 @@ Documents exact file:line, current values, per-frame update order, and tick grou
   - Holding B charges with the sliotar kept on the bas.
   - Input before the toss release (< 0.08 s) is still a strike from the hand.
   - The pop-up arc ends exactly at the strike clip's contact point, where the bas takes over, so the `HurlingBallWarper` reach warp was not needed.
-- **Error penalty:** strikes from the hand keep zero aim error. Off the solo, shots and passes go through `SampleMatchStrikeError` with `SigmaScale = ComputeSoloStrikeErrorScale(SkillFactor)`, from ×1.30 at skill 0 down to ×1.20 at skill 1. Solo shots never mishit; solo passes keep the Phase 2 mishit model. The skill currently comes from the match difficulty preset; **per-hurler abilities (individual striking/handling ratings) are a later phase** and should feed the same `SkillFactor` input.
+- **Error penalty:** strikes from the hand keep zero aim error (superseded in Phase 4, which gives every match shot the strike error model; the solo scale below now stacks on it). Off the solo, shots and passes go through `SampleMatchStrikeError` with `SigmaScale = ComputeSoloStrikeErrorScale(SkillFactor)`, from ×1.30 at skill 0 down to ×1.20 at skill 1. Solo shots never mishit; solo passes keep the Phase 2 mishit model. The skill currently comes from the match difficulty preset; **per-hurler abilities (individual striking/handling ratings) are a later phase** and should feed the same `SkillFactor` input.
 - **AI:** with no returns left the carrier is solo-locked. In open space it keeps soloing unless a pass clears `PreferPassOverCarryScore`. Under close pressure, with a blocked lane, or after `AILockedSoloMaxSec` (3 s) on the bas, it passes if a pass clears `MinUrgentPassScore` and otherwise clears toward goal. Either way the ball is struck off the hurley with the same pop-up; the AI never hand-passes or catches without a return.
 - **Tests:** `HurlingGame.PT.Handling.ReturnLedger`, `SoloStrikeError`, `LiftReturnsAndReset`, `SoloStrikeOffHurley` (input→contact 0.35–0.5 s) and `AIOffHurley`. `Hurling.Match.SoloCarry` and the sprint-exit solo shot were updated to the new rule.
 
 ---
 
-## Phase 4 — Striking: power, range, goals (`UHurlStrikeTuning`)
+## Phase 4 — Striking: power, range, goals (`UHurlStrikeTuning`) *(DONE)*
 
 ### 4.1 Power and range
 - Raise maximum launch speed so a **full, clean, unpressured strike carries about 90–100 m** on default sliotar physics (with drag, at optimal launch angle).
@@ -155,6 +155,25 @@ Documents exact file:line, current values, per-frame update order, and tick grou
   - shot speed and placement decide save chance; corners and low shots must be beatable
 - Target: unpressured close-range shot (`≤ 13 m`, central, struck hard) scores **~50–65 %**, with clear advantage for well-placed shots (low corners).
 - Automated test: 200 simulated shots from fixed spots against the keeper, reporting conversion rate per spot (`HurlingGame.PT.Strike.*`).
+
+### 4.4 Implemented (`UHurlStrikeTuning` + `Content/Ashfield/Data/DA_HurlStrikeTuning.uasset`)
+- **Measured before (`823517a`):** a full planted strike launched at 35.6 m/s and 33.0° from 1.32 m and carried **93.3 m** in Chaos (predictor 93.4 m; the drag-optimal 42° would have given ~97.5 m). The meter was linear and full after **0.650 s**. Strikes from the hand had no aim error, the right stick did nothing to the strike, and the keeper was a deterministic 1.02 m sweep sphere (0.18 s reaction in drills, none in matches): **40 of 40** live 13 m central goal attempts were saved.
+- **Power and range:** `ChargeFromHeldSeconds` is an ease-out meter (`ChargeTimeToFullSec` 0.70 s, exponent 1.6): 90 % after 0.53 s and 100 % after 0.69 s. Above `OverchargeStart` (90 %) every sigma rises linearly to ×1.5 at 100 %; the HUD meter shows the red overcharge zone and a controller-only `RS LOFT / RS DRIVE / RS HIGH / RS LOW` tag. Planted max speed 35.6 → **36.0 m/s**, running 31.2 → 32.0, solo 29.0 → 29.8. The long planted point loft moves 33° → **36°** (moving 27° → 30°), so a full, clean strike carries **97.3–98.3 m** in Chaos (wind clock dependent) and 97.5 m on the predictor; full right stick up (44°) reaches 99.4 m.
+- **Launch angle:** strike type sets the base (point 20° short → 36° long with bar clearance, open strike 20°, goal 9° forward with a drag-corrected lift solve to the chosen height); the right stick adds up to +8° or −10° to points, or moves a goal attempt between the bottom (35 cm) and top (205 cm) corners. A human goal aim is magnetised to up to 80 % of the half-width.
+- **Shot error (every match strike, AI and human):** lateral miss sigma at the target grows with distance (points `135 + 2.3·d + 0.028·d²` cm, goals `5.0·d` cm), with elevation and power sigmas, scaled by skill (×1.35 → ×0.70), pressure (×1.1 plus 250 cm and a 20 % snatch chance inside 1.5 m), running speed (×1.3), weak side (×1.35), fatigue below 60 % stamina (×1.35), overcharge and the Phase 3 solo penalty (×1.2–1.3). The human gets the same model with a bounded assist (×0.85, capped at 9°/3°/7 %). Draws come from the per-match `MatchAIRng` (re-seeded by `ResetMatch`); practice drills stay error-free.
+- **AI:** points use the least power that crosses the line at 6 m (or clears the bar close in) plus 0.04, never pushed into overcharge unless needed; the AI aims off for the wind it reads (40–100 % of the drift by skill, Club 69 %). Unpressured strikers also shoot beyond their preset range (up to +20 m) while `EstimatePointSuccess` ≥ 50 %. Goal attempts are struck at 90 % and placed on the open side, wider with skill and distance, low 35 % / mid 40 % / high 25 %. Set-piece points use the same power solver.
+- **Keeper:** reaction **0.35 s → 0.20 s** with skill (Amateur 0.323, Club 0.278, Inter-county 0.236, All-Star 0.206 s). Reach comes from body dimensions (185 cm stature; shoulder 12 %, arm 40 %, dive 45 % of it, plus a 62 cm hurley: 241 cm full stretch, less 60 cm for a ball at the turf and 30 cm overhead, nothing above 2.9 m); 116 cm is covered from the set stance, the rest grows at 14 m/s² once he reacts. Save chance = reach (±20 cm fingertip band) × handling (100 % below 25 m/s → 72 % at 40 m/s, ±skill, −25 % at full stretch), rolled once where the shot crosses his plane, from the position he held at the strike. A beaten keeper still dives. Match keepers hold their set position until they react.
+- **Scoring model (Club, unpressured planted AI point attempts within 30° of centre, live wind, 3,000 per band):**
+
+| Distance | Target | Unpressured | Pressured (≤ 1 m) | Ratio |
+|---|---|---|---|---|
+| < 21 m | 85–90 % | **88.1 %** | 46.5 % | 0.53 |
+| 21–45 m | 70–80 % | **77.2 %** | 35.0 % | 0.45 |
+| 45–65 m | 50–65 % | **54.7 %** | 26.1 % | 0.48 |
+| 65–80 m | 25–40 % | **36.2 %** | 18.5 % | 0.51 |
+
+- **Keeper spots (Club striker and keeper, 200 shots each):** 13 m central hard (90 %) AI placement **57.5 %**; 13 m low corners **86.0 %**; 13 m high corners 79.5 %; 13 m at the keeper 17.0 %; 13 m soft (50 %) 46.5 %; 11 m angled 69.5 %; 20 m central AI placement 43.0 %; 20 m low corners 52.0 %. Live world check: 26 of 40 (**65 %**) 13 m central hard AI shots beat the Club keeper.
+- **Tests:** `HurlingGame.PT.Strike.FullStrikeRange`, `ChargeAndLoft` and `KeeperInWorld` (live Chaos world, input-driven, also run on `823517a`), `PowerCurve`, `LaunchModel`, `ScoringBands` and `KeeperSpots` (model). `Hurling.Practice.GoalEnd` now strikes its open-corner goal hard and low (a soft tap into the corner is now within the keeper's reach).
 
 ---
 
@@ -218,8 +237,8 @@ AAA P0–P8 (DONE on a7ca324)
   ─► PT P1 camera (DONE, PR #2)
   ─► PT P2 AI passing (DONE, PR #4)
   ─► PT P3 handling rule + strike from the solo (DONE)
-  ─► PT P4 striking power/range/keeper (NEXT)
-  ─► PT P5 passing options
+  ─► PT P4 striking power/range/keeper (DONE)
+  ─► PT P5 passing options (NEXT)
   ─► PT P6 tackling (ball-state rules)
   ─► PT P7 Be a Pro
 ```

@@ -29,7 +29,6 @@ namespace
 	constexpr float ClearanceWarning = 1.15f;
 	constexpr float ClearanceStart = 1.65f;
 	constexpr double KeeperMaxWidth = GoalHalfWidth - 80;
-	constexpr float KeeperReactionDelay = .18f;
 	const FVector2D DefenderMarks[] = {{StartX + 1360, -180}, {StartX + 1530, -1140}, {StartX + 1590, 1080}};
 	constexpr double FirstTouchX = GoalLine - 4500.0;
 	constexpr float RepDuration = 30.f;
@@ -327,6 +326,7 @@ void AHurlingPracticeMode::ResetDrill(AHurlingPracticeController& Controller, bo
 
 	PressingDefender.Reset();
 	RivalCarryTime = PressureTime = KeeperShotAge = 0.f;
+	KeeperRead = {};
 	bRepEngaged = bDefending;
 	bRepStarted = false;
 	RepTimeLeft = RepDuration;
@@ -595,6 +595,56 @@ FHurlPassErrorSample AHurlingPracticeMode::SampleMatchStrikeError(const AHurling
 	ErrorCtx.SigmaScale = bOffSolo ? UHurlHandlingTuning::GetDefault().ComputeSoloStrikeErrorScale(Preset.SkillFactor) : 1.f;
 	ErrorCtx.bAllowMishit = bAllowMishit;
 	return AITuning.SamplePassError(ErrorCtx, Preset, MatchAIRng);
+}
+
+FHurlStrikeErrorSample AHurlingPracticeMode::SampleMatchShotError(const AHurlingPlayer& Striker, const FVector& PlanarDirection,
+	double DistanceCm, EHurlStrikeKind Kind, float Charge, bool bOffSolo)
+{
+	const UHurlStrikeTuning& Strike = UHurlStrikeTuning::GetDefault();
+	const AHurlingPlayer* NearestOpp = NearestMatchPlayer(!Striker.IsHome(), Striker.GetActorLocation(), nullptr, FVector::ZeroVector, true);
+	const FVector LocalAim = Striker.GetActorQuat().UnrotateVector(PlanarDirection.GetSafeNormal2D());
+	FHurlStrikeErrorContext Ctx;
+	Ctx.Kind = Kind;
+	Ctx.DistanceCm = static_cast<float>(DistanceCm);
+	Ctx.NearestOpponentCm = NearestOpp ? static_cast<float>(FVector::Dist2D(Striker.GetActorLocation(), NearestOpp->GetActorLocation()))
+		: Strike.PressureOuterCm * 2.f;
+	Ctx.StrikerSpeedCmS = static_cast<float>(Striker.GetVelocity().Size2D());
+	Ctx.bWeakSide = FMath::RadiansToDegrees(FMath::Atan2(LocalAim.Y, FMath::Max(LocalAim.X, .05))) < Strike.WeakSideAngleDeg;
+	Ctx.Stamina = Striker.GetStamina();
+	Ctx.Charge = Charge;
+	Ctx.SkillFactor = GetStrikeSkillFactor();
+	Ctx.bIsHuman = Striker.IsPlayerControlled();
+	Ctx.SigmaScale = bOffSolo ? UHurlHandlingTuning::GetDefault().ComputeSoloStrikeErrorScale(Ctx.SkillFactor) : 1.f;
+	return Strike.SampleStrikeError(Ctx, MatchAIRng);
+}
+
+float AHurlingPracticeMode::GetStrikeSkillFactor() const
+{
+	return UHurlAITuning::GetDefault().GetPreset(MatchOptions.Difficulty).SkillFactor;
+}
+
+FVector AHurlingPracticeMode::GetBallWindAcceleration() const
+{
+	return HurlingPractice::WindAccelerationAt(GetBallWindTime());
+}
+
+AHurlingPlayer* AHurlingPracticeMode::GetDefendingKeeper(const AHurlingPlayer& Shooter) const
+{
+	if (IsMatch())
+	{
+		const auto& Opponents = GetMatchTeam(!Shooter.IsHome());
+		return Opponents.IsEmpty() ? nullptr : Opponents[0].Get();
+	}
+	return IsContactDrill() && Shooter.IsHome() ? Keeper.Get() : nullptr;
+}
+
+void AHurlingPracticeMode::BeginShotKeeperRead(const AHurlingPlayer& Shooter)
+{
+	AHurlingPlayer* Defender = GetDefendingKeeper(Shooter);
+	KeeperRead.Keeper = Defender;
+	KeeperRead.bOpen = IsValid(Defender);
+	KeeperRead.StruckAt = GetWorld()->GetTimeSeconds();
+	KeeperRead.KeeperY = Defender ? Defender->GetActorLocation().Y : 0.0;
 }
 
 bool AHurlingPracticeMode::CanSwitchHurler(const AHurlingPlayer& Current) const
@@ -923,24 +973,46 @@ bool AHurlingPracticeMode::ContestFlight(const FVector& Previous, const FVector&
 		CheckBlock(Captain);
 		CheckBlock(Teammate);
 	}
-	const auto& Opponents = GetMatchTeam(!Sender->IsHome());
-	AHurlingPlayer* ShotKeeper = IsMatch() ? (Opponents.IsEmpty() ? nullptr : Opponents[0].Get()) : (Sender->IsHome() ? Keeper.Get() : nullptr);
+	AHurlingPlayer* ShotKeeper = GetDefendingKeeper(*Sender);
 	const double Attack = Sender->AttackEnd();
-	if (IsValid(ShotKeeper) && Sliotar->GetState() == ESliotarState::Shot && Step.X * Attack > 0)
+	if (IsValid(ShotKeeper) && Sliotar->GetState() == ESliotarState::Shot && Step.X * Attack > 0
+		&& KeeperRead.bOpen && KeeperRead.Keeper.Get() == ShotKeeper)
 	{
-		const FVector Reach = ShotKeeper->GetActorLocation() + FVector(-38 * Attack, 0, 12);
-		const TOptional<double> Save = FlightEntry(Previous, Step, Reach, 102);
-		if (Save.IsSet() && (!First.IsSet() || *Save < *First))
+		// The save is decided where the shot crosses the keeper's plane, from his set position, reaction and reach.
+		const UHurlStrikeTuning& Strike = UHurlStrikeTuning::GetDefault();
+		const double PlaneX = ShotKeeper->GetActorLocation().X - Strike.KeeperPlaneOffsetCm * Attack;
+		const double Before = (Previous.X - PlaneX) * Attack;
+		const double After = (Current.X - PlaneX) * Attack;
+		if (Before < 0.0 && After >= 0.0)
 		{
-			const FVector Hit = Previous + Step * *Save;
-			if (Hit.X * Attack < GoalLine)
+			const double Alpha = Before / (Before - After);
+			const FVector Hit = Previous + Step * Alpha;
+			if (Hit.X * Attack < GoalLine && FMath::Abs(Hit.Y) <= GoalHalfWidth + Strike.KeeperOutsidePostCm
+				&& (!First.IsSet() || Alpha < *First))
 			{
+				KeeperRead.bOpen = false;
+				const double CrossedAt = GetWorld()->GetTimeSeconds() - (1.0 - Alpha) * GetWorld()->GetDeltaSeconds();
+				FHurlKeeperSaveInput Read;
+				Read.KeeperSkill = GetStrikeSkillFactor();
+				Read.ArrivalSec = static_cast<float>(FMath::Max(0.0, CrossedAt - KeeperRead.StruckAt));
+				Read.LateralCm = static_cast<float>(FMath::Abs(Hit.Y - KeeperRead.KeeperY));
+				Read.HeightCm = static_cast<float>(Hit.Z);
+				Read.SpeedMS = static_cast<float>(Sliotar->GetFlightVelocity().Size() / 100.0);
+				const FHurlKeeperSaveEval Eval = Strike.EvaluateKeeperSave(Read);
+				const bool bSaved = MatchAIRng.GetFraction() < Eval.SaveChance;
 				const double Side = Hit.Y < ShotKeeper->GetActorLocation().Y ? -1.0 : 1.0;
-				ShotKeeper->ReactToSave(Hit, Side);
-				Sliotar->MarkTouch(*ShotKeeper);
-				Sliotar->ParryShot(Hit, FVector(-510 * Attack, Side * 570, 190));
-				NotifyPlayer(TEXT("Keeper saved it. Follow the rebound."));
-				return true;
+				if (bSaved)
+				{
+					ShotKeeper->ReactToSave(Hit, Side);
+					Sliotar->MarkTouch(*ShotKeeper);
+					Sliotar->ParryShot(Hit, FVector(-510 * Attack, Side * 570, 190));
+					NotifyPlayer(TEXT("Keeper saved it. Follow the rebound."));
+					return true;
+				}
+				if (Read.LateralCm < Eval.MaxReachCm + Strike.BeatenDiveMarginCm && Read.HeightCm <= Strike.MaxReachHeightCm)
+				{
+					ShotKeeper->ReactToSave(Hit, Side);
+				}
 			}
 		}
 	}
@@ -1117,7 +1189,8 @@ void AHurlingPracticeMode::TickKeeper(float DeltaSeconds)
 		Cover = KeeperSetY;
 		Depth = Position.X;
 		const FVector Velocity = Sliotar->GetFlightVelocity();
-		if (KeeperShotAge >= KeeperReactionDelay && Velocity.X > 450)
+		const UHurlStrikeTuning& Strike = UHurlStrikeTuning::GetDefault();
+		if (KeeperShotAge >= Strike.ComputeKeeperReactionSec(GetStrikeSkillFactor()) && Velocity.X > 450)
 		{
 			const double Arrival = (Position.X - Ball.X) / Velocity.X;
 			if (Arrival > 0.0)
@@ -1127,7 +1200,8 @@ void AHurlingPracticeMode::TickKeeper(float DeltaSeconds)
 				{
 					const double Lane = Ball.Y + Velocity.Y * Arrival;
 					// Limit the correction once the strike is away, so the open corner still matters.
-					Cover += FMath::Clamp(Lane - KeeperSetY, -72.0, 72.0);
+					Cover += FMath::Clamp(Lane - KeeperSetY, -static_cast<double>(Strike.KeeperLaneCorrectionCm),
+						static_cast<double>(Strike.KeeperLaneCorrectionCm));
 				}
 			}
 		}

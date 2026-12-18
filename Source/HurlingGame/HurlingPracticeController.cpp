@@ -515,6 +515,7 @@ void AHurlingPracticeController::ReleaseShoot()
 	{
 		ReceiveReleasedAt = GetWorld()->GetTimeSeconds();
 		bReceiveGoal = Hurler->IsGoalModifierHeld();
+		ReceiveLoft = PlayerInput->GetRawKeyValue(EKeys::Gamepad_RightY);
 		const double Right = PlayerInput->GetRawKeyValue(EKeys::Gamepad_LeftX)
 			+ int32(IsInputKeyDown(EKeys::D)) - int32(IsInputKeyDown(EKeys::A));
 		const double Up = PlayerInput->GetRawKeyValue(EKeys::Gamepad_LeftY)
@@ -522,6 +523,7 @@ void AHurlingPracticeController::ReleaseShoot()
 		ReceiveAim = ScreenToField(FVector2D(Right, Up), Hurler->AttackEnd()).GetSafeNormal(FMath::Square(.18));
 		return;
 	}
+	Hurler->SetStrikeLoftInput(PlayerInput->GetRawKeyValue(EKeys::Gamepad_RightY));
 	Hurler->EndShot();
 }
 
@@ -536,9 +538,8 @@ void AHurlingPracticeController::CompleteReception(AHurlingPlayer& Receiver)
 		}
 		else if (Now - *ReceiveReleasedAt <= .40)
 		{
-			const float Power = FMath::Clamp(static_cast<float>(*ReceiveReleasedAt - *ReceiveChargeAt)
-				/ HurlingPractice::ChargeDuration, 0.f, 1.f);
-			Receiver.QueueReceivedShot(Power, bReceiveGoal, ReceiveAim);
+			const float Power = UHurlStrikeTuning::GetDefault().ChargeFromHeldSeconds(*ReceiveReleasedAt - *ReceiveChargeAt);
+			Receiver.QueueReceivedShot(Power, bReceiveGoal, ReceiveAim, ReceiveLoft);
 		}
 	}
 	ClearReception();
@@ -674,10 +675,13 @@ void AHurlingPracticeController::PostProcessInput(float DeltaTime, bool bGamePau
 		&& (!SwitchPressAt || GetWorld()->GetTimeSeconds() - *SwitchPressAt >= GuardHoldTime));
 	bool bSolo = PlayerInput->IsPressed(EKeys::Gamepad_RightShoulder) || PlayerInput->IsPressed(EKeys::SpaceBar);
 	FVector2D RightStickOverride = FVector2D::ZeroVector;
+	float LoftStick = PlayerInput->GetRawKeyValue(EKeys::Gamepad_RightY);
 	if (InputRecorder && InputRecorder->ConsumePlaybackDriveOverride(Stick, Sprint, bGuard, bSolo, RightStickOverride))
 	{
-		(void)RightStickOverride;
+		LoftStick = static_cast<float>(RightStickOverride.Y);
 	}
+	// While a strike charges, the right stick's vertical sets its loft (the ball carrier cannot switch hurlers).
+	Hurler->SetStrikeLoftInput(LoftStick);
 	const FVector StickWorld = ScreenToField(Stick, Hurler->AttackEnd());
 	LatestStickWorldDir = Stick.SizeSquared() >= FMath::Square(0.18) ? StickWorld.GetSafeNormal2D() : FVector::ZeroVector;
 	Hurler->ApplyDriveInput(Stick, Sprint, bGuard, DeltaTime, bSolo);

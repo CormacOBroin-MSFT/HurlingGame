@@ -258,6 +258,7 @@ void AHurlingSliotar::Strike(const FVector& Velocity, float Power, bool bGoalAtt
 		if (auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>())
 		{
 			Mode->RecordMatchShot(*Shooter);
+			Mode->BeginShotKeeperRead(*Shooter);
 		}
 	}
 	PassReceiver.Reset();
@@ -476,7 +477,7 @@ void AHurlingSliotar::Tick(float DeltaSeconds)
 	else if (bTraceFlight)
 	{
 		const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
-		const FVector WindAcceleration = HurlingPractice::WindAt(Mode ? Mode->GetBallWindTime() : Now) * .064;
+		const FVector WindAcceleration = HurlingPractice::WindAccelerationAt(Mode ? Mode->GetBallWindTime() : Now);
 		const FVector Vel = GetFlightVelocity();
 		const double Speed = Vel.Size();
 		const FVector QuadDrag = (Speed > 1e-3)
