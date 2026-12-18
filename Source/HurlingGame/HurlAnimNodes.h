@@ -205,10 +205,8 @@ private:
 	FCompactPoseBoneIndex LowerArmR = FCompactPoseBoneIndex(INDEX_NONE);
 	FCompactPoseBoneIndex HandR = FCompactPoseBoneIndex(INDEX_NONE);
 
-	FVector PrevPelvisWorld = FVector::ZeroVector;
 	FVector PrevHandLWorld = FVector::ZeroVector;
 	FVector PrevHandRWorld = FVector::ZeroVector;
-	bool bHasPrevPelvis = false;
 	bool bHasPrevHandL = false;
 	bool bHasPrevHandR = false;
 

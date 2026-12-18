@@ -24,9 +24,6 @@ struct FHurlAnimMetricsFrame
 	// Calibrated sole heights above GroundZ (cm): Min(BallZ - GroundZ, FootZ - GroundZ - AnkleOffsetCm).
 	float FootLSoleZ = 0.f;
 	float FootRSoleZ = 0.f;
-	// Raw ankle bone heights above GroundZ (cm).
-	float FootLRawZ = 0.f;
-	float FootRRawZ = 0.f;
 
 	bool bFootLContact = false;
 	bool bFootRContact = false;
@@ -53,7 +50,6 @@ struct FHurlAnimMetricsFrame
 struct FHurlAnimLatencyEvent
 {
 	int32 StartFrame = 0;
-	int32 EndFrame = 0;
 	int32 LatencyFrames = 0;
 	float DeltaAngleDeg = 0.f;
 	float InitialSpeedCmS = 0.f;
@@ -175,20 +171,14 @@ public:
 	bool ExportToFiles(const FString& CsvPath, FHurlAnimMetricsSummary& InOutSummary) const;
 
 	const FString& GetSessionTag() const { return SessionTag; }
-	int32 GetFrameCount() const { return TotalFrames; }
 	bool HasFrames() const { return TotalFrames > 0; }
-	const FVector& GetStartLocation() const { return StartLocation; }
-	float GetStartYawDeg() const { return StartYawDeg; }
 	const FHurlAnimMetricsFrame& GetLastFrame() const { return LastFrame; }
-	const TArray<FHurlAnimMetricsFrame>& GetRecordedFrames() const { return RecordedFrames; }
-	const TArray<FHurlAnimLatencyEvent>& GetLatencyEvents() const { return CompletedLatencyEvents; }
 
 private:
 	struct FPendingCut
 	{
 		bool bActive = false;
 		int32 StartFrame = 0;
-		FVector2D InitialVelDir = FVector2D::ZeroVector;
 		FVector2D TargetDir = FVector2D::ZeroVector;
 		float DeltaAngleDeg = 0.f;
 		float InitialSpeedCmS = 0.f;
@@ -317,13 +307,10 @@ public:
 	// Marks the next sampled frame as a discontinuity (e.g., drill reset/teleport) so velocity/pops aren't spiked.
 	void NotifyTeleport();
 
-	void SetGroundZ(float InGroundZ) { GroundZ = InGroundZ; }
-	float GetGroundZ() const { return GroundZ; }
 	bool IsSessionActive() const { return bSessionActive; }
 
 	FHurlAnimMetricsSummary GetCurrentSummary() const;
 	const FHurlAnimMetricsSummary& GetLastSummary() const { return LastSummary; }
-	const FHurlAnimMetricsRecorder& GetRecorder() const { return Recorder; }
 
 	// Renders translucent top-right live telemetry card when hurl.Anim.Metrics 1 is active.
 	void DrawOverlay(UCanvas* Canvas, UFont* Font, float Scale) const;

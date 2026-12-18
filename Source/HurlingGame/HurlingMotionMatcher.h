@@ -32,8 +32,6 @@ struct FHurlingMotionClip
 	FName Tag = NAME_None;
 	bool bLoop = true;
 	float Duration = 0.f;
-	float AvgSpeedCmS = 0.f;
-	float TurnDeg = 0.f;
 	TArray<FHurlingMotionFrame> Frames;
 
 	// Resolves and caches the UAnimSequence on the game thread; safe to query cached pointer from worker threads.
@@ -81,9 +79,6 @@ public:
 
 	bool IsValid() const { return !Clips.IsEmpty() && TotalFrameCount > 0; }
 	bool HasTag(FName InTag) const;
-	float GetFps() const { return Fps; }
-	int32 GetSampleStrideFrames() const { return SampleStrideFrames; }
-	const float* GetTrajectoryHorizons() const { return TrajectoryHorizonsSec; }
 	const TArray<FHurlingMotionClip>& GetClips() const { return Clips; }
 	const FHurlingMotionClip* GetClip(int32 ClipIndex) const { return Clips.IsValidIndex(ClipIndex) ? &Clips[ClipIndex] : nullptr; }
 
@@ -149,7 +144,6 @@ struct FHurlingMotionPlayback
 	float BestCost = 0.f;
 
 	bool IsValid() const { return ActiveClipIndex != INDEX_NONE; }
-	bool IsBlending() const { return PrevClipIndex != INDEX_NONE && BlendAlpha < 1.f - UE_KINDA_SMALL_NUMBER; }
 };
 
 // Stateful motion matcher with search cooldown, continuing-pose bias, cubic cross-fade, and foot contact tracking.
@@ -209,9 +203,6 @@ struct FHurlerFootLockState
 		Right = FHurlerFootLockChannel();
 	}
 };
-
-// Compatibility alias for callers referencing the double-F spelling.
-using FFHurlerFootLockState = FHurlerFootLockState;
 
 namespace HurlingMotionWarp
 {

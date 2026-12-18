@@ -4,7 +4,6 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "HurlAITuning.h"
-#include "HurlerAnim.h"
 #include "HurlingMatch.h"
 #include "HurlingPlayer.h"
 #include "HurlingPractice.h"

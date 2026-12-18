@@ -32,8 +32,6 @@ public:
 	void ApplySavedCamera(bool bBeAPro);
 	const TCHAR* GetCameraViewName() const;
 	static const TCHAR* GetCameraViewName(EHurlingCameraView View);
-	/** Cameras in the D-pad cycle: Broadcast, End-to-End, Pro, Pro Angled (PT P8b: the Pro camera in every mode). */
-	int32 GetCameraViewCycleCount() const;
 	/** PT P8a closeness: each camera's preset (0 = closest .. GetCameraClosenessCount() - 1 = widest), saved per camera. */
 	int32 GetCameraCloseness() const { return GetCameraCloseness(CameraView); }
 	int32 GetCameraCloseness(EHurlingCameraView View) const;
@@ -52,8 +50,6 @@ public:
 	bool IsTackleIconEnabled() const;
 	void SetTackleIconEnabled(bool bEnabled) { bTackleIcon = bEnabled; }
 	FVector ScreenToField(const FVector2D& Input, double AttackEnd) const;
-	/** Be a Pro: the camera yaw the left stick is read against (latched while it is held through a camera swing). */
-	double GetProStickYawDeg() const { return ProStickYawDeg; }
 	bool IsSelectingSwitchTarget() const { return bSelectingSwitchTarget; }
 	/** PT P8b: R3 held in the Pro camera swings the view onto the sliotar (cleared on a camera change and on pause). */
 	bool IsBallFocusHeld() const;

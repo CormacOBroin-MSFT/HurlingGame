@@ -165,7 +165,6 @@ FHurlPassRunner UHurlPassingTuning::MakeThroughRunner(const FVector& Position, c
 	}
 	Runner.RunVelocity = Dir * FMath::Min(StartRunSpeedCmS, MaxSpeedCmS);
 	Runner.StartLagSec = StartRunLagSec;
-	Runner.bStartedRun = true;
 	return Runner;
 }
 

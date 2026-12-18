@@ -447,19 +447,6 @@ bool UHurlingReplaySubsystem::GetRecordedFrameTimestamps(TArray<double>& OutTime
 	return !OutTimestamps.IsEmpty();
 }
 
-bool UHurlingReplaySubsystem::HasRecordedOfficials() const
-{
-	for (int32 I = 0; I < BufferedCount; ++I)
-	{
-		const FReplayOfficialsSnapshot& Off = FrameAtLogicalIndex(I).Officials;
-		if (Off.bHasReferee || !Off.Umpires.IsEmpty())
-		{
-			return true;
-		}
-	}
-	return false;
-}
-
 void UHurlingReplaySubsystem::PushRingFrame(const FReplayFrame& Frame)
 {
 	if (RingBuffer.Num() < MaxFrames)
@@ -1167,7 +1154,6 @@ void UHurlingReplaySubsystem::ChooseStrikerShoulder(double StartT, double EndT)
 	const double DefaultClear = PlannedLensClearance(Default, StartT, EndT);
 	StrikerShot.ShoulderSign = Default;
 	StrikerShot.MinPlannedClearanceCm = DefaultClear;
-	StrikerShot.bFlippedForOcclusion = false;
 	if (DefaultClear >= MinClear)
 	{
 		return;
@@ -1177,7 +1163,6 @@ void UHurlingReplaySubsystem::ChooseStrikerShoulder(double StartT, double EndT)
 	{
 		StrikerShot.ShoulderSign = -Default;
 		StrikerShot.MinPlannedClearanceCm = OtherClear;
-		StrikerShot.bFlippedForOcclusion = true;
 	}
 }
 
@@ -1479,16 +1464,6 @@ EHurlReplayCamAngle UHurlingReplaySubsystem::CycleReplayCameraAngle()
 		LockedCameraAngle = ActiveCameraAngle;
 	}
 	return ActiveCameraAngle;
-}
-
-FVector UHurlingReplaySubsystem::GetReplayCameraLocation() const
-{
-	return IsValid(ReplayCamera) ? ReplayCamera->GetActorLocation() : FVector::ZeroVector;
-}
-
-FRotator UHurlingReplaySubsystem::GetReplayCameraRotation() const
-{
-	return IsValid(ReplayCamera) ? ReplayCamera->GetActorRotation() : FRotator::ZeroRotator;
 }
 
 const TCHAR* UHurlingReplaySubsystem::GetReplayCameraAngleName(EHurlReplayCamAngle Angle)

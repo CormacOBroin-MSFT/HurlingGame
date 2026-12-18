@@ -596,7 +596,6 @@ public:
 	/** Shoulder legality from the angle, the charge speed and whether both are playing the ball. None when legal. */
 	EHurlTackleFoul ClassifyShoulder(float ApproachAngleDeg, float ClosingSpeedCmS, bool bPlayingBall) const;
 	bool IsShoulderCharge(float ClosingSpeedCmS) const { return ClosingSpeedCmS >= ChargeMinSpeedCmS; }
-	bool IsSideOn(float ApproachAngleDeg) const { return ApproachAngleDeg >= ShoulderSideMinDeg && ApproachAngleDeg <= ShoulderSideMaxDeg; }
 
 	float ComputeSuccessChance(const FHurlTackleContext& Ctx) const;
 	/** Foul chance if the tackle does not win the ball (a whistled shoulder is decided by ClassifyShoulder). */

@@ -16,7 +16,7 @@ Engine references (installed 5.8.4 `Engine/Source/Runtime/Engine/Private`): `Act
 
 ## Camera and ball tracking
 
-The default on the controller is **Broadcast**, not a separate mode named Pro Angled or Northwest. The on-screen choices are Broadcast → Tactical → Upfield → Shot Follow (`HurlingPracticeController.h:10,49`; `HurlingPracticeController.cpp:199–208,293–309`). Shot Follow is the selectable angled rail view. The player owns a legacy `USpringArmComponent` plus camera, with `VInterpTo`/`FInterpTo` offset/FOV (`HurlingPlayer.cpp:135–177,1979–2230`), but the camera manager overrides the gameplay pawn's POV, so the legacy arm's settings do not describe the final match camera. `AHurlBroadcastCamera` is a separate nominal `TG_PrePhysics` actor, with Broadcast / EndOnPro / PlayerLock and `hurl.Camera.Mode`; it is exercised by the Phase 7/8 presentation tests, not chosen by the normal match controller (`HurlBroadcastCamera.cpp:28–76,158–199,258–381,567–576`).
+The default on the controller is **Broadcast**, not a separate mode named Pro Angled or Northwest. The on-screen choices are Broadcast → Tactical → Upfield → Shot Follow (`HurlingPracticeController.h:10,49`; `HurlingPracticeController.cpp:199–208,293–309`). Shot Follow is the selectable angled rail view. The player owns a legacy `USpringArmComponent` plus camera, with `VInterpTo`/`FInterpTo` offset/FOV (`HurlingPlayer.cpp:135–177,1979–2230`), but the camera manager overrides the gameplay pawn's POV, so the legacy arm's settings do not describe the final match camera. A standalone `AHurlBroadcastCamera` actor (with `hurl.Camera.Mode`) was never chosen by the match controller and has since been removed as dead code.
 
 | Live view | Current rig and follow target |
 | --- | --- |

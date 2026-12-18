@@ -722,18 +722,10 @@ public:
 	// =========================================================================
 	// PT P8b — Mode: Pro (FIFA-style Be a Pro camera behind the controlled hurler, facing the opposition goal)
 	// =========================================================================
-	/** Closeness presets: distance behind and height above the pro, FOV and pitch band (Normal is BeAProDistanceCm /
-	 *  BeAProHeightCm). */
+	/** Closeness presets: distance behind and height above the pro, FOV and pitch band (Normal is 850 cm behind /
+	 *  500 cm high). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro")
 	TArray<FHurlCameraClosenessPreset> ProPresets;
-
-	/** Normal preset's height above the pitch (cm). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "300.0", ClampMax = "800.0"))
-	float BeAProHeightCm = 500.f;
-
-	/** Normal preset's planar distance behind the pro (cm). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "500.0", ClampMax = "1400.0"))
-	float BeAProDistanceCm = 850.f;
 
 	/** Swing: the lens faces the attacking goal and turns at most this far toward the play (deg). No orbit. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "60.0"))

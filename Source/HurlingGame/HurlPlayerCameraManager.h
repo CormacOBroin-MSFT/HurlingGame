@@ -87,38 +87,24 @@ public:
 	/** Unit 2D screen-space direction from screen center toward an off-screen active player (+X right, +Y down). */
 	FVector2D GetActivePlayerOffScreenDir() const { return ActivePlayerOffScreenDir; }
 
-	/** The framing solver's dead-zoned focus point (the weighted centre of the active player, sliotar and landing point). */
-	FVector GetFramingFocus() const { return DeadZonedFocus; }
-
 	/** Pro camera: the sliotar is off screen (or within ProBallArrowEdgeFrac of the edge); unit screen direction toward it
 	 *  (+X right, +Y down) and its distance from the controlled hurler on the ground (cm), for the BALL edge arrow. */
 	bool IsBallOffScreen() const { return bBallOffScreen; }
 	FVector2D GetBallOffScreenDir() const { return BallOffScreenDir; }
 	double GetBallOffScreenDistanceCm() const { return BallOffScreenDistanceCm; }
 
-	/** PT P8b Pro camera: the heading the lens faces (deg) and its swing spring's rate (deg/s). */
+	/** PT P8b Pro camera: the heading the lens faces (deg). */
 	double GetProHeadingYawDeg() const { return ProHeadingYawDeg; }
-	double GetProSwingRateDegS() const { return FMath::Abs(ProHeadingYawVelDegS); }
 	/** The heading the swing spring is heading for (deg; the last substep's solve). */
 	double GetProHeadingTargetYawDeg() const { return ProHeadingTargetYawDeg; }
 
-	/** PT P8b ball focus (R3 held in the Pro camera): the input, latched at the frame end, and how far the view has swung
-	 *  onto the sliotar (0..1). Cleared on a camera change, pause and ResetCameraRig. */
+	/** PT P8b ball focus (R3 held in the Pro camera): the input, latched at the frame end. Cleared on a camera change, pause
+	 *  and ResetCameraRig. */
 	void SetBallFocusHeld(bool bHeld) { bBallFocusInput = bHeld; }
 	bool IsBallFocusHeld() const { return bBallFocusInput; }
-	float GetBallFocusAlpha() const { return BallFocusAlpha; }
-
-	/** PT P8b: 0..1 how far the Pro camera's framing is relaxed for the pro's own long strike. */
-	float GetStrikeRelaxAlpha() const { return ProRelaxAlpha; }
 
 	/** PT P8b: the arrival ring (Pro camera). */
 	const FHurlArrivalRing& GetArrivalRing() const { return ArrivalRing; }
-
-	/** PT P8a: the lens is still gliding to a new closeness preset (cm left of its position offset). */
-	double GetClosenessGlideRemainingCm() const { return ClosenessOffsetPos.Size(); }
-
-	/** PT P8a: a long strike is holding the lens wide (Broadcast and End-to-End), or it is returning from one. */
-	bool IsHoldingStrikeFov() const { return bStrikeFovHeld || bStrikeFovReleasing; }
 
 protected:
 	virtual void UpdateCamera(float DeltaTime) override;
@@ -200,7 +186,6 @@ private:
 	FVector PrevRawBallPos = FVector::ZeroVector;
 	FVector PrevRawBallVel = FVector::ZeroVector;
 	FVector PrevRawLandingPos = FVector::ZeroVector;
-	float PrevTargetLandingWeight = 0.f;
 	bool bPrevBallAirborne = false;
 	float FlightRemainingTrackedSec = 0.f;
 	FVector LastTrackedBallPos = FVector::ZeroVector;

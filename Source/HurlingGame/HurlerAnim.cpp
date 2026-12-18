@@ -1064,7 +1064,6 @@ void UHurlerAnimInstance::NativeInitializeAnimation()
 	PivotHoldTimeRemaining = 0.f;
 	bPivotWindowActive = false;
 	bIsPivoting = false;
-	bLastSelectedPivotDB = false;
 	CurrentAnimAsset = nullptr;
 	CurrentAnimAssetTime = 0.f;
 	bCurrentAnimMirrored = false;
@@ -1078,7 +1077,6 @@ void UHurlerAnimInstance::NativeInitializeAnimation()
 		LastWantedPlayRate = 1.f;
 		SearchUpdateCount = 0;
 		bLastResultPivotDB = false;
-		bLastResultPivotWindow = false;
 		bHasSearchResult = false;
 	}
 
@@ -1199,7 +1197,6 @@ void UHurlerAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	EnsurePoseSearchDatabasesLoaded();
 
 	const float ClampedDt = FMath::Max(DeltaSeconds, 0.f);
-	CachedUpdateDeltaSeconds = ClampedDt;
 
 	const ACharacter* Char = Cast<ACharacter>(TryGetPawnOwner());
 	const UCharacterMovementComponent* CMC = Char ? Char->GetCharacterMovement() : nullptr;
@@ -1271,15 +1268,13 @@ void UHurlerAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 		MovementState = EHurlMovementState::Moving;
 	}
 
-	// Graph warping inputs: LocomotionDirectionWS, StrideDirectionCS, TargetFacingQuat, FootPlacementAlpha.
+	// Graph warping inputs: LocomotionDirectionWS, TargetFacingQuat, FootPlacementAlpha.
 	LocomotionDirectionWS = Speed > 10.f
 		? VelWS.GetSafeNormal()
 		: (DesiredSpeed > 10.f ? DesiredVelWS.GetSafeNormal() : (Char ? Char->GetActorForwardVector() : FVector::ForwardVector));
 
 	if (MeshComp)
 	{
-		const FVector LocalDir = MeshComp->GetComponentTransform().InverseTransformVectorNoScale(LocomotionDirectionWS);
-		StrideDirectionCS = LocalDir.IsNearlyZero() ? FVector::YAxisVector : LocalDir.GetSafeNormal();
 		if (DesiredSpeed > 15.f && !bDefending)
 		{
 			const FQuat MeshRelRot = MeshComp->GetRelativeRotation().Quaternion();
@@ -1292,7 +1287,6 @@ void UHurlerAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	}
 	else
 	{
-		StrideDirectionCS = FVector::YAxisVector;
 		TargetFacingQuat = FQuat::Identity;
 	}
 
@@ -1545,7 +1539,6 @@ void UHurlerAnimInstance::OnMotionMatchingStateUpdated(const FAnimUpdateContext&
 		CurrentAnimAsset = Cast<UAnimationAsset>(Result.SelectedAnim);
 		CurrentAnimAssetTime = Result.SelectedTime;
 		bCurrentAnimMirrored = Result.bIsMirrored;
-		bLastSelectedPivotDB = bPivotHit;
 	}
 
 	{
@@ -1558,7 +1551,6 @@ void UHurlerAnimInstance::OnMotionMatchingStateUpdated(const FAnimUpdateContext&
 			LastSearchCost = Cost;
 			LastWantedPlayRate = PlayRate;
 			bLastResultPivotDB = bPivotHit;
-			bLastResultPivotWindow = bPivotWindow;
 			bHasSearchResult = true;
 		}
 	}
@@ -1602,22 +1594,10 @@ float UHurlerAnimInstance::GetLastSearchCost() const
 	return LastSearchCost;
 }
 
-float UHurlerAnimInstance::GetLastWantedPlayRate() const
-{
-	FScopeLock Lock(&SearchResultMutex);
-	return LastWantedPlayRate;
-}
-
 int32 UHurlerAnimInstance::GetSearchUpdateCount() const
 {
 	FScopeLock Lock(&SearchResultMutex);
 	return SearchUpdateCount;
-}
-
-bool UHurlerAnimInstance::GetLastSelectedPivotDB() const
-{
-	FScopeLock Lock(&SearchResultMutex);
-	return bLastResultPivotDB;
 }
 
 bool UHurlerAnimInstance::HasClip(EHurlerClip Clip) const

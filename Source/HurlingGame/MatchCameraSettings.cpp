@@ -16,7 +16,7 @@ namespace
 
 UMatchCameraSettings::UMatchCameraSettings()
 {
-	// Exact focus weights & spring half-lives from Hurling camera and ball-tracking spec.
+	// Exact focus weights from Hurling camera and ball-tracking spec.
 
 	// 1. Dead ball setup: w_b=0.3, w_l=0, w_c=0.5 (taker), w_g=0.2
 	DeadBallSetup.BallWeightStart = DeadBallSetup.BallWeightEnd = 0.30f;
@@ -26,9 +26,6 @@ UMatchCameraSettings::UMatchCameraSettings()
 	DeadBallSetup.TargetFovDeg = 46.f;
 	DeadBallSetup.MinFovDeg = 36.f;
 	DeadBallSetup.MaxFovDeg = 54.f;
-	DeadBallSetup.PanTiltHalfLifeSec = 0.28f;
-	DeadBallSetup.RailHalfLifeSec = 0.60f;
-	DeadBallSetup.FovHalfLifeSec = 0.55f;
 	DeadBallSetup.BlendInSeconds = 0.0f; // Hard cut allowed at stoppages
 
 	// 2. Possession: w_b=0.2, w_l=0, w_c=0.7, w_g=0.1; tightens on carrier, widens near goal
@@ -39,9 +36,6 @@ UMatchCameraSettings::UMatchCameraSettings()
 	Possession.TargetFovDeg = 42.5f;
 	Possession.MinFovDeg = 34.f;
 	Possession.MaxFovDeg = 50.f;
-	Possession.PanTiltHalfLifeSec = 0.30f;
-	Possession.RailHalfLifeSec = 0.65f;
-	Possession.FovHalfLifeSec = 0.60f;
 	Possession.BlendInSeconds = 0.28f;
 
 	// 3. In flight (pass / puck-out): w_b 0.35->0.10, w_l 0.40->0.70, w_c 0.15->0.0, w_g 0.10
@@ -52,9 +46,6 @@ UMatchCameraSettings::UMatchCameraSettings()
 	InFlight.TargetFovDeg = 45.f;
 	InFlight.MinFovDeg = 36.f;
 	InFlight.MaxFovDeg = 55.f;
-	InFlight.PanTiltHalfLifeSec = 0.16f;
-	InFlight.RailHalfLifeSec = 0.60f;
-	InFlight.FovHalfLifeSec = 0.55f;
 	InFlight.BlendInSeconds = 0.28f;
 
 	// 4. Contested: w_b=0.5, w_l=0, w_c=0.4 (cluster centroid), w_g=0.1; slight zoom in
@@ -65,9 +56,6 @@ UMatchCameraSettings::UMatchCameraSettings()
 	Contested.TargetFovDeg = 37.f;
 	Contested.MinFovDeg = 32.f;
 	Contested.MaxFovDeg = 46.f;
-	Contested.PanTiltHalfLifeSec = 0.24f;
-	Contested.RailHalfLifeSec = 0.62f;
-	Contested.FovHalfLifeSec = 0.55f;
 	Contested.BlendInSeconds = 0.28f;
 
 	// 5. Loose: w_b=0.6 (smoothed), w_l=0, w_c=0.3 (nearest players), w_g=0.1; medium stable
@@ -78,9 +66,6 @@ UMatchCameraSettings::UMatchCameraSettings()
 	Loose.TargetFovDeg = 43.f;
 	Loose.MinFovDeg = 36.f;
 	Loose.MaxFovDeg = 50.f;
-	Loose.PanTiltHalfLifeSec = 0.28f;
-	Loose.RailHalfLifeSec = 0.65f;
-	Loose.FovHalfLifeSec = 0.65f;
 	Loose.BlendInSeconds = 0.30f;
 
 	// 6. Shot: w_b=0.4, w_l=0.2, w_c=0, w_g=0.4; fits ball + goal frame
@@ -91,9 +76,6 @@ UMatchCameraSettings::UMatchCameraSettings()
 	Shot.TargetFovDeg = 46.f;
 	Shot.MinFovDeg = 36.f;
 	Shot.MaxFovDeg = 55.f;
-	Shot.PanTiltHalfLifeSec = 0.15f;
-	Shot.RailHalfLifeSec = 0.55f;
-	Shot.FovHalfLifeSec = 0.50f;
 	Shot.BlendInSeconds = 0.25f;
 
 	// 7. Outcome hold: w_b=0.2, w_l=0, w_c=0, w_g=0.8; holds then cuts to celebration or restart
@@ -104,9 +86,6 @@ UMatchCameraSettings::UMatchCameraSettings()
 	OutcomeHold.TargetFovDeg = 38.f;
 	OutcomeHold.MinFovDeg = 32.f;
 	OutcomeHold.MaxFovDeg = 46.f;
-	OutcomeHold.PanTiltHalfLifeSec = 0.32f;
-	OutcomeHold.RailHalfLifeSec = 0.70f;
-	OutcomeHold.FovHalfLifeSec = 0.60f;
 	OutcomeHold.BlendInSeconds = 0.25f;
 }
 

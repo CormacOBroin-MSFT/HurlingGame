@@ -576,7 +576,6 @@ void AHurlPlayerCameraManager::ResetCameraRig()
 	PreFilteredCamVel = FVector::ZeroVector;
 	bPrevBallAirborne = false;
 	FlightRemainingTrackedSec = 0.f;
-	PrevTargetLandingWeight = 0.f;
 	SmoothedLookTarget = FVector::ZeroVector;
 	SmoothedLookTargetVel = FVector::ZeroVector;
 	CurrentYawVelDegS = 0.0;
@@ -1984,7 +1983,6 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 		PrevRawBallPos = CurrRawBallPos;
 		PrevRawBallVel = CurrRawBallVel;
 		PrevRawLandingPos = CurrRawLandingPos;
-		PrevTargetLandingWeight = TargetLandingWeight;
 		bPrevBallAirborne = DirOut.bBallAirborne;
 		FlightRemainingTrackedSec = DirOut.bBallAirborne ? DirOut.FlightRemainingSec : 0.f;
 		bHasPrevRawInputs = true;
@@ -1999,7 +1997,6 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 			PrevRawBallPos = CurrRawBallPos;
 			PrevRawBallVel = CurrRawBallVel;
 			PrevRawLandingPos = CurrRawLandingPos;
-			PrevTargetLandingWeight = TargetLandingWeight;
 			bPrevBallAirborne = DirOut.bBallAirborne;
 			FlightRemainingTrackedSec = DirOut.bBallAirborne ? DirOut.FlightRemainingSec : 0.f;
 			bHasPrevRawInputs = true;
@@ -2715,7 +2712,6 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 		PrevRawBallPos = CurrRawBallPos;
 		PrevRawBallVel = CurrRawBallVel;
 		PrevRawLandingPos = CurrRawLandingPos;
-		PrevTargetLandingWeight = TargetLandingWeight;
 		bPrevBallAirborne = DirOut.bBallAirborne;
 	}
 	PrevFrameReceiver = ReceiverNow;
@@ -2802,12 +2798,9 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 	if (Director)
 	{
 		Director->LastSmoothedFocus = SmoothedLookTarget;
-		Director->LastCameraLocation = OutPOV.Location;
-		Director->LastCameraRotation = OutPOV.Rotation;
 		Director->LastCameraFovDeg = OutPOV.FOV;
 		Director->LastYawSpeedDegS = YawSpeedDegS;
 		Director->LastBallScreenUV = BallUV;
-		Director->bLastBallOnScreen = bBallInFront;
 		ProjectWorldToNormalizedScreen(SmoothedLookTarget, OutPOV.Location, OutPOV.Rotation, OutPOV.FOV, Aspect, Director->LastFocusScreenUV);
 		if (bBallSafeBreak && !bHardCut)
 		{

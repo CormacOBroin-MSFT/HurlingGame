@@ -9,15 +9,19 @@
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HurlAnimMetrics.h"
+#include "HurlArchetypeAnimProfile.h"
 #include "HurlGASPRefCharacter.h"
 #include "HurlInputRecorder.h"
 #include "HurlMetaHumanRigComponent.h"
 #include "HurlerAnim.h"
+#include "HurlingAudioSubsystem.h"
 #include "HurlingGame.h"
+#include "HurlingGameState.h"
 #include "HurlingPlayer.h"
 #include "HurlingPractice.h"
 #include "HurlingPracticeController.h"
 #include "HurlingPracticeMode.h"
+#include "HurlingReplaySubsystem.h"
 #include "HurlingSliotar.h"
 #include "SkeletalMeshComponentBudgeted.h"
 #include "InputKeyEventArgs.h"
@@ -895,6 +899,260 @@ bool FHurlAAAPhase5HurleyCarryTest::RunTest(const FString&)
 		return false;
 	}
 	ADD_LATENT_AUTOMATION_COMMAND(FCheckPhase5HurleyCarry(*this, *PC, *Mode));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPhase78PresentationTest, "HurlingGame.AAA.Phase78Presentation",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FHurlPhase78PresentationTest::RunTest(const FString&)
+{
+	// Locate an active game world for spawning actors & exercising world subsystems.
+	UWorld* GameWorld = nullptr;
+	if (GEngine)
+	{
+		for (const FWorldContext& Ctx : GEngine->GetWorldContexts())
+		{
+			if (UWorld* W = Ctx.World(); W && W->IsGameWorld())
+			{
+				GameWorld = W;
+				break;
+			}
+		}
+	}
+
+	// ========================================================================================================
+	// 1. Phase 7: UHurlArchetypeAnimProfile — all 6 AcceleRATE movement profiles & subtle bounded signatures
+	// ========================================================================================================
+	{
+		const UHurlArchetypeAnimProfile& DefaultAsset = UHurlArchetypeAnimProfile::GetDefault();
+		TestEqual(TEXT("Phase 7 DataAsset exposes all 6 AcceleRATE profiles"),
+			DefaultAsset.Profiles.Num(), UHurlArchetypeAnimProfile::ArchetypeCount);
+
+		TSet<FName> UniqueKeys;
+		for (int32 Idx = 0; Idx < UHurlArchetypeAnimProfile::ArchetypeCount; ++Idx)
+		{
+			const FHurlArchetypeAnimData& P = UHurlArchetypeAnimProfile::GetDefaultProfile(Idx);
+			TestEqual(FString::Printf(TEXT("Archetype %d index matches"), Idx), P.ArchetypeIndex, Idx);
+			TestTrue(FString::Printf(TEXT("Archetype %d StrideLengthBias bounded [0.90..1.10]"), Idx),
+				P.StrideLengthBias >= 0.90f && P.StrideLengthBias <= 1.10f);
+			TestTrue(FString::Printf(TEXT("Archetype %d SpineLeanOffsetDeg bounded [-4..4]"), Idx),
+				P.SpineLeanOffsetDeg >= -4.0f && P.SpineLeanOffsetDeg <= 4.0f);
+			TestTrue(FString::Printf(TEXT("Archetype %d ShoulderSwayScale bounded [0.85..1.15]"), Idx),
+				P.ShoulderSwayScale >= 0.85f && P.ShoulderSwayScale <= 1.15f);
+			TestTrue(FString::Printf(TEXT("Archetype %d ArmSwingScale bounded [0.85..1.15]"), Idx),
+				P.ArmSwingScale >= 0.85f && P.ArmSwingScale <= 1.15f);
+			TestTrue(FString::Printf(TEXT("Archetype %d PelvisCrouchOffsetCm bounded [-4..4]"), Idx),
+				P.PelvisCrouchOffsetCm >= -4.0f && P.PelvisCrouchOffsetCm <= 4.0f);
+			TestTrue(FString::Printf(TEXT("GetArchetypeStrideScale(%d) matches profile"), Idx),
+				FMath::IsNearlyEqual(UHurlArchetypeAnimProfile::GetArchetypeStrideScale(Idx), P.StrideLengthBias, 1e-4f));
+			UniqueKeys.Add(UHurlArchetypeAnimProfile::GetArchetypeChooserKey(Idx));
+		}
+		TestEqual(TEXT("All 6 archetype Chooser keys are distinct"), UniqueKeys.Num(), 6);
+
+		const FHurlArchetypeAnimData& Explosive = UHurlArchetypeAnimProfile::GetDefaultProfile(2);
+		const FHurlArchetypeAnimData& Lengthy = UHurlArchetypeAnimProfile::GetDefaultProfile(3);
+		const FHurlArchetypeAnimData& Agile = UHurlArchetypeAnimProfile::GetDefaultProfile(4);
+		TestTrue(TEXT("Explosive & Agile crouch lower than Lengthy"),
+			Explosive.PelvisCrouchOffsetCm <= -2.5f && Agile.PelvisCrouchOffsetCm <= -2.5f && Lengthy.PelvisCrouchOffsetCm >= 0.8f);
+		TestTrue(TEXT("Lengthy stride bias exceeds Explosive stride bias"),
+			UHurlArchetypeAnimProfile::GetArchetypeStrideScale(3) > UHurlArchetypeAnimProfile::GetArchetypeStrideScale(2));
+	}
+
+	// ========================================================================================================
+	// 3. Section 8.3: UHurlingAudioSubsystem — dynamic crowd bed & swells, ash clash, 3 distinct strike layers,
+	//    speed-varied grass boot impacts (quiet walk/idle), and sprint breathing (> 650 cm/s)
+	// ========================================================================================================
+	if (GameWorld)
+	{
+		UHurlingAudioSubsystem* Audio = GameWorld->GetSubsystem<UHurlingAudioSubsystem>();
+		TestNotNull(TEXT("UHurlingAudioSubsystem exists in game world"), Audio);
+		if (Audio)
+		{
+			// 3A. Dynamic crowd bed driven by ball X proximity + attack momentum + point/goal swells
+			Audio->UpdateMatchCrowdState(0.f, 0.1f, 0.f);
+			const float MidfieldCrowd = Audio->GetCrowdBedIntensity();
+			Audio->UpdateMatchCrowdState(6800.f, 0.9f, 0.f);
+			const float AttackCrowd = Audio->GetCrowdBedIntensity();
+			TestTrue(TEXT("Crowd bed rises cleanly with goal proximity and attack momentum"),
+				AttackCrowd > MidfieldCrowd + 0.30f);
+
+			Audio->PlayPointSwell();
+			const float PointSwell = Audio->GetPointSwellLevel();
+			Audio->PlayGoalRoar();
+			const float GoalSwell = Audio->GetGoalSwellLevel();
+			TestTrue(TEXT("Point swell and Goal roar swell activate with distinct intensities"),
+				PointSwell > 0.4f && GoalSwell > PointSwell);
+
+			// 3B. Ash-on-ash hurley clash
+			const int32 PrevClashes = Audio->GetHurleyClashPlayCount();
+			Audio->PlayHurleyClash(FVector::ZeroVector, 0.9f);
+			TestEqual(TEXT("PlayHurleyClash registers ash-on-ash clash layer"),
+				Audio->GetHurleyClashPlayCount(), PrevClashes + 1);
+
+			// 3C. 3 distinct sliotar strike layers (HandPass, GroundStrike, AirStrike)
+			const int32 PrevHP = Audio->GetStrikeLayerPlayCount(EHurlSliotarStrikeLayer::HandPass);
+			const int32 PrevGS = Audio->GetStrikeLayerPlayCount(EHurlSliotarStrikeLayer::GroundStrike);
+			const int32 PrevAS = Audio->GetStrikeLayerPlayCount(EHurlSliotarStrikeLayer::AirStrike);
+			Audio->PlayHandPass(FVector(100.0, 0.0, 120.0));
+			TestEqual(TEXT("Hand-pass strike layer increments"), Audio->GetStrikeLayerPlayCount(EHurlSliotarStrikeLayer::HandPass), PrevHP + 1);
+			Audio->PlayGroundStrike(FVector(200.0, 0.0, 10.0), 0.9f);
+			TestEqual(TEXT("Ground strike layer increments"), Audio->GetStrikeLayerPlayCount(EHurlSliotarStrikeLayer::GroundStrike), PrevGS + 1);
+			Audio->PlayAirStrike(FVector(300.0, 0.0, 130.0), 0.95f);
+			TestEqual(TEXT("Air strike layer increments"), Audio->GetStrikeLayerPlayCount(EHurlSliotarStrikeLayer::AirStrike), PrevAS + 1);
+			TestTrue(TEXT("Last strike layer tracks AirStrike"), Audio->GetLastStrikeLayer() == EHurlSliotarStrikeLayer::AirStrike);
+
+			float HpPeak = 0.f, HpZcr = 0.f; int32 HpCount = 0;
+			float GsPeak = 0.f, GsZcr = 0.f; int32 GsCount = 0;
+			float AsPeak = 0.f, AsZcr = 0.f; int32 AsCount = 0;
+			const bool bOkHP = Audio->GetStrikeLayerAcousticProfile(EHurlSliotarStrikeLayer::HandPass, HpPeak, HpZcr, HpCount);
+			const bool bOkGS = Audio->GetStrikeLayerAcousticProfile(EHurlSliotarStrikeLayer::GroundStrike, GsPeak, GsZcr, GsCount);
+			const bool bOkAS = Audio->GetStrikeLayerAcousticProfile(EHurlSliotarStrikeLayer::AirStrike, AsPeak, AsZcr, AsCount);
+			TestTrue(FString::Printf(TEXT("All 3 sliotar strike layers synthesize distinct non-empty acoustic waveforms (ZCR: GS=%.0f HP=%.0f AS=%.0f Hz)"),
+				GsZcr, HpZcr, AsZcr),
+				bOkHP && bOkGS && bOkAS
+				&& HpPeak > 0.35f && GsPeak > 0.35f && AsPeak > 0.35f
+				&& AsZcr > HpZcr + 400.f && AsZcr > GsZcr + 400.f
+				&& FMath::Abs(HpZcr - GsZcr) > 25.f);
+
+			// 3D. Speed-varied grass boot impacts (normal walk/idle stays silent!)
+			const int32 PrevBoots = Audio->GetBootImpactPlayCount();
+			Audio->PlayBootImpact(FVector(0.0, 0.0, 0.0), 150.f); // walk -> silent
+			TestEqual(TEXT("Walking footsteps remain silent by design"), Audio->GetBootImpactPlayCount(), PrevBoots);
+			Audio->PlayBootImpact(FVector(100.0, 0.0, 0.0), 460.f); // run
+			const float RunBootVol = Audio->GetLastBootImpactVolume();
+			Audio->PlayBootImpact(FVector(400.0, 0.0, 0.0), 760.f); // sprint
+			const float SprintBootVol = Audio->GetLastBootImpactVolume();
+			TestTrue(FString::Printf(TEXT("Grass boot impacts activate above 380 cm/s and scale with speed (run=%.2f sprint=%.2f)"),
+				RunBootVol, SprintBootVol),
+				Audio->GetBootImpactPlayCount() == PrevBoots + 2 && SprintBootVol > RunBootVol + 0.10f);
+
+			// 3E. Sprint breathing (> 650 cm/s)
+			Audio->UpdateSprintBreathing(500.f, 0.f, 0.f);
+			TestFalse(TEXT("Sprint breathing stays off below 650 cm/s"), Audio->IsSprintBreathingActive());
+			Audio->UpdateSprintBreathing(740.f, 2.5f, 0.f);
+			TestTrue(TEXT("Sprint breathing activates smoothly above 650 cm/s"),
+				Audio->IsSprintBreathingActive() && Audio->GetSprintBreathIntensity() > 0.35f);
+			Audio->UpdateSprintBreathing(300.f, 0.f, 0.f);
+			TestFalse(TEXT("Sprint breathing clears when slowing below 650 cm/s"), Audio->IsSprintBreathingActive());
+		}
+	}
+
+	// ========================================================================================================
+	// 4. Section 8.4: UHurlingReplaySubsystem — 12.0 s ring buffer (360+ frames @ 30 Hz), 3 replay cam angles,
+	//    Section 8.0.3 central-60% framing guard, and 150 cm lens occlusion clearance
+	// ========================================================================================================
+	if (GameWorld)
+	{
+		UHurlingReplaySubsystem* Replay = GameWorld->GetSubsystem<UHurlingReplaySubsystem>();
+		TestNotNull(TEXT("UHurlingReplaySubsystem exists in game world"), Replay);
+		if (Replay)
+		{
+			TestTrue(TEXT("Replay max buffered duration is 12.0 s"),
+				FMath::IsNearlyEqual(UHurlingReplaySubsystem::MaxBufferedSeconds, 12.0, 1e-4));
+
+			// Locate or spawn a temporary sliotar so RecordFrame can exercise the full 12.0 s ring buffer.
+			AHurlingSliotar* Ball = nullptr;
+			bool bSpawnedTempBall = false;
+			if (const AHurlingGameState* MatchState = GameWorld->GetGameState<AHurlingGameState>())
+			{
+				Ball = MatchState->GetSliotar();
+			}
+			if (!IsValid(Ball))
+			{
+				FActorSpawnParameters Spawn;
+				Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+				Ball = GameWorld->SpawnActor<AHurlingSliotar>(FVector(5000.0, 0.0, 120.0), FRotator::ZeroRotator, Spawn);
+				bSpawnedTempBall = IsValid(Ball);
+			}
+
+			if (IsValid(Ball))
+			{
+				const bool bPrevAllow = Replay->GetAllowInAutomation();
+				Replay->SetAllowInAutomation(true);
+				Replay->ResetBuffer();
+
+				TArray<TObjectPtr<AHurlingPlayer>> EmptyTeam;
+				// Feed 420 frames at 30 Hz (14.0 s) and verify rolling 12.0 s ring window (360+ frames).
+				for (int32 Frame = 0; Frame < 420; ++Frame)
+				{
+					Replay->RecordFrame(1.f / 30.f, Ball, EmptyTeam, EmptyTeam);
+				}
+				const double BufferedSec = Replay->GetBufferedDurationSeconds();
+				TestTrue(FString::Printf(TEXT("12 s ring buffer retains ~12.0 s @ 30 Hz (frames=%d, span=%.2fs)"),
+					Replay->GetBufferedFrameCount(), BufferedSec),
+					Replay->GetBufferedFrameCount() >= 360 && BufferedSec >= 11.9 && BufferedSec <= 12.15);
+
+				// Verify the 4 replay angles parse (PT P8c: + striker) & the 3 fixed ones produce distinct vantages
+				EHurlReplayCamAngle ParsedAngle = EHurlReplayCamAngle::Broadcast;
+				TestTrue(TEXT("ParseReplayCameraAngle parses broadcast/low/behindgoal/striker"),
+					UHurlingReplaySubsystem::ParseReplayCameraAngle(TEXT("broadcast"), ParsedAngle) && ParsedAngle == EHurlReplayCamAngle::Broadcast
+					&& UHurlingReplaySubsystem::ParseReplayCameraAngle(TEXT("low"), ParsedAngle) && ParsedAngle == EHurlReplayCamAngle::LowTracking
+					&& UHurlingReplaySubsystem::ParseReplayCameraAngle(TEXT("behindgoal"), ParsedAngle) && ParsedAngle == EHurlReplayCamAngle::BehindGoal
+					&& UHurlingReplaySubsystem::ParseReplayCameraAngle(TEXT("striker"), ParsedAngle) && ParsedAngle == EHurlReplayCamAngle::StrikerView);
+
+				const FVector SampleBall(6900.0, 120.0, 180.0);
+				const FVector SampleStriker(5600.0, -180.0, 95.0);
+				const FVector PosBroadcast = UHurlingReplaySubsystem::ComputeReplayAnglePosition(
+					EHurlReplayCamAngle::Broadcast, 0.5f, SampleBall, SampleStriker, true, 1.0, -1.0);
+				const FVector PosLow = UHurlingReplaySubsystem::ComputeReplayAnglePosition(
+					EHurlReplayCamAngle::LowTracking, 0.5f, SampleBall, SampleStriker, true, 1.0, -1.0);
+				const FVector PosBehind = UHurlingReplaySubsystem::ComputeReplayAnglePosition(
+					EHurlReplayCamAngle::BehindGoal, 0.5f, SampleBall, SampleStriker, true, 1.0, -1.0);
+				TestTrue(TEXT("All 3 replay camera angles occupy distinct Broadcast / LowTracking / BehindGoal positions"),
+					PosBroadcast.Z >= 1300.0
+					&& PosLow.Z < 400.0
+					&& PosBehind.X > HurlingPractice::GoalLine
+					&& FVector::Dist(PosBroadcast, PosLow) > 1200.0
+					&& FVector::Dist(PosLow, PosBehind) > 600.0);
+
+				// Verify the fallback cycle (no recorded strike: StrikerView is never in it) across 3 consecutive replays
+				Replay->ClearReplayCameraOverride();
+				TSet<uint8> SeenAngles;
+				for (int32 ReplayIdx = 0; ReplayIdx < 3; ++ReplayIdx)
+				{
+					Replay->TriggerScoreReplay(true, 1.0, SampleBall, 2.0f, 0.5f);
+					TestTrue(TEXT("Replay enters playback"), Replay->IsPlayingReplay());
+					SeenAngles.Add(static_cast<uint8>(Replay->GetActiveReplayCameraAngle()));
+					Replay->SkipReplay();
+				}
+				TestEqual(TEXT("Consecutive replays without a scorer cycle cleanly across the 3 fallback angles"), SeenAngles.Num(), 3);
+				TestFalse(TEXT("The fallback cycle never uses Striker's View"),
+					SeenAngles.Contains(static_cast<uint8>(EHurlReplayCamAngle::StrikerView)));
+
+				// The manual cycle (CycleReplayCameraAngle) visits all 4 angles, Striker's View included.
+				TSet<uint8> ManualAngles;
+				for (int32 Step = 0; Step < static_cast<int32>(EHurlReplayCamAngle::Count); ++Step)
+				{
+					ManualAngles.Add(static_cast<uint8>(Replay->CycleReplayCameraAngle()));
+				}
+				TestEqual(TEXT("CycleReplayCameraAngle visits all 4 replay angles"), ManualAngles.Num(), 4);
+
+				// Verify Section 8.0.3 central-60% subject framing check & 150 cm lens occlusion clearance
+				const FVector TestCamPos(0.0, 1500.0, 300.0);
+				const FVector TestSubject(0.0, 0.0, 120.0);
+				const FRotator AimAtSubject = (TestSubject - TestCamPos).GetSafeNormal().Rotation();
+				TestTrue(TEXT("Centered subject passes central-60% framing guard"),
+					UHurlingReplaySubsystem::IsSubjectInCentral60Frame(TestCamPos, AimAtSubject, 42.f, TestSubject));
+				TestFalse(TEXT("Off-frame subject fails central-60% framing guard"),
+					UHurlingReplaySubsystem::IsSubjectInCentral60Frame(TestCamPos, AimAtSubject, 42.f, FVector(1200.0, 0.0, 120.0)));
+
+				const TArray<FVector> Occluders = {TestCamPos + FVector(0.0, -35.0, 0.0)};
+				const FVector ClearedPos = Replay->ResolveLensOcclusionForTest(TestCamPos, TestSubject, Occluders);
+				TestTrue(FString::Printf(TEXT("Occlusion guard enforces >= 150 cm clearance (dist=%.1f cm)"),
+					FVector::Dist(ClearedPos, Occluders[0])),
+					FVector::Dist(ClearedPos, Occluders[0]) >= UHurlingReplaySubsystem::MinLensClearanceCm);
+
+				Replay->ResetBuffer();
+				Replay->SetAllowInAutomation(bPrevAllow);
+				if (bSpawnedTempBall)
+				{
+					Ball->Destroy();
+				}
+			}
+		}
+	}
+
 	return true;
 }
 

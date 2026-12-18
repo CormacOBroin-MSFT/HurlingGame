@@ -560,7 +560,6 @@ namespace
 
 			FHurlCameraTelemetrySample Sample;
 			Sample.TimeSec = T;
-			Sample.DeltaSec = Dt;
 			Sample.Location = POV.Location;
 			Sample.Rotation = POV.Rotation;
 			Sample.FovDeg = POV.FOV;
@@ -748,7 +747,6 @@ namespace
 			const FVector BallLoc = Ball->GetActorLocation();
 			FHurlCameraTelemetrySample Sample;
 			Sample.TimeSec = T;
-			Sample.DeltaSec = Dt;
 			Sample.Location = POV.Location;
 			Sample.Rotation = POV.Rotation;
 			Sample.FovDeg = POV.FOV;
@@ -765,7 +763,6 @@ namespace
 				|| UHurlingReplaySubsystem::IsSubjectInCentral60Frame(
 					POV.Location, POV.Rotation, POV.FOV, Scorer->GetActorLocation() + FVector(0.0, 0.0, 45.0));
 			Sample.ReplayMinOccluderDistCm = MinOccDist;
-			Sample.ReplayShotIndex = static_cast<int32>(CurAngle);
 			OutSamples.Add(Sample);
 			PrevCamPos = POV.Location;
 		}
@@ -1028,7 +1025,6 @@ bool FHurlPTCameraMetricsUnitTest::RunTest(const FString&)
 			const double T = static_cast<double>(I) / static_cast<double>(Fps);
 			FHurlCameraTelemetrySample S;
 			S.TimeSec = T;
-			S.DeltaSec = 1.f / static_cast<float>(Fps);
 			S.Location = FVector(100.0 + 400.0 * T, 2500.0 - 50.0 * T, 1400.0);
 			S.Rotation = FRotator(-22.0, -90.0 + 4.0 * T, 0.0);
 			S.bInPlay = true;
@@ -1438,7 +1434,6 @@ namespace
 			const float Aspect = POV.bConstrainAspectRatio ? POV.AspectRatio : CamMgr->ResolveViewportAspectRatio();
 			FHurlCameraTelemetrySample Sample;
 			Sample.TimeSec = T;
-			Sample.DeltaSec = Dt;
 			Sample.Location = POV.Location;
 			Sample.Rotation = POV.Rotation;
 			Sample.FovDeg = POV.FOV;
@@ -1942,7 +1937,6 @@ bool FHurlPTCameraZoomDepthTest::RunTest(const FString&)
 
 			FHurlCameraTelemetrySample Sm;
 			Sm.TimeSec = T;
-			Sm.DeltaSec = Dt;
 			Sm.Location = POV.Location;
 			Sm.Rotation = POV.Rotation;
 			Sm.FovDeg = POV.FOV;

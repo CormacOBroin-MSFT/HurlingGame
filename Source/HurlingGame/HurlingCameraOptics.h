@@ -22,11 +22,9 @@ namespace HurlingCameraOptics
 	inline constexpr float FilmBlackClip = 0.0f;
 	inline constexpr float FilmWhiteClip = 0.04f;
 
-	// Clean broadcast optics: restrained bloom with threshold above diffuse white jerseys/sky,
-	// subtle lens vignette, Super35 telephoto DOF engaged only on close-ups / replays.
-	inline constexpr float DefaultBloomIntensity = 0.14f;
+	// Clean broadcast optics: bloom threshold above diffuse white jerseys/sky,
+	// Super35 telephoto DOF engaged only on close-ups / replays.
 	inline constexpr float DefaultBloomThreshold = 1.20f;
-	inline constexpr float DefaultVignetteIntensity = 0.10f;
 	inline constexpr float BroadcastSensorWidthMm = 24.576f;
 	inline constexpr float WideGameplayFstop = 11.0f;
 	inline constexpr float CloseUpReplayFstop = 2.8f;

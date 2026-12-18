@@ -37,7 +37,6 @@ struct FHurlingSkillEntry
 	float AngleDegMax = 180.f;
 	float Duration = 0.f;
 	float ContactTime = 0.f;
-	float TossTime = 0.f;
 	FVector ContactPointMesh = FVector::ZeroVector;
 	bool bLoop = false;
 	TArray<FName> Tags;

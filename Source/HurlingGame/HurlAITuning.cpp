@@ -277,7 +277,6 @@ FHurlAIPassEvalResult UHurlAITuning::EvaluatePassCandidate(const FHurlAIPassEval
 	const double MinDist = In.bIsPuckOut ? static_cast<double>(PuckOutMinPassDistanceCm) : static_cast<double>(MinPassDistanceCm);
 	if (DistCm < MinDist || DistCm > static_cast<double>(MaxPassDistanceCm))
 	{
-		Out.bRejectedRange = true;
 		return Out;
 	}
 
@@ -285,7 +284,6 @@ FHurlAIPassEvalResult UHurlAITuning::EvaluatePassCandidate(const FHurlAIPassEval
 	const bool bInCone = IsInsideVisionCone(In.PasserForward, Dir, Preset.VisionConeDeg);
 	if (!In.bIsSetPiece && !bInCone && !In.bRecentlyScanned)
 	{
-		Out.bRejectedVision = true;
 		return Out;
 	}
 

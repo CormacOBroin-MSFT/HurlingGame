@@ -244,7 +244,6 @@ FHurlStrikeErrorSample UHurlStrikeTuning::SampleStrikeError(const FHurlStrikeErr
 	Sample.PowerMultiplier = 1.f + ZPow * Sample.PowerSigmaFrac;
 	if (SnatchRoll < Sample.SnatchChance)
 	{
-		Sample.bSnatched = true;
 		Sample.DirectionErrorDeg += (SnatchSide < .5f ? -1.f : 1.f) * FMath::Lerp(SnatchSkewMinDeg, SnatchSkewMaxDeg, SnatchSkew);
 		Sample.PowerMultiplier *= FMath::Lerp(SnatchPowerMin, SnatchPowerMax, SnatchPower);
 	}

@@ -74,7 +74,6 @@ struct FHurlStrikeErrorSample
 	float DirectionErrorDeg = 0.f;
 	float ElevationErrorDeg = 0.f;
 	float PowerMultiplier = 1.f;
-	bool bSnatched = false;
 };
 
 /** A shot reaching the keeper's plane. Keeper position is the one he held at the moment of the strike. */

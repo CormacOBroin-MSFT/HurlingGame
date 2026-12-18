@@ -5,18 +5,6 @@
 #include "HurlingKinesthetics.h"
 #include "HurlArchetypeAnimProfile.generated.h"
 
-/** MetaHuman body proportion buckets mapped to the 6 AcceleRATE archetypes (Plan Section 2.2). */
-UENUM(BlueprintType)
-enum class EHurlBodyBuildType : uint8
-{
-	MediumAthletic UMETA(DisplayName = "Medium Athletic"),
-	MediumHeavy    UMETA(DisplayName = "Medium Heavy / Broad"),
-	ShortLean      UMETA(DisplayName = "Short Lean"),
-	TallLean       UMETA(DisplayName = "Tall Lean"),
-	ShortAthletic  UMETA(DisplayName = "Short Athletic"),
-	TallHeavy      UMETA(DisplayName = "Tall Heavy"),
-};
-
 /**
  * Data block describing an archetype's MetaHuman body build, default hurley length,
  * and Phase 7 procedural locomotion signature biases.
@@ -34,9 +22,6 @@ struct FHurlArchetypeAnimData
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Archetype")
 	FString RoleLabel = TEXT("Classic Midfielder");
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "MetaHuman|Body")
-	EHurlBodyBuildType BodyBuild = EHurlBodyBuildType::MediumAthletic;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "MetaHuman|Body")
 	FString MetaHumanBodyTag = TEXT("m_med_nrw");
@@ -120,9 +105,6 @@ struct FHurlMetaHumanPlayerProfile
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "MetaHuman|Face")
 	FLinearColor SkinTint = FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "MetaHuman|Face")
-	float SkinBrightness = 1.0f;
-
 	/** Normalized 0 = fair Irish, 0.45 = olive, 0.80 = deep warm (remaps Kellan's baked albedo). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "MetaHuman|Face")
 	float Melanin = 0.25f;
@@ -194,9 +176,6 @@ public:
 	/** Canonical Section 2.2 / Phase 7 archetype profile by AcceleRATE enum. */
 	static const FHurlArchetypeAnimData& GetDefaultProfile(EAthleteAccelerateStyle Style);
 
-	/** Canonical Section 2.2 / Phase 7 archetype profile by name (Controlled, Powerhouse, Explosive, Lengthy, Agile, Anchored). */
-	static const FHurlArchetypeAnimData& GetDefaultProfileByName(FName StyleName);
-
 	/** Maps archetype style name to index [0..5], returning INDEX_NONE if unrecognized. */
 	static int32 FindArchetypeIndexByName(const FString& StyleName);
 
@@ -232,9 +211,6 @@ public:
 
 	/** Forces a reload from Content/Ashfield/Data/metahuman_roster.json. Returns true if JSON was loaded. */
 	bool ReloadFromDisk();
-
-	bool HasLoadedJsonRoster() const { return bLoadedFromJson; }
-	int32 GetLoadedJsonEntryCount() const { return JsonProfiles.Num(); }
 
 private:
 	FHurlMetaHumanRoster() = default;

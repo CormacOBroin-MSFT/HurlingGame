@@ -64,11 +64,7 @@ struct FMatchCameraDirectorOutput
 	/** Raw blended focus point (yellow debug sphere). */
 	FVector RawFocusPoint = FVector::ZeroVector;
 
-	/** Look-ahead vector currently applied to the carrier input (from 0.3 s filtered velocity). */
-	FVector CurrentLookAhead = FVector::ZeroVector;
-
 	/** Low-passed velocities (0.3 s half-life) for Phase 1.2.4 framing & look-ahead. */
-	FVector FilteredCarrierVelocity = FVector::ZeroVector;
 	FVector FilteredBallVelocity = FVector::ZeroVector;
 
 	/** Airborne prediction context for Phase 1.3 framing solver. */
@@ -82,16 +78,8 @@ struct FMatchCameraDirectorOutput
 	float MinFovDeg = 28.f;
 	float MaxFovDeg = 55.f;
 
-	/** Active spring half-lives for Layer 5 Smoother. */
-	float PanTiltHalfLifeSec = 0.30f;
-	float RailHalfLifeSec = 0.45f;
-	float FovHalfLifeSec = 0.40f;
-
 	/** Points that Layer 4 Framer should fit when widening FOV (ball + landing zone or ball + goal posts). */
 	TArray<FVector, TInlineAllocator<6>> FitPoints;
-
-	/** True during high-ball aerial contests so Framer biases ball into the upper third of the frame. */
-	bool bKeepBallUpperThird = false;
 
 	/** True during close-range goal attempts (<25 m) so camera holds the goal mouth on strike. */
 	bool bHoldGoalMouth = false;
@@ -193,13 +181,10 @@ public:
 
 	// Last-frame framer telemetry stored for HUD debug panel
 	FVector LastSmoothedFocus = FVector::ZeroVector;
-	FVector LastCameraLocation = FVector::ZeroVector;
-	FRotator LastCameraRotation = FRotator::ZeroRotator;
 	float LastCameraFovDeg = 42.f;
 	float LastYawSpeedDegS = 0.f;
 	FVector2D LastFocusScreenUV = FVector2D(0.5, 0.5);
 	FVector2D LastBallScreenUV = FVector2D(0.5, 0.5);
-	bool bLastBallOnScreen = true;
 	int32 TotalSafeFrameBreaks = 0;
 
 private:

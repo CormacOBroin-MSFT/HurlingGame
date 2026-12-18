@@ -26,12 +26,10 @@ enum class EHurlerRole : uint8 { Captain, Support, Visitor, Keeper, HomeKeeper }
 struct FHurlAIReceptionState
 {
 	EHurlReceptionKind Kind = EHurlReceptionKind::None;
-	double ReceivedAtSec = -1.0;
 	float ControlRemainingSec = 0.f;
 	float DecisionRemainingSec = 0.f;
 	float TimeOnBallSec = 0.f;
 	float ActionCooldownSec = 0.f;
-	bool bUnderPressureAtReception = false;
 	bool bArrivedInAir = false;
 	float ArrivalHeightCm = 0.f;
 	bool bFirstTimeStrikeRolled = false;
@@ -88,7 +86,6 @@ public:
 	void BeginAIReception(EHurlReceptionKind Kind, double NowSec, bool bUnderPressure, bool bArrivedInAir,
 		float ArrivalHeightCm, const FHurlAIDifficultyPreset& Preset, const UHurlAITuning& Tuning);
 	void TickAIReception(float DeltaSeconds);
-	void ClearAIReception() { AIReception.Reset(); }
 	const FHurlAIReceptionState& GetAIReceptionState() const { return AIReception; }
 	FHurlAIReceptionState& GetMutableAIReceptionState() { return AIReception; }
 	bool IsAIReadyToAct() const;
@@ -108,7 +105,6 @@ public:
 
 	float GetStamina() const { return StaminaState.Value; }
 	bool IsStaminaExhausted() const { return StaminaState.bExhausted; }
-	bool IsAISprinting() const { return SprintRamp > 0.20f; }
 	void SetStaminaForTest(float NewValue, bool bExhausted = false) { StaminaState.Value = FMath::Clamp(NewValue, 0.f, 1.f); StaminaState.bExhausted = bExhausted; }
 	bool IsTossingSliotar() const;
 	void AimSetPiece(const FVector& Direction);
@@ -117,7 +113,6 @@ public:
 	int32 GetArchetypeIndex() const { return FMath::Max(ArchetypeIndex, 0); }
 	const FHurlingAthleteProfile& GetAthleteProfile() const { return FHurlingAthleteProfile::ForArchetype(GetArchetypeIndex()); }
 	const FHurlingMotionMatcherState& GetMotionMatcherState() const { return MotionMatcher; }
-	const FHurlingSoloRhythm& GetSoloRhythm() const { return SoloRhythm; }
 	const FHurlingJostleState& GetJostleState() const { return JostleState; }
 	const FHurlingFeintState& GetFeintState() const { return FeintState; }
 	FName GetActiveSkillId() const { return ActiveSkillEntry ? ActiveSkillEntry->Id : NAME_None; }
@@ -351,8 +346,6 @@ private:
 	float SprintRamp = 0.f;
 	float CutCommitRemaining = 0.f;
 	float CutExitBoostRemaining = 0.f;
-	FVector CutOldDir = FVector::ZeroVector;
-	FVector CutNewDir = FVector::ZeroVector;
 	struct FStickHistorySample
 	{
 		double TimeSec = 0.0;

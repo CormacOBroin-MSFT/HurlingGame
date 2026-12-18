@@ -22,7 +22,6 @@
 #include "HurlingPractice.h"
 #include "HurlingSliotar.h"
 #include "HurlingVenue.h"
-#include "HurlingVisuals.h"
 #include "IAnimationBudgetAllocator.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -1409,19 +1408,6 @@ void UHurlPerformanceBudgetSubsystem::UnregisterRig(UHurlMetaHumanRigComponent* 
 	{
 		return !Entry.IsValid() || Entry.Get() == Rig;
 	});
-}
-
-int32 UHurlPerformanceBudgetSubsystem::GetRegisteredRigCount() const
-{
-	int32 Count = 0;
-	for (const TWeakObjectPtr<UHurlMetaHumanRigComponent>& Entry : RegisteredRigs)
-	{
-		if (Entry.IsValid() && Entry->IsActive())
-		{
-			++Count;
-		}
-	}
-	return Count;
 }
 
 bool UHurlPerformanceBudgetSubsystem::IsTickable() const

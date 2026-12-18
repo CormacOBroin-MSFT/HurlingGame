@@ -270,10 +270,6 @@ bool FHurlingSkillLibrary::LoadFromJsonObject(const TSharedRef<FJsonObject>& Roo
 		{
 			Entry.ContactTime = static_cast<float>(FMath::Max(0.0, NumVal));
 		}
-		if (Obj->TryGetNumberField(TEXT("toss_s"), NumVal))
-		{
-			Entry.TossTime = static_cast<float>(FMath::Max(0.0, NumVal));
-		}
 
 		HurlingVenue::ReadVector(*Obj, TEXT("contact_point_mesh"), Entry.ContactPointMesh);
 		Entry.bLoop = ReadSkillBool(*Obj, TEXT("loop"), false);
