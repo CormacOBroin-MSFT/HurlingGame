@@ -505,12 +505,22 @@ void FAnimNode_HurlPostProcess::Evaluate_AnyThread(FPoseContext& Output)
 		{
 			const float Weight = FMath::Clamp(Input.SkillOverlayWeight, 0.f, 1.f);
 			const float LowerWeight = FMath::Clamp(Input.SkillOverlayLower, 0.f, 1.f);
+			// A pending hurley strike takes the overlay's pelvis rotation (the hips drive the swing), so its contact pose does
+			// not depend on the run cycle; the pelvis translation and the legs keep the lower-body weight.
+			const float PelvisRotWeight = FMath::Max(LowerWeight, FMath::Clamp(Input.SkillOverlayPelvisRotWeight, 0.f, 1.f));
 			bFullLowerOverlay = (Weight * LowerWeight) >= 0.5f;
 			for (const FCompactPoseBoneIndex Idx : Output.Pose.ForEachBoneIndex())
 			{
 				const bool bUpper = UpperBodyMask.IsValidIndex(Idx.GetInt()) && UpperBodyMask[Idx.GetInt()] != 0;
 				const float BoneAlpha = Weight * (bUpper ? 1.f : LowerWeight);
-				if (BoneAlpha > UE_KINDA_SMALL_NUMBER)
+				if (Idx == Pelvis && PelvisRotWeight > LowerWeight)
+				{
+					const FQuat Rotation = FQuat::Slerp(Output.Pose[Idx].GetRotation(), SkillPose.Pose[Idx].GetRotation(),
+						Weight * PelvisRotWeight).GetNormalized();
+					Output.Pose[Idx].BlendWith(SkillPose.Pose[Idx], BoneAlpha);
+					Output.Pose[Idx].SetRotation(Rotation);
+				}
+				else if (BoneAlpha > UE_KINDA_SMALL_NUMBER)
 				{
 					Output.Pose[Idx].BlendWith(SkillPose.Pose[Idx], BoneAlpha);
 				}
@@ -655,7 +665,9 @@ void FAnimNode_HurlPostProcess::Evaluate_AnyThread(FPoseContext& Output)
 	}
 
 	// ---- Phase 7 Subtle Shoulder Sway & Arm Swing Signature on clavicle_l/r & upperarm_l/r during running ----
-	if (ArchRunAlpha > 1e-3f)
+	// A skill overlay owns the arms and shoulders: the run's archetype sway fades out under it.
+	const float ArchSwayAlpha = ArchRunAlpha * (1.f - FMath::Clamp(Input.SkillOverlayWeight, 0.f, 1.f));
+	if (ArchSwayAlpha > 1e-3f)
 	{
 		const float SwayBias = FMath::Clamp(ArchProfile.ShoulderSwayScale, 0.85f, 1.15f) - 1.f;
 		const float ArmBias = FMath::Clamp(ArchProfile.ArmSwingScale, 0.85f, 1.15f) - 1.f;
@@ -665,8 +677,8 @@ void FAnimNode_HurlPostProcess::Evaluate_AnyThread(FPoseContext& Output)
 		{
 			const FCompactPoseBoneIndex ClavicleL = FindCompactBone(Bones, TEXT("clavicle_l"));
 			const FCompactPoseBoneIndex ClavicleR = FindCompactBone(Bones, TEXT("clavicle_r"));
-			const double SwayYawDeg = static_cast<double>(SwayBias) * 14.0 * static_cast<double>(ArchRunAlpha) * GaitWave;
-			const double SwayRollDeg = static_cast<double>(SwayBias) * 8.0 * static_cast<double>(ArchRunAlpha) * GaitWave;
+			const double SwayYawDeg = static_cast<double>(SwayBias) * 14.0 * static_cast<double>(ArchSwayAlpha) * GaitWave;
+			const double SwayRollDeg = static_cast<double>(SwayBias) * 8.0 * static_cast<double>(ArchSwayAlpha) * GaitWave;
 			if (ClavicleL.GetInt() != INDEX_NONE)
 			{
 				const FQuat ClavLDelta = (FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(SwayYawDeg))
@@ -689,7 +701,7 @@ void FAnimNode_HurlPostProcess::Evaluate_AnyThread(FPoseContext& Output)
 				CarryStateWeights[static_cast<int32>(EHurleyCarry::TwoHandReady)]
 				+ CarryStateWeights[static_cast<int32>(EHurleyCarry::DefendHook)], 0.f, 1.f);
 			const float LeftArmFree = (1.f - FMath::Clamp(Input.CarryAlpha, 0.f, 1.f)) * (1.f - TwoHandActive);
-			const double SwingDeg = static_cast<double>(ArmBias) * 26.0 * static_cast<double>(ArchRunAlpha) * GaitWave;
+			const double SwingDeg = static_cast<double>(ArmBias) * 26.0 * static_cast<double>(ArchSwayAlpha) * GaitWave;
 			if (UpperArmL.GetInt() != INDEX_NONE && LeftArmFree > 1e-3f)
 			{
 				RotateBoneCS(CSPose, UpperArmL, FQuat(FVector::XAxisVector, FMath::DegreesToRadians(SwingDeg * static_cast<double>(LeftArmFree))));

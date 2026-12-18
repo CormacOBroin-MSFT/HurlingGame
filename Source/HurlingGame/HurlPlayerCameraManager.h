@@ -136,9 +136,11 @@ private:
 	void ResolveViewAim(const FHurlRigFrame& Frame, const FHurlCameraClosenessPreset& Preset, double& InOutYawDeg,
 		double& OutMinPitch, double& OutMaxPitch) const;
 	const AHurlingPlayer* GetCameraHurler() const;
-	/** PT P8b: updates the Pro camera's arrival ring at the frame end. */
+	/** PT P8b: updates the Pro camera's arrival ring at the frame end (Pro camera only). */
 	void UpdateArrivalRing(const FMatchCameraDirectorOutput& DirOut, const USliotarStateComponent* BallState, const AHurlingPlayer* ActivePlayer,
 		bool bBallOnScreen, float Dt, const FVector& BallPos, bool bPuckOutInFlight);
+	/** Clears the arrival ring and the flight it latched. */
+	void ResetArrivalRing();
 	/** Smooth pull-in offset from DesiredCamPos to clear world geometry between it and FocusPos; bStaticOnly ignores every
 	 *  moving actor (officials, crew), for the close Pro camera. */
 	FVector ComputeWorldOcclusionOffset(const FVector& FocusPos, const FVector& DesiredCamPos, bool bStaticOnly = false) const;
@@ -244,7 +246,6 @@ private:
 	/** Arrival ring: the flight it was latched for (its prediction's start), time into it, and the predicted catch. */
 	FHurlArrivalRing ArrivalRing;
 	bool bArrivalArmed = false;
-	bool bArrivalSpent = false;
 	FVector ArrivalKeyStart = FVector::ZeroVector;
 	FVector ArrivalKeyVel = FVector::ZeroVector;
 	TWeakObjectPtr<const AHurlingPlayer> ArrivalReceiver;

@@ -461,10 +461,7 @@ void AHurlPlayerCameraManager::ResetCameraRig()
 	ProRelaxRemainingSec = 0.f;
 	ProRelaxAlpha = 0.f;
 	ProRelaxVel = 0.f;
-	ArrivalRing = FHurlArrivalRing();
-	bArrivalArmed = false;
-	bArrivalSpent = false;
-	ArrivalReceiver.Reset();
+	ResetArrivalRing();
 	bBallOffScreen = false;
 	BallOffScreenDistanceCm = 0.0;
 	BallPriorityAlpha = 0.f;
@@ -546,6 +543,8 @@ void AHurlPlayerCameraManager::UpdateViewTarget(FTViewTarget& OutVT, float Delta
 	if (OutVT.Target && (OutVT.Target->IsA<ACameraActor>() || OutVT.Target->IsA<ACineCameraActor>()))
 	{
 		bLastFrameUsedExternalCamera = true;
+		// The arrival ring belongs to the live Pro camera: it never carries over a cut away.
+		ResetArrivalRing();
 		Super::UpdateViewTarget(OutVT, DeltaTime);
 		return;
 	}
@@ -554,6 +553,7 @@ void AHurlPlayerCameraManager::UpdateViewTarget(FTViewTarget& OutVT, float Delta
 		if (const auto* Replay = W->GetSubsystem<UHurlingReplaySubsystem>(); Replay && Replay->IsPlayingReplay())
 		{
 			bLastFrameUsedExternalCamera = true;
+			ResetArrivalRing();
 			Super::UpdateViewTarget(OutVT, DeltaTime);
 			return;
 		}
@@ -562,6 +562,7 @@ void AHurlPlayerCameraManager::UpdateViewTarget(FTViewTarget& OutVT, float Delta
 	AHurlingPlayer* TargetHurler = Cast<AHurlingPlayer>(OutVT.Target);
 	if (!TargetHurler)
 	{
+		ResetArrivalRing();
 		Super::UpdateViewTarget(OutVT, DeltaTime);
 		return;
 	}
@@ -1323,6 +1324,17 @@ void AHurlPlayerCameraManager::ResolveViewAim(const FHurlRigFrame& Frame, const 
 	}
 }
 
+void AHurlPlayerCameraManager::ResetArrivalRing()
+{
+	ArrivalRing = FHurlArrivalRing();
+	bArrivalArmed = false;
+	ArrivalKeyStart = FVector::ZeroVector;
+	ArrivalKeyVel = FVector::ZeroVector;
+	ArrivalReceiver.Reset();
+	ArrivalElapsedSec = 0.f;
+	ArrivalTotalSec = 0.f;
+}
+
 // PT P8b: the arrival ring for a pass to the controlled hurler struck from off screen: the catch point at chest height on
 // the sliotar's predicted flight, its radius shrinking with the time left. It clears on the catch, a deflection (a new
 // prediction), a bounce, or a change of receiver.
@@ -1353,13 +1365,22 @@ void AHurlPlayerCameraManager::UpdateArrivalRing(const FMatchCameraDirectorOutpu
 			ArrivalKeyStart = Pred.StartPosition;
 			ArrivalKeyVel = Pred.StartVelocity;
 			ArrivalReceiver = ActivePlayer;
-			FSliotarPredictorParams Params;
+			// The flight prediction's own wind and gravity (the match's, at the strike), brought down to chest height.
+			FSliotarPredictorParams Params = BallState->GetPredictionParams();
 			Params.CatchHeightCm = static_cast<double>(T.ProArrivalCatchHeightCm);
 			const FSliotarFlightPrediction Chest = FSliotarPredictor::Simulate(Pred.StartPosition, Pred.StartVelocity, 0.0, Params);
 			ArrivalTotalSec = Chest.TimeToCatchLanding;
-			ArrivalElapsedSec = 0.f;
+			// Armed mid-flight (the Pro camera chosen while the pass is in the air): the time already flown is the total less
+			// the sliotar's own time to go, flown on from where it is now with the same wind and gravity. Its velocity tells the
+			// rising half of a lob from the falling one, which can pass through the same point.
+			const FSliotarFlightPrediction ToGo = FSliotarPredictor::Simulate(BallPos, BallState->GetCachedVelocity(), 0.0, Params);
+			// Already below the catch height on the way down: nothing left to show.
+			ArrivalElapsedSec = ToGo.bHasCatchLanding ? FMath::Max(0.f, ArrivalTotalSec - ToGo.TimeToCatchLanding) : ArrivalTotalSec;
 			ArrivalRing.CatchPoint = Chest.CatchLandingPoint;
-			bArrivalArmed = Chest.bHasCatchLanding && ArrivalTotalSec > UE_KINDA_SMALL_NUMBER && !bBallOnScreen;
+			// A sliotar already this low has bounced: the flight it was struck on is over.
+			const bool bBounced = BallPos.Z < static_cast<double>(T.ProArrivalBounceZCm);
+			bArrivalArmed = Chest.bHasCatchLanding && ArrivalTotalSec - ArrivalElapsedSec > UE_KINDA_SMALL_NUMBER && !bBallOnScreen
+				&& !bBounced;
 		}
 	}
 	ArrivalRing.bVisible = bArrivalArmed;
@@ -2415,11 +2436,14 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 		BallOffScreenDir = ScreenDirTo(CurrRawBallPos);
 		BallOffScreenDistanceCm = FVector::Dist2D(CurrRawBallPos, CurrRawPlayerPos);
 	}
-	UpdateArrivalRing(DirOut, BallState, ActivePlayer, bBeAPro && !bBallOffScreen, Dt, CurrRawBallPos, bPuckOutInFlight);
-	if (!bBeAPro)
+	if (bBeAPro)
 	{
-		bArrivalArmed = false;
-		ArrivalRing = FHurlArrivalRing();
+		UpdateArrivalRing(DirOut, BallState, ActivePlayer, !bBallOffScreen, Dt, CurrRawBallPos, bPuckOutInFlight);
+	}
+	else
+	{
+		// Off the Pro camera nothing is latched, so choosing Pro while a pass is in the air arms the ring for it.
+		ResetArrivalRing();
 	}
 	bActivePlayerOffScreen = !bPlayerInFront || PlayerUV.X < 0.02 || PlayerUV.X > 0.98 || PlayerUV.Y < 0.02 || PlayerUV.Y > 0.98;
 	if (bActivePlayerOffScreen)

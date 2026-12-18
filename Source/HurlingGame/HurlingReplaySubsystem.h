@@ -83,6 +83,8 @@ struct FReplayPlayerSnapshot
 	TWeakObjectPtr<AHurlingPlayer> Player;
 	FTransform Transform = FTransform::Identity;
 	FHurlerPoseInput PoseInput;
+	/** The skill overlay playing (AHurlingPlayer::GetActiveSkillId): a left Strike overlay is a weak-side strike. */
+	FName SkillOverlayId;
 };
 
 struct FReplayFrame

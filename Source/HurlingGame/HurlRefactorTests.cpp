@@ -402,6 +402,10 @@ namespace HurlRFTests
 	constexpr float RFTestOverlayAgeToleranceSec = .025f;
 	constexpr double RFTestRunUpSpeed = 400.0;
 	constexpr double RFTestPressureCm = 150.0;
+	/** A natural pressured strike: a shoulder lands as the swing begins, leaving him this long to recover (s). */
+	constexpr float RFTestContactRecoverySec = .3f;
+	/** The second archetype's hurley scale differs from the captain's by at least this. */
+	constexpr float RFTestMinHurleyScaleDiff = .03f;
 	constexpr double RFTestRefereeRunSpeed = 200.0;
 	constexpr double RFTestRefereeStrideCm = 30.0;
 	constexpr double RFTestRefereeFacingDeg = 35.0;
@@ -453,13 +457,15 @@ namespace HurlRFTests
 	/**
 	 * Plays every Strike skill overlay (forced through the test override, plus two chooser-picked weak-side strikes)
 	 * standing and running, unpressured and pressured, at low and high power, and checks that the ball leaves from the
-	 * posed bas with the overlay at its own contact. Logs each contact in the rig's table form (grip + bas per hurley scale).
+	 * posed bas with the overlay at its own contact. A natural pressured strike (a shoulder landing as the swing begins) picks
+	 * its overlay through the pressured chooser, and a subset of rows replays on a second hurler whose archetype carries a
+	 * different hurley scale. Logs each contact in the rig's table form (grip + bas per hurley scale).
 	 */
 	class FCheckStrikeOverlayContacts final : public IAutomationLatentCommand
 	{
 	public:
 		FCheckStrikeOverlayContacts(FAutomationTestBase& InTest, AHurlingPracticeController& InController)
-			: Test(InTest), Controller(&InController), Deadline(FPlatformTime::Seconds() + 420.0)
+			: Test(InTest), Controller(&InController), Deadline(FPlatformTime::Seconds() + 540.0)
 		{
 			struct FOverlay
 			{
@@ -491,6 +497,8 @@ namespace HurlRFTests
 			}
 			Cases.Add({FName(TEXT("Skill_Strike_PowerLeft")), -55.f, .6f, false, false, true, false});
 			Cases.Add({FName(TEXT("Skill_Strike_RunLeft")), -55.f, .6f, true, false, true, false});
+			// A straight-ahead run under a shoulder: the pressured chooser picks the weak-side run strike.
+			Cases.Add({FName(TEXT("Skill_Strike_RunLeft")), 0.f, .6f, true, true, true, false});
 			for (const FOverlay& Overlay : Overlays)
 			{
 				for (const bool bRun : {false, true})
@@ -498,6 +506,15 @@ namespace HurlRFTests
 					Cases.Add({FName(Overlay.Skill), Overlay.AngleDeg, .6f, bRun, false, false, true});
 				}
 			}
+			// The same contacts on a second archetype (another hurley scale): forced rows across the families, both
+			// toss windows and a goal, then the chooser's weak-side and pressured picks.
+			Cases.Add({FName(TEXT("Skill_Strike_PowerRight")), 45.f, 1.f, false, false, false, false, true});
+			Cases.Add({FName(TEXT("Skill_Strike_RunLeft")), -55.f, .35f, true, true, false, false, true});
+			Cases.Add({FName(TEXT("Skill_Strike_GroundLeft")), -55.f, 1.f, false, true, false, false, true});
+			Cases.Add({FName(TEXT("Skill_Strike_AerialPullRight")), 45.f, .6f, true, false, false, true, true});
+			Cases.Add({FName(TEXT("Skill_Strike_OffBalance")), 0.f, 1.f, true, true, false, false, true});
+			Cases.Add({FName(TEXT("Skill_Strike_PowerLeft")), -55.f, .6f, false, false, true, false, true});
+			Cases.Add({FName(TEXT("Skill_Strike_RunLeft")), 0.f, .6f, true, true, true, false, true});
 		}
 
 		~FCheckStrikeOverlayContacts() override
@@ -509,6 +526,10 @@ namespace HurlRFTests
 				if (auto* Captain = Cast<AHurlingPlayer>(PC->GetPawn()))
 				{
 					Captain->SetStrikeOverlayOverrideForTest(NAME_None);
+				}
+				if (FirstCaptain.IsValid() && PC->GetPawn() != FirstCaptain.Get())
+				{
+					PC->SelectHurler(*FirstCaptain, false);
 				}
 			}
 		}
@@ -529,6 +550,13 @@ namespace HurlRFTests
 				Test.AddWarning(TEXT("The MetaHuman rig is not active, so the measured strike-contact table does not apply."));
 				return true;
 			}
+			if (AnimResetFor.Get() != Captain)
+			{
+				// Each hurler starts from a fresh animation state, so earlier tests' locomotion history cannot leak in.
+				Rig->ResetAnimState();
+				AnimResetFor = Captain;
+				return false;
+			}
 			AHurlingSliotar& Ball = *Mode->GetSliotar();
 			const FCase& Case = Cases[CaseIndex];
 			const double Now = PC->GetWorld()->GetTimeSeconds();
@@ -539,6 +567,27 @@ namespace HurlRFTests
 			{
 				if (Mode->IsPlayStopped())
 				{
+					return false;
+				}
+				if (!FirstCaptain.IsValid())
+				{
+					FirstCaptain = Captain;
+				}
+				if (Case.bSecondArchetype && Captain == FirstCaptain.Get())
+				{
+					AHurlingPlayer* Second = FindSecondArchetype(*Mode, *Captain);
+					const float Diff = Second ? FMath::Abs(HurleyScaleOf(*Second) - HurleyScaleOf(*Captain)) : 0.f;
+					if (!Test.TestTrue(FString::Printf(TEXT("A second archetype's hurley scale differs from the captain's %.3f by >= %.2f (%.3f)"),
+						HurleyScaleOf(*Captain), RFTestMinHurleyScaleDiff, Diff), Second && Diff >= RFTestMinHurleyScaleDiff))
+					{
+						return true;
+					}
+					UE_LOG(LogTemp, Display, TEXT("[RF] StrikeOverlayContact: second archetype %s (archetype %d, hurley scale %.3f) after %s (archetype %d, %.3f)"),
+						*Second->GetName(), Second->GetMetaHumanRig()->GetPlayerProfile().ArchetypeIndex, HurleyScaleOf(*Second), *Captain->GetName(),
+						Rig->GetPlayerProfile().ArchetypeIndex, HurleyScaleOf(*Captain));
+					Captain->SetStrikeOverlayOverrideForTest(NAME_None);
+					Frozen.Thaw();
+					PC->SelectHurler(*Second, false);
 					return false;
 				}
 				ClearRFArea(*Mode, Captain, nullptr);
@@ -599,6 +648,11 @@ namespace HurlRFTests
 				ShotsBefore = Ball.GetLastShot().Number;
 				SpeedAtShot = Speed;
 				Test.TestTrue(FString::Printf(TEXT("%s: the strike is accepted"), *Label(Case)), Captain->TryAIShot(Aim, Case.Power, Case.bGoal));
+				if (Case.bNatural && Case.bPressured)
+				{
+					// The shoulder lands before the swing begins, so the strike is chosen under pressure.
+					Captain->ReceiveContact(FVector::ZeroVector, RFTestContactRecoverySec);
+				}
 				At = Now;
 				Phase = 3;
 				break;
@@ -640,12 +694,44 @@ namespace HurlRFTests
 			bool bPressured;
 			bool bNatural;
 			bool bGoal;
+			bool bSecondArchetype = false;
 		};
 
 		FString Label(const FCase& Case) const
 		{
-			return FString::Printf(TEXT("%s %s%s %s power %.2f%s"), *Case.Skill.ToString(), Case.bRun ? TEXT("run") : TEXT("stand"), Case.bGoal ? TEXT(" goal") : TEXT(""),
-				Case.bPressured ? TEXT("pressured") : TEXT("unpressured"), Case.Power, Case.bNatural ? TEXT(" (chooser)") : TEXT(""));
+			return FString::Printf(TEXT("%s %s%s %s power %.2f%s%s"), *Case.Skill.ToString(), Case.bRun ? TEXT("run") : TEXT("stand"), Case.bGoal ? TEXT(" goal") : TEXT(""),
+				Case.bPressured ? TEXT("pressured") : TEXT("unpressured"), Case.Power, Case.bNatural ? TEXT(" (chooser)") : TEXT(""),
+				Case.bSecondArchetype ? TEXT(" [second archetype]") : TEXT(""));
+		}
+
+		static float HurleyScaleOf(const AHurlingPlayer& Player)
+		{
+			const UHurlMetaHumanRigComponent* Rig = Player.GetMetaHumanRig();
+			return Rig ? Rig->GetPlayerProfile().GetHurleyScale() : 0.f;
+		}
+
+		/** The captain's outfield team-mate (on a live MetaHuman rig) whose archetype and hurley scale differ most from his. */
+		AHurlingPlayer* FindSecondArchetype(AHurlingPracticeMode& Mode, const AHurlingPlayer& First) const
+		{
+			const UHurlMetaHumanRigComponent* FirstRig = First.GetMetaHumanRig();
+			const int32 FirstArchetype = FirstRig ? FirstRig->GetPlayerProfile().ArchetypeIndex : INDEX_NONE;
+			AHurlingPlayer* Best = nullptr;
+			float BestDiff = 0.f;
+			for (AHurlingPlayer* Other : Mode.GetMatchTeam(First.IsHome()))
+			{
+				const UHurlMetaHumanRigComponent* Rig = IsValid(Other) && Other != &First && !Other->IsKeeper() ? Other->GetMetaHumanRig() : nullptr;
+				if (!Rig || !Rig->IsActive() || !Rig->GetMetaHumanBody() || Rig->GetPlayerProfile().ArchetypeIndex == FirstArchetype)
+				{
+					continue;
+				}
+				const float Diff = FMath::Abs(HurleyScaleOf(*Other) - HurleyScaleOf(First));
+				if (Diff > BestDiff)
+				{
+					BestDiff = Diff;
+					Best = Other;
+				}
+			}
+			return Best;
 		}
 
 		void CheckRelease(const FCase& Case, const AHurlingPlayer& Captain, const UHurlMetaHumanRigComponent& Rig, const AHurlingSliotar& Ball)
@@ -681,6 +767,8 @@ namespace HurlRFTests
 		FAutomationTestBase& Test;
 		TWeakObjectPtr<AHurlingPracticeController> Controller;
 		TWeakObjectPtr<AHurlingPlayer> Opponent;
+		TWeakObjectPtr<AHurlingPlayer> FirstCaptain;
+		TWeakObjectPtr<AHurlingPlayer> AnimResetFor;
 		FRFFrozenHurlers Frozen;
 		TArray<FCase> Cases;
 		const double Deadline;

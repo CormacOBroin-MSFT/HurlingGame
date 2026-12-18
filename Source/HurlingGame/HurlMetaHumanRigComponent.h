@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "HurlArchetypeAnimProfile.h"
+#include "SkeletalMeshComponentBudgeted.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "HurlMetaHumanRigComponent.generated.h"
 
@@ -10,7 +11,6 @@ class IAnimationBudgetAllocator;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class USkeletalMeshComponent;
-class USkeletalMeshComponentBudgeted;
 class UStaticMeshComponent;
 enum class EHurlerClip : uint8;
 

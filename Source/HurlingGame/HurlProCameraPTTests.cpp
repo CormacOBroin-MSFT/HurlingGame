@@ -202,6 +202,50 @@ namespace HurlP8bPro
 		OutVel = Vel;
 	}
 
+	/** The sliotar's flight with the match's wind and gravity (as the ball's physics flies it) at 1/1440 s, no bounce. */
+	void P8bWindyFlight(const FVector& Origin, const FVector& Vel0, const FVector& Wind, double GravityZ, double ElapsedSec,
+		FVector& OutPos, FVector& OutVel)
+	{
+		constexpr double SubDt = 1.0 / 1440.0;
+		const int32 Steps = FMath::Max(0, FMath::RoundToInt(ElapsedSec / SubDt));
+		FVector Pos = Origin;
+		FVector Vel = Vel0;
+		for (int32 I = 0; I < Steps; ++I)
+		{
+			const double Speed = Vel.Size();
+			const FVector Drag = Speed > 1e-3 ? (-FSliotarPredictor::DefaultQuadraticDragCm * Speed * Vel) : FVector::ZeroVector;
+			Vel += (FVector(0.0, 0.0, GravityZ) + Wind + Drag - 0.015 * Vel) * SubDt;
+			Pos += Vel * SubDt;
+		}
+		OutPos = Pos;
+		OutVel = Vel;
+	}
+
+	/** Where (and when) that flight first comes down through ChestZ. False if it never does inside 5 s. */
+	bool P8bChestCrossing(const FVector& Origin, const FVector& Vel0, const FVector& Wind, double GravityZ, double ChestZ,
+		FVector& OutAt, double& OutSec)
+	{
+		constexpr double SubDt = 1.0 / 1440.0;
+		FVector Pos = Origin;
+		FVector Vel = Vel0;
+		for (int32 I = 1; I <= FMath::RoundToInt(5.0 / SubDt); ++I)
+		{
+			const FVector Prev = Pos;
+			const double Speed = Vel.Size();
+			const FVector Drag = Speed > 1e-3 ? (-FSliotarPredictor::DefaultQuadraticDragCm * Speed * Vel) : FVector::ZeroVector;
+			Vel += (FVector(0.0, 0.0, GravityZ) + Wind + Drag - 0.015 * Vel) * SubDt;
+			Pos += Vel * SubDt;
+			if (Vel.Z < 0.0 && Prev.Z >= ChestZ && Pos.Z < ChestZ)
+			{
+				const double Alpha = (Prev.Z - ChestZ) / FMath::Max(Prev.Z - Pos.Z, 1e-9);
+				OutAt = FMath::Lerp(Prev, Pos, Alpha);
+				OutSec = (I - 1 + Alpha) * SubDt;
+				return true;
+			}
+		}
+		return false;
+	}
+
 	struct FP8bSample
 	{
 		double TimeSec = 0.0;
@@ -1251,6 +1295,167 @@ bool FHurlP8bProArrivalRingTest::RunTest(const FString&)
 	}
 #if !HURL_PT8B_LEGACY_RED
 	TestEqual(TEXT("The arrow label reads BALL • 34 m"), AHurlingHUD::BallArrowLabel(3420.0), FString(TEXT("BALL • 34 m")));
+#endif
+	P8bRestore(Rig);
+	return true;
+}
+
+namespace HurlP8bPro
+{
+	/** A windy catch point is this close to the flight's real chest-height crossing (cm); the wind must move it 3x this. */
+	constexpr double P8bArrivalWindTolCm = 30.0;
+	/** The ring's time left on the frame it arms is this close to the flight's (s). */
+	constexpr double P8bArrivalTimeTolSec = 0.1;
+
+	struct FP8bWindyPass
+	{
+		int32 RingFrames = 0;
+		int32 RingFramesBeforePro = 0;
+		double CatchErrCm = -1.0;
+		double TimeLeftErrSec = -1.0;
+		double WindDriftCm = 0.0;
+		double ArmedAtFlightSec = -1.0;
+		bool bCrosses = false;
+	};
+
+	/**
+	 * A pass to the pro from a team-mate behind him, flown with the match's wind and gravity. SwitchToProAtSec < 0: on the Pro
+	 * camera throughout; else on Broadcast until that far into the flight, then the Pro camera. The pass is followed to just
+	 * before the catch.
+	 */
+	FP8bWindyPass P8bRunWindyPass(FP8bRig& Rig, double FromAlong, double FromLateral, double FlightSec, double SwitchToProAtSec)
+	{
+		constexpr float Dt = 1.f / 60.f;
+		constexpr double StrikeT = 0.5;
+		FP8bWindyPass Out;
+		const double ChestZ = static_cast<double>(UHurlCameraTuning::GetDefault().ProArrivalCatchHeightCm);
+		const FVector Pro = P8bAt(Rig, 0.0, 300.0);
+		const FVector From = Pro + FVector(Rig.Attack * FromAlong, FromLateral, 0.0);
+		const FVector Origin = From + FVector(0.0, 0.0, 40.0);
+		const FVector Catch = Pro + FVector(0.0, 0.0, ChestZ - P8bProZ);
+		const FVector Vel = (Catch - Origin) / FlightSec + FVector(0.0, 0.0, 0.5 * 980.0 * FlightSec);
+		const FVector Wind = HurlingPractice::WindAccelerationAt(Rig.Mode->GetBallWindTime());
+		const double GravityZ = static_cast<double>(Rig.PC->GetWorld()->GetGravityZ());
+		FVector WindyCatch, StillCatch;
+		double WindyCatchSec = 0.0, StillCatchSec = 0.0;
+		Out.bCrosses = P8bChestCrossing(Origin, Vel, Wind, GravityZ, ChestZ, WindyCatch, WindyCatchSec)
+			&& P8bChestCrossing(Origin, Vel, FVector::ZeroVector, GravityZ, ChestZ, StillCatch, StillCatchSec);
+		if (!Out.bCrosses)
+		{
+			return Out;
+		}
+		Out.WindDriftCm = FVector::Dist2D(WindyCatch, StillCatch);
+
+		const bool bSwitch = SwitchToProAtSec >= 0.0;
+		P8bPlace(*Rig.Pro, Pro);
+		P8bPlace(*Rig.Mate, From);
+		Rig.PC->SetCameraCloseness(EHurlingCameraView::BeAPro, 2);
+		P8bStage(Rig, *Rig.Pro, 2, Origin, Rig.Mate, Dt, bSwitch ? EHurlingCameraView::Broadcast : EHurlingCameraView::BeAPro);
+		bool bStruck = false, bOnPro = !bSwitch;
+		for (int32 Frame = 0; Frame * Dt < StrikeT + WindyCatchSec - 2.0 * Dt; ++Frame)
+		{
+			const double T = Frame * Dt;
+			const double Flight = T - StrikeT;
+			P8bPlace(*Rig.Pro, Pro);
+			FVector Ball = Origin, BallVel = FVector::ZeroVector;
+			if (Flight >= -1e-6)
+			{
+				P8bWindyFlight(Origin, Vel, Wind, GravityZ, Flight, Ball, BallVel);
+			}
+			if (!bOnPro && Flight >= SwitchToProAtSec)
+			{
+				bOnPro = true;
+				Rig.PC->SetCameraView(EHurlingCameraView::BeAPro);
+			}
+			Rig.Ball->SetActorLocation(Ball, false, nullptr, ETeleportType::TeleportPhysics);
+			if (!bStruck && Flight >= -1e-6)
+			{
+				bStruck = true;
+				Rig.State->NotifyStrike(Rig.Mate, Rig.Pro, Ball, BallVel, false, false);
+			}
+			Rig.State->UpdatePostPhysicsState(Ball, BallVel, Dt);
+			P8bTick(Rig, *Rig.Pro, T, Dt);
+#if !HURL_PT8B_LEGACY_RED
+			const FHurlArrivalRing& Ring = Rig.CamMgr->GetArrivalRing();
+			if (Ring.bVisible)
+			{
+				Out.RingFramesBeforePro += bOnPro ? 0 : 1;
+				if (Out.RingFrames++ == 0)
+				{
+					Out.CatchErrCm = FVector::Dist2D(Ring.CatchPoint, WindyCatch);
+					Out.TimeLeftErrSec = FMath::Abs(static_cast<double>(Ring.TimeLeftSec) - (WindyCatchSec - Flight));
+					Out.ArmedAtFlightSec = Flight;
+				}
+			}
+#endif
+		}
+		return Out;
+	}
+}
+
+// ============================================================================================================
+// ArrivalRingWind: the ring marks where a pass really comes down through chest height in the match's wind (the same wind and
+// gravity the sliotar's flight prediction uses), not where it would in still air.
+// ============================================================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlP8bProArrivalRingWindTest, "HurlingGame.PT.Camera.Pro.ArrivalRingWind",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FHurlP8bProArrivalRingWindTest::RunTest(const FString&)
+{
+	FP8bRig Rig;
+	if (!P8bGetRig(*this, Rig))
+	{
+		return false;
+	}
+	const FP8bWindyPass Run = P8bRunWindyPass(Rig, -3500.0, -900.0, 3.0, -1.0);
+	AddInfo(FString::Printf(TEXT("[PT8b] ArrivalRingWind: the wind moves the chest-height catch %.0f cm; ring up %d frames, armed %.2f s into the flight, "
+		"catch point %.1f cm off the windy crossing, time left %.3f s off"), Run.WindDriftCm, Run.RingFrames, Run.ArmedAtFlightSec,
+		Run.CatchErrCm, Run.TimeLeftErrSec));
+	TestTrue(TEXT("The pass comes down through chest height"), Run.bCrosses);
+	TestTrue(FString::Printf(TEXT("The wind moves the catch point %.0f cm (>= %.0f, so the check means something)"), Run.WindDriftCm, 3.0 * P8bArrivalWindTolCm),
+		Run.WindDriftCm >= 3.0 * P8bArrivalWindTolCm);
+#if HURL_PT8B_LEGACY_RED
+	AddError(TEXT("41aa178 has no arrival ring."));
+#else
+	TestTrue(TEXT("The arrival ring appears for the pass from behind"), Run.RingFrames > 10);
+	TestTrue(FString::Printf(TEXT("The ring marks the windy chest-height crossing (%.1f cm off, <= %.0f)"), Run.CatchErrCm, P8bArrivalWindTolCm),
+		Run.CatchErrCm >= 0.0 && Run.CatchErrCm <= P8bArrivalWindTolCm);
+	TestTrue(FString::Printf(TEXT("Its time left matches the flight's (%.3f s off, <= %.2f)"), Run.TimeLeftErrSec, P8bArrivalTimeTolSec),
+		Run.TimeLeftErrSec >= 0.0 && Run.TimeLeftErrSec <= P8bArrivalTimeTolSec);
+#endif
+	P8bRestore(Rig);
+	return true;
+}
+
+// ============================================================================================================
+// ArrivalRingSwitch: switching to the Pro camera while a pass from behind is in the air arms the ring for it, on the catch
+// point, with the flight's remaining time; no ring shows on the camera he switched from.
+// ============================================================================================================
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlP8bProArrivalRingSwitchTest, "HurlingGame.PT.Camera.Pro.ArrivalRingSwitch",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FHurlP8bProArrivalRingSwitchTest::RunTest(const FString&)
+{
+	FP8bRig Rig;
+	if (!P8bGetRig(*this, Rig))
+	{
+		return false;
+	}
+	constexpr double SwitchAtSec = 0.6;
+	const FP8bWindyPass Run = P8bRunWindyPass(Rig, -2500.0, -900.0, 1.6, SwitchAtSec);
+	AddInfo(FString::Printf(TEXT("[PT8b] ArrivalRingSwitch: Broadcast to Pro %.2f s into the pass; ring up %d frames (%d before the switch), armed %.2f s "
+		"into the flight, catch point %.1f cm off, time left %.3f s off"), SwitchAtSec, Run.RingFrames, Run.RingFramesBeforePro, Run.ArmedAtFlightSec,
+		Run.CatchErrCm, Run.TimeLeftErrSec));
+	TestTrue(TEXT("The pass comes down through chest height"), Run.bCrosses);
+#if HURL_PT8B_LEGACY_RED
+	AddError(TEXT("41aa178 has no arrival ring."));
+#else
+	TestEqual(TEXT("No ring on the Broadcast camera"), Run.RingFramesBeforePro, 0);
+	TestTrue(FString::Printf(TEXT("Switching to Pro mid-pass arms the ring (up %d frames)"), Run.RingFrames), Run.RingFrames > 10);
+	TestTrue(FString::Printf(TEXT("... on the frame of the switch (armed %.2f s into the flight)"), Run.ArmedAtFlightSec),
+		Run.ArmedAtFlightSec >= SwitchAtSec - 1e-6 && Run.ArmedAtFlightSec <= SwitchAtSec + 1.0 / 60.0 + 1e-6);
+	TestTrue(FString::Printf(TEXT("... on the catch point (%.1f cm off, <= %.0f)"), Run.CatchErrCm, P8bArrivalWindTolCm),
+		Run.CatchErrCm >= 0.0 && Run.CatchErrCm <= P8bArrivalWindTolCm);
+	TestTrue(FString::Printf(TEXT("... with the flight's remaining time (%.3f s off, <= %.2f)"), Run.TimeLeftErrSec, P8bArrivalTimeTolSec),
+		Run.TimeLeftErrSec >= 0.0 && Run.TimeLeftErrSec <= P8bArrivalTimeTolSec);
 #endif
 	P8bRestore(Rig);
 	return true;

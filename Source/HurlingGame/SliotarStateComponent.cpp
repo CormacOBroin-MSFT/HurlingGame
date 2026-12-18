@@ -56,6 +56,7 @@ void USliotarStateComponent::RunFlightPrediction(const FVector& Origin, const FV
 	Params.WindAcceleration = HurlingPractice::WindAccelerationAt(WindTime);
 	Params.PreferredAttackEnd = PreferredAttackEnd;
 
+	ActivePredictionParams = Params;
 	ActivePrediction = FSliotarPredictor::Simulate(Origin, Velocity, Now, Params);
 	if (ActivePrediction.bCrossesEndLine
 		&& (ActivePrediction.Outcome == ESliotarPredictedOutcome::GoalCandidate
@@ -80,6 +81,7 @@ void USliotarStateComponent::ResetState()
 	bLastGainWasCleanCatch = false;
 	LastStateChangeTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	ActivePrediction.Reset();
+	ActivePredictionParams = FSliotarPredictorParams();
 	InterpolatedPosition = FVector::ZeroVector;
 	CachedVelocity = FVector::ZeroVector;
 	ContestedClusterCentroid = FVector::ZeroVector;
