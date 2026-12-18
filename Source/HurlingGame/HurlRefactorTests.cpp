@@ -403,6 +403,10 @@ namespace HurlRFTests
 	// ---- fix-ref-legs: strike-overlay contact and the referee's legs ----
 
 	constexpr double RFTestOverlayGapCm = 22.0;
+	// Standing strikes launch from the re-measured standing rows (PR A), so the posed bas sits on the table's contact. The rows
+	// are the captain's (hurley scale 0.973); the second archetype (1.016) measured 3.7-5.7 cm, so it keeps a looser bound.
+	constexpr double RFTestStandingOverlayGapCm = 2.0;
+	constexpr double RFTestSecondArchetypeStandingGapCm = 6.0;
 	constexpr float RFTestOverlayAgeToleranceSec = .025f;
 	constexpr double RFTestRunUpSpeed = 400.0;
 	constexpr double RFTestPressureCm = 150.0;
@@ -794,6 +798,12 @@ namespace HurlRFTests
 			const double Gap = FVector::Dist(Ball.GetShotOrigin(), Captain.GetHurleyBasWorld());
 			WorstGap = FMath::Max(WorstGap, Gap);
 			Test.TestTrue(FString::Printf(TEXT("%s: launches from the posed bas (gap %.1f cm)"), *Label(Case), Gap), Gap < RFTestOverlayGapCm);
+			if (!Case.bRun)
+			{
+				const double StandingGapCm = Case.bSecondArchetype ? RFTestSecondArchetypeStandingGapCm : RFTestStandingOverlayGapCm;
+				Test.TestTrue(FString::Printf(TEXT("%s: a standing strike launches within %.1f cm of the posed bas (gap %.2f cm)"), *Label(Case),
+					StandingGapCm, Gap), Gap < StandingGapCm);
+			}
 
 			// Measurement in the table's form: MetaHumanBody space, less the strike-travel correction the release adds.
 			const FTransform BodyTx = Rig.GetMetaHumanBody()->GetComponentTransform();
