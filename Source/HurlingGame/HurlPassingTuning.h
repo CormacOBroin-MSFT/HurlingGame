@@ -93,6 +93,10 @@ public:
 
 	// ---- Through ball: hold power (Semi / Manual) ------------------------------------------------------------------
 
+	/** Phase 6: Y released this soon before the catch still plays a first-time through ball (s; as for a first-time shot). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Through|Power", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float FirstTimeThroughWindowSec = .40f;
+
 	/** Holding Y this long fills the through-ball meter to 100%. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Through|Power", meta = (ClampMin = "0.3", ClampMax = "1.5"))
 	float ThroughChargeTimeToFullSec = .80f;

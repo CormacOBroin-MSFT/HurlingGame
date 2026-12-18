@@ -5,6 +5,7 @@
 #include "HurlAITuning.h"
 #include "HurlPassingTuning.h"
 #include "HurlStrikeTuning.h"
+#include "HurlTackleTuning.h"
 #include "HurlingMatch.h"
 #include "HurlingPracticeMode.generated.h"
 
@@ -107,6 +108,10 @@ public:
 	/** Strikes the LB + A lob onto (or ahead of) the receiver, or into space, at 40-55 degrees. */
 	void LaunchLob(AHurlingPlayer& Passer, AHurlingPlayer* Runner, const FVector& Direction);
 	void ResolveContact(AHurlingPlayer& Initiator, HurlingPractice::EContact Action, const FVector& Approach);
+	/** Planar distance from From to the nearest opponent of Player (match or drill); a large value with none. */
+	double GetNearestOpponentDistanceCm(const AHurlingPlayer& Player, const FVector& From) const;
+	/** The sliotar's state for a tackle: the carrier's (InHand / OnHurley / StrikeToss), Airborne or Loose. */
+	EHurlTackleBallState GetBallTackleState() const;
 	bool ContestFlight(const FVector& Previous, const FVector& Current);
 	void OnCollection(AHurlingPlayer& Collector, EHurlReceptionKind ReceptionKind = EHurlReceptionKind::CleanCatch,
 		bool bArrivedInAir = false, float ArrivalHeightCm = 0.f);
@@ -136,6 +141,16 @@ private:
 	void TakeMatchRestart(AHurlingPracticeController& Controller);
 	void PrepareSetPiece(const AHurlingPlayer& Taker, const FVector& Mark);
 	void AwardMatchFoul(const AHurlingPlayer& Offender, const FVector& At, const TCHAR* Reason, bool bAggressive = false);
+	/** The opponent a challenge from Initiator would meet: in front of him and within Reach (cm), or null. */
+	AHurlingPlayer* FindChallengedOpponent(const AHurlingPlayer& Initiator, double Reach) const;
+	/** Applies a resolved tackle: the ball, both players, the whistle, feedback, stats and the tackle replay. */
+	void ApplyTackleResult(AHurlingPlayer& Initiator, AHurlingPlayer& Opponent, const FHurlTackleContext& Ctx,
+		const FHurlTackleResult& Result, bool bOnCarrier);
+	/** A tackle pressed at a carrier in reach that met nothing (he got out of reach, or struck or passed first): a counted miss. */
+	void ResolveMissedTackle(const AHurlingPlayer& Initiator, const AHurlingPlayer& Target, EHurlTackleKind Kind, const TCHAR* Note);
+	/** The [Tackle] log line every tackle attempt writes (the sim's tackle breakdown). */
+	void LogTackleAttempt(const AHurlingPlayer& Initiator, const FHurlTackleContext& Ctx, const FHurlTackleResult& Result,
+		const TCHAR* Note) const;
 	void BeginMatchCarry(AHurlingPlayer* Carrier, EHurlPossessionStart Start);
 	FHurlPassFlightEnv GetPassFlightEnv() const;
 	FHurlPassErrorContext MakePassErrorContext(const AHurlingPlayer& Striker, const FVector& PlanarDirection,
@@ -176,9 +191,6 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<USoundBase> WhistleSound;
-
-	UPROPERTY()
-	TObjectPtr<USoundBase> TackleSound;
 
 	HurlingMatch::FScore HomeScore;
 	HurlingMatch::FScore AwayScore;
@@ -231,7 +243,6 @@ private:
 	FPlannedRun PlannedRun;
 	TWeakObjectPtr<AHurlingPlayer> PressingDefender;
 	float RivalCarryTime = 0.f;
-	float PressureTime = 0.f;
 	float KeeperShotAge = 0.f;
 	double KeeperSetY = 0.0;
 	/** The defending keeper's read of the current shot: where he stood when it was struck, and when. */

@@ -1218,12 +1218,18 @@ bool FHurlingMatchPlaytestFixesTest::RunTest(const FString&)
 				Test.TestTrue(TEXT("Leaping BEFORE contact catches the 220 cm high pass cleanly"),
 					bLeapCaught && Ball.GetCarrier() == Player && Player->IsHighFieldLeaping());
 
-				// 2. Tackle dispossession: victim loses ball & cannot immediately regain; tackler also has delay.
+				// 2. Tackle dispossession: victim loses ball & cannot immediately regain; tackler also has delay. Since Phase 6 the
+				// stick cannot win a ball in the hand, so this is a legal side-on shoulder at charging speed, seeded to win.
 				Player->ResetAt(FTransform(FVector(-1200, 0, CapsuleHalfHeight + 2.0)));
 				AHurlingPlayer* Tackler = Mode->GetMatchTeam(false)[6].Get();
-				Tackler->ResetAt(FTransform(FRotator(0, 180, 0), FVector(-1080, 0, CapsuleHalfHeight + 2.0)));
+				Tackler->ResetAt(FTransform(FRotator(0, -90, 0), FVector(-1200, 120, CapsuleHalfHeight + 2.0)));
 				Ball.GiveTo(*Player);
-				Mode->ResolveContact(*Tackler, EContact::Poke, FVector(-300, 0, 0));
+				int32 WinningSeed = 1;
+				for (FRandomStream Probe(WinningSeed); Probe.GetFraction() >= .02f; Probe.Initialize(++WinningSeed))
+				{
+				}
+				Mode->SeedMatchAIRng(WinningSeed);
+				Mode->ResolveContact(*Tackler, EContact::Shoulder, FVector(0, -475, 0));
 				Test.TestTrue(TEXT("Tackle dispossesses carrier and blocks instant regain for BOTH victim and tackler"),
 					Ball.GetState() == ESliotarState::Loose && !Ball.CanCollect(*Player) && !Ball.CanCollect(*Tackler));
 

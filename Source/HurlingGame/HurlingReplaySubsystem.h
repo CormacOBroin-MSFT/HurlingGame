@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "HurlTackleTuning.h"
 #include "HurlerAnim.h"
 #include "HurlingSidelineCast.h"
 #include "HurlingSliotar.h"
@@ -21,11 +22,12 @@ enum class EHurlReplayCamAngle : uint8
 	Count       UMETA(Hidden)
 };
 
-/** Discrete match moments at which replay shot cuts are permitted (Phase 1.5: strike/catch only). */
+/** Discrete match moments at which replay shot cuts are permitted (Phase 1.5: strike/catch; Phase 6: tackles). */
 enum class EHurlReplayEventType : uint8
 {
 	Strike,
-	Catch
+	Catch,
+	Tackle
 };
 
 struct FReplayEventMarker
@@ -88,6 +90,17 @@ public:
 
 	void TriggerScoreReplay(bool bGoal, double ScoringEnd, const FVector& FocusPoint,
 		float ReplayDuration = -1.f, float TimeScale = -1.f);
+
+	/**
+	 * Phase 6: replays the moments before a whistled tackle in slow motion (UHurlTackleTuning::TackleReplayTimeScale),
+	 * from a side-on angle around FocusPoint. Label is the foul's reason, shown in the banner.
+	 */
+	void TriggerTackleReplay(const FVector& FocusPoint, const FString& Label);
+	/** The slow-motion tackle replay option (hurl.Replay.TackleSlowMo); default from UHurlTackleTuning. */
+	bool AreTackleReplaysEnabled() const { return bTackleReplays.Get(UHurlTackleTuning::GetDefault().bTackleReplaysByDefault); }
+	void SetTackleReplaysEnabled(bool bEnabled) { bTackleReplays = bEnabled; }
+	bool IsTackleReplay() const { return bPlayingReplay && bTackleReplay; }
+	float GetActiveTimeScale() const { return ReplayActiveTimeScale; }
 
 	void SkipReplay();
 	void TickReplay(float RealDeltaSeconds, APlayerController* PC);
@@ -198,6 +211,9 @@ private:
 	bool bReplayCutThisFrame = false;
 	bool bAllowInAutomation = false;
 	bool bReplayGoal = false;
+	bool bTackleReplay = false;
+	TOptional<bool> bTackleReplays;
+	FString TackleReplayLabel;
 	double ReplayScoringEnd = 1.0;
 	double CameraSideSign = -1.0;
 	EHurlReplayCamAngle ActiveCameraAngle = EHurlReplayCamAngle::LowTracking;

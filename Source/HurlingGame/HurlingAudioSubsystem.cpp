@@ -328,6 +328,7 @@ void UHurlingAudioSubsystem::LoadAudioAssets()
 	WhistleDoubleSound = LoadCue(TEXT("SW_WhistleDouble"));
 	WhistleFullTimeSound = LoadCue(TEXT("SW_WhistleFullTime"));
 	StadiumPAChimeSound = LoadCue(TEXT("SW_StadiumPAChime"));
+	TackleThudSound = LoadCue(TEXT("SW_Tackle"));
 }
 
 void UHurlingAudioSubsystem::BuildProceduralPcmBuffers()
@@ -925,6 +926,49 @@ int32 UHurlingAudioSubsystem::GetStrikeLayerPlayCount(EHurlSliotarStrikeLayer La
 {
 	const int32 Idx = FMath::Clamp(static_cast<int32>(Layer), 0, 2);
 	return StrikePlayCounts[Idx];
+}
+
+void UHurlingAudioSubsystem::PlayTackleFeedback(EHurlTackleOutcome Outcome, bool bStick, bool bStickContact, const FVector& At)
+{
+	EnsureProceduralAssetsReady();
+	const UHurlTackleTuning& Tackle = UHurlTackleTuning::GetDefault();
+	const int32 Index = static_cast<int32>(Outcome);
+	if (Index >= 0 && Index < UE_ARRAY_COUNT(TackleFeedbackCounts))
+	{
+		++TackleFeedbackCounts[Index];
+	}
+	if (bStickContact)
+	{
+		// Ash on ash whenever the hurleys meet, won or not.
+		PlayHurleyClash(At, Tackle.ClashIntensity);
+	}
+	if (IsAudioSuppressed())
+	{
+		return;
+	}
+	switch (Outcome)
+	{
+	case EHurlTackleOutcome::Won:
+	case EHurlTackleOutcome::OffBalance:
+		PlayOneShotAt(TackleThudSound, At, Tackle.WonVolume, Tackle.WonPitch, Tackle.WonPitch);
+		break;
+	case EHurlTackleOutcome::Foul:
+		PlayOneShotAt(TackleThudSound, At, Tackle.FoulVolume, Tackle.FoulPitch, Tackle.FoulPitch);
+		break;
+	case EHurlTackleOutcome::Missed:
+	case EHurlTackleOutcome::Nudge:
+		// A whiff is a light swish of the hurley (or a scuff of boots for a shoulder that never connects).
+		PlayOneShotAt(bStick ? HurleyHookSound.Get() : TurfSkidSound.Get(), At, Tackle.MissVolume, Tackle.MissPitch, Tackle.MissPitch);
+		break;
+	default:
+		break;
+	}
+}
+
+int32 UHurlingAudioSubsystem::GetTackleFeedbackCount(EHurlTackleOutcome Outcome) const
+{
+	const int32 Index = static_cast<int32>(Outcome);
+	return Index >= 0 && Index < UE_ARRAY_COUNT(TackleFeedbackCounts) ? TackleFeedbackCounts[Index] : 0;
 }
 
 bool UHurlingAudioSubsystem::GetStrikeLayerAcousticProfile(

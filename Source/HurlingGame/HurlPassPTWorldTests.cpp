@@ -489,7 +489,7 @@ namespace HurlPassPTWorld
 		FString ClosestNote;
 	};
 
-	/** The existing bindings Phase 5 shares: Y off the ball shoulders, LB taps switch, LB held through B goes for goal. */
+	/** The bindings Phase 5 shares: Y off the ball (no longer a shoulder after Phase 6), LB taps switch, LB held through B goes for goal. */
 	class FCheckPassInputMap final : public FPassWorldSequence
 	{
 	public:
@@ -544,7 +544,8 @@ namespace HurlPassPTWorld
 				{
 					const int32 Contacts = Mode->GetContest().Shoulders + Mode->GetContest().Nudges + Mode->GetContest().Tackles;
 					UE_LOG(LogTemp, Display, TEXT("[PT5] InputMap: Y off the ball made %d shoulder contact(s)"), Contacts - ContactsBefore);
-					Test.TestEqual(TEXT("Y without the sliotar still shoulders"), Contacts - ContactsBefore, 1);
+					// Phase 6 moved the shoulder to B: Y is only ever the through ball (HurlingGame.PT.Tackle.InputMap covers B).
+					Test.TestEqual(TEXT("Y without the sliotar no longer shoulders (Phase 6: the shoulder is B)"), Contacts - ContactsBefore, 0);
 					Step = 4;
 				}
 				break;

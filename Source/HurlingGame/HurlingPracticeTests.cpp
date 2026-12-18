@@ -111,6 +111,20 @@ namespace
 		SendInput(Controller, Key, IE_Released);
 	}
 
+	/** Phase 6: a match-stream seed whose first draw (a tackle's success roll) is under any realistic success chance. */
+	int32 PracticeTackleWinningSeed()
+	{
+		constexpr float PracticeTackleRollCeiling = .02f;
+		for (int32 Seed = 1;; ++Seed)
+		{
+			FRandomStream Probe(Seed);
+			if (Probe.GetFraction() < PracticeTackleRollCeiling)
+			{
+				return Seed;
+			}
+		}
+	}
+
 	bool InCameraFrame(const FVector& Point, const FVector& View, const FRotator& Angle, const UCameraComponent& Lens)
 	{
 		const FVector Offset = Angle.UnrotateVector(Point - View);
@@ -765,6 +779,10 @@ namespace
 			case EPhase::Tackle:
 				if (Ball->GetCarrier() == Rival && FVector::Dist2D(Controlled->GetActorLocation(), Rival->GetActorLocation()) < 158)
 				{
+					// Phase 6: the stick cannot win a ball in the hand, so the rival goes on a solo; the flick lands as the
+					// sliotar settles on his bas. The match stream is seeded so the flick's success roll comes up.
+					Rival->TrySolo();
+					Mode->SeedMatchAIRng(PracticeTackleWinningSeed());
 					TapInput(*PC, EKeys::Gamepad_FaceButton_Left);
 					Next(EPhase::PokeHit, Now);
 				}
@@ -772,7 +790,7 @@ namespace
 			case EPhase::PokeHit:
 				if (Stats.Tackles == 1)
 				{
-					Test.TestTrue(TEXT("The close poke knocks the sliotar loose"), Ball->GetState() == ESliotarState::Loose);
+					Test.TestTrue(TEXT("The close flick knocks the sliotar off the bas"), Ball->GetState() == ESliotarState::Loose);
 					SendInput(*PC, EKeys::D, IE_Released);
 					TapInput(*PC, EKeys::C);
 					Next(EPhase::Nudge, Now);
@@ -782,7 +800,8 @@ namespace
 				if (Ball->GetCarrier() == Rival)
 				{
 					StageContact(*Controlled, *Rival, FVector(-123, 0, 0), 0.0, FVector::ZeroVector);
-					TapInput(*PC, EKeys::F);
+					// Phase 6: B (K on the keyboard) off the ball is the shoulder.
+					TapInput(*PC, EKeys::K);
 					Next(EPhase::NudgeHit, Now);
 				}
 				break;
@@ -798,7 +817,8 @@ namespace
 				if (Ball->GetCarrier() == Rival)
 				{
 					StageContact(*Controlled, *Rival, FVector(0, -141, 0), 90.0, FVector(0, 570, 0));
-					TapInput(*PC, EKeys::Gamepad_FaceButton_Top);
+					Mode->SeedMatchAIRng(PracticeTackleWinningSeed());
+					TapInput(*PC, EKeys::Gamepad_FaceButton_Right);
 					Next(EPhase::ShoulderHit, Now);
 				}
 				break;
@@ -1191,8 +1211,12 @@ namespace
 			case 6:
 				if (Ball->GetLastShot().Number == 1)
 				{
+					// Phase 6 makes the toss a readable 0.25-0.4 s. The old 0.3 s budget allowed about 0.16 s beyond its 0.14 s toss.
+					const double FirstTouchBudget = .16 + Runner->GetTossWindowSec();
+					UE_LOG(LogTemp, Display, TEXT("[PT6] FirstTouchRep: catch to launch %.3f s (toss %.3f s, budget %.3f s)"),
+						Now - CaughtAt, Runner->GetTossWindowSec(), FirstTouchBudget);
 					Test.TestTrue(TEXT("The buffered strike comes from the receiver on the first touch"),
-						Ball->GetLauncher() == Runner.Get() && Now - CaughtAt < .3 && !Ball->GetLastShot().bGoalAttempt);
+						Ball->GetLauncher() == Runner.Get() && Now - CaughtAt < FirstTouchBudget && !Ball->GetLastShot().bGoalAttempt);
 					Mode->ResetDrill(*PC, false);
 					// Stage a loss of possession without resetting the rep after it happens.
 					Ball->GiveTo(*Mode->GetDefenders()[0]);
