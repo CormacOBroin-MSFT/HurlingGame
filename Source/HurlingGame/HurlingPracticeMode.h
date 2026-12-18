@@ -71,6 +71,9 @@ public:
 			TakeMatchRestart(Controller);
 		}
 	}
+	/** Test hook: while frozen, the live match clock doesn't run down, so a long test can't reach half- or full-time. */
+	void SetMatchClockFrozenForTest(bool bFrozen) { bMatchClockFrozenForTest = bFrozen; }
+	bool IsMatchClockFrozenForTest() const { return bMatchClockFrozenForTest; }
 	const TCHAR* GetMatchMessage() const { return *MatchState->GetMatchMessage(); }
 	float GetCarryFraction() const { return MatchState->GetCarryFraction(); }
 	/** Legal hurley-to-hand returns left for this carrier in a match; INDEX_NONE outside a match (unlimited). */
@@ -262,6 +265,8 @@ private:
 
 	FVector2D SimThrowIn = FVector2D::ZeroVector;
 	float SetPieceTime = 0.f;
+	// A plain bool: not a UPROPERTY, not replicated, never saved. Only the strike overlay test sets it.
+	bool bMatchClockFrozenForTest = false;
 	FRandomStream MatchAIRng;
 	int32 MatchSeedValue = 120600;
 	TWeakObjectPtr<AHurlingPlayer> HomeChaser;

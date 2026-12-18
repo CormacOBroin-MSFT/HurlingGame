@@ -55,6 +55,50 @@ The runner launches TestPitch in QuickMatch with `-NullRHI`, a fixed 60 Hz step,
 
 `Saved\Sim\<name>.csv` measures targeted passes, not clearances. Pass length/lateral change is from release to first catch, block, ground hit or stoppage; a completion requires a teammate's catch before ground. Receive-to-release is sampled for open-play possessions released as a pass, clearance or strike, not for lost possession or set-piece setup. Shot bands use planar distance to centre posts at release; scores and saves apply to that flight before it ends. Tackle wins mean a spill from a discrete poke or shoulder attempt; separate jostle spills are not counted as won attempts. Handling fouls include overcarry and third catch. The `_camera.csv` is the final manager POV every update, including cut and dead-ball flags and normalized screen coordinates for the sliotar and spectated hurler (−1 if behind the lens). The spectator follows the home-side camera selection without possessing any hurler.
 
+## Automated tests
+
+All builds, automation tests and gate sims go through one script, `Tools\Run-Gate.ps1` (Windows PowerShell 5.1 or 7). It builds with adaptive unity off, launches `TestPitch?QuickMatch` in a single hidden, below-normal-priority `UnrealEditor-Cmd.exe` per tier, and parses the results. Every launch runs inside a Windows Job Object, so killing the script also kills Unreal.
+
+**Deterministic flags.** Every launch adds `-UseFixedTimeStep -FPS=60 -Deterministic -dpcvars=p.Chaos.Solver.Deterministic=1,a.ParallelAnimEvaluation=0,a.ParallelAnimUpdate=0,a.ParallelAnimInterpolation=0,tick.AllowAsyncComponentTicks=0`. Fixed-step frames are uncapped, so tests run as fast as the machine allows. `-NonDeterministic` (or `HURL_TEST_NONDET=1`) drops exactly those four tokens for a variable-dt run. `Repeat` and `Sim` refuse it. `-ExtraArgs '-dpcvars=…'` is merged into the one `-dpcvars=` token.
+
+**Tiers.**
+
+| Tier | What runs | When |
+|---|---|---|
+| `Build` | Editor target (plus `HurlingGame` with `-GameTarget`), adaptive unity off and asserted, no project warnings. `-NonUnity` is an opt-in non-unity build (via the git-ignored `Saved\UnrealBuildTool\BuildConfiguration.xml`) | as needed |
+| `Iterate` | `-Tests` filters, expanded to exact `^name$` anchors. Quarantined tests never run; slow tests only by exact name | while iterating: new and affected tests only |
+| `Verify` | `-Tests` plus the smoke set in the script header | coordinator check |
+| `Full` | every scanned test except Quarantine and Slow, plus an `Automation List` coverage check | once per PR (inside `Final`) |
+| `Slow` | `HurlingGame.PT.Pass.ThroughBallInStride`, `HurlingGame.PT.Strike.KeeperInWorld` | once per PR |
+| `Known` | the Quarantine set: `Hurling.Match.Lifecycle`, `Hurling.Match.AAASystems`, `Hurling.Practice.BroadcastControlLoop` and the `HurlingGame.AAA.Slice*` tape tests (only if `Saved\InputTapes\slice_*.json` exist; `-IncludeTapeTests` moves them into Full). Non-gating | explicit slow/known pass |
+| `Repeat` | `-Tests` in `-Count` (2–20) fresh launches; the matched log lines (`-ComparePattern`) and failure messages must be byte-identical | determinism proofs |
+| `Rerun` | every test in `failed.txt` of `-FromRun <RunId>`, in one launch | after a red tier |
+| `Sim` | `-Sims Team2,Pro2,Team10` (2-min team, 2-min Be a Pro, 10-min team): two calls to `Tools\Run-PlaytestSim.ps1` each, SHA-256 compared, optional `-ExpectHashes Team2.Stats=7BB5068F,…` | once per PR |
+| `Variable` | the Full set with variable dt; reports differences from the fixed-step Full. Non-gating | inside `Final` (skip with `-SkipVariable`) |
+| `Ddc` | DDC fill (`-run=DerivedDataCache -fill`) plus one warm-up launch; writes `%LOCALAPPDATA%\HurlingGame\Gate\ddc-<CL>.json` | after an engine or Content change (`Final` runs it when the stamp is stale) |
+| `Final` | `Build` (editor + game) → `Ddc` if stale → `Full` → `Slow` → `Sim` → `Variable` | once per PR |
+
+`-Baseline <results.csv|summary.json>` turns a tier red only for newly failing tests or changed failure messages; the UE 5.8 baseline is `Tools\Gate\Baselines\ue58-A1-full.csv`. `-NoBuild` skips the build but refuses stale or non-unity binaries. `-DryRun` prints the resolved tests and command lines without launching anything.
+
+**One Unreal at a time.** Each launch (including each sim process and the DDC fill) holds `%LOCALAPPDATA%\HurlingGame\Gate\unreal.lock` (override with `-LockPath` or `HURL_UNREAL_LOCK`), with an advisory `unreal.lock.owner.json`. Run-Gate also waits while any other `UnrealEditor*` process of yours is running (another agent or your editor); it never kills it. After `-LockWaitMin` (120) minutes it gives up with exit 4.
+
+**Outputs** go to `Saved\Gate\<RunId>\`: the Unreal logs, `<tier>.results.csv` (`name,result,wallSec,messages`), `failed.txt`, `build\` logs and warnings, `repeat-diff.txt`, `summary.json` and `summary.md`. The last line printed is always `GATE RESULT: <GREEN|RED|ERROR|ABORTED> exit=<n> summary=<path>`.
+
+**Exit codes.** 0 green · 1 red (test failure or baseline regression) · 2 usage/config (bad parameter, filter matches nothing, scan/list mismatch, unexpected test ran) · 3 environment (engine, version, project or module DLL missing) · 4 lock or foreign-Unreal wait timed out · 5 build failure, adaptive unity active, project warning or stale binaries · 6 infrastructure (crash, timeout, missing `Test Completed`, `AsyncBuildIndex` after tests start, `Fatal`, a launch that changed tracked/Content/Config files, sim failure, DDC fill failure) · 7 determinism (Repeat or sim mismatch) · 8 sim hash differs from `-ExpectHashes` · 130 aborted. In `Final`, codes 2–6 stop the run; otherwise 7 > 8 > 1 > 0.
+
+**DDC warm-up.** A cold DDC rebuilds the Pose Search indexes while tests run and produces `AsyncBuildIndex` warnings mid-test (exit 6, "run -Tier Ddc"). Run `-Tier Ddc` once after an engine or Content change.
+
+```powershell
+# While iterating (build, then one launch):
+.\Tools\Run-Gate.ps1 -Tier Iterate -Tests 'HurlingGame.RF.StrikeContact.Overlays$','HurlingGame.PT.Strike.'
+# Determinism proof:
+.\Tools\Run-Gate.ps1 -Tier Repeat -Tests 'HurlingGame.RF.StrikeContact.Overlays$' -Count 5 -NoBuild
+# Once per PR:
+.\Tools\Run-Gate.ps1 -Tier Final -Sims Team2,Pro2 -Baseline Tools\Gate\Baselines\ue58-A1-full.csv
+# Re-run only what failed:
+.\Tools\Run-Gate.ps1 -Tier Rerun -FromRun <RunId>
+```
+
 ## Practice drills
 
 The default map is the editable Unreal level `/Game/Ashfield/Maps/AshfieldPark`, which hosts the daylight sun, overcast skylight, volumetric clouds, fog, and post-process volume while C++ spawns the two-tier stadium, perimeter trees, pitch, posts, crowd, hurlers, and sliotar at play start. The meshes, turf, audio, and UI assets under `Content\Ashfield` are tracked with the project. Blender is not required to play.

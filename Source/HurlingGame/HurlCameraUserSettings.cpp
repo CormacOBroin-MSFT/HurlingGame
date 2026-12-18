@@ -19,9 +19,11 @@ namespace
 
 bool UHurlCameraUserSettings::IsAutomationRun()
 {
-	// The test runner starts the game with -ExecCmds="Automation RunTests ...", so the settings are isolated from the
-	// player's file before the first test sets GIsAutomationTesting.
-	return GIsAutomationTesting || FCString::Strifind(FCommandLine::Get(), TEXT("Automation Run")) != nullptr;
+	// The test runner starts the game with -ExecCmds="Automation RunTests ..." (or "Automation List; RunTests ..." from
+	// Tools\Run-Gate.ps1), so the settings are isolated from the player's file before the first test sets GIsAutomationTesting.
+	const TCHAR* CommandLine = FCommandLine::Get();
+	return GIsAutomationTesting || FCString::Strifind(CommandLine, TEXT("Automation Run")) != nullptr
+		|| FCString::Strifind(CommandLine, TEXT("Automation List")) != nullptr;
 }
 
 UHurlCameraUserSettings& UHurlCameraUserSettings::Get()

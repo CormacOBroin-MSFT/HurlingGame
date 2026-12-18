@@ -770,7 +770,10 @@ void AHurlingPracticeMode::TickMatch(float DeltaSeconds)
 		return;
 	}
 
-	MatchState->MatchTimeLeft = FMath::Max(0.f, MatchState->MatchTimeLeft - DeltaSeconds);
+	if (!bMatchClockFrozenForTest)
+	{
+		MatchState->MatchTimeLeft = FMath::Max(0.f, MatchState->MatchTimeLeft - DeltaSeconds);
+	}
 	if (MatchState->MatchTimeLeft <= 0.f)
 	{
 		QueueMatchRestart(HurlMatchRules::HalfExpiryRestart(MatchState->MatchHalf), FVector::ZeroVector, true,
