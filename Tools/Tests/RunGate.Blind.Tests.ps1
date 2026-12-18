@@ -649,6 +649,10 @@ Set-Content -LiteralPath (Join-Path $out "${Name}_camera.csv") -Value "match,see
         }
         $rTracked.ExitCode | Should Be 6
         & git -C $projGit checkout -- .
+        # Re-touch stub DLLs after git checkout updates StubTests.cpp mtime (otherwise §1.8 item 5 rightly exits 5).
+        Start-Sleep -Milliseconds 50
+        Set-Content -LiteralPath (Join-Path $projGit 'Binaries\Win64\UnrealEditor-HurlingGame.dll') -Encoding ASCII -Value 'dll'
+        Set-Content -LiteralPath (Join-Path $projGit 'Binaries\Win64\UnrealEditor-HurlingGameEditor.dll') -Encoding ASCII -Value 'dll'
 
         $rContent = Invoke-Gate @('-Tier','Iterate','-Tests','HurlingGame.RF.Alpha','-NoBuild','-Engine',$engine,'-ProjectRoot',$projGit,'-LockPath',$lock) @{
             GATE_STUB_MODE = 'create_content'; GATE_STUB_TOUCH_PATH = (Join-Path $projGit 'Content\x.uasset')

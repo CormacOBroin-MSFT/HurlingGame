@@ -15,16 +15,18 @@
 #include "Misc/AutomationTest.h"
 
 // Blind regression tests for PR A (pre-5.9 determinism, spec v3):
-//  1. MatchClockFreeze (A1): AHurlingPracticeMode::SetMatchClockFrozenForTest freezes live clock across > half length,
+//  1. MatchClockFreeze (A1, red->green): AHurlingPracticeMode::SetMatchClockFrozenForTest freezes live clock across > half length,
 //     resumes cleanly when unfrozen, and restores prior state on scope exit.
-//  2. OverlayCaseIsolation (A1): two identical standing OffBalance cases through the per-case ResetAt +
-//     ResetForNewMatch + >=2-frame wait sequence (after a 135 deg re-face vs idle) produce [RF]-form grip and
-//     basPerScale equal within 0.05 cm, with live play asserted at strike and release.
+//  2. OverlayCaseIsolation (A1, characterization test — green on BASE+stubs, A1, and A2): verifies that two identical
+//     standing OffBalance cases driven through the §2.2 per-case ResetAt + ResetForNewMatch + >=2-frame wait sequence
+//     (after a 135 deg re-face vs idle) produce [RF]-form grip and basPerScale equal within 0.05 cm, with live play
+//     asserted at strike and release. (ResetForNewMatch already exists at BASE; A1's red->green proof is MatchClockFreeze
+//     plus Repeat Overlays -Count 5.)
 //  3. StandingOverlayBaseInvariance (A2): standing OffBalance, PowerRight, PowerLeft, GroundRight across base states
 //     S0 (idle reset), S1 (+135 deg without anim reset), S2 (-90 deg without anim reset) keep [RF]-form Grip and
 //     Bas-Grip spread <= 1.0 cm and world-space gap < 2.0 cm.
-//  4. StandingOverlayRows (A2): all 10 standing Strike overlays on the captain across 2 powers (0.35, 1.0) and both
-//     toss windows (unpressured, pressured) launch with world-space gap < 2.0 cm.
+//  4. StandingOverlayRows (A2, red->green): all 10 standing Strike overlays on the captain across 2 powers (0.35, 1.0)
+//     and both toss windows (unpressured, pressured) launch with world-space gap < 2.0 cm.
 
 namespace HurlNeonBlindPrA
 {
@@ -196,6 +198,7 @@ namespace HurlNeonBlindPrA
 
 		~FCheckMatchClockFreeze() override
 		{
+			Frozen.Thaw();
 			if (AHurlingPracticeMode* M = ModeRef.Get())
 			{
 				M->SetMatchClockFrozenForTest(bOriginalFrozen);
@@ -249,6 +252,8 @@ namespace HurlNeonBlindPrA
 					Mode->TakePendingMatchRestartForTest(*PC);
 					return false;
 				}
+				// Freeze all hurlers so AI play cannot kick the ball out for a legitimate non-clock puck-out/sideline restart.
+				Frozen.Freeze(*Mode, nullptr);
 				Mode->SetMatchClockFrozenForTest(true);
 				FrozenClock = Mode->GetMatchTimeLeft();
 				Test.TestTrue(TEXT("Initial live clock is > 0"), FrozenClock > 0.f);
@@ -275,17 +280,22 @@ namespace HurlNeonBlindPrA
 			}
 			case 3:
 			{
-				// (ii) Frozen for more than MatchTimeLeft + 5 s of game time: still no halftime restart, clock unchanged.
+				// (ii) Frozen for more than MatchTimeLeft + 5 s of game time: still no halftime/fulltime restart, clock unchanged.
 				ElapsedSec += Dt;
 				if (ElapsedSec <= static_cast<double>(FrozenClock) + 5.0)
 				{
 					return false;
 				}
 				Test.TestEqual(TEXT("(ii) Frozen > MatchTimeLeft+5s: MatchTimeLeft unchanged"), Mode->GetMatchTimeLeft(), FrozenClock);
-				Test.TestEqual(TEXT("(ii) Frozen > MatchTimeLeft+5s: no halftime restart queued"),
-					static_cast<int32>(Mode->GetMatchRestart()), static_cast<int32>(HurlingMatch::ERestart::None));
+				const HurlingMatch::ERestart Restart = Mode->GetMatchRestart();
+				Test.TestTrue(TEXT("(ii) Frozen > MatchTimeLeft+5s: no halftime or fulltime restart queued"),
+					Restart != HurlingMatch::ERestart::Halftime && Restart != HurlingMatch::ERestart::FullTime);
 				Test.TestEqual(TEXT("(ii) Frozen > MatchTimeLeft+5s: still in half 1"), Mode->GetMatchHalf(), 1);
-				// Unfreeze for (iii).
+				// Ensure live play before unfreezing for (iii).
+				if (Mode->IsPlayStopped())
+				{
+					Mode->TakePendingMatchRestartForTest(*PC);
+				}
 				Mode->SetMatchClockFrozenForTest(false);
 				UnfrozenStartClock = Mode->GetMatchTimeLeft();
 				FrameCount = 0;
@@ -295,7 +305,12 @@ namespace HurlNeonBlindPrA
 			}
 			case 4:
 			{
-				// (iii) Unfrozen: clock decreases by ~frames * dt.
+				// (iii) Unfrozen: clock decreases by ~frames * dt during live play.
+				if (Mode->IsPlayStopped())
+				{
+					Mode->TakePendingMatchRestartForTest(*PC);
+					return false;
+				}
 				++FrameCount;
 				ElapsedSec += Dt;
 				if (FrameCount < 60)
@@ -318,6 +333,7 @@ namespace HurlNeonBlindPrA
 		FAutomationTestBase& Test;
 		TWeakObjectPtr<AHurlingPracticeController> Controller;
 		TWeakObjectPtr<AHurlingPracticeMode> ModeRef;
+		FPrAFrozenHurlers Frozen;
 		const double Deadline;
 		bool bOriginalFrozen = false;
 		float FrozenClock = 0.f;
