@@ -29,6 +29,9 @@ namespace
 	{
 		FVector Position = FVector::ZeroVector;
 		double PaddingCm = 0.0;
+		/** Be a Pro stand-ins count on the vertical only (0 horizontal weight), eased out by their vertical weight. */
+		double HorizontalWeight = 1.0;
+		double VerticalWeight = 1.0;
 	};
 
 	// Computes the minimum horizontal FOV (degrees) required so every point in Points sits inside InnerFrac of the screen.
@@ -55,19 +58,136 @@ namespace
 			const double Depth = FVector::DotProduct(Delta, Fwd);
 			if (Depth <= 120.0)
 			{
+				if (Pt.HorizontalWeight <= 0.0)
+				{
+					continue;
+				}
 				bAllInFront = false;
 				MaxHalfTanH = FMath::Max(MaxHalfTanH, 1.5);
 				continue;
 			}
 			const double AbsRight = FMath::Abs(FVector::DotProduct(Delta, Right)) + Pt.PaddingCm;
 			const double AbsUp = FMath::Abs(FVector::DotProduct(Delta, Up)) + Pt.PaddingCm;
-			const double ReqH = AbsRight / (Depth * SafeInner);
-			const double ReqV = (AbsUp * SafeAspect) / (Depth * SafeInner);
+			const double ReqH = AbsRight / (Depth * SafeInner) * Pt.HorizontalWeight;
+			const double ReqV = (AbsUp * SafeAspect) / (Depth * SafeInner) * Pt.VerticalWeight;
 			MaxHalfTanH = FMath::Max(MaxHalfTanH, FMath::Max(ReqH, ReqV));
 		}
 
 		OutRequiredFovDeg = static_cast<float>(FMath::RadiansToDegrees(2.0 * FMath::Atan(MaxHalfTanH)));
 		return bAllInFront;
+	}
+
+	// Rotation from CamPos that centres the angular extents (yaw and pitch, with padding) of Points: the best-case framing
+	// direction for a close camera, where the points' midpoint is far from their angular centre.
+	FRotator CenterRotationOnPoints(const FVector& CamPos, const TArrayView<const FFramingFitPoint> Points)
+	{
+		FVector Mid = FVector::ZeroVector;
+		for (const FFramingFitPoint& Pt : Points)
+		{
+			Mid += Pt.Position;
+		}
+		Mid /= FMath::Max(Points.Num(), 1);
+		const FRotator Base(0.0, (Mid - CamPos).Rotation().Yaw, 0.0);
+		const FVector Fwd = Base.Vector();
+		const FVector Right = FRotationMatrix(Base).GetScaledAxis(EAxis::Y);
+		double MinYaw = TNumericLimits<double>::Max(), MaxYaw = TNumericLimits<double>::Lowest();
+		double MinPitch = TNumericLimits<double>::Max(), MaxPitch = TNumericLimits<double>::Lowest();
+		for (const FFramingFitPoint& Pt : Points)
+		{
+			const FVector D = Pt.Position - CamPos;
+			const double Depth = FMath::Max(FVector::DotProduct(D, Fwd), 1.0);
+			const double Lateral = FVector::DotProduct(D, Right);
+			const double Ground = FMath::Sqrt(Depth * Depth + Lateral * Lateral);
+			MinYaw = FMath::Min(MinYaw, FMath::RadiansToDegrees(FMath::Atan2(Lateral - Pt.PaddingCm, Depth)));
+			MaxYaw = FMath::Max(MaxYaw, FMath::RadiansToDegrees(FMath::Atan2(Lateral + Pt.PaddingCm, Depth)));
+			MinPitch = FMath::Min(MinPitch, FMath::RadiansToDegrees(FMath::Atan2(D.Z - Pt.PaddingCm, Ground)));
+			MaxPitch = FMath::Max(MaxPitch, FMath::RadiansToDegrees(FMath::Atan2(D.Z + Pt.PaddingCm, Ground)));
+		}
+		if (MinYaw > MaxYaw)
+		{
+			return Base;
+		}
+		return FRotator(0.5 * (MinPitch + MaxPitch), FMath::UnwindDegrees(Base.Yaw + 0.5 * (MinYaw + MaxYaw)), 0.0);
+	}
+
+	// Be a Pro splits ball priority in two: its first share squeezes the pro's framing box to his centre, the rest lets him go.
+	void SplitProBallPriority(double Prio, double CompressShare, double& OutCompress, double& OutDrop)
+	{
+		OutCompress = FMath::Clamp(Prio / FMath::Max(CompressShare, UE_KINDA_SMALL_NUMBER), 0.0, 1.0);
+		OutDrop = FMath::Clamp((Prio - CompressShare) / FMath::Max(1.0 - CompressShare, UE_KINDA_SMALL_NUMBER), 0.0, 1.0);
+	}
+
+	// Be a Pro: a stand-in for a point of the pro's box that holds only his height in the frame, so the lens can turn to the
+	// play and still keep him in on the vertical. PitchDrop eases it out.
+	FFramingFitPoint ProVerticalStandIn(const FFramingFitPoint& Pt, double PitchDrop)
+	{
+		return {Pt.Position, Pt.PaddingCm, 0.0, 1.0 - PitchDrop};
+	}
+
+	// Pitch from CamPos at CamYaw that centres the on-screen vertical extents of Points (their elevation in the lens's
+	// vertical plane, which is exactly what a pitch turns), and that extent (deg). False if a point is not in front.
+	bool CentrePitchAtYaw(const FVector& CamPos, double CamYaw, const TArrayView<const FFramingFitPoint> Points, double MinDepth,
+		double& OutPitch, double& OutSpan)
+	{
+		const FVector Fwd = FRotator(0.0, CamYaw, 0.0).Vector();
+		double MinEl = TNumericLimits<double>::Max(), MaxEl = TNumericLimits<double>::Lowest();
+		bool bFront = true;
+		for (const FFramingFitPoint& Pt : Points)
+		{
+			const FVector D = Pt.Position - CamPos;
+			const double Depth = FVector::DotProduct(D, Fwd);
+			if (Depth < MinDepth)
+			{
+				bFront = false;
+				continue;
+			}
+			MinEl = FMath::Min(MinEl, FMath::RadiansToDegrees(FMath::Atan2(D.Z - Pt.PaddingCm, Depth)));
+			MaxEl = FMath::Max(MaxEl, FMath::RadiansToDegrees(FMath::Atan2(D.Z + Pt.PaddingCm, Depth)));
+		}
+		if (MinEl > MaxEl)
+		{
+			return false;
+		}
+		OutPitch = 0.5 * (MinEl + MaxEl);
+		OutSpan = MaxEl - MinEl;
+		return bFront;
+	}
+
+	// Usable vertical angle (deg) of a lens of horizontal FovDeg inside InnerFrac of the frame.
+	double UsableVerticalAngleDeg(float FovDeg, float AspectRatio, double InnerFrac)
+	{
+		const double HalfTanV = FMath::Tan(FMath::DegreesToRadians(0.5 * static_cast<double>(FovDeg))) / FMath::Max(static_cast<double>(AspectRatio), 0.5);
+		return FMath::RadiansToDegrees(2.0 * FMath::Atan(InnerFrac * HalfTanV));
+	}
+
+	// Be a Pro: turns Rot back toward Point (seen from CamPos) just as far as it takes to hold it inside KeepFrac of a
+	// FovDeg lens, yaw then pitch. Returns how far it turned (deg).
+	double KeepPointOnScreen(const FVector& CamPos, FRotator& Rot, const FVector& Point, float FovDeg, float AspectRatio, double KeepFrac)
+	{
+		const double HalfTanH = KeepFrac * FMath::Tan(FMath::DegreesToRadians(0.5 * static_cast<double>(FovDeg)));
+		const double MaxYawOff = FMath::RadiansToDegrees(FMath::Atan(HalfTanH));
+		const double MaxPitchOff = FMath::RadiansToDegrees(FMath::Atan(HalfTanH / FMath::Max(static_cast<double>(AspectRatio), 0.5)));
+		const FVector D = Point - CamPos;
+		double Turned = 0.0;
+		const double YawOff = FMath::FindDeltaAngleDegrees(static_cast<double>(Rot.Yaw), static_cast<double>(D.Rotation().Yaw));
+		if (FMath::Abs(YawOff) > MaxYawOff)
+		{
+			const double Turn = YawOff - FMath::Sign(YawOff) * MaxYawOff;
+			Rot.Yaw = FMath::UnwindDegrees(Rot.Yaw + Turn);
+			Turned += FMath::Abs(Turn);
+		}
+		const double Depth = FVector::DotProduct(D, FRotator(0.0, Rot.Yaw, 0.0).Vector());
+		if (Depth > UE_KINDA_SMALL_NUMBER)
+		{
+			const double PitchOff = FMath::RadiansToDegrees(FMath::Atan2(D.Z, Depth)) - static_cast<double>(Rot.Pitch);
+			if (FMath::Abs(PitchOff) > MaxPitchOff)
+			{
+				const double Turn = PitchOff - FMath::Sign(PitchOff) * MaxPitchOff;
+				Rot.Pitch += Turn;
+				Turned += FMath::Abs(Turn);
+			}
+		}
+		return Turned;
 	}
 
 	double ComputeNearTerraceClearZ(const FVector& RefGroundPos, const FVector& CamPos, const UHurlCameraTuning& T)
@@ -210,6 +330,8 @@ void AHurlPlayerCameraManager::ResetCameraRig()
 	WideFramingGate.Reset(false);
 	WideFramingBlend = 0.f;
 	DeadZonedFocus = FVector::ZeroVector;
+	ProFocusOffset = FVector::ZeroVector;
+	ProFlightAimAlpha = 0.f;
 	BallPriorityAlpha = 0.f;
 	ShotFlightTrackAlpha = 0.f;
 	SmoothedZoomNorm = 0.f;
@@ -335,7 +457,7 @@ void AHurlPlayerCameraManager::UpdateViewTarget(FTViewTarget& OutVT, float Delta
 	}
 }
 
-FVector AHurlPlayerCameraManager::ComputeWorldOcclusionOffset(const FVector& FocusPos, const FVector& DesiredCamPos) const
+FVector AHurlPlayerCameraManager::ComputeWorldOcclusionOffset(const FVector& FocusPos, const FVector& DesiredCamPos, bool bStaticOnly) const
 {
 	UWorld* W = GetWorld();
 	if (!W)
@@ -361,14 +483,23 @@ FVector AHurlPlayerCameraManager::ComputeWorldOcclusionOffset(const FVector& Foc
 
 	const FVector RayStart = FocusPos + FVector(0.0, 0.0, 120.0);
 	FHitResult Hit;
-	const bool bBlocked = W->SweepSingleByChannel(
-		Hit,
-		RayStart,
-		DesiredCamPos,
-		FQuat::Identity,
-		ECC_Camera,
-		FCollisionShape::MakeSphere(T.OcclusionProbeRadiusCm),
-		Query);
+	const bool bBlocked = bStaticOnly
+		? W->SweepSingleByObjectType(
+			Hit,
+			RayStart,
+			DesiredCamPos,
+			FQuat::Identity,
+			FCollisionObjectQueryParams(ECC_WorldStatic),
+			FCollisionShape::MakeSphere(T.OcclusionProbeRadiusCm),
+			Query)
+		: W->SweepSingleByChannel(
+			Hit,
+			RayStart,
+			DesiredCamPos,
+			FQuat::Identity,
+			ECC_Camera,
+			FCollisionShape::MakeSphere(T.OcclusionProbeRadiusCm),
+			Query);
 	if (!bBlocked || !Hit.bBlockingHit)
 	{
 		return FVector::ZeroVector;
@@ -392,6 +523,11 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 	const AHurlingPracticeController* PracticePC = Cast<AHurlingPracticeController>(PCOwner);
 	const EHurlingCameraView ViewMode = PracticePC ? PracticePC->GetCameraView() : EHurlingCameraView::ProAngled;
 	const float TargetZoomNorm = PracticePC ? PracticePC->GetCameraZoomNormalized() : 0.f;
+	// Phase 7: the Be a Pro follow cam weights the fixed hurler 1.5 against the sliotar's 1.0 in the same framing solver.
+	const bool bBeAPro = ViewMode == EHurlingCameraView::BeAPro;
+	const double ModeWp = static_cast<double>(bBeAPro ? T.BeAProPlayerWeight : T.ActivePlayerWeight);
+	const double ModeWb = static_cast<double>(bBeAPro ? T.BeAProBallWeight : T.BallWeight);
+	LastFramingWeights = FVector2D(ModeWp, ModeWb);
 
 	const float Dt = FMath::Clamp(DeltaTime, 0.f, T.MaxDeltaTimeSec);
 	const float Aspect = ResolveViewportAspectRatio();
@@ -448,6 +584,8 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 	{
 		LastViewMode = static_cast<uint8>(ViewMode);
 		ViewModeBlendRemaining = bHardCut ? 0.f : T.ViewModeBlendSec;
+		bProHeadingValid = false;
+		bProAimRateValid = false;
 	}
 
 	// Target landing weight: 0.8 while airborne, ramping smoothly to 1.0 over the final 1.5 s of flight (1.3).
@@ -467,6 +605,10 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 		|| (Ball && (Ball->GetState() == ESliotarState::Shot || Ball->HasRecentNetContact()));
 
 	// Helper: solves desired camera position, look target, and FOV for a given substep state.
+	// Be a Pro also reports the heading it wants (the follow cam swings to it at a bounded orbit rate between solves).
+	double SolvedProHeadingYaw = 0.0;
+	// Be a Pro: how far the last solve let the pro go on the vertical too (0 = the lens still holds his height).
+	double SolvedProPitchDrop = 1.0;
 	const auto SolveDesiredPose = [&](
 		const FVector& SubPlayerPos,
 		const FVector& SubBallPos,
@@ -496,11 +638,11 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 
 		const double Prio = FMath::Clamp(static_cast<double>(SubBallPriority), 0.0, 1.0);
 		const FVector BlendedLanding = FMath::Lerp(SubFocus, SubLandingPos, static_cast<double>(SubLandingWeight));
-		const double PlayerHalfH = static_cast<double>(T.PlayerFramingHalfHeightCm);
-		const double BallPad = static_cast<double>(T.BallFramingPaddingCm);
+		const double PlayerHalfH = static_cast<double>(bBeAPro ? T.BeAProPlayerFramingHalfHeightCm : T.PlayerFramingHalfHeightCm);
+		const double BallPad = static_cast<double>(bBeAPro ? T.BeAProBallFramingPaddingCm : T.BallFramingPaddingCm);
 
-		const double Wp = static_cast<double>(T.ActivePlayerWeight);
-		const double Wb = static_cast<double>(T.BallWeight);
+		const double Wp = ModeWp;
+		const double Wb = ModeWb;
 		const double Wl = static_cast<double>(SubLandingWeight);
 		FVector CenterAll = (SubPlayerPos * Wp + SubBallPos * Wb + SubLandingPos * Wl) / FMath::Max(Wp + Wb + Wl, 0.01);
 		if (bIsPuckOutSetup)
@@ -536,9 +678,15 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 		}
 
 		// Continuous C-infinity framing fit points: smoothly blends the active player point onto CenterBall as Prio -> 1 (zero step cliffs!).
-		const FVector FitPlayerPos = FMath::Lerp(SubPlayerPos, CenterBall, Prio);
-		const double FitPlayerHalfH = PlayerHalfH * (1.0 - Prio);
-		const double FitPlayerPad = 55.0 * (1.0 - Prio) + 10.0;
+		// Be a Pro first squeezes the pro's box to his centre, then lets him go.
+		double FitCompress = Prio, FitDrop = Prio;
+		if (bBeAPro)
+		{
+			SplitProBallPriority(Prio, static_cast<double>(T.BeAProBallPriorityCompressShare), FitCompress, FitDrop);
+		}
+		const FVector FitPlayerPos = FMath::Lerp(SubPlayerPos, CenterBall, FitDrop);
+		const double FitPlayerHalfH = PlayerHalfH * (1.0 - FitCompress);
+		const double FitPlayerPad = (bBeAPro ? static_cast<double>(T.BeAProPlayerFramingPadCm) : 55.0) * (1.0 - FitCompress) + 10.0;
 
 		TArray<FFramingFitPoint, TInlineAllocator<10>> ActiveFitPts;
 		ActiveFitPts.Add({FitPlayerPos + FVector(0.0, 0.0, FitPlayerHalfH), FitPlayerPad});
@@ -571,7 +719,7 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 		}
 
 		const FVector EffectiveCenter = FMath::Lerp(CenterAll, CenterBall, Prio);
-		const FVector EffectiveFocus = FMath::Lerp(SubFocus, CenterBall, Prio);
+		const FVector EffectiveFocus = FMath::Lerp(SubFocus, CenterBall, FitDrop);
 
 		const float SafeTargetInner = T.SafeFrameTargetInnerFrac;
 		const float MinFov = T.GlobalMinFovDeg;
@@ -779,6 +927,183 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 			OutDesiredLookTarget = BaseLook;
 			OutDesiredFovDeg = SolvedFov;
 		}
+		else if (bBeAPro)
+		{
+			// Phase 7 Be a Pro: a hybrid behind-and-above follow cam on the fixed hurler (4-6 m up, 7-10 m back). It sits behind
+			// him on the line toward the weighted focus (pro 1.5 : ball 1.0), blended with the attacking direction when the play
+			// is on top of him, so the sliotar stays in view; pitch and yaw centre the pro and the play.
+			const double MinDist = static_cast<double>(T.BeAProMinDistanceCm);
+			const double MaxDist = FMath::Lerp(static_cast<double>(T.BeAProMaxDistanceCm), static_cast<double>(T.BeAProWideMaxDistanceCm),
+				static_cast<double>(ProWideAlpha));
+			const double MinHeight = static_cast<double>(T.BeAProMinHeightCm);
+			const double MaxHeight = static_cast<double>(T.BeAProMaxHeightCm);
+			const double BaseDist = FMath::Clamp(static_cast<double>(T.BeAProDistanceCm) * ZoomDistScale, MinDist, MaxDist);
+			const double BaseHeight = FMath::Clamp(static_cast<double>(T.BeAProHeightCm) * ZoomHeightScale, MinHeight, MaxHeight);
+			const float ModeProFov = FMath::Clamp(T.BeAProFovDeg + ZoomFovOffsetDeg, MinFov, MaxFov);
+
+			const FVector ToFocus(EffectiveFocus.X - SubPlayerPos.X, EffectiveFocus.Y - SubPlayerPos.Y, 0.0);
+			const double HeadingAlpha = FMath::SmoothStep(
+				static_cast<double>(T.BeAProHeadingFocusMinCm), static_cast<double>(T.BeAProHeadingFocusFullCm), ToFocus.Size())
+				* static_cast<double>(T.BeAProHeadingFocusBlend);
+			const double AttackYaw = AttackSign >= 0.0 ? 0.0 : 180.0;
+			const double FocusYaw = ToFocus.IsNearlyZero() ? AttackYaw : static_cast<double>(ToFocus.Rotation().Yaw);
+			SolvedProHeadingYaw = FMath::UnwindDegrees(AttackYaw + FMath::FindDeltaAngleDegrees(AttackYaw, FocusYaw) * HeadingAlpha);
+			// The camera orbits round the pro to a new heading instead of cutting across him when the play swaps sides.
+			const double HeadingYaw = (bHardCut || !bProHeadingValid) ? SolvedProHeadingYaw : ProHeadingYawDeg;
+			const FRotator HeadingRot(0.0, HeadingYaw, 0.0);
+			const FVector Fwd = HeadingRot.Vector();
+
+			// The play end: the sliotar itself on the ground; in flight it follows the live sliotar and its landing, so a rising
+			// strike never runs off the top.
+			const FVector AimPlayFree = FMath::Lerp(SubBallPos, CenterBall, static_cast<double>(ProFlightAimAlpha));
+			// Points to centre: the pro (his framing box scaled by BoxScale, or left out) and the play.
+			const FVector AimPlay = FMath::Lerp(AimPlayFree, CenterBall, FitDrop);
+			const auto BuildAimPts = [&](double BoxScale, bool bWithPro, TArray<FFramingFitPoint, TInlineAllocator<4>>& OutPts)
+			{
+				OutPts.Reset();
+				if (bWithPro)
+				{
+					const double AimPlayerHalfH = PlayerHalfH * BoxScale;
+					const double AimPlayerPad = static_cast<double>(T.BeAProPlayerFramingPadCm) * BoxScale + 10.0;
+					OutPts.Add({SubPlayerPos + FVector(0.0, 0.0, AimPlayerHalfH), AimPlayerPad});
+					OutPts.Add({SubPlayerPos - FVector(0.0, 0.0, AimPlayerHalfH), AimPlayerPad});
+				}
+				OutPts.Add({AimPlay, BallPad});
+				// The sliotar itself is always framed (the dead-banded play end trails it), and in flight it gets lead room for
+				// its climb or fall.
+				const double LeadPad = FMath::Abs(SmoothedBallVel.Z) * static_cast<double>(T.BeAProFlightLeadSec);
+				OutPts.Add({SubBallPos, BallPad + LeadPad * static_cast<double>(ProFlightAimAlpha)});
+			};
+			TArray<FFramingFitPoint, TInlineAllocator<4>> AimPtsWithPro;
+			TArray<FFramingFitPoint, TInlineAllocator<4>> AimPtsProCentre;
+			TArray<FFramingFitPoint, TInlineAllocator<4>> AimPtsPlay;
+			BuildAimPts(1.0, true, AimPtsWithPro);
+			BuildAimPts(0.0, true, AimPtsProCentre);
+			BuildAimPts(0.0, false, AimPtsPlay);
+
+			const auto PlaceFollow = [&](double Dist, double Height) -> FVector
+			{
+				FVector Pos = FVector(SubPlayerPos.X, SubPlayerPos.Y, 0.0) - Fwd * Dist;
+				Pos.Z = Height;
+				return Pos;
+			};
+			// Yaw and pitch from Origin that centre the angular extents of Pts, measured about the direction to them (so a lens
+			// still swinging round to a new heading keeps looking at the play).
+			const auto CentreFrom = [&](const FVector& Origin, const TArray<FFramingFitPoint, TInlineAllocator<4>>& Pts, FRotator& OutRot) -> bool
+			{
+				FVector Mean = FVector::ZeroVector;
+				for (const FFramingFitPoint& Pt : Pts)
+				{
+					Mean += Pt.Position;
+				}
+				const FVector ToMean = (Mean / FMath::Max(Pts.Num(), 1) - Origin).GetSafeNormal2D();
+				const double BaseYaw = ToMean.IsNearlyZero() ? HeadingYaw : static_cast<double>(ToMean.Rotation().Yaw);
+				const FRotator BaseRot(0.0, BaseYaw, 0.0);
+				const FVector BaseFwd = BaseRot.Vector();
+				const FVector BaseRight = FRotationMatrix(BaseRot).GetScaledAxis(EAxis::Y);
+				double MinYaw = TNumericLimits<double>::Max(), MaxYaw = TNumericLimits<double>::Lowest();
+				double MinPitch = TNumericLimits<double>::Max(), MaxPitch = TNumericLimits<double>::Lowest();
+				bool bFront = true;
+				for (const FFramingFitPoint& Pt : Pts)
+				{
+					const FVector D = Pt.Position - Origin;
+					const double Depth = FVector::DotProduct(D, BaseFwd);
+					if (Depth < static_cast<double>(T.BeAProMinFitDepthCm))
+					{
+						bFront = false;
+						continue;
+					}
+					const double Lateral = FVector::DotProduct(D, BaseRight);
+					const double Ground = FMath::Sqrt(Depth * Depth + Lateral * Lateral);
+					MinYaw = FMath::Min(MinYaw, FMath::RadiansToDegrees(FMath::Atan2(Lateral - Pt.PaddingCm, Depth)));
+					MaxYaw = FMath::Max(MaxYaw, FMath::RadiansToDegrees(FMath::Atan2(Lateral + Pt.PaddingCm, Depth)));
+					MinPitch = FMath::Min(MinPitch, FMath::RadiansToDegrees(FMath::Atan2(D.Z - Pt.PaddingCm, Ground)));
+					MaxPitch = FMath::Max(MaxPitch, FMath::RadiansToDegrees(FMath::Atan2(D.Z + Pt.PaddingCm, Ground)));
+				}
+				const double YawOffset = MinYaw <= MaxYaw ? 0.5 * (MinYaw + MaxYaw) : 0.0;
+				const double Pitch = MinPitch <= MaxPitch ? 0.5 * (MinPitch + MaxPitch) : static_cast<double>(T.BeAProMinPitchDeg);
+				OutRot = FRotator(FMath::Clamp(Pitch, static_cast<double>(T.BeAProMinPitchDeg), static_cast<double>(T.BeAProMaxPitchDeg)),
+					FMath::UnwindDegrees(BaseYaw + YawOffset), 0.0);
+				return bFront;
+			};
+
+			// The pull is judged with the pro in: while the ball has priority the camera still backs off to bring him back.
+			FVector CandPos = PlaceFollow(BaseDist, BaseHeight);
+			FRotator CandRot;
+			bool bFront = CentreFrom(CandPos, AimPtsWithPro, CandRot);
+			float ReqFov = ModeProFov;
+			bFront &= EvaluateFramingRequiredFov(CandPos, CandRot, Aspect, T.BeAProSafeFrameTargetInnerFrac, AimPtsWithPro, ReqFov);
+			// Wider play pulls the camera back and down inside its 7-10 m / 4-6 m band before the lens widens further; wide play
+			// (the pair outgrowing the live lens) takes the whole pull.
+			const double Pull = !bFront ? 1.0
+				: FMath::Max(FMath::Clamp(static_cast<double>(ReqFov - ModeProFov) / static_cast<double>(T.BeAProPullFovSpanDeg), 0.0, 1.0),
+					static_cast<double>(ProWideAlpha));
+			CandPos = PlaceFollow(FMath::Lerp(BaseDist, MaxDist, Pull), FMath::Lerp(BaseHeight, MinHeight, Pull));
+
+			// Aim from the live lens, which trails the desired pose in height and pull, so the frame it actually shows is
+			// centred. Ball priority blends the aim angles (the pro's box, then his centre, then the play alone), never the
+			// points, which are tens of metres apart.
+			const FVector AimOrigin = bHardCut ? CandPos : CurrentCamPos;
+			FRotator ProRot, ProCentreRot, PlayRot;
+			CentreFrom(AimOrigin, AimPtsWithPro, ProRot);
+			CentreFrom(AimOrigin, AimPtsProCentre, ProCentreRot);
+			CentreFrom(AimOrigin, AimPtsPlay, PlayRot);
+			const auto BlendRot = [](const FRotator& A, const FRotator& B, double Alpha)
+			{
+				return FRotator(FMath::Lerp(A.Pitch, B.Pitch, Alpha),
+					FMath::UnwindDegrees(A.Yaw + FMath::FindDeltaAngleDegrees(A.Yaw, B.Yaw) * Alpha), 0.0);
+			};
+			const FRotator KeepRot = BlendRot(ProRot, ProCentreRot, FitCompress);
+			CandRot = BlendRot(KeepRot, PlayRot, FitDrop);
+			// Play too wide for the lens turns the yaw to it, but the pitch keeps the pro's height in (centred with the play on
+			// the turned lens) as long as they fit the frame on the vertical: he only drops off the top or bottom when they
+			// truly cannot share it.
+			TArray<FFramingFitPoint, TInlineAllocator<4>> KeepPts;
+			BuildAimPts(1.0 - FitCompress, true, KeepPts);
+			double KeepPitch = KeepRot.Pitch, KeepSpan = 180.0;
+			if (!CentrePitchAtYaw(AimOrigin, CandRot.Yaw, KeepPts, static_cast<double>(T.BeAProMinFitDepthCm), KeepPitch, KeepSpan))
+			{
+				KeepSpan = 180.0;
+			}
+			KeepPitch = FMath::Clamp(KeepPitch, static_cast<double>(T.BeAProMinPitchDeg), static_cast<double>(T.BeAProMaxPitchDeg));
+			const double UsableV = UsableVerticalAngleDeg(MaxFov, Aspect, static_cast<double>(T.SafeFrameHardInnerFrac) - 0.02);
+			const double PitchDrop = FitDrop * FMath::SmoothStep(UsableV - static_cast<double>(T.BeAProVerticalKeepMarginDeg), UsableV, KeepSpan);
+			CandRot.Pitch = FMath::Lerp(FMath::Lerp(static_cast<double>(KeepRot.Pitch), KeepPitch, FitDrop), static_cast<double>(PlayRot.Pitch), PitchDrop);
+			SolvedProPitchDrop = PitchDrop;
+			// The pro never leaves the screen: the turn to the play stops where he would cross its edge and the lens opens
+			// fully; play still outside the frame gets the off-screen arrow (the Phase 1.3 fallback).
+			const double KeepTurnDeg = KeepPointOnScreen(AimOrigin, CandRot, SubPlayerPos, MaxFov, Aspect, static_cast<double>(T.BeAProProScreenKeepFrac));
+			CandRot.Pitch = FMath::Clamp(static_cast<double>(CandRot.Pitch), static_cast<double>(T.BeAProMinPitchDeg), static_cast<double>(T.BeAProMaxPitchDeg));
+			// The look target only carries the aim direction: hold it a steady depth past the pro so the flying ball or a new
+			// landing spot never drags it along the ray faster than its spring can follow.
+			const double LookDepth = FVector::Dist2D(SubPlayerPos, AimOrigin) + static_cast<double>(T.BeAProLookDepthPastProCm);
+			const FVector CandLook = AimOrigin + CandRot.Vector() * LookDepth;
+			TArray<FFramingFitPoint, TInlineAllocator<12>> ProFovPts(ActiveFitPts);
+			if (FitDrop > 0.01)
+			{
+				const double KeepHalfH = PlayerHalfH * (1.0 - FitCompress);
+				const double KeepPad = static_cast<double>(T.BeAProPlayerFramingPadCm) * (1.0 - FitCompress) + 10.0;
+				ProFovPts.Add(ProVerticalStandIn({SubPlayerPos + FVector(0.0, 0.0, KeepHalfH), KeepPad}, PitchDrop));
+				ProFovPts.Add(ProVerticalStandIn({SubPlayerPos - FVector(0.0, 0.0, KeepHalfH), KeepPad}, PitchDrop));
+			}
+			const bool bAllInFront = EvaluateFramingRequiredFov(AimOrigin, CandRot, Aspect, T.BeAProSafeFrameTargetInnerFrac, ProFovPts, ReqFov);
+			float SolvedFov = FMath::Max(ModeProFov, ReqFov);
+			if (!bAllInFront || SolvedFov > MaxFov)
+			{
+				OutHitClampFallback = true;
+				EvaluateFramingRequiredFov(AimOrigin, CandRot, Aspect, T.BeAProSafeFrameTargetInnerFrac, BallOnlyPts, ReqFov);
+				SolvedFov = FMath::Clamp(FMath::Max(ModeProFov, ReqFov), MinFov, MaxFov);
+			}
+			else
+			{
+				SolvedFov = FMath::Clamp(SolvedFov, MinFov, MaxFov);
+			}
+			SolvedFov = FMath::Lerp(SolvedFov, MaxFov, static_cast<float>(FMath::SmoothStep(0.0, static_cast<double>(T.BeAProProScreenKeepFovRampDeg), KeepTurnDeg)));
+
+			OutDesiredCamPos = CandPos;
+			OutDesiredLookTarget = CandLook;
+			OutDesiredFovDeg = SolvedFov;
+		}
 		else
 		{
 			// 1.4 Pro Angled (Default "northwest" angled view): keep diagonal angle & openness, >= 9% player height!
@@ -924,17 +1249,19 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 		const float InitSpread = static_cast<float>(FVector::Dist2D(CurrRawPlayerPos, CurrRawBallPos));
 		WideFramingGate.Reset(InitSpread > T.WideFramingEnterSpreadCm);
 		WideFramingBlend = WideFramingGate.bActive ? 1.f : 0.f;
-		BallPriorityAlpha = bPuckOutInFlight ? 1.f : 0.f;
+		BallPriorityAlpha = bPuckOutInFlight && !bBeAPro ? 1.f : 0.f;
 		ShotFlightTrackAlpha = 0.f;
 		SmoothedZoomNorm = TargetZoomNorm;
 		TargetSwitchBlendRemaining = 0.f;
 		CurrentOcclusionOffset = FVector::ZeroVector;
 		CurrentOcclusionVel = FVector::ZeroVector;
 
-		const double Wp = static_cast<double>(T.ActivePlayerWeight);
-		const double Wb = static_cast<double>(T.BallWeight);
+		const double Wp = ModeWp;
+		const double Wb = ModeWb;
 		const double Wl = static_cast<double>(EffectiveLandingWeight);
 		DeadZonedFocus = (SmoothedPlayerPos * Wp + SmoothedBallPos * Wb + SmoothedLandingPos * Wl) / FMath::Max(Wp + Wb + Wl, 0.01);
+		ProFocusOffset = DeadZonedFocus - SmoothedPlayerPos;
+		ProFlightAimAlpha = DirOut.bBallAirborne ? 1.f : 0.f;
 
 		FVector InitCamPos, InitLook;
 		float InitFov = T.ProAngledTightFovDeg;
@@ -947,7 +1274,16 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 			SolveDesiredPose(SmoothedPlayerPos, SmoothedBallPos, SmoothedLandingPos, EffectiveLandingWeight, DeadZonedFocus, 1.f, SmoothedZoomNorm,
 				InitCamPos, InitLook, InitFov, bInitFallback);
 		}
-		const FVector InitOcc = ComputeWorldOcclusionOffset(InitLook, InitCamPos);
+		const FVector InitOcc = bBeAPro ? ComputeWorldOcclusionOffset(SmoothedPlayerPos, InitCamPos, true)
+			: ComputeWorldOcclusionOffset(InitLook, InitCamPos);
+		if (bBeAPro)
+		{
+			ProHeadingYawDeg = SolvedProHeadingYaw;
+			ProHeadingYawVelDegS = 0.0;
+			bProHeadingValid = true;
+		}
+		ProWideAlpha = 0.f;
+		bProAimRateValid = false;
 		CurrentOcclusionOffset = InitOcc;
 		CurrentCamPos = InitCamPos + InitOcc;
 		CurrentCamVel = FVector::ZeroVector;
@@ -1005,7 +1341,10 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 		const FVector FrameEndLandingPos = bStrikeStateChangedThisFrame ? PrevRawLandingPos : CurrRawLandingPos;
 
 		// Compute world-geometry occlusion offset once per frame; smooth pull-in/release inside the substep loop!
-		const FVector TargetWorldOcc = ComputeWorldOcclusionOffset(SmoothedLookTarget, CurrentCamPos - CurrentOcclusionOffset);
+		// Be a Pro clears static geometry between the pro and the lens; the far rigs clear it between the look target and the lens.
+		const FVector TargetWorldOcc = bBeAPro
+			? ComputeWorldOcclusionOffset(SmoothedPlayerPos, CurrentCamPos - CurrentOcclusionOffset, true)
+			: ComputeWorldOcclusionOffset(SmoothedLookTarget, CurrentCamPos - CurrentOcclusionOffset);
 
 		const double MaxSubDt = FMath::Max(static_cast<double>(T.MaxSubstepSec), 1e-4);
 		const int32 Substeps = FMath::Max(1, FMath::CeilToInt(static_cast<double>(Dt) / MaxSubDt));
@@ -1051,10 +1390,13 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 			const double AdaptiveBaseBallHL = bLooseOrContested
 				? FMath::Lerp(static_cast<double>(T.LooseBallHalfLifeSec), static_cast<double>(T.FastLooseBallHalfLifeSec), FastLooseBlend)
 				: static_cast<double>(T.ActiveBallHalfLifeSec);
+			// Be a Pro tracks a struck ball tightly whoever struck it: the follow cam is close enough for filter lag to show.
+			const double AirborneBallBlend = FMath::Max(static_cast<double>(BallPriorityAlpha) * SubStationary,
+				bBeAPro && bPrevBallAirborne ? 1.0 : 0.0);
 			const double BallSmoothHL = FMath::Lerp(
 				AdaptiveBaseBallHL,
 				static_cast<double>(T.AirborneBallHalfLifeSec),
-				static_cast<double>(BallPriorityAlpha) * SubStationary);
+				AirborneBallBlend);
 			UMatchCameraDirector::StepCriticallyDampedVector(SmoothedPlayerPos, SmoothedPlayerVel, StepRawPlayerPos, PlayerPosHL, SubDt);
 			UMatchCameraDirector::StepCriticallyDampedVector(SmoothedBallPos, SmoothedBallVel, StepRawBallPos, BallSmoothHL, SubDt);
 
@@ -1112,16 +1454,17 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 			}
 			const double SprintScale = FMath::Lerp(1.0, static_cast<double>(T.SprintLookAheadScale), static_cast<double>(SprintBlend));
 			const double WideAtten = 1.0 - 0.65 * static_cast<double>(WideFramingBlend);
+			const double ModeLookAheadScale = bBeAPro ? static_cast<double>(T.BeAProLookAheadScale) : 1.0;
 			const double LookAheadMag = FMath::Clamp(
 				static_cast<double>(CombinedSpeed2D) * static_cast<double>(T.LookAheadTimeSec)
-					* SprintScale * WideAtten * static_cast<double>(LookAheadEnableBlend),
+					* SprintScale * WideAtten * static_cast<double>(LookAheadEnableBlend) * ModeLookAheadScale,
 				0.0, static_cast<double>(T.LookAheadMaxCm));
 			UMatchCameraDirector::StepCriticallyDampedVector(CurrentLookAheadVec, CurrentLookAheadVel,
 				SmoothedLookAheadDir * LookAheadMag, static_cast<double>(T.VelocityFilterHalfLifeSec), SubDt);
 
 			// 3E. Weighted focus center + 4% central dead zone (1.2.7)
-			const double Wp = static_cast<double>(T.ActivePlayerWeight);
-			const double Wb = static_cast<double>(T.BallWeight);
+			const double Wp = ModeWp;
+			const double Wb = ModeWb;
 			const double Wl = static_cast<double>(EffectiveLandingWeight)
 				* (1.0 + ((bPrevBallAirborne && DirOut.bIsLongStrike) ? static_cast<double>(T.LongStrikeLandingBias) : 0.0));
 			const FVector RawFocus = (SmoothedPlayerPos * Wp + SmoothedBallPos * Wb + SmoothedLandingPos * Wl)
@@ -1168,14 +1511,45 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 				EdgeUrgencySub);
 			const double FocusAlpha = UMatchCameraDirector::ExpDecayAlpha(static_cast<double>(T.DeadZoneFocusHalfLifeSec), SubDt) * DeadZoneDrive;
 			DeadZonedFocus = FMath::Lerp(DeadZonedFocus, EdgeGuardedFocus, FocusAlpha);
+			if (bBeAPro)
+			{
+				// The follow cam moves with the pro, so a screen-space dead zone would strand the focus in the world. Hold its
+				// offset from him in a distance-scaled dead band instead: the heading ignores scramble jitter, not the play.
+				const FVector RawOffset = RawFocus - SmoothedPlayerPos;
+				const double Band = static_cast<double>(T.BeAProFocusDeadBandMinCm)
+					+ static_cast<double>(T.BeAProFocusDeadBandFrac) * RawOffset.Size();
+				const double Excess = FMath::Max(0.0, FVector::Dist(RawOffset, ProFocusOffset) - Band)
+					/ static_cast<double>(T.BeAProFocusFeatherCm);
+				const double OffsetHL = static_cast<double>(bPrevBallAirborne ? T.BeAProFocusFlightHalfLifeSec : T.BeAProFocusHalfLifeSec);
+				ProFocusOffset = FMath::Lerp(ProFocusOffset, RawOffset,
+					UMatchCameraDirector::ExpDecayAlpha(OffsetHL, SubDt) * FMath::SmoothStep(0.0, 1.0, Excess));
+				DeadZonedFocus = SmoothedPlayerPos + ProFocusOffset;
+				UMatchCameraDirector::StepExpDecayFloat(ProFlightAimAlpha, bPrevBallAirborne ? 1.f : 0.f, T.BeAProFlightAimHalfLifeSec, SubDtF);
+			}
 
 			// 3F. Smooth user zoom depth blend + analytic framing solver (1.3 & 1.4) + live pose ball-priority check
 			UMatchCameraDirector::StepExpDecayFloat(SmoothedZoomNorm, TargetZoomNorm, T.CameraZoomBlendHalfLifeSec, SubDtF);
 			FVector DesiredCamPos, DesiredLookTarget;
 			float DesiredFov = CurrentFovDeg;
 			bool bHitFallback = false;
+			const FVector SolveCamPos = CurrentCamPos;
 			SolveDesiredPose(SmoothedPlayerPos, SmoothedBallPos, SmoothedLandingPos, EffectiveLandingWeight, DeadZonedFocus,
 				BallPriorityAlpha, SmoothedZoomNorm, DesiredCamPos, DesiredLookTarget, DesiredFov, bHitFallback);
+			if (bBeAPro)
+			{
+				if (!bProHeadingValid)
+				{
+					ProHeadingYawDeg = SolvedProHeadingYaw;
+					ProHeadingYawVelDegS = 0.0;
+					bProHeadingValid = true;
+				}
+				// Wide play swings the camera round faster.
+				const double Wide = static_cast<double>(ProWideAlpha);
+				UMatchCameraDirector::StepBoundedSpringAngleDeg(ProHeadingYawDeg, ProHeadingYawVelDegS, SolvedProHeadingYaw,
+					FMath::Lerp(static_cast<double>(T.BeAProHeadingHalfLifeSec), static_cast<double>(T.BeAProWideHeadingHalfLifeSec), Wide),
+					FMath::Lerp(static_cast<double>(T.BeAProMaxOrbitDegPerSec), static_cast<double>(T.BeAProWideOrbitDegPerSec), Wide),
+					FMath::Lerp(static_cast<double>(T.BeAProOrbitAccelDegS2), static_cast<double>(T.BeAProWideOrbitAccelDegS2), Wide), SubDt);
+			}
 
 			// Continuous ball-priority ramp (zero binary threshold cliffs!):
 			// activates smoothly when player + ball approach/exceed 55 deg from the live lens,
@@ -1184,23 +1558,52 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 			float TargetBallPrio = 0.f;
 			{
 				const FVector MidPair = (SmoothedPlayerPos + SmoothedBallPos) * 0.5;
-				const FRotator LiveMidRot = (MidPair - CurrentCamPos).Rotation();
-				TArray<FFramingFitPoint, TInlineAllocator<2>> PairPts;
-				PairPts.Add({SmoothedBallPos, static_cast<double>(T.BallFramingPaddingCm)});
-				PairPts.Add({SmoothedPlayerPos, static_cast<double>(T.PlayerFramingHalfHeightCm)});
+				const double PairBallPad = static_cast<double>(bBeAPro ? T.BeAProBallFramingPaddingCm : T.BallFramingPaddingCm);
+				TArray<FFramingFitPoint, TInlineAllocator<3>> PairPts;
+				PairPts.Add({SmoothedBallPos, PairBallPad});
+				PairPts.Add({SmoothedPlayerPos, static_cast<double>(bBeAPro ? T.BeAProPlayerFramingPadCm : T.PlayerFramingHalfHeightCm)});
+				// The close follow cam judges the pair from its angular centre; the far rigs look at their midpoint.
+				const FRotator LiveMidRot = bBeAPro ? CenterRotationOnPoints(CurrentCamPos, PairPts) : (MidPair - CurrentCamPos).Rotation();
 				float LivePairFov = 0.f;
 				const bool bPairFront = EvaluateFramingRequiredFov(
 					CurrentCamPos, LiveMidRot, Aspect, static_cast<double>(T.SafeFrameHardInnerFrac) - 0.02, PairPts, LivePairFov);
-				if (!bPairFront)
+				const auto FovOverflowPrio = [&T](float RequiredFov) -> float
 				{
-					TargetBallPrio = 1.f;
-				}
-				else
-				{
-					TargetBallPrio = static_cast<float>(FMath::SmoothStep(
+					return static_cast<float>(FMath::SmoothStep(
 						static_cast<double>(T.GlobalMaxFovDeg + T.LiveFovFallbackStartMarginDeg),
 						static_cast<double>(T.GlobalMaxFovDeg + T.LiveFovFallbackFullMarginDeg),
-						static_cast<double>(LivePairFov)));
+						static_cast<double>(RequiredFov)));
+				};
+				const float PairPrio = bPairFront ? FovOverflowPrio(LivePairFov) : 1.f;
+				TargetBallPrio = PairPrio;
+				if (bBeAPro)
+				{
+					// Wide: the pair needs (nearly) more than the widest lens from here, or the orbit is far behind its heading.
+					const float MaxFovDeg = T.GlobalMaxFovDeg;
+					const double PairWide = !bPairFront ? 1.0 : FMath::SmoothStep(
+						static_cast<double>(MaxFovDeg + T.BeAProWidePairFovStartMarginDeg),
+						static_cast<double>(MaxFovDeg + T.BeAProWidePairFovFullMarginDeg), static_cast<double>(LivePairFov));
+					const double OrbitWide = FMath::SmoothStep(static_cast<double>(T.BeAProWideOrbitLagStartDeg),
+						static_cast<double>(T.BeAProWideOrbitLagFullDeg),
+						FMath::Abs(FMath::FindDeltaAngleDegrees(ProHeadingYawDeg, SolvedProHeadingYaw)));
+					UMatchCameraDirector::StepExpDecayFloat(ProWideAlpha, static_cast<float>(FMath::Max(PairWide, OrbitWide)),
+						T.BeAProWideHalfLifeSec, SubDtF);
+				}
+
+				// Be a Pro: the pro's whole framing box not fitting beside the ball only squeezes the box (the first share).
+				float BoxPrio = 0.f;
+				if (bBeAPro)
+				{
+					const double BoxHalfH = static_cast<double>(T.BeAProPlayerFramingHalfHeightCm);
+					const double BoxPad = static_cast<double>(T.BeAProPlayerFramingPadCm);
+					TArray<FFramingFitPoint, TInlineAllocator<3>> BoxPts;
+					BoxPts.Add({SmoothedBallPos, PairBallPad});
+					BoxPts.Add({SmoothedPlayerPos + FVector(0.0, 0.0, BoxHalfH), BoxPad});
+					BoxPts.Add({SmoothedPlayerPos - FVector(0.0, 0.0, BoxHalfH), BoxPad});
+					float LiveBoxFov = 0.f;
+					const bool bBoxFront = EvaluateFramingRequiredFov(CurrentCamPos, CenterRotationOnPoints(CurrentCamPos, BoxPts), Aspect,
+						static_cast<double>(T.SafeFrameHardInnerFrac) - 0.02, BoxPts, LiveBoxFov);
+					BoxPrio = bBoxFront ? FovOverflowPrio(LiveBoxFov) : 1.f;
 				}
 
 				// Proactive edge guard: if the tracked ball approaches the outer edge while FOV is pegged at max clamp,
@@ -1212,6 +1615,7 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 				FVector2D SmoothBallUV(0.5, 0.5);
 				const bool bSmoothBallFront = ProjectWorldToNormalizedScreen(
 					SmoothedBallPos, CurrentCamPos, CurrRot, CurrentFovDeg, Aspect, SmoothBallUV);
+				float EdgePrio = 0.f;
 				if (!bSmoothBallFront)
 				{
 					TargetBallPrio = 1.f;
@@ -1221,17 +1625,25 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 					const double MinBallEdge = FMath::Min(
 						FMath::Min(SmoothBallUV.X, 1.0 - SmoothBallUV.X),
 						FMath::Min(SmoothBallUV.Y, 1.0 - SmoothBallUV.Y));
-					const double EdgePrio = (1.0 - FMath::SmoothStep(0.055, static_cast<double>(T.LiveBallEdgePriorityMarginFrac), MinBallEdge))
-						* AtMaxFovBlend;
-					TargetBallPrio = FMath::Max(TargetBallPrio, static_cast<float>(EdgePrio));
+					EdgePrio = static_cast<float>((1.0 - FMath::SmoothStep(0.055, static_cast<double>(T.LiveBallEdgePriorityMarginFrac), MinBallEdge))
+						* AtMaxFovBlend);
+					TargetBallPrio = FMath::Max(TargetBallPrio, EdgePrio);
+				}
+				if (bBeAPro && bSmoothBallFront)
+				{
+					// The ball at the edge, or the box not fitting, squeezes the box; only the pair not fitting lets the pro go.
+					const float Share = T.BeAProBallPriorityCompressShare;
+					TargetBallPrio = Share * FMath::Max3(BoxPrio, EdgePrio, PairPrio) + (1.f - Share) * PairPrio;
 				}
 			}
 			const double StationaryFactor = 1.0 - FMath::SmoothStep(
 				static_cast<double>(T.StationaryStrikerMinSpeedCmS),
 				static_cast<double>(T.StationaryStrikerMaxSpeedCmS),
 				FilteredPlayerVel.Size2D());
-			const bool bStationaryShotFlight = bIsLiveShot && bPrevBallAirborne;
-			if (bPuckOutInFlight)
+			// Be a Pro keeps the pro in shot during a strike: he is not necessarily the striker, and the follow cam already looks at the play.
+			const bool bStationaryShotFlight = bIsLiveShot && bPrevBallAirborne && !bBeAPro;
+			// Be a Pro keeps the pro in shot on a puck-out too: it is just another ball in the air for the follow cam.
+			if (bPuckOutInFlight && !bBeAPro)
 			{
 				TargetBallPrio = 1.f;
 			}
@@ -1261,8 +1673,10 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 				: (bStationaryShotFlight ? static_cast<float>(StationaryFactor) : 0.f);
 			UMatchCameraDirector::StepExpDecayFloat(ShotFlightTrackAlpha, TargetShotTrack, T.FlightTrackRampHalfLifeSec, SubDtF);
 
-			const float AimFastBlend = FMath::Max(ShotFlightTrackAlpha, static_cast<float>(BallPriorityAlpha * StationaryFactor));
-			double ActivePosHL = FMath::Lerp(
+			// Be a Pro aims quickly while the sliotar is in the air (a smooth ballistic path), and calmly when it is held or loose.
+			const float AimFastBlend = FMath::Max(ShotFlightTrackAlpha,
+				FMath::Max(static_cast<float>(BallPriorityAlpha * StationaryFactor), bBeAPro ? ProFlightAimAlpha : 0.f));
+			double ActivePosHL = bBeAPro ? static_cast<double>(T.BeAProPositionHalfLifeSec) : FMath::Lerp(
 				static_cast<double>(T.PositionHalfLifeSec),
 				static_cast<double>(bPuckOutInFlight ? T.LongBallFlightPositionHalfLifeSec : T.ShotFlightPositionHalfLifeSec),
 				static_cast<double>(ShotFlightTrackAlpha));
@@ -1270,15 +1684,16 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 			{
 				ActivePosHL = FMath::Min(ActivePosHL, static_cast<double>(T.ViewModeSwitchHalfLifeSec));
 			}
+			const double FlightAimHL = static_cast<double>(bBeAPro ? T.BeAProFlightLookHalfLifeSec : T.LongBallFlightAimHalfLifeSec);
 			const double ActiveLookHL = FMath::Lerp(
-				static_cast<double>(T.LookTargetHalfLifeSec),
-				static_cast<double>(T.LongBallFlightAimHalfLifeSec),
+				static_cast<double>(bBeAPro ? T.BeAProLookHalfLifeSec : T.LookTargetHalfLifeSec),
+				FlightAimHL,
 				static_cast<double>(AimFastBlend));
 			const double ActiveRotHL = FMath::Lerp(
-				static_cast<double>(T.RotationHalfLifeSec),
-				static_cast<double>(T.LongBallFlightAimHalfLifeSec),
+				static_cast<double>(bBeAPro ? T.BeAProRotationHalfLifeSec : T.RotationHalfLifeSec),
+				FlightAimHL,
 				static_cast<double>(AimFastBlend));
-			const double PreFilterFactor = FMath::Lerp(
+			const double PreFilterFactor = bBeAPro ? static_cast<double>(T.BeAProPreFilterHalfLifeScale) : FMath::Lerp(
 				static_cast<double>(T.PreFilterHalfLifeScale),
 				static_cast<double>(T.FlightPreFilterHalfLifeScale),
 				static_cast<double>(ShotFlightTrackAlpha));
@@ -1292,14 +1707,31 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 				FilteredPlayerVel,
 				FilteredBallVel,
 				FMath::Lerp(0.20, 0.90, static_cast<double>(BallPriorityAlpha)));
+			// Be a Pro follows the pro himself: his smoothed root velocity, ahead by the follow lag plus the root filter's own lag.
+			double FeedforwardLagSec = SpringLagSec;
+			double FeedforwardGain = static_cast<double>(T.VelocityFeedforwardGain);
+			if (bBeAPro)
+			{
+				TrackedPlayVel = SmoothedPlayerVel;
+				FeedforwardLagSec += (2.0 * static_cast<double>(T.VisualRootHalfLifeSec)) / static_cast<double>(UE_LN2);
+				FeedforwardGain = static_cast<double>(T.BeAProVelocityFeedforwardGain);
+			}
 			TrackedPlayVel.Z = 0.0;
 			if (ViewMode == EHurlingCameraView::Broadcast)
 			{
 				// Broadcast stays strictly on its stand-side touchline rail (X-axis travel only).
 				TrackedPlayVel.Y = 0.0;
 			}
-			const FVector FeedforwardOffset = (TrackedPlayVel * (SpringLagSec * static_cast<double>(T.VelocityFeedforwardGain)))
+			FVector FeedforwardOffset = (TrackedPlayVel * (FeedforwardLagSec * FeedforwardGain))
 				.GetClampedToMaxSize(static_cast<double>(T.VelocityFeedforwardMaxCm));
+			if (bBeAPro)
+			{
+				// And the swing of its orbit round him (tangential speed of the arm), ahead by the follow lag alone.
+				const FVector Arm(DesiredCamPos.X - SmoothedPlayerPos.X, DesiredCamPos.Y - SmoothedPlayerPos.Y, 0.0);
+				const FVector OrbitVel = FVector::CrossProduct(FVector::UpVector, Arm) * FMath::DegreesToRadians(ProHeadingYawVelDegS);
+				FeedforwardOffset = (FeedforwardOffset + (OrbitVel * SpringLagSec).GetClampedToMaxSize(static_cast<double>(T.BeAProOrbitFeedForwardMaxCm)))
+					.GetClampedToMaxSize(static_cast<double>(T.VelocityFeedforwardMaxCm));
+			}
 			FVector FeedforwardCamPos = FinalDesiredCamPos + FeedforwardOffset;
 			if (ViewMode == EHurlingCameraView::Broadcast)
 			{
@@ -1319,9 +1751,22 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 			}
 
 			const double HeightHL = FMath::Max(ActivePosHL, static_cast<double>(T.HeightPullbackHalfLifeSec));
-			const double AxisHL_X = (ViewMode == EHurlingCameraView::EndToEnd) ? FMath::Lerp(ActivePosHL, HeightHL, 0.48) : ActivePosHL;
-			const double AxisHL_Y = HeightHL;
-			const double AxisHL_Z = HeightHL;
+			const double AxisHL_X = bBeAPro ? ActivePosHL
+				: (ViewMode == EHurlingCameraView::EndToEnd) ? FMath::Lerp(ActivePosHL, HeightHL, 0.48) : ActivePosHL;
+			const double AxisHL_Y = bBeAPro ? ActivePosHL : HeightHL;
+			const double AxisHL_Z = bBeAPro ? static_cast<double>(T.BeAProHeightHalfLifeSec) : HeightHL;
+			// Be a Pro follows a sprinting hurler, so it brakes harder and only eases off right at a zero crossing.
+			const double TurnBandInner = bBeAPro ? static_cast<double>(T.BeAProTurnaroundBandInnerCmS) : 45.0;
+			const double TurnBandOuter = bBeAPro ? static_cast<double>(T.BeAProTurnaroundBandOuterCmS) : 180.0;
+			const double ProSwingAccelAlpha = bBeAPro
+				? FMath::Max(static_cast<double>(ProWideAlpha), FMath::SmoothStep(static_cast<double>(T.BeAProWideAccelRelSpeedStartCmS),
+					static_cast<double>(T.BeAProWideAccelRelSpeedFullCmS), (CurrentCamVel - SmoothedPlayerVel).Size2D()))
+				: 0.0;
+			const double ModeMaxAccel = bBeAPro
+				? FMath::Lerp(static_cast<double>(T.BeAProMaxCameraAccelCmS2), static_cast<double>(T.BeAProWideMaxCameraAccelCmS2), ProSwingAccelAlpha)
+				: static_cast<double>(T.MaxCameraAccelCmS2);
+			const double ModeTurnAccel = static_cast<double>(bBeAPro ? T.BeAProTurnaroundAccelCmS2 : T.TurnaroundAccelCmS2);
+			const double ModeMaxSpeed = static_cast<double>(bBeAPro ? T.BeAProMaxCameraSpeedCmS : T.MaxCameraSpeedCmS);
 
 			// Separate planar pitch tracking (snappy) from calm vertical elevation/stand pullback,
 			// and bound braking/zero-crossing acceleration (TurnaroundAccelCmS2 <= 520 cm/s^2)
@@ -1343,11 +1788,11 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 				// stay strictly <= 520 cm/s^2 (zero 60 fps flips) without causing 20 m braking overshoot from high speed.
 				const double NearZeroBand = bIsPuckOutForward
 					? 0.0
-					: (1.0 - FMath::SmoothStep(45.0, 180.0, FMath::Abs(PrevVel)));
+					: (1.0 - FMath::SmoothStep(TurnBandInner, TurnBandOuter, FMath::Abs(PrevVel)));
 				const double NormalCap = bIsPuckOutForward
 					? static_cast<double>(T.PuckOutForwardAccelCmS2)
-					: static_cast<double>(T.MaxCameraAccelCmS2);
-				const double AxisMaxAccel = FMath::Lerp(NormalCap, static_cast<double>(T.TurnaroundAccelCmS2), NearZeroBand);
+					: ModeMaxAccel;
+				const double AxisMaxAccel = FMath::Lerp(NormalCap, ModeTurnAccel, NearZeroBand);
 
 				bool bClamped = false;
 				const double MaxDv = AxisMaxAccel * SubDt;
@@ -1356,7 +1801,7 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 					NextVel = PrevVel + FMath::Sign(RawDv) * MaxDv;
 					bClamped = true;
 				}
-				const double MaxSpd = static_cast<double>(T.MaxCameraSpeedCmS);
+				const double MaxSpd = ModeMaxSpeed;
 				if (FMath::Abs(NextVel) > MaxSpd)
 				{
 					NextVel = FMath::Clamp(NextVel, -MaxSpd, MaxSpd);
@@ -1369,9 +1814,26 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 			StepAxisPreAndCam(PreFilteredCamPos.X, PreFilteredCamVel.X, CurrentCamPos.X, CurrentCamVel.X, FeedforwardCamPos.X, AxisHL_X, bPuckOutInFlight);
 			StepAxisPreAndCam(PreFilteredCamPos.Y, PreFilteredCamVel.Y, CurrentCamPos.Y, CurrentCamVel.Y, FeedforwardCamPos.Y, AxisHL_Y, false);
 			StepAxisPreAndCam(PreFilteredCamPos.Z, PreFilteredCamVel.Z, CurrentCamPos.Z, CurrentCamVel.Z, FeedforwardCamPos.Z, AxisHL_Z, false);
-			if (CurrentCamVel.SizeSquared() > FMath::Square(static_cast<double>(T.MaxCameraSpeedCmS)))
+			if (CurrentCamVel.SizeSquared() > FMath::Square(ModeMaxSpeed))
 			{
-				CurrentCamVel = CurrentCamVel.GetClampedToMaxSize(static_cast<double>(T.MaxCameraSpeedCmS));
+				CurrentCamVel = CurrentCamVel.GetClampedToMaxSize(ModeMaxSpeed);
+			}
+			if (bBeAPro)
+			{
+				// A soft leash keeps the lens inside its 10 m reach of the pro when the follow springs trail a fast swing or a
+				// sprint: the excess is taken off quickly but never in one step. (Closer in, the springs back off on their own.)
+				const FVector Arm(CurrentCamPos.X - SmoothedPlayerPos.X, CurrentCamPos.Y - SmoothedPlayerPos.Y, 0.0);
+				const double Radius = Arm.Size();
+				const double BandMax = FMath::Lerp(static_cast<double>(T.BeAProMaxDistanceCm), static_cast<double>(T.BeAProWideMaxDistanceCm),
+					static_cast<double>(ProWideAlpha));
+				const double Excess = Radius - BandMax - static_cast<double>(T.BeAProBandLeashSlackCm);
+				if (Excess > 0.0)
+				{
+					const FVector Correction = -(Arm / Radius) * (Excess
+						* UMatchCameraDirector::ExpDecayAlpha(static_cast<double>(T.BeAProBandLeashHalfLifeSec), SubDt));
+					CurrentCamPos += Correction;
+					PreFilteredCamPos += Correction;
+				}
 			}
 
 			// Aim look-target tracks fast 30 m/s strikes without physical dolly accel clamping
@@ -1383,7 +1845,9 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 				0.0,
 				SubDt);
 
-			const FRotator AimRot = (SmoothedLookTarget - CurrentCamPos).Rotation();
+			// Be a Pro aims straight from its solved angles (already centred from the live lens): one rotation spring, no
+			// second look-target spring stacking its lag on a rising strike.
+			const FRotator AimRot = bBeAPro ? (DesiredLookTarget - SolveCamPos).Rotation() : (SmoothedLookTarget - CurrentCamPos).Rotation();
 			double TargetYawDeg = FMath::UnwindDegrees(static_cast<double>(AimRot.Yaw));
 			double MinPitch = static_cast<double>(T.ProAngledMinPitchDeg);
 			double MaxPitch = static_cast<double>(T.ProAngledMaxPitchDeg);
@@ -1407,12 +1871,44 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 				MinPitch = static_cast<double>(T.EndToEndMinPitchDeg);
 				MaxPitch = static_cast<double>(T.EndToEndMaxPitchDeg);
 			}
+			else if (bBeAPro)
+			{
+				MinPitch = static_cast<double>(T.BeAProMinPitchDeg);
+				MaxPitch = static_cast<double>(T.BeAProMaxPitchDeg);
+			}
 			const double TargetPitchDeg = FMath::Clamp(static_cast<double>(AimRot.Pitch), MinPitch, MaxPitch);
 
+			// Be a Pro: the lens turns at the eased rate of its own solved aim yaw (the pro's run, the orbit round him and the
+			// play moving across the frame never lag) and tilts with the pro's bearing as far as he is in the aim; the springs
+			// settle only what is left.
+			if (bBeAPro)
+			{
+				const double BearingPitch = static_cast<double>((SmoothedPlayerPos - CurrentCamPos).Rotation().Pitch);
+				if (bProAimRateValid && SubDt > UE_KINDA_SMALL_NUMBER)
+				{
+					const double MaxYawRate = static_cast<double>(T.BeAProMaxYawSpeedDegPerSec);
+					const double RawYawRate = FMath::Clamp(FMath::FindDeltaAngleDegrees(ProAimPrevYawDeg, TargetYawDeg) / SubDt, -MaxYawRate, MaxYawRate);
+					// Critically damped, so the rate has no kinks of its own for the lens to show.
+					float YawRate = static_cast<float>(ProAimYawRateDegS), YawRateVel = static_cast<float>(ProAimYawRateAccel);
+					UMatchCameraDirector::StepCriticallyDampedFloat(YawRate, YawRateVel, static_cast<float>(RawYawRate), T.BeAProAimRateHalfLifeSec, SubDtF);
+					ProAimYawRateDegS = YawRate;
+					ProAimYawRateAccel = YawRateVel;
+					CurrentYawDeg = FMath::UnwindDegrees(CurrentYawDeg + ProAimYawRateDegS * static_cast<double>(T.BeAProAimRateFeedForwardGain) * SubDt);
+					CurrentPitchDeg += FMath::FindDeltaAngleDegrees(ProBearingPitchDeg, BearingPitch) * (1.0 - SolvedProPitchDrop);
+				}
+				else
+				{
+					ProAimYawRateDegS = 0.0;
+					ProAimYawRateAccel = 0.0;
+				}
+				ProAimPrevYawDeg = TargetYawDeg;
+				ProBearingPitchDeg = BearingPitch;
+				bProAimRateValid = true;
+			}
 			UMatchCameraDirector::StepBoundedSpringAngleDeg(
 				CurrentYawDeg, CurrentYawVelDegS, TargetYawDeg,
 				ActiveRotHL,
-				static_cast<double>(T.MaxYawSpeedDegPerSec),
+				static_cast<double>(bBeAPro ? T.BeAProMaxYawSpeedDegPerSec : T.MaxYawSpeedDegPerSec),
 				static_cast<double>(T.MaxAngularAccelDegS2),
 				SubDt);
 			UMatchCameraDirector::StepBoundedSpringAngleDeg(
@@ -1426,11 +1922,25 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 			{
 				const FRotator LiveRot(CurrentPitchDeg, CurrentYawDeg, 0.0);
 				TArray<FFramingFitPoint, TInlineAllocator<8>> LiveGuardPts;
-				LiveGuardPts.Add({StepRawBallPos, static_cast<double>(T.BallFramingPaddingCm)});
+				LiveGuardPts.Add({StepRawBallPos, static_cast<double>(bBeAPro ? T.BeAProBallFramingPaddingCm : T.BallFramingPaddingCm)});
 				const double PrioSub = static_cast<double>(BallPriorityAlpha);
-				const FVector GuardPlayerPos = FMath::Lerp(StepRawPlayerPos, StepRawBallPos, PrioSub);
-				LiveGuardPts.Add({GuardPlayerPos + FVector(0.0, 0.0, static_cast<double>(T.PlayerFramingHalfHeightCm) * (1.0 - PrioSub)), 45.0 * (1.0 - PrioSub) + 5.0});
-				LiveGuardPts.Add({GuardPlayerPos - FVector(0.0, 0.0, static_cast<double>(T.PlayerFramingHalfHeightCm) * (1.0 - PrioSub)), 45.0 * (1.0 - PrioSub) + 5.0});
+				double GuardCompress = PrioSub, GuardDrop = PrioSub;
+				if (bBeAPro)
+				{
+					SplitProBallPriority(PrioSub, static_cast<double>(T.BeAProBallPriorityCompressShare), GuardCompress, GuardDrop);
+				}
+				const FVector GuardPlayerPos = FMath::Lerp(StepRawPlayerPos, StepRawBallPos, GuardDrop);
+				const double GuardHalfH = static_cast<double>(bBeAPro ? T.BeAProPlayerFramingHalfHeightCm : T.PlayerFramingHalfHeightCm) * (1.0 - GuardCompress);
+				const double GuardPad = (bBeAPro ? static_cast<double>(T.BeAProPlayerFramingPadCm) : 45.0) * (1.0 - GuardCompress) + 5.0;
+				LiveGuardPts.Add({GuardPlayerPos + FVector(0.0, 0.0, GuardHalfH), GuardPad});
+				LiveGuardPts.Add({GuardPlayerPos - FVector(0.0, 0.0, GuardHalfH), GuardPad});
+				if (bBeAPro && GuardDrop > 0.01)
+				{
+					// The pro's height stays in while the lens has only turned its yaw to the play.
+					const double KeepHalfH = static_cast<double>(T.BeAProPlayerFramingHalfHeightCm) * (1.0 - GuardCompress);
+					LiveGuardPts.Add(ProVerticalStandIn({StepRawPlayerPos + FVector(0.0, 0.0, KeepHalfH), GuardPad}, SolvedProPitchDrop));
+					LiveGuardPts.Add(ProVerticalStandIn({StepRawPlayerPos - FVector(0.0, 0.0, KeepHalfH), GuardPad}, SolvedProPitchDrop));
+				}
 				if (bIsLiveShot && !DirOut.bHoldGoalMouth)
 				{
 					const double ShotEndSub = !FMath::IsNearlyZero(DirOut.AttackEndSign) ? FMath::Sign(DirOut.AttackEndSign) : AttackSign;
@@ -1500,6 +2010,23 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 
 	FVector2D PlayerUV(0.5, 0.5);
 	const bool bPlayerInFront = ProjectWorldToNormalizedScreen(CurrRawPlayerPos, OutPOV.Location, OutPOV.Rotation, OutPOV.FOV, Aspect, PlayerUV);
+	const auto ScreenDirTo = [&OutPOV](const FVector& World) -> FVector2D
+	{
+		const FRotationMatrix RotMat(OutPOV.Rotation);
+		const FVector Delta = World - OutPOV.Location;
+		FVector2D ScreenDir(FVector::DotProduct(Delta, RotMat.GetScaledAxis(EAxis::Y)), -FVector::DotProduct(Delta, RotMat.GetScaledAxis(EAxis::Z)));
+		if (!ScreenDir.Normalize())
+		{
+			ScreenDir = FVector2D(1.0, 0.0);
+		}
+		return ScreenDir;
+	};
+	// Be a Pro: when the play and the pro can't share the lens the sliotar gets the Phase 1.3 edge arrow too.
+	bBallOffScreen = bBeAPro && (!bBallInFront || BallUV.X < 0.0 || BallUV.X > 1.0 || BallUV.Y < 0.0 || BallUV.Y > 1.0);
+	if (bBallOffScreen)
+	{
+		BallOffScreenDir = ScreenDirTo(CurrRawBallPos);
+	}
 	bActivePlayerOffScreen = !bPlayerInFront || PlayerUV.X < 0.02 || PlayerUV.X > 0.98 || PlayerUV.Y < 0.02 || PlayerUV.Y > 0.98;
 	if (bActivePlayerOffScreen)
 	{

@@ -10,6 +10,7 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "HurlAnimMetrics.h"
+#include "HurlBeAProTuning.h"
 #include "HurlCameraTuning.h"
 #include "HurlPlayerCameraManager.h"
 #include "HurlingPlayer.h"
@@ -187,8 +188,12 @@ void AHurlingHUD::DrawHUD()
 		using namespace HurlingMatch;
 		const FOptions& Options = Mode->GetMatchOptions();
 		const bool bShowControls = Mode->IsSetup() || Controller->IsPaused();
+		const bool bProSummary = bFullTime && Mode->IsBeAPro();
+		const FString ModeValue = Options.bBeAPro
+			? FString::Printf(TEXT("Pro  #%d %s"), Options.ProShirt, UHurlBeAProTuning::GetPositionName(Options.ProShirt))
+			: FString(TEXT("Team play"));
 		const float ModalW = 580.f * S;
-		const float ModalH = (Mode->IsSetup() ? 518.f : bShowControls ? 598.f : 332.f) * S;
+		const float ModalH = (Mode->IsSetup() ? 558.f : bShowControls ? 638.f : bProSummary ? 420.f : 332.f) * S;
 		const float X = (Width - ModalW) * 0.5f;
 		const float Y = (Height - ModalH) * 0.5f;
 		Box(0, 0, Width, Height, FLinearColor(0.01f, 0.018f, 0.024f, 0.62f));
@@ -197,10 +202,11 @@ void AHurlingHUD::DrawHUD()
 		if (Mode->IsSetup())
 		{
 			DrawLabel(TEXT("MATCH SETUP"), White, X + 26 * S, Y + 42 * S, 22, true);
-			const TCHAR* Rows[] = {TEXT("Your club"), TEXT("Opposition"), TEXT("Half length"), TEXT("Difficulty")};
+			const TCHAR* Rows[] = {TEXT("Your club"), TEXT("Opposition"), TEXT("Half length"), TEXT("Difficulty"), TEXT("Mode")};
 			const FString Values[] = {Options.Club(true).Name, Options.Club(false).Name,
 				FString::Printf(TEXT("%d min"), HalfLengths[Options.HalfLength] / 60),
-				DifficultyNames[static_cast<int32>(Options.Difficulty)]};
+				DifficultyNames[static_cast<int32>(Options.Difficulty)], ModeValue};
+			static_assert(UE_ARRAY_COUNT(Rows) == static_cast<int32>(ESetupRow::Count));
 			for (int32 Index = 0; Index < UE_ARRAY_COUNT(Rows); ++Index)
 			{
 				const bool bSelected = Index == static_cast<int32>(PracticeController->GetSetupRow());
@@ -218,8 +224,8 @@ void AHurlingHUD::DrawHUD()
 					Box(X + 264 * S, RowY + 17 * S, 24 * S, 4 * S, FLinearColor::FromSRGBColor(Club.Trim));
 				}
 			}
-			DrawLabel(TEXT("D-pad Up/Down  Select     Left/Right  Change"), Quiet, X + 26 * S, Y + 264 * S, 11);
-			DrawLabel(TEXT("A  Start match     Menu  Training drills"), Mint, X + 26 * S, Y + 290 * S, 12, true);
+			DrawLabel(TEXT("D-pad Up/Down  Select     Left/Right  Change"), Quiet, X + 26 * S, Y + 304 * S, 11);
+			DrawLabel(TEXT("A  Start match     Menu  Training drills"), Mint, X + 26 * S, Y + 330 * S, 12, true);
 		}
 		else
 		{
@@ -274,19 +280,47 @@ void AHurlingHUD::DrawHUD()
 				DrawLabel(FString::Printf(TEXT("<  %s  >"), PracticeController->IsTackleIconEnabled() ? TEXT("On") : TEXT("Off")),
 					Gold, X + 206 * S, IconRowY + 2 * S, 13, true);
 				DrawLabel(TEXT("X"), Quiet, X + 458 * S, IconRowY + 4 * S, 11, true);
+
+				const float ModeRowY = Y + 396.f * S;
+				Box(X + 18 * S, ModeRowY - 5 * S, ModalW - 36 * S, 34 * S, FLinearColor(0.11f, 0.24f, 0.28f, 0.88f));
+				DrawLabel(TEXT("Mode"), White, X + 30 * S, ModeRowY + 2 * S, 13, true);
+				DrawLabel(ModeValue, Gold, X + 206 * S, ModeRowY + 2 * S, 13, true);
+				DrawLabel(TEXT("B Setup"), Quiet, X + 458 * S, ModeRowY + 4 * S, 11, true);
+			}
+			if (bProSummary)
+			{
+				// Be a Pro at full time: the match rating and the involvement behind it.
+				const FHurlProStats& ProStats = Mode->GetProStats();
+				const FHurlProRatingBreakdown Rating = UHurlBeAProTuning::GetDefault().ComputeRatingBreakdown(ProStats);
+				const float RateY = Y + 236.f * S;
+				Box(X + 18 * S, RateY - 5 * S, ModalW - 36 * S, 108 * S, FLinearColor(0.11f, 0.24f, 0.28f, 0.88f));
+				DrawLabel(FString::Printf(TEXT("YOUR RATING   %.1f"), Rating.Rating), Gold, X + 30 * S, RateY + 2 * S, 18, true);
+				DrawLabel(FString::Printf(TEXT("#%d %s"), Options.ProShirt, UHurlBeAProTuning::GetPositionName(Options.ProShirt)),
+					Quiet, X + 330 * S, RateY + 8 * S, 11, true);
+				DrawLabel(FString::Printf(TEXT("Touches %d   •   Passes %d / %d   •   Scores %d-%02d (%d shots)"),
+					ProStats.Touches, ProStats.PassesCompleted, ProStats.PassesAttempted, ProStats.Goals, ProStats.Points, ProStats.Shots),
+					White, X + 30 * S, RateY + 36 * S, 11);
+				DrawLabel(FString::Printf(TEXT("Tackles won %d / %d   •   Frees conceded %d   •   In position %d%%   •   Calls answered %d / %d"),
+					ProStats.TacklesWon, ProStats.TacklesAttempted, ProStats.FoulsConceded,
+					FMath::RoundToInt(ProStats.InPositionFraction() * 100.f), ProStats.CallsAnswered, ProStats.CallsMade),
+					White, X + 30 * S, RateY + 58 * S, 11);
+				DrawLabel(FString::Printf(TEXT("Involvement %+.1f   •   Passing %+.1f   •   Scoring %+.1f   •   Defending %+.1f   •   Positioning %+.1f"),
+					Rating.Touches + Rating.Involvement, Rating.Passing, Rating.Scoring, Rating.Defending + Rating.Discipline, Rating.Positioning),
+					Quiet, X + 30 * S, RateY + 80 * S, 10);
 			}
 			DrawLabel(bFullTime ? TEXT("A  Rematch     B  Team setup") : TEXT("A / Menu  Resume     View  Restart     B  Team setup"),
-				Mint, X + 26 * S, Y + (bFullTime ? 272.f : 406.f) * S, 12, true);
+				Mint, X + 26 * S, Y + (bFullTime ? (bProSummary ? 360.f : 272.f) : 446.f) * S, 12, true);
 		}
 		if (bShowControls)
 		{
-			const float GuideY = Y + (Mode->IsSetup() ? 368.f : 448.f) * S;
+			const float GuideY = Y + (Mode->IsSetup() ? 408.f : 488.f) * S;
 			Box(X + 22 * S, GuideY - 6 * S, ModalW - 44 * S, 1.5f * S, FLinearColor(1.f, 1.f, 1.f, 0.14f));
 			DrawLabel(TEXT("CONTROLLER"), Gold, X + 26 * S, GuideY + 4 * S, 10, true);
 			DrawLabel(TEXT("LS Move   •   RT Sprint   •   Hold RB Solo on bas   •   D-pad Camera / Zoom"), White, X + 26 * S, GuideY + 26 * S, 11);
 			DrawLabel(TEXT("A Pass   •   LB + A Lob   •   Hold Y Through ball   •   B Point   •   LB + B Goal"), Quiet, X + 26 * S, GuideY + 48 * S, 11);
 			DrawLabel(TEXT("Off the ball:  X Tackle / Scoop / Jump catch   •   B Shoulder   •   Hold LT Jockey   •   Hold LB Guard"), Quiet, X + 26 * S, GuideY + 70 * S, 11);
-			DrawLabel(TEXT("Tap LB Switch nearest   •   R3 + RS + Tap LB Pick teammate   •   B then A Feint"), Quiet, X + 26 * S, GuideY + 92 * S, 11);
+			DrawLabel(Options.bBeAPro ? TEXT("Be a Pro:  A off the ball Call for pass   •   You stay on your hurler   •   B then A Feint")
+				: TEXT("Tap LB Switch nearest   •   R3 + RS + Tap LB Pick teammate   •   B then A Feint"), Quiet, X + 26 * S, GuideY + 92 * S, 11);
 		}
 		return;
 	}
@@ -411,6 +445,16 @@ void AHurlingHUD::DrawHUD()
 				*FString(PracticeController->GetCameraViewName()).ToUpper(),
 				*FString(PracticeController->GetCameraZoomName()).ToUpper()),
 				Quiet, CamX + CamW * 0.5f, Margin + 4 * S, 9, true, true);
+			if (Mode->IsBeAPro())
+			{
+				// Be a Pro: the live match rating under the camera badge.
+				const int32 ProShirt = Mode->GetMatchOptions().ProShirt;
+				Box(CamX, Margin + 28 * S, CamW, 24 * S, FLinearColor(0.03f, 0.045f, 0.055f, 0.78f));
+				Box(CamX, Margin + 28 * S, 4 * S, 24 * S, Gold);
+				DrawLabel(FString::Printf(TEXT("BE A PRO  •  #%d %s  •  RATING %.1f"), ProShirt,
+					UHurlBeAProTuning::GetPositionTag(ProShirt), Mode->GetProRating()),
+					Gold, CamX + CamW * 0.5f, Margin + 32 * S, 9, true, true);
+			}
 		}
 	}
 	else
@@ -670,6 +714,13 @@ void AHurlingHUD::DrawHUD()
 			DrawLabel(Player->IsJockeySet() ? TEXT("JOCKEY SET  •  X TACKLE  •  B SHOULDER") : TEXT("JOCKEY"),
 				Player->IsJockeySet() ? Gold : Quiet, MeterX, MeterY + 4 * S, 10, true);
 		}
+		else if (bMatch && Mode->IsBeAPro() && Carrier && Carrier->IsHome() && Carrier != Player)
+		{
+			// Be a Pro off the ball with a teammate on it: the call-for-pass prompt (controller only).
+			const bool bCalling = Mode->GetProCall().bActive || Mode->GetProCall().bAwaitingAnswer;
+			DrawLabel(bCalling ? FString::Printf(TEXT("CALLING  •  #%d ON THE BALL"), Carrier->GetShirtNumber())
+				: FString(TEXT("A  CALL FOR PASS")), bCalling ? Gold : Mint, MeterX, MeterY + 4 * S, 10, true);
+		}
 		else
 		{
 			const FString ClubText = HomeClub ? FString(HomeClub->Name).ToUpper() : TEXT("ASHFIELD");
@@ -734,7 +785,9 @@ void AHurlingHUD::DrawHUD()
 		{
 			Card(CardX, CardY, CardW, CardH, Gold, true);
 			DrawLabel(FString(Mode->GetMatchMessage()).ToUpper(), Gold, CardX + 14 * S, CardY + 8 * S, 11, true);
-			DrawLabel(!Mode->IsSetPieceTaker(*Player) ? TEXT("Defend the restart")
+			const bool bTeammateTakes = Mode->IsBeAPro() && Carrier && Carrier->IsHome() && Carrier != Player;
+			DrawLabel(bTeammateTakes ? *FString::Printf(TEXT("#%d takes it  •  A Call for a short one"), Carrier->GetShirtNumber())
+				: !Mode->IsSetPieceTaker(*Player) ? TEXT("Defend the restart")
 				: SetPiece == HurlingMatch::ERestart::Penalty ? TEXT("LS Aim  •  B Drive low for goal")
 				: TEXT("LS Aim  •  A Puck  •  B Point"), White, CardX + 14 * S, CardY + 32 * S, 10);
 		}
@@ -751,6 +804,19 @@ void AHurlingHUD::DrawHUD()
 				: State == ESliotarState::Solo ? TEXT("RIVAL SOLO RUN")
 				: Carrier->IsKeeper() ? TEXT("KEEPER IN POSSESSION") : TEXT("RIVAL POSSESSION"),
 				bWindup ? Gold : Quiet, CardX + 14 * S, CardY + 32 * S, 10, true);
+		}
+		else if (bMatch && Mode->IsBeAPro() && Carrier && Carrier->IsHome() && Carrier != Player)
+		{
+			// Be a Pro: the teammate on the ball, and whether he has heard the call.
+			const auto& HomeClub = Mode->GetMatchOptions().Club(true);
+			const auto& Call = Mode->GetProCall();
+			const bool bHeard = Call.bAwaitingAnswer && Call.Listener.Get() == Carrier;
+			Card(CardX, CardY, CardW, CardH, bHeard ? Gold : Mint, true);
+			DrawPortrait(CardX + CardW - 56 * S, CardY + 6 * S, 44 * S, false, Carrier, HomeClub.Jersey, HomeClub.Trim);
+			const FString MateName = HurlingMatch::PlayerName(Carrier->GetMatchClub(), Carrier->GetShirtNumber()).ToUpper();
+			DrawLabel(FString::Printf(TEXT("%s  %02d"), *MateName, Carrier->GetShirtNumber()), White, CardX + 14 * S, CardY + 8 * S, 13, true);
+			DrawLabel(bHeard ? TEXT("HEARD YOU  •  LOOKING FOR YOU") : TEXT("TEAMMATE ON THE BALL  •  A CALL"),
+				bHeard ? Gold : Quiet, CardX + 14 * S, CardY + 32 * S, 10, true);
 		}
 		else if (!bMatch)
 		{
@@ -803,6 +869,31 @@ void AHurlingHUD::DrawHUD()
 	}
 
 	// ---- On-pitch markers (controlled hurler, sliotar, pass target, off-screen active player arrow) ----
+	const auto DrawEdgeArrow = [&](const FVector2D& RawDir, const FLinearColor& Color, const FString& Label)
+	{
+		const FVector2D Dir = RawDir.GetSafeNormal();
+		if (Dir.IsNearlyZero())
+		{
+			return;
+		}
+		const float EdgePad = 48.f * S;
+		const float HalfW = FMath::Max(40.f, Width * 0.5f - EdgePad);
+		const float HalfH = FMath::Max(40.f, Height * 0.5f - EdgePad);
+		const float ScaleX = FMath::Abs(Dir.X) > 1e-4f ? (HalfW / FMath::Abs(static_cast<float>(Dir.X))) : 1e6f;
+		const float ScaleY = FMath::Abs(Dir.Y) > 1e-4f ? (HalfH / FMath::Abs(static_cast<float>(Dir.Y))) : 1e6f;
+		const float EdgeT = FMath::Min(ScaleX, ScaleY);
+		const FVector2D Tip(Width * 0.5f + static_cast<float>(Dir.X) * EdgeT, Height * 0.5f + static_cast<float>(Dir.Y) * EdgeT);
+		const FVector2D Perp(-Dir.Y, Dir.X);
+		const FVector2D WingA = Tip - Dir * (16.f * S) + Perp * (10.f * S);
+		const FVector2D WingB = Tip - Dir * (16.f * S) - Perp * (10.f * S);
+		const FVector2D BadgePos = Tip - Dir * (30.f * S);
+
+		DrawLine(WingA.X, WingA.Y, Tip.X, Tip.Y, Color, 3.f * S);
+		DrawLine(WingB.X, WingB.Y, Tip.X, Tip.Y, Color, 3.f * S);
+		DrawLine(WingA.X, WingA.Y, WingB.X, WingB.Y, Color, 2.f * S);
+		Box(BadgePos.X - 15.f * S, BadgePos.Y - 10.f * S, 30.f * S, 20.f * S, DarkGlass);
+		DrawLabel(Label, Color, BadgePos.X, BadgePos.Y - 8.f * S, 9, true, true);
+	};
 	FVector2D Screen;
 	if (Project(Player->GetActorLocation() + FVector(0, 0, 114), Screen))
 	{
@@ -814,26 +905,91 @@ void AHurlingHUD::DrawHUD()
 		CamMgr && CamMgr->IsActivePlayerOffScreen())
 	{
 		// Phase 1.3: When clamp limits force ball priority and active player is off-screen, render a directional edge arrow.
-		const FVector2D Dir = CamMgr->GetActivePlayerOffScreenDir().GetSafeNormal();
-		if (!Dir.IsNearlyZero())
+		DrawEdgeArrow(CamMgr->GetActivePlayerOffScreenDir(), Mint, FString::Printf(TEXT("#%d"), Player->GetShirtNumber()));
+	}
+	if (const auto* CamMgr = Cast<AHurlPlayerCameraManager>(Controller->PlayerCameraManager); CamMgr && CamMgr->IsBallOffScreen())
+	{
+		// Be a Pro: when the pro and the play can't share the lens, the sliotar gets the same edge arrow.
+		DrawEdgeArrow(CamMgr->GetBallOffScreenDir(), Gold, TEXT("BALL"));
+	}
+	if (bMatch && Mode->IsBeAPro())
+	{
+		const UHurlBeAProTuning& ProTuning = UHurlBeAProTuning::GetDefault();
+		const double NowSec = GetWorld()->GetTimeSeconds();
+		// The call for a pass: acknowledged over the pro (calling, heard, on its way).
+		const auto& Call = Mode->GetProCall();
+		const bool bShowAnswer = Call.bAnswered && NowSec - Call.AnsweredAt < ProTuning.CallAckDisplaySec;
+		const bool bShowCall = Call.bActive || Call.bAwaitingAnswer;
+		if ((bShowAnswer || bShowCall) && Project(Player->GetActorLocation() + FVector(0, 0, 150), Screen))
 		{
-			const float EdgePad = 48.f * S;
-			const float HalfW = FMath::Max(40.f, Width * 0.5f - EdgePad);
-			const float HalfH = FMath::Max(40.f, Height * 0.5f - EdgePad);
-			const float ScaleX = FMath::Abs(Dir.X) > 1e-4f ? (HalfW / FMath::Abs(static_cast<float>(Dir.X))) : 1e6f;
-			const float ScaleY = FMath::Abs(Dir.Y) > 1e-4f ? (HalfH / FMath::Abs(static_cast<float>(Dir.Y))) : 1e6f;
-			const float EdgeT = FMath::Min(ScaleX, ScaleY);
-			const FVector2D Tip(Width * 0.5f + static_cast<float>(Dir.X) * EdgeT, Height * 0.5f + static_cast<float>(Dir.Y) * EdgeT);
-			const FVector2D Perp(-Dir.Y, Dir.X);
-			const FVector2D WingA = Tip - Dir * (16.f * S) + Perp * (10.f * S);
-			const FVector2D WingB = Tip - Dir * (16.f * S) - Perp * (10.f * S);
-			const FVector2D BadgePos = Tip - Dir * (30.f * S);
+			const AHurlingPlayer* Listener = Call.Listener.Get();
+			const FString Text = bShowAnswer ? FString(TEXT("ON ITS WAY"))
+				: Call.bAwaitingAnswer && Listener ? FString::Printf(TEXT("#%d HEARD YOU"), Listener->GetShirtNumber())
+				: FString(TEXT("CALLING"));
+			const FLinearColor Ink = bShowAnswer || Call.bAwaitingAnswer ? Mint : Gold;
+			const float BadgeW = 112.f * S;
+			const float BadgeH = 20.f * S;
+			Box(Screen.X - BadgeW * .5f, Screen.Y - BadgeH, BadgeW, BadgeH, DarkGlass);
+			Box(Screen.X - BadgeW * .5f, Screen.Y - 2.f * S, BadgeW, 2.f * S, Ink);
+			DrawLabel(Text, Ink, Screen.X, Screen.Y - BadgeH + 3.f * S, 9, true, true);
+		}
 
-			DrawLine(WingA.X, WingA.Y, Tip.X, Tip.Y, Mint, 3.f * S);
-			DrawLine(WingB.X, WingB.Y, Tip.X, Tip.Y, Mint, 3.f * S);
-			DrawLine(WingA.X, WingA.Y, WingB.X, WingB.Y, Mint, 2.f * S);
-			Box(BadgePos.X - 15.f * S, BadgePos.Y - 10.f * S, 30.f * S, 20.f * S, DarkGlass);
-			DrawLabel(FString::Printf(TEXT("#%d"), Player->GetShirtNumber()), Mint, BadgePos.X, BadgePos.Y - 8.f * S, 9, true, true);
+		// The off-ball positioning indicator: a ring on the pitch where the role wants him, or an edge arrow toward it.
+		const auto& Indicator = Mode->GetProIndicator();
+		if (Indicator.bVisible)
+		{
+			const FVector Spot(Indicator.Target.X, Indicator.Target.Y, 4.0);
+			const double Radius = static_cast<double>(ProTuning.IndicatorRingRadiusCm);
+			constexpr int32 RingSegments = 16;
+			FVector2D Prev;
+			bool bPrevOk = Project(Spot + FVector(Radius, 0, 0), Prev);
+			for (int32 Segment = 1; Segment <= RingSegments; ++Segment)
+			{
+				const double Angle = UE_TWO_PI * Segment / RingSegments;
+				FVector2D Next;
+				const bool bNextOk = Project(Spot + FVector(Radius * FMath::Cos(Angle), Radius * FMath::Sin(Angle), 0), Next);
+				if (bPrevOk && bNextOk)
+				{
+					DrawLine(Prev.X, Prev.Y, Next.X, Next.Y, Gold, 2.f * S);
+				}
+				Prev = Next;
+				bPrevOk = bNextOk;
+			}
+			const FString Label = FString::Printf(TEXT("POSITION  •  %d m"), FMath::RoundToInt(Indicator.DistanceCm / 100.0));
+			if (Project(Spot + FVector(0, 0, 60), Screen))
+			{
+				DrawLabel(Label, Gold, Screen.X, Screen.Y - 16.f * S, 9, true, true);
+			}
+			else
+			{
+				const FMinimalViewInfo& View = Controller->PlayerCameraManager
+					? Controller->PlayerCameraManager->GetCameraCacheView() : FMinimalViewInfo();
+				const FRotationMatrix ViewAxes(View.Rotation);
+				const FVector Delta = Spot - View.Location;
+				FVector2D Dir(FVector::DotProduct(Delta, ViewAxes.GetScaledAxis(EAxis::Y)), -FVector::DotProduct(Delta, ViewAxes.GetScaledAxis(EAxis::Z)));
+				if (FVector::DotProduct(Delta, ViewAxes.GetScaledAxis(EAxis::X)) < 0.0 && FMath::Abs(Dir.Y) < FMath::Abs(Dir.X) * .2f)
+				{
+					// Straight behind the camera: point down toward the bottom edge.
+					Dir.Y = FMath::Abs(Dir.X) + 1.f;
+				}
+				if (Dir.Normalize())
+				{
+					const float EdgePad = 64.f * S;
+					const float HalfW = FMath::Max(40.f, Width * 0.5f - EdgePad);
+					const float HalfH = FMath::Max(40.f, Height * 0.5f - EdgePad);
+					const float ScaleX = FMath::Abs(Dir.X) > 1e-4f ? HalfW / FMath::Abs(static_cast<float>(Dir.X)) : 1e6f;
+					const float ScaleY = FMath::Abs(Dir.Y) > 1e-4f ? HalfH / FMath::Abs(static_cast<float>(Dir.Y)) : 1e6f;
+					const float EdgeT = FMath::Min(ScaleX, ScaleY);
+					const FVector2D Tip(Width * 0.5f + static_cast<float>(Dir.X) * EdgeT, Height * 0.5f + static_cast<float>(Dir.Y) * EdgeT);
+					const FVector2D Perp(-Dir.Y, Dir.X);
+					const FVector2D WingA = Tip - Dir * (14.f * S) + Perp * (9.f * S);
+					const FVector2D WingB = Tip - Dir * (14.f * S) - Perp * (9.f * S);
+					DrawLine(WingA.X, WingA.Y, Tip.X, Tip.Y, Gold, 3.f * S);
+					DrawLine(WingB.X, WingB.Y, Tip.X, Tip.Y, Gold, 3.f * S);
+					const FVector2D LabelAt = Tip - Dir * (40.f * S);
+					DrawLabel(Label, Gold, LabelAt.X, LabelAt.Y - 8.f * S, 9, true, true);
+				}
+			}
 		}
 	}
 	if (State != ESliotarState::Carried && Project(Ball->GetActorLocation() + FVector(0, 0, 24), Screen))

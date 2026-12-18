@@ -6,6 +6,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerInput.h"
 #include "HurlAnimMetrics.h"
+#include "HurlBeAProTuning.h"
 #include "HurlCameraTuning.h"
 #include "HurlInputRecorder.h"
 #include "HurlPlayerCameraManager.h"
@@ -23,7 +24,7 @@ namespace
 
 	FAutoConsoleCommandWithWorldAndArgs CmdCameraView(
 		TEXT("hurl.Camera.View"),
-		TEXT("Select match camera view: pro | broadcast | endtoend"),
+		TEXT("Select match camera view: pro | broadcast | endtoend | beapro"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			auto* PC = World ? World->GetFirstPlayerController<AHurlingPracticeController>() : nullptr;
@@ -55,9 +56,16 @@ namespace
 			{
 				PC->SetCameraView(EHurlingCameraView::EndToEnd);
 			}
+			else if (Token.Equals(TEXT("beapro"), ESearchCase::IgnoreCase)
+				|| Token.Equals(TEXT("be-a-pro"), ESearchCase::IgnoreCase)
+				|| Token.Equals(TEXT("follow"), ESearchCase::IgnoreCase)
+				|| Token.Equals(TEXT("3")))
+			{
+				PC->SetCameraView(EHurlingCameraView::BeAPro);
+			}
 			else
 			{
-				UE_LOG(LogHurlingGame, Warning, TEXT("hurl.Camera.View: unknown view '%s'. Use pro | broadcast | endtoend."), *Token);
+				UE_LOG(LogHurlingGame, Warning, TEXT("hurl.Camera.View: unknown view '%s'. Use pro | broadcast | endtoend | beapro."), *Token);
 				return;
 			}
 			UE_LOG(LogHurlingGame, Display, TEXT("hurl.Camera.View -> %s"), PC->GetCameraViewName());
@@ -181,6 +189,48 @@ namespace
 				return;
 			}
 			UE_LOG(LogHurlingGame, Display, TEXT("hurl.Pass.Assist -> %s"), PC->GetPassAssistName());
+		}));
+
+	FAutoConsoleCommandWithWorldAndArgs CmdBeAPro(
+		TEXT("hurl.BeAPro"),
+		TEXT("Be a Pro: play one fixed hurler all match. hurl.BeAPro <2-15 | position tag (cf, fb, mf...) | on | off>; no argument prints the setting."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			auto* PC = World ? World->GetFirstPlayerController<AHurlingPracticeController>() : nullptr;
+			auto* Mode = World ? World->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
+			if (!PC || !Mode)
+			{
+				return;
+			}
+			const UHurlBeAProTuning& Pro = UHurlBeAProTuning::GetDefault();
+			const HurlingMatch::FOptions& Options = Mode->GetMatchOptions();
+			if (!Args.IsEmpty())
+			{
+				const FString Token = Args[0].TrimStartAndEnd();
+				if (Token.Equals(TEXT("off"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("team"), ESearchCase::IgnoreCase)
+					|| Token == TEXT("0"))
+				{
+					Mode->SetBeAPro(*PC, false, Options.ProShirt);
+				}
+				else if (Token.Equals(TEXT("on"), ESearchCase::IgnoreCase))
+				{
+					Mode->SetBeAPro(*PC, true, Pro.IsSelectableShirt(Options.ProShirt) ? Options.ProShirt : Pro.DefaultShirtNumber);
+				}
+				else
+				{
+					const int32 Shirt = UHurlBeAProTuning::ParseShirtToken(Token);
+					if (!Pro.IsSelectableShirt(Shirt))
+					{
+						UE_LOG(LogHurlingGame, Warning, TEXT("hurl.BeAPro: '%s' is not an outfield position. Use %d-%d, a tag (cf, fb, mf...), on or off."),
+							*Token, Pro.MinShirtNumber, Pro.MaxShirtNumber);
+						return;
+					}
+					Mode->SetBeAPro(*PC, true, Shirt);
+				}
+			}
+			const HurlingMatch::FOptions& Now = Mode->GetMatchOptions();
+			UE_LOG(LogHurlingGame, Display, TEXT("hurl.BeAPro = %s"), Now.bBeAPro
+				? *FString::Printf(TEXT("on, #%d %s"), Now.ProShirt, UHurlBeAProTuning::GetPositionName(Now.ProShirt)) : TEXT("off (team play)"));
 		}));
 }
 
@@ -371,6 +421,13 @@ void AHurlingPracticeController::SetCameraView(EHurlingCameraView NewView)
 	CameraView = static_cast<EHurlingCameraView>(Clamped);
 }
 
+int32 AHurlingPracticeController::GetCameraViewCycleCount() const
+{
+	const auto* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
+	constexpr int32 Count = static_cast<int32>(EHurlingCameraView::Count);
+	return Mode && Mode->IsBeAPro() ? Count : static_cast<int32>(EHurlingCameraView::BeAPro);
+}
+
 void AHurlingPracticeController::CycleCameraView(int32 Direction)
 {
 	if (auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>(); Mode && Mode->IsSetup())
@@ -378,8 +435,11 @@ void AHurlingPracticeController::CycleCameraView(int32 Direction)
 		Mode->AdjustMatchOption(SetupRow, Direction);
 		return;
 	}
-	constexpr int32 Count = static_cast<int32>(EHurlingCameraView::Count);
-	CameraView = static_cast<EHurlingCameraView>((static_cast<int32>(CameraView) + Direction + Count) % Count);
+	const int32 Cycle = GetCameraViewCycleCount();
+	const int32 Current = static_cast<int32>(CameraView);
+	// Leaving Be a Pro with its camera selected, the cycle carries on from the end of the team-play views.
+	const int32 Next = Current >= Cycle ? (Direction > 0 ? 0 : Cycle - 1) : (Current + Direction + Cycle) % Cycle;
+	CameraView = static_cast<EHurlingCameraView>(Next);
 }
 
 void AHurlingPracticeController::SetCameraZoomLevel(EHurlingCameraZoom NewZoom)
@@ -542,6 +602,15 @@ void AHurlingPracticeController::ConfirmOrPass()
 	}
 	if (auto* Hurler = Cast<AHurlingPlayer>(GetPawn()))
 	{
+		// Be a Pro: A off the ball calls for a pass (FIFA Pro Clubs); A has no other use without the sliotar.
+		if (!Hurler->HasSliotar())
+		{
+			if (auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>(); Mode && Mode->IsBeAPro())
+			{
+				Mode->CallForPass(*Hurler);
+				return;
+			}
+		}
 		// LB held through A makes it a lob, so letting LB go must not also switch hurlers.
 		if (IsInputKeyDown(EKeys::Gamepad_LeftShoulder) || IsInputKeyDown(EKeys::Q))
 		{
@@ -637,6 +706,7 @@ const TCHAR* AHurlingPracticeController::GetCameraViewName() const
 	{
 	case EHurlingCameraView::Broadcast: return TEXT("Broadcast");
 	case EHurlingCameraView::EndToEnd:  return TEXT("End-to-End");
+	case EHurlingCameraView::BeAPro:    return TEXT("Be a Pro");
 	case EHurlingCameraView::ProAngled:
 	default:                            return TEXT("Pro Angled");
 	}
@@ -644,9 +714,63 @@ const TCHAR* AHurlingPracticeController::GetCameraViewName() const
 
 FVector AHurlingPracticeController::ScreenToField(const FVector2D& Input, double AttackEnd) const
 {
-	const FVector Up = CameraView == EHurlingCameraView::EndToEnd
+	FVector Up = CameraView == EHurlingCameraView::EndToEnd
 		? FVector(AttackEnd, 0, 0) : HurlingPractice::ScreenUp;
+	if (CameraView == EHurlingCameraView::BeAPro)
+	{
+		// The follow cam turns with the play, so the stick is relative to where it looks (up = away from the camera),
+		// read against the yaw latched when it was pushed so a camera swing does not bend the run.
+		const FVector Look = bProStickFrameValid ? FRotator(0.0, ProStickYawDeg, 0.0).Vector()
+			: PlayerCameraManager ? PlayerCameraManager->GetCameraCacheView().Rotation.Vector().GetSafeNormal2D()
+			: FVector::ZeroVector;
+		Up = Look.IsNearlyZero() ? FVector(AttackEnd, 0, 0) : Look;
+	}
 	return FVector::CrossProduct(FVector::UpVector, Up) * Input.X + Up * Input.Y;
+}
+
+void AHurlingPracticeController::UpdateProStickFrame(const FVector2D& Stick, float DeltaTime)
+{
+	if (CameraView != EHurlingCameraView::BeAPro || !PlayerCameraManager)
+	{
+		bProStickFrameValid = false;
+		bProStickHeld = false;
+		return;
+	}
+	const UHurlBeAProTuning& Pro = UHurlBeAProTuning::GetDefault();
+	const double CamYaw = FRotator::NormalizeAxis(PlayerCameraManager->GetCameraCacheView().Rotation.Yaw);
+	const double Dt = FMath::Max(static_cast<double>(DeltaTime), UE_KINDA_SMALL_NUMBER);
+	const auto Ease = [Dt](double HalfLifeSec) { return 1.0 - FMath::Exp(-UE_LN2 * Dt / FMath::Max(HalfLifeSec, UE_KINDA_SMALL_NUMBER)); };
+	if (!bProStickFrameValid)
+	{
+		ProStickYawDeg = CamYaw;
+		ProStickPrevCamYawDeg = CamYaw;
+		ProStickCamYawRateDegS = 0.0;
+		ProStickSettledSec = 0.0;
+		bProStickFrameValid = true;
+	}
+	const double RawRate = FMath::Abs(FMath::FindDeltaAngleDegrees(ProStickPrevCamYawDeg, CamYaw)) / Dt;
+	ProStickCamYawRateDegS = FMath::Lerp(ProStickCamYawRateDegS, RawRate, Ease(static_cast<double>(Pro.StickYawRateHalfLifeSec)));
+	ProStickPrevCamYawDeg = CamYaw;
+	ProStickSettledSec = ProStickCamYawRateDegS < static_cast<double>(Pro.StickSettledYawRateDegS) ? ProStickSettledSec + Dt : 0.0;
+	if (Stick.Size() < static_cast<double>(Pro.StickLatchDeadzone))
+	{
+		// Released: the next push reads the camera as it is.
+		ProStickYawDeg = CamYaw;
+		bProStickHeld = false;
+		return;
+	}
+	if (!bProStickHeld)
+	{
+		ProStickYawDeg = CamYaw;
+		bProStickHeld = true;
+		return;
+	}
+	if (ProStickSettledSec >= static_cast<double>(Pro.StickSettleHoldSec))
+	{
+		// The swing is over: ease the held stick onto the camera's new heading.
+		ProStickYawDeg = FRotator::NormalizeAxis(ProStickYawDeg
+			+ FMath::FindDeltaAngleDegrees(ProStickYawDeg, CamYaw) * Ease(static_cast<double>(Pro.StickReLatchHalfLifeSec)));
+	}
 }
 
 void AHurlingPracticeController::ClearReception()
@@ -882,6 +1006,7 @@ void AHurlingPracticeController::PostProcessInput(float DeltaTime, bool bGamePau
 	{
 		LoftStick = static_cast<float>(RightStickOverride.Y);
 	}
+	UpdateProStickFrame(Stick, DeltaTime);
 	// While a strike charges, the right stick's vertical sets its loft (the ball carrier cannot switch hurlers).
 	Hurler->SetStrikeLoftInput(LoftStick);
 	// Hold LT: the jockey (DefendHook) stance off the ball.

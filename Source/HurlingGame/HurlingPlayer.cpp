@@ -1275,6 +1275,13 @@ void AHurlingPlayer::RecordScannedTeammate(const AHurlingPlayer* Teammate, doubl
 	ScannedTeammates.Add({Teammate, NowSec});
 }
 
+void AHurlingPlayer::HearCall(const AHurlingPlayer& Caller, double NowSec, float HeadTurnSec, float LookHeightCm)
+{
+	RecordScannedTeammate(&Caller, NowSec);
+	ScanLookWorldTarget = Caller.GetActorLocation() + FVector(0.0, 0.0, static_cast<double>(LookHeightCm));
+	ScanHeadTurnRemainingSec = FMath::Max(ScanHeadTurnRemainingSec, HeadTurnSec);
+}
+
 void AHurlingPlayer::ClearAIScanMemory()
 {
 	ScannedTeammates.Reset();

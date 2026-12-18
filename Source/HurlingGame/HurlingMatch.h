@@ -8,7 +8,7 @@ namespace HurlingMatch
 	inline constexpr int32 TeamSize = 15;
 	inline constexpr float HalfSeconds = 180.f;
 
-	enum class ESetupRow : uint8 { Home, Away, Length, Difficulty, Count };
+	enum class ESetupRow : uint8 { Home, Away, Length, Difficulty, Mode, Count };
 	enum class EDifficulty : uint8 { Amateur, Club, InterCounty, AllStar, Count };
 
 	struct FClub
@@ -36,6 +36,9 @@ namespace HurlingMatch
 		int32 Away = 1;
 		int32 HalfLength = 1;
 		EDifficulty Difficulty = EDifficulty::Club;
+		/** Phase 7 Be a Pro: the human plays one fixed home hurler (ProShirt) for the whole match. */
+		bool bBeAPro = false;
+		int32 ProShirt = 11;
 
 		void Adjust(ESetupRow Row, int32 Direction);
 		int32 ClubIndex(bool bHome) const { return bHome ? Home : Away; }

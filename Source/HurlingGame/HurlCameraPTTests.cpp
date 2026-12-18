@@ -24,16 +24,34 @@
 #include "SliotarPredictor.h"
 #include "SliotarStateComponent.h"
 
+// Phase 7: built with HURL_PT7_LEGACY_RED 1 the Be a Pro camera tests compile against ad2a5e7, which has no Be a Pro view:
+// they run its default (Pro Angled) view on the same fixed-player scenario and record how far it is from the follow-cam spec.
+#ifndef HURL_PT7_LEGACY_RED
+#define HURL_PT7_LEGACY_RED 0
+#endif
+
+// Phase 7 follow-up: built with HURL_PT7_FOLLOWUP_RED 1 the Be a Pro crossing test compiles against 96ee104 (and the first
+// version of its camera), which has no off-screen ball arrow: it counts as never shown.
+#ifndef HURL_PT7_FOLLOWUP_RED
+#define HURL_PT7_FOLLOWUP_RED 0
+#endif
+
 namespace
 {
 	constexpr int32 TestFrameRates[] = {30, 60, 144};
 	constexpr double LiveScenarioDurationSec = 10.2;
+	/** Phase 7 spec: the Be a Pro follow cam sits 4-6 m up and 7-10 m behind the pro (cm). */
+	constexpr double CamTestProMinHeightCm = 400.0;
+	constexpr double CamTestProMaxHeightCm = 600.0;
+	constexpr double CamTestProMinDistanceCm = 700.0;
+	constexpr double CamTestProMaxDistanceCm = 1000.0;
 
 	enum class EPTCameraModeUnderTest : uint8
 	{
 		ProAngled,
 		Broadcast,
 		EndToEnd,
+		BeAPro,
 	};
 
 	const TCHAR* ModeLabel(EPTCameraModeUnderTest Mode)
@@ -43,6 +61,7 @@ namespace
 		case EPTCameraModeUnderTest::ProAngled: return TEXT("ProAngled");
 		case EPTCameraModeUnderTest::Broadcast: return TEXT("Broadcast");
 		case EPTCameraModeUnderTest::EndToEnd:  return TEXT("EndToEnd");
+		case EPTCameraModeUnderTest::BeAPro:    return TEXT("BeAPro");
 		default:                                return TEXT("Unknown");
 		}
 	}
@@ -54,6 +73,9 @@ namespace
 		case EPTCameraModeUnderTest::ProAngled: return EHurlingCameraView::ProAngled;
 		case EPTCameraModeUnderTest::Broadcast: return EHurlingCameraView::Broadcast;
 		case EPTCameraModeUnderTest::EndToEnd:  return EHurlingCameraView::EndToEnd;
+#if !HURL_PT7_LEGACY_RED
+		case EPTCameraModeUnderTest::BeAPro:    return EHurlingCameraView::BeAPro;
+#endif
 		default:                                return EHurlingCameraView::ProAngled;
 		}
 	}
@@ -389,6 +411,13 @@ namespace
 		}
 
 		const EHurlingCameraView TargetView = ResolveViewEnum(Mode);
+		// Be a Pro plays one fixed hurler: the camera stays on PlayerA for the whole scenario (no switch to the receiver).
+		const bool bFixedPlayer = Mode == EPTCameraModeUnderTest::BeAPro;
+		if (bFixedPlayer)
+		{
+			// The follow cam joins the D-pad cycle only in a Be a Pro match, so the scenario selects it directly.
+			PC->SetCameraView(TargetView);
+		}
 		if (!Test.TestTrue(FString::Printf(TEXT("Select camera mode %s"), ModeLabel(Mode)), SelectCameraView(*PC, TargetView)))
 		{
 			return false;
@@ -440,7 +469,7 @@ namespace
 				bFiredPass = true;
 				StateComp->NotifyStrike(PlayerA, PlayerB, St.BallPos, St.BallVel, false, false);
 			}
-			if (!bSwitchedToB && St.bUsePlayerB)
+			if (!bSwitchedToB && St.bUsePlayerB && !bFixedPlayer)
 			{
 				bSwitchedToB = true;
 				PC->SelectHurler(*PlayerB, true);
@@ -471,7 +500,7 @@ namespace
 
 			const FMinimalViewInfo& POV = CamMgr->GetCameraCacheView();
 			const float Aspect = POV.bConstrainAspectRatio ? POV.AspectRatio : CamMgr->ResolveViewportAspectRatio();
-			const AHurlingPlayer* ActivePlayer = St.bUsePlayerB ? PlayerB : PlayerA;
+			const AHurlingPlayer* ActivePlayer = St.bUsePlayerB && !bFixedPlayer ? PlayerB : PlayerA;
 
 			FHurlCameraTelemetrySample Sample;
 			Sample.TimeSec = T;
@@ -496,6 +525,10 @@ namespace
 
 		// Leave clean camera state
 		PC->SelectHurler(*PlayerA, false);
+		if (bFixedPlayer)
+		{
+			PC->SetCameraView(EHurlingCameraView::ProAngled);
+		}
 		if (SpawnedTempB)
 		{
 			SpawnedTempB->Destroy();
@@ -678,6 +711,42 @@ namespace
 		return true;
 	}
 
+	/**
+	 * Phase 7: the Be a Pro camera must be a follow cam on the fixed hurler, 4-6 m up and 7-10 m behind him (cm).
+	 * Height holds on every frame; the distance is the follow spring's, so it is held on the median and reported in full.
+	 */
+	void CheckBeAProFollowGeometry(FAutomationTestBase& Test, const TArray<FHurlCameraTelemetrySample>& Samples, int32 Fps, const TCHAR* Tag)
+	{
+		TArray<double> Heights;
+		TArray<double> Distances;
+		for (const FHurlCameraTelemetrySample& S : Samples)
+		{
+			if (S.bCut)
+			{
+				continue;
+			}
+			const FVector Pro = EvaluateLiveScenario(S.TimeSec).PlayerAPos;
+			Heights.Add(S.Location.Z);
+			Distances.Add(FVector::Dist2D(S.Location, Pro));
+		}
+		if (!Test.TestTrue(TEXT("Be a Pro scenario produced non-cut frames"), Heights.Num() > 0))
+		{
+			return;
+		}
+		Heights.Sort();
+		Distances.Sort();
+		const double MedianDistance = Distances[Distances.Num() / 2];
+		const double P05Distance = Distances[Distances.Num() / 20];
+		const double P95Distance = Distances[Distances.Num() - 1 - Distances.Num() / 20];
+		Test.AddInfo(FString::Printf(TEXT("[PT.Camera.%s.BeAPro @ %dfps] height %.2f..%.2f m (median %.2f) | distance %.2f..%.2f m (p05 %.2f, median %.2f, p95 %.2f)"),
+			Tag, Fps, Heights[0] / 100.0, Heights.Last() / 100.0, Heights[Heights.Num() / 2] / 100.0,
+			Distances[0] / 100.0, Distances.Last() / 100.0, P05Distance / 100.0, MedianDistance / 100.0, P95Distance / 100.0));
+		Test.TestTrue(FString::Printf(TEXT("BeAPro @ %dfps: camera height %.2f..%.2f m inside 4-6 m"), Fps, Heights[0] / 100.0, Heights.Last() / 100.0),
+			Heights[0] >= CamTestProMinHeightCm && Heights.Last() <= CamTestProMaxHeightCm);
+		Test.TestTrue(FString::Printf(TEXT("BeAPro @ %dfps: follow distance median %.2f m inside 7-10 m"), Fps, MedianDistance / 100.0),
+			MedianDistance >= CamTestProMinDistanceCm && MedianDistance <= CamTestProMaxDistanceCm);
+	}
+
 	bool RunModeJitterTest(FAutomationTestBase& Test, EPTCameraModeUnderTest Mode)
 	{
 		using namespace HurlCameraMetrics;
@@ -688,6 +757,10 @@ namespace
 			if (!RunLiveScenarioAtFps(Test, Mode, Fps, Runs[Idx]))
 			{
 				return false;
+			}
+			if (Mode == EPTCameraModeUnderTest::BeAPro)
+			{
+				CheckBeAProFollowGeometry(Test, Runs[Idx], Fps, TEXT("Jitter"));
 			}
 			const FHurlCameraMetricsReport R = Evaluate(Runs[Idx], false);
 			Test.AddInfo(FString::Printf(TEXT("[PT.Camera.Jitter.%s @ %dfps] %s"), ModeLabel(Mode), Fps, *R.ToSummaryString()));
@@ -774,6 +847,10 @@ namespace
 				Test.TestTrue(
 					FString::Printf(TEXT("ProAngled @ %dfps: Mean player screen height %.1f%% >= 9.0%%"), Fps, R.MeanPlayerScreenHeightFrac * 100.f),
 					R.MeanPlayerScreenHeightFrac >= TargetProAngledPlayerHeightFrac);
+			}
+			else if (Mode == EPTCameraModeUnderTest::BeAPro)
+			{
+				CheckBeAProFollowGeometry(Test, Samples, Fps, TEXT("Framing"));
 			}
 			else if (Mode == EPTCameraModeUnderTest::Broadcast)
 			{
@@ -918,6 +995,13 @@ bool FHurlPTCameraJitterEndToEndTest::RunTest(const FString&)
 	return RunModeJitterTest(*this, EPTCameraModeUnderTest::EndToEnd);
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraJitterBeAProTest, "HurlingGame.PT.Camera.Jitter.BeAPro",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FHurlPTCameraJitterBeAProTest::RunTest(const FString&)
+{
+	return RunModeJitterTest(*this, EPTCameraModeUnderTest::BeAPro);
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraJitterReplayTest, "HurlingGame.PT.Camera.Jitter.Replay",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FHurlPTCameraJitterReplayTest::RunTest(const FString&)
@@ -995,6 +1079,344 @@ bool FHurlPTCameraFramingEndToEndTest::RunTest(const FString&)
 {
 	return RunModeFramingTest(*this, EPTCameraModeUnderTest::EndToEnd);
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraFramingBeAProTest, "HurlingGame.PT.Camera.Framing.BeAPro",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FHurlPTCameraFramingBeAProTest::RunTest(const FString&)
+{
+	return RunModeFramingTest(*this, EPTCameraModeUnderTest::BeAPro);
+}
+
+#if !HURL_PT7_LEGACY_RED
+namespace
+{
+	// Phase 7 follow-up: the live smoke's worst Be a Pro cases, scripted at 30 / 60 / 144 fps. A teammate ahead plays the
+	// sliotar back over the pro to a teammate behind him (the ball crosses behind the pro and past the lens), then a restart
+	// cuts to a puck-out from his own keeper struck long over his head to land ahead and wide of him.
+	constexpr double ProCrossDurationSec = 9.0;
+	constexpr double ProCrossStrikeT = 1.0;
+	constexpr double ProCrossFlightSec = 2.0;
+	constexpr double ProCrossCatchT = ProCrossStrikeT + ProCrossFlightSec;
+	constexpr double ProCrossRestartT = 4.0;
+	constexpr double ProCrossPuckT = 5.2;
+	constexpr double ProCrossPuckFlightSec = 3.0;
+	constexpr double ProCrossPuckLandT = ProCrossPuckT + ProCrossPuckFlightSec;
+	constexpr double ProCrossJogCmS = 300.0;
+	constexpr double ProCrossSetupJogCmS = 80.0;
+	constexpr double ProCrossChaseCmS = 450.0;
+	constexpr double ProCrossChaseAccelSec = 0.6;
+	/** After a catch or a landing the lens has this long to bring the sliotar back in (s). */
+	constexpr double ProCrossSettleSec = 0.3;
+	/** The off-screen arrow must be up whenever the sliotar is off screen (allowing its one-frame latch). */
+	constexpr double ProCrossArrowMinPct = 99.0;
+	/** The pro stays on screen throughout (the play too wide for the lens goes to the arrow, never him). */
+	constexpr double ProCrossProOnScreenMinPct = 99.5;
+
+	struct FProCrossState
+	{
+		FVector Pro = FVector::ZeroVector;
+		FVector ProVel = FVector::ZeroVector;
+		FVector Passer = FVector::ZeroVector;
+		FVector Receiver = FVector::ZeroVector;
+		FVector Keeper = FVector::ZeroVector;
+		FVector Ball = FVector::ZeroVector;
+		FVector BallVel = FVector::ZeroVector;
+		bool bCrossFlight = false;
+		bool bCaught = false;
+		bool bRestart = false;
+		bool bPuckFlight = false;
+		bool bPuckLanded = false;
+	};
+
+	FProCrossState EvaluateProCrossScenario(double T, double Attack)
+	{
+		using namespace HurlingPractice;
+		const double Z = CapsuleHalfHeight + 2.0;
+		FProCrossState S;
+		if (T < ProCrossRestartT - 1e-6)
+		{
+			// The pro jogs upfield; the passer is 15 m ahead and 5 m infield; the receiver 22 m behind and 7 m wide.
+			const auto ProAt = [Attack, Z](double U) { return FVector(Attack * (-800.0 + ProCrossJogCmS * U), 150.0 * FMath::Sin(0.5 * U), Z); };
+			S.Pro = ProAt(T);
+			S.ProVel = FVector(Attack * ProCrossJogCmS, 75.0 * FMath::Cos(0.5 * T), 0.0);
+			const auto PasserAt = [Attack, Z](double U) { return FVector(Attack * (700.0 + 100.0 * U), 500.0, Z); };
+			S.Passer = PasserAt(T);
+			S.Receiver = ProAt(ProCrossStrikeT) + FVector(Attack * -2200.0, -700.0, 0.0);
+			if (T < ProCrossStrikeT - 1e-6)
+			{
+				S.Ball = S.Passer + FVector(Attack * 36.0, 16.0, 12.0);
+				S.BallVel = FVector(Attack * 100.0, 0.0, 0.0);
+			}
+			else if (T < ProCrossCatchT - 1e-6)
+			{
+				S.bCrossFlight = true;
+				const FVector Origin = PasserAt(ProCrossStrikeT) + FVector(Attack * 40.0, 0.0, 20.0);
+				const FVector Vel = (S.Receiver + FVector(0.0, 0.0, 30.0) - Origin) / ProCrossFlightSec
+					+ FVector(0.0, 0.0, 0.5 * 980.0 * ProCrossFlightSec);
+				EvaluateBallisticState(Origin, Vel, T - ProCrossStrikeT, S.Ball, S.BallVel);
+			}
+			else
+			{
+				S.bCaught = true;
+				S.Ball = S.Receiver + FVector(Attack * 36.0, 16.0, 12.0);
+			}
+			return S;
+		}
+
+		// Restart: a puck-out from the pro's own keeper, landing 22 m ahead of him and 19 m to the side.
+		S.bRestart = true;
+		const double OwnGoal = -Attack * GoalLine;
+		S.Keeper = FVector(OwnGoal + Attack * 250.0, 0.0, Z);
+		const FVector ProStart(OwnGoal + Attack * 4000.0, 600.0, Z);
+		const FVector Land(OwnGoal + Attack * 6200.0, -1300.0, BallRadius);
+		const FVector ProAtPuck = ProStart + FVector(Attack * ProCrossSetupJogCmS * (ProCrossPuckT - ProCrossRestartT), 0.0, 0.0);
+		const FVector PuckOrigin = S.Keeper + FVector(Attack * 40.0, 0.0, 20.0);
+		if (T < ProCrossPuckT - 1e-6)
+		{
+			S.Pro = ProStart + FVector(Attack * ProCrossSetupJogCmS * (T - ProCrossRestartT), 0.0, 0.0);
+			S.ProVel = FVector(Attack * ProCrossSetupJogCmS, 0.0, 0.0);
+			S.Ball = PuckOrigin;
+			return S;
+		}
+		// He chases the landing: from his jog up to full pace at a constant push, then on at full pace.
+		const double U = T - ProCrossPuckT;
+		const FVector SetupVel(Attack * ProCrossSetupJogCmS, 0.0, 0.0);
+		const FVector ChaseDir = (Land - ProAtPuck).GetSafeNormal2D();
+		const FVector ChaseVel = ChaseDir * ProCrossChaseCmS;
+		const double UA = FMath::Min(U, ProCrossChaseAccelSec);
+		const FVector Accel = (ChaseVel - SetupVel) / ProCrossChaseAccelSec;
+		S.Pro = ProAtPuck + SetupVel * UA + 0.5 * Accel * UA * UA + ChaseVel * FMath::Max(0.0, U - ProCrossChaseAccelSec);
+		S.ProVel = U < ProCrossChaseAccelSec ? SetupVel + Accel * U : ChaseVel;
+		const FVector PuckVel = (Land - PuckOrigin) / ProCrossPuckFlightSec + FVector(0.0, 0.0, 0.5 * 980.0 * ProCrossPuckFlightSec);
+		EvaluateBallisticState(PuckOrigin, PuckVel, U, S.Ball, S.BallVel);
+		S.bPuckFlight = T < ProCrossPuckLandT - 1e-6;
+		S.bPuckLanded = !S.bPuckFlight;
+		return S;
+	}
+
+	struct FProCrossRun
+	{
+		TArray<FHurlCameraTelemetrySample> Samples;
+		int32 BallOffScreenFrames = 0;
+		int32 ArrowShownFrames = 0;
+		int32 ProOnScreenFrames = 0;
+		int32 LiveFrames = 0;
+	};
+
+	bool RunProCrossScenarioAtFps(FAutomationTestBase& Test, int32 FixedFps, FProCrossRun& Out)
+	{
+		Out = FProCrossRun();
+		UWorld* W = FindPTGameWorld();
+		auto* PC = W ? W->GetFirstPlayerController<AHurlingPracticeController>() : nullptr;
+		auto* GameMode = W ? W->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
+		auto* CamMgr = PC ? Cast<AHurlPlayerCameraManager>(PC->PlayerCameraManager) : nullptr;
+		auto* Director = W ? W->GetSubsystem<UMatchCameraDirector>() : nullptr;
+		auto* Ball = GameMode ? GameMode->GetSliotar() : nullptr;
+		auto* StateComp = Ball ? Ball->GetStateComponent() : nullptr;
+		if (!Test.TestTrue(TEXT("Crossing scenario: world, controller, camera, director and sliotar"), PC && GameMode && CamMgr && Director && StateComp))
+		{
+			return false;
+		}
+		const auto& HomeTeam = GameMode->GetMatchTeam(true);
+		AHurlingPlayer* Pro = HomeTeam.Num() > 7 ? HomeTeam[7].Get() : nullptr;
+		AHurlingPlayer* Passer = HomeTeam.Num() > 10 ? HomeTeam[10].Get() : nullptr;
+		AHurlingPlayer* Receiver = HomeTeam.Num() > 4 ? HomeTeam[4].Get() : nullptr;
+		AHurlingPlayer* Keeper = HomeTeam.Num() > 0 ? HomeTeam[0].Get() : nullptr;
+		if (!Test.TestTrue(TEXT("Crossing scenario: pro, passer, receiver and keeper"), Pro && Passer && Receiver && Keeper))
+		{
+			return false;
+		}
+		const double Attack = Pro->AttackEnd() >= 0.f ? 1.0 : -1.0;
+		PC->SetCameraView(EHurlingCameraView::BeAPro);
+		if (!Test.TestTrue(TEXT("Crossing scenario: Be a Pro view"), PC->GetCameraView() == EHurlingCameraView::BeAPro))
+		{
+			return false;
+		}
+
+		const float Dt = 1.f / static_cast<float>(FixedFps);
+		const int32 TotalFrames = FMath::RoundToInt(ProCrossDurationSec * static_cast<double>(FixedFps));
+		const auto Place = [](AHurlingPlayer* P, const FVector& Pos, const FVector& Vel)
+		{
+			P->SetActorLocation(Pos, false, nullptr, ETeleportType::TeleportPhysics);
+			if (auto* Move = P->GetCharacterMovement()) { Move->Velocity = Vel; }
+		};
+		const FProCrossState Init = EvaluateProCrossScenario(0.0, Attack);
+		Place(Pro, Init.Pro, Init.ProVel);
+		Place(Passer, Init.Passer, FVector::ZeroVector);
+		Place(Receiver, Init.Receiver, FVector::ZeroVector);
+		Place(Keeper, FVector(-Attack * HurlingPractice::GoalLine + Attack * 250.0, 0.0, Init.Pro.Z), FVector::ZeroVector);
+		Ball->PlaceLoose(Init.Ball);
+		PC->SelectHurler(*Pro, false);
+		Director->BindToSliotar(Ball);
+		StateComp->ResetState();
+		StateComp->NotifyPossessionGained(Passer, true);
+		StateComp->UpdatePostPhysicsState(Init.Ball, FVector::ZeroVector, Dt);
+		Director->ResetDirector(true);
+		CamMgr->ResetCameraRig();
+
+		bool bFiredCross = false, bFiredCatch = false, bFiredRestart = false, bFiredPuck = false, bFiredLanded = false;
+		Out.Samples.Reserve(TotalFrames);
+		for (int32 Frame = 0; Frame < TotalFrames; ++Frame)
+		{
+			const double T = static_cast<double>(Frame) / static_cast<double>(FixedFps);
+			const FProCrossState St = EvaluateProCrossScenario(T, Attack);
+			bool bRestartCut = false;
+			if (!bFiredRestart && St.bRestart)
+			{
+				// The real game repositions everyone and resets the rig on a restart.
+				bFiredRestart = bRestartCut = true;
+				Place(Passer, St.Pro + FVector(Attack * 1500.0, 900.0, 0.0), FVector::ZeroVector);
+				Place(Receiver, St.Pro + FVector(Attack * 900.0, -1500.0, 0.0), FVector::ZeroVector);
+				Place(Keeper, St.Keeper, FVector::ZeroVector);
+				Place(Pro, St.Pro, St.ProVel);
+				Ball->SetActorLocation(St.Ball, false, nullptr, ETeleportType::TeleportPhysics);
+				StateComp->ResetState();
+				StateComp->NotifyPossessionGained(Keeper, true);
+				StateComp->UpdatePostPhysicsState(St.Ball, FVector::ZeroVector, Dt);
+				Director->ResetDirector(true);
+				CamMgr->ResetCameraRig();
+			}
+			Place(Pro, St.Pro, St.ProVel);
+			if (!St.bRestart)
+			{
+				Place(Passer, St.Passer, FVector::ZeroVector);
+				Place(Receiver, St.Receiver, FVector::ZeroVector);
+			}
+			Ball->SetActorLocation(St.Ball, false, nullptr, ETeleportType::TeleportPhysics);
+			if (!bFiredCross && St.bCrossFlight)
+			{
+				bFiredCross = true;
+				StateComp->NotifyStrike(Passer, Receiver, St.Ball, St.BallVel, false, false);
+			}
+			if (!bFiredCatch && St.bCaught)
+			{
+				bFiredCatch = true;
+				StateComp->NotifyPossessionGained(Receiver, true);
+			}
+			if (!bFiredPuck && St.bPuckFlight)
+			{
+				bFiredPuck = true;
+				StateComp->NotifyStrike(Keeper, nullptr, St.Ball, St.BallVel, true, false);
+			}
+			if (!bFiredLanded && St.bPuckLanded)
+			{
+				bFiredLanded = true;
+				StateComp->NotifyLoose(St.Ball, Keeper);
+			}
+			StateComp->UpdatePostPhysicsState(St.Ball, St.BallVel, Dt);
+			PC->UpdateCameraManager(Dt);
+
+			const FMinimalViewInfo& POV = CamMgr->GetCameraCacheView();
+			const float Aspect = POV.bConstrainAspectRatio ? POV.AspectRatio : CamMgr->ResolveViewportAspectRatio();
+			FHurlCameraTelemetrySample Sample;
+			Sample.TimeSec = T;
+			Sample.DeltaSec = Dt;
+			Sample.Location = POV.Location;
+			Sample.Rotation = POV.Rotation;
+			Sample.FovDeg = POV.FOV;
+			Sample.Aspect = Aspect;
+			Sample.bInPlay = true;
+			Sample.bReplay = false;
+			Sample.bCut = Frame == 0 || bRestartCut || CamMgr->bGameCameraCutThisFrame || CamMgr->DidRigCut();
+			Sample.bBallInFront = AHurlPlayerCameraManager::ProjectWorldToNormalizedScreen(St.Ball, POV.Location, POV.Rotation, POV.FOV, Aspect, Sample.BallUV);
+			Sample.bPlayerInFront = AHurlPlayerCameraManager::ProjectWorldToNormalizedScreen(Pro->GetActorLocation(), POV.Location, POV.Rotation, POV.FOV, Aspect, Sample.PlayerUV);
+			Out.Samples.Add(Sample);
+			const bool bBallOnScreen = Sample.bBallInFront && Sample.BallUV.X >= 0.0 && Sample.BallUV.X <= 1.0 && Sample.BallUV.Y >= 0.0 && Sample.BallUV.Y <= 1.0;
+			const bool bProOnScreen = Sample.bPlayerInFront && Sample.PlayerUV.X >= 0.0 && Sample.PlayerUV.X <= 1.0 && Sample.PlayerUV.Y >= 0.0 && Sample.PlayerUV.Y <= 1.0;
+			if (!Sample.bCut)
+			{
+				++Out.LiveFrames;
+				Out.ProOnScreenFrames += bProOnScreen ? 1 : 0;
+			}
+			if (!Sample.bCut && !bBallOnScreen)
+			{
+				++Out.BallOffScreenFrames;
+#if !HURL_PT7_FOLLOWUP_RED
+				Out.ArrowShownFrames += CamMgr->IsBallOffScreen() ? 1 : 0;
+#endif
+			}
+		}
+		PC->SelectHurler(*Pro, false);
+		PC->SetCameraView(EHurlingCameraView::ProAngled);
+		return true;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraFramingBeAProCrossingTest, "HurlingGame.PT.Camera.Framing.BeAProCrossing",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FHurlPTCameraFramingBeAProCrossingTest::RunTest(const FString&)
+{
+	using namespace HurlCameraMetrics;
+	for (int32 Fps : TestFrameRates)
+	{
+		FProCrossRun Run;
+		if (!RunProCrossScenarioAtFps(*this, Fps, Run))
+		{
+			return false;
+		}
+		const FHurlCameraMetricsReport R = Evaluate(Run.Samples, false);
+		double MinZ = TNumericLimits<double>::Max(), MaxZ = TNumericLimits<double>::Lowest();
+		for (const FHurlCameraTelemetrySample& S : Run.Samples)
+		{
+			if (!S.bCut)
+			{
+				MinZ = FMath::Min(MinZ, S.Location.Z);
+				MaxZ = FMath::Max(MaxZ, S.Location.Z);
+			}
+		}
+		const double ArrowPct = Run.BallOffScreenFrames > 0 ? 100.0 * Run.ArrowShownFrames / Run.BallOffScreenFrames : 100.0;
+		const double ProOnScreenPct = Run.LiveFrames > 0 ? 100.0 * Run.ProOnScreenFrames / Run.LiveFrames : 0.0;
+		// The ball held or at rest (before the cross-field ball, once it is caught, the puck-out set-up, once it has landed)
+		// can always share the lens with the pro; the two long balls over his head cannot all the way.
+		const auto BallInWindowPct = [&Run](double From, double To)
+		{
+			int32 In = 0, All = 0;
+			for (const FHurlCameraTelemetrySample& S : Run.Samples)
+			{
+				if (!S.bCut && S.TimeSec >= From - 1e-6 && S.TimeSec < To - 1e-6)
+				{
+					++All;
+					In += IsInsideSafeFrame(S.BallUV, S.bBallInFront) ? 1 : 0;
+				}
+			}
+			return All > 0 ? 100.0 * In / All : 0.0;
+		};
+		const double HeldCarryPct = BallInWindowPct(0.0, ProCrossStrikeT);
+		const double HeldCaughtPct = BallInWindowPct(ProCrossCatchT + ProCrossSettleSec, ProCrossRestartT);
+		const double HeldSetupPct = BallInWindowPct(ProCrossRestartT, ProCrossPuckT);
+		const double HeldLandedPct = BallInWindowPct(ProCrossPuckLandT + ProCrossSettleSec, ProCrossDurationSec);
+		const double CrossFlightPct = BallInWindowPct(ProCrossStrikeT, ProCrossCatchT + ProCrossSettleSec);
+		const double PuckFlightPct = BallInWindowPct(ProCrossPuckT, ProCrossPuckLandT + ProCrossSettleSec);
+		AddInfo(FString::Printf(TEXT("[PT.Camera.Framing.BeAProCrossing @ %dfps] %s | height %.2f..%.2f m | pro on screen %.2f%% | ball off screen %d frames, arrow up %.1f%%"),
+			Fps, *R.ToSummaryString(), MinZ / 100.0, MaxZ / 100.0, ProOnScreenPct, Run.BallOffScreenFrames, ArrowPct));
+		AddInfo(FString::Printf(TEXT("[PT.Camera.Framing.BeAProCrossing @ %dfps] ball in 85%%: carried %.1f%%, cross-field ball %.1f%%, caught %.1f%%, puck-out set-up %.1f%%, puck-out flight %.1f%%, landed %.1f%%"),
+			Fps, HeldCarryPct, CrossFlightPct, HeldCaughtPct, HeldSetupPct, PuckFlightPct, HeldLandedPct));
+		if (Fps == 60)
+		{
+			int32 Printed = 0;
+			for (const FHurlCameraTelemetrySample& Sm : Run.Samples)
+			{
+				if (!Sm.bCut && (!IsInsideSafeFrame(Sm.BallUV, Sm.bBallInFront) || !IsInsideSafeFrame(Sm.PlayerUV, Sm.bPlayerInFront)) && (Printed++ < 6 || Printed % 20 == 0))
+				{
+					AddInfo(FString::Printf(TEXT("  [MISS t=%.2f] rot=(%.1f,%.1f) fov=%.1f ballUV=(%.2f,%.2f,f=%d) proUV=(%.2f,%.2f,f=%d)"),
+						Sm.TimeSec, Sm.Rotation.Pitch, Sm.Rotation.Yaw, Sm.FovDeg, Sm.BallUV.X, Sm.BallUV.Y, Sm.bBallInFront ? 1 : 0,
+						Sm.PlayerUV.X, Sm.PlayerUV.Y, Sm.bPlayerInFront ? 1 : 0));
+				}
+			}
+		}
+		const double HeldMinPct = FMath::Min(FMath::Min(HeldCarryPct, HeldCaughtPct), FMath::Min(HeldSetupPct, HeldLandedPct));
+		TestTrue(FString::Printf(TEXT("BeAProCrossing @ %dfps: ball held or at rest inside inner-85%% safe frame (worst window %.2f%%) >= %.1f%%"), Fps, HeldMinPct, TargetBallSafeFramePct),
+			HeldMinPct >= TargetBallSafeFramePct);
+		TestTrue(FString::Printf(TEXT("BeAProCrossing @ %dfps: pro on screen %.2f%% >= %.1f%%"), Fps, ProOnScreenPct, ProCrossProOnScreenMinPct),
+			ProOnScreenPct >= ProCrossProOnScreenMinPct);
+		TestTrue(FString::Printf(TEXT("BeAProCrossing @ %dfps: off-screen ball arrow up %.1f%% >= %.1f%%"), Fps, ArrowPct, ProCrossArrowMinPct),
+			ArrowPct >= ProCrossArrowMinPct);
+		TestTrue(FString::Printf(TEXT("BeAProCrossing @ %dfps: camera height %.2f..%.2f m inside 4-6 m"), Fps, MinZ / 100.0, MaxZ / 100.0),
+			MinZ >= CamTestProMinHeightCm && MaxZ <= CamTestProMaxHeightCm);
+	}
+	return true;
+}
+#endif // !HURL_PT7_LEGACY_RED
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraFramingReplayTest, "HurlingGame.PT.Camera.Framing.Replay",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
