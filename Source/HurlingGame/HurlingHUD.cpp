@@ -188,7 +188,7 @@ void AHurlingHUD::DrawHUD()
 		const FOptions& Options = Mode->GetMatchOptions();
 		const bool bShowControls = Mode->IsSetup() || Controller->IsPaused();
 		const float ModalW = 580.f * S;
-		const float ModalH = (bShowControls ? 518.f : 332.f) * S;
+		const float ModalH = (Mode->IsSetup() ? 518.f : bShowControls ? 558.f : 332.f) * S;
 		const float X = (Width - ModalW) * 0.5f;
 		const float Y = (Height - ModalH) * 0.5f;
 		Box(0, 0, Width, Height, FLinearColor(0.01f, 0.018f, 0.024f, 0.62f));
@@ -260,19 +260,26 @@ void AHurlingHUD::DrawHUD()
 					Box(PipX, ZoomRowY + 7 * S, 11 * S, 10 * S, PipCol);
 				}
 				DrawLabel(TEXT("D-pad U/D"), Quiet, X + 458 * S, ZoomRowY + 4 * S, 11, true);
+
+				const float AssistRowY = Y + 316.f * S;
+				Box(X + 18 * S, AssistRowY - 5 * S, ModalW - 36 * S, 34 * S, FLinearColor(0.11f, 0.24f, 0.28f, 0.88f));
+				DrawLabel(TEXT("Through-ball Assist"), White, X + 30 * S, AssistRowY + 2 * S, 13, true);
+				DrawLabel(FString::Printf(TEXT("<  %s  >"), PracticeController->GetPassAssistName()),
+					Gold, X + 206 * S, AssistRowY + 2 * S, 13, true);
+				DrawLabel(TEXT("Y"), Quiet, X + 458 * S, AssistRowY + 4 * S, 11, true);
 			}
 			DrawLabel(bFullTime ? TEXT("A  Rematch     B  Team setup") : TEXT("A / Menu  Resume     View  Restart     B  Team setup"),
-				Mint, X + 26 * S, Y + (bFullTime ? 272.f : 326.f) * S, 12, true);
+				Mint, X + 26 * S, Y + (bFullTime ? 272.f : 366.f) * S, 12, true);
 		}
 		if (bShowControls)
 		{
-			const float GuideY = Y + 368 * S;
+			const float GuideY = Y + (Mode->IsSetup() ? 368.f : 408.f) * S;
 			Box(X + 22 * S, GuideY - 6 * S, ModalW - 44 * S, 1.5f * S, FLinearColor(1.f, 1.f, 1.f, 0.14f));
 			DrawLabel(TEXT("CONTROLLER"), Gold, X + 26 * S, GuideY + 4 * S, 10, true);
 			DrawLabel(TEXT("LS Move   •   RT Sprint   •   Hold RB Solo on bas   •   D-pad Camera / Zoom"), White, X + 26 * S, GuideY + 26 * S, 11);
-			DrawLabel(TEXT("A Pass / Hand pass   •   B Point shot   •   LB + B Goal   •   B then A Feint"), Quiet, X + 26 * S, GuideY + 48 * S, 11);
-			DrawLabel(TEXT("X Scoop / Jump catch / Tackle   •   Y Shoulder   •   Hold LB Guard"), Quiet, X + 26 * S, GuideY + 70 * S, 11);
-			DrawLabel(TEXT("Tap LB Switch nearest   •   R3 + RS + Tap LB Pick teammate   •   Menu Pause"), Quiet, X + 26 * S, GuideY + 92 * S, 11);
+			DrawLabel(TEXT("A Pass   •   LB + A Lob   •   Hold Y Through ball   •   B Point   •   LB + B Goal"), Quiet, X + 26 * S, GuideY + 48 * S, 11);
+			DrawLabel(TEXT("X Scoop / Jump catch / Tackle   •   Y Shoulder (off the ball)   •   Hold LB Guard"), Quiet, X + 26 * S, GuideY + 70 * S, 11);
+			DrawLabel(TEXT("Tap LB Switch nearest   •   R3 + RS + Tap LB Pick teammate   •   B then A Feint"), Quiet, X + 26 * S, GuideY + 92 * S, 11);
 		}
 		return;
 	}
@@ -598,6 +605,16 @@ void AHurlingHUD::DrawHUD()
 			}
 			Box(MeterX + MeterW * OverStart - 1.f * S, MeterY + 13 * S, 2.f * S, 11 * S, White);
 		}
+		else if (Player->IsChargingThroughBall())
+		{
+			// Assisted solves the power for the runner; Semi and Manual take it from the hold.
+			const EHurlPassAssist Assist = PracticeController ? PracticeController->GetPassAssist() : EHurlPassAssist::Assisted;
+			const bool bAuto = Assist == EHurlPassAssist::Assisted;
+			DrawLabel(FString::Printf(TEXT("THROUGH BALL  •  %s  •  %s"), PracticeController ? *FString(PracticeController->GetPassAssistName()).ToUpper() : TEXT("ASSISTED"),
+				bAuto ? TEXT("RELEASE Y") : TEXT("HOLD Y FOR POWER")), Mint, MeterX, MeterY, 8, true);
+			Box(MeterX, MeterY + 15 * S, MeterW, 7 * S, FLinearColor(0.12f, 0.16f, 0.18f, 0.95f));
+			Box(MeterX, MeterY + 15 * S, MeterW * (bAuto ? 1.f : Player->GetThroughBallPower()), 7 * S, bAuto ? FLinearColor(Mint.R, Mint.G, Mint.B, .45f) : Mint);
+		}
 		else if (!Player->HasSliotar() && Player->IsHighBallOverhead())
 		{
 			DrawLabel(TEXT("X  JUMP CATCH"), Gold, MeterX, MeterY + 4 * S, 10, true);
@@ -638,7 +655,8 @@ void AHurlingHUD::DrawHUD()
 		}
 		else if (Player->IsGuarding())
 		{
-			DrawLabel(Player->HasSliotar() ? TEXT("SHIELDING") : TEXT("GUARDING"), Quiet, MeterX, MeterY + 4 * S, 10, true);
+			DrawLabel(Player->HasSliotar() ? (bMatch ? TEXT("SHIELDING  •  A LOB  •  B GOAL") : TEXT("SHIELDING")) : TEXT("GUARDING"),
+				Quiet, MeterX, MeterY + 4 * S, 10, true);
 		}
 		else
 		{
@@ -822,7 +840,12 @@ void AHurlingHUD::DrawHUD()
 
 	if (bMatch)
 	{
-		const AHurlingPlayer* Target = Player->HasSliotar() ? Mode->FindReceiver(*Player, Player->GetDriveDirection()) : Ball->GetReceiver();
+		// While Y is held the chevron marks the through ball's locked runner (none on Manual).
+		const bool bThroughLock = Player->IsChargingThroughBall()
+			&& (!PracticeController || PracticeController->GetPassAssist() != EHurlPassAssist::Manual);
+		const AHurlingPlayer* Target = !Player->HasSliotar() ? Ball->GetReceiver()
+			: Player->IsChargingThroughBall() ? (bThroughLock ? Mode->FindThroughBallReceiver(*Player, Player->GetDriveDirection()) : nullptr)
+			: Mode->FindReceiver(*Player, Player->GetDriveDirection());
 		if (Target && Target->IsHome() && Target != Player && Project(Target->GetActorLocation() + FVector(0, 0, 118), Screen))
 		{
 			DrawLine(Screen.X - 5 * S, Screen.Y - 4 * S, Screen.X, Screen.Y, Gold, 2 * S);

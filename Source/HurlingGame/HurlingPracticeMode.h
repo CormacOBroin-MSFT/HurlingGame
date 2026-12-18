@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
 #include "HurlAITuning.h"
+#include "HurlPassingTuning.h"
 #include "HurlStrikeTuning.h"
 #include "HurlingMatch.h"
 #include "HurlingPracticeMode.generated.h"
@@ -61,6 +62,9 @@ public:
 	/** Phase 4 shot error (points and goals) for a match strike, from the hand or off the solo. */
 	FHurlStrikeErrorSample SampleMatchShotError(const AHurlingPlayer& Striker, const FVector& PlanarDirection,
 		double DistanceCm, EHurlStrikeKind Kind, float Charge, bool bOffSolo);
+	/** Phase 5 error for a match through ball or lob: the Phase 2.3 pass model with the kind's larger sigma, fixed draws. */
+	FHurlPassErrorSample SampleMatchPassError(const AHurlingPlayer& Striker, const FVector& PlanarDirection,
+		double DistanceCm, EHurlPassKind Kind, bool bOffSolo);
 	/** Striking and goalkeeping skill (0-1) from the selected difficulty, applied to both sides. */
 	float GetStrikeSkillFactor() const;
 	FVector GetBallWindAcceleration() const;
@@ -76,6 +80,8 @@ public:
 	void ObserveMatchBall(const FVector& Previous, const FVector& Current);
 	void ReleaseMatchSetPiece(AHurlingPlayer& Player, const FVector& Origin);
 	AHurlingPlayer* FindReceiver(const AHurlingPlayer& Passer, const FVector& Direction) const;
+	/** Through-ball target lock (Assisted / Semi): the best runner in the stick direction, or null. */
+	AHurlingPlayer* FindThroughBallReceiver(const AHurlingPlayer& Passer, const FVector& Direction) const;
 	AHurlingPlayer* FindBestAIPassTarget(const AHurlingPlayer& Passer, double& OutScore, const FVector& PreferredDir = FVector::ZeroVector) const;
 	void SetMatchDifficulty(HurlingMatch::EDifficulty NewDifficulty) { MatchOptions.Difficulty = NewDifficulty; }
 	FRandomStream& GetMatchAIRng() { return MatchAIRng; }
@@ -94,6 +100,12 @@ public:
 	AHurlingPlayer* FindSwitchTarget(const AHurlingPlayer& Current, const FVector& Aim = FVector::ZeroVector) const;
 	void SwitchSupport(AHurlingPracticeController& Controller, AHurlingPlayer* Preferred);
 	void LinkPass(AHurlingPlayer& Passer, AHurlingPlayer* Runner, const FVector& Direction, bool bHandPass);
+	/** On the Y release: the locked runner starts (or carries on) his run before the ball is struck. */
+	void BeginPassRun(const AHurlingPlayer& Passer, AHurlingPlayer* Runner);
+	/** Strikes the through ball for the assist level and sends the receiver on a timed run to meet it in stride. */
+	void LaunchThroughBall(AHurlingPlayer& Passer, AHurlingPlayer* Runner, const FVector& Direction, float Power, EHurlPassAssist Assist);
+	/** Strikes the LB + A lob onto (or ahead of) the receiver, or into space, at 40-55 degrees. */
+	void LaunchLob(AHurlingPlayer& Passer, AHurlingPlayer* Runner, const FVector& Direction);
 	void ResolveContact(AHurlingPlayer& Initiator, HurlingPractice::EContact Action, const FVector& Approach);
 	bool ContestFlight(const FVector& Previous, const FVector& Current);
 	void OnCollection(AHurlingPlayer& Collector, EHurlReceptionKind ReceptionKind = EHurlReceptionKind::CleanCatch,
@@ -125,6 +137,15 @@ private:
 	void PrepareSetPiece(const AHurlingPlayer& Taker, const FVector& Mark);
 	void AwardMatchFoul(const AHurlingPlayer& Offender, const FVector& At, const TCHAR* Reason, bool bAggressive = false);
 	void BeginMatchCarry(AHurlingPlayer* Carrier, EHurlPossessionStart Start);
+	FHurlPassFlightEnv GetPassFlightEnv() const;
+	FHurlPassErrorContext MakePassErrorContext(const AHurlingPlayer& Striker, const FVector& PlanarDirection,
+		double DistanceCm, bool bHandPass, bool bOffSolo, bool bAllowMishit) const;
+	FHurlPassRunner MakePassRunner(const AHurlingPlayer& Runner, const AHurlingPlayer& Passer, EHurlPassKind Kind) const;
+	/** Strikes a through ball or lob (error in matches), names its receiver and plans his run to meet it. */
+	void ReleasePlannedPass(AHurlingPlayer& Passer, AHurlingPlayer* Runner, const FHurlPassSolution& Solution, EHurlPassKind Kind);
+	bool IsPlannedRunActive(const AHurlingPlayer& Runner) const;
+	void TickPlannedRun(AHurlingPlayer& Runner, float DeltaSeconds);
+	void ClearPlannedRun() { PlannedRun = {}; }
 
 	UPROPERTY()
 	TObjectPtr<AHurlingSliotar> Sliotar;
@@ -193,6 +214,21 @@ private:
 	bool bRepEngaged = false;
 	HurlingPractice::FContest Contest;
 	FVector PassRunTarget = FVector::ZeroVector;
+	/** The receiver's timed run for a through ball or lob: provisional from the Y release, then the meet on the struck ball. */
+	struct FPlannedRun
+	{
+		TWeakObjectPtr<AHurlingPlayer> Runner;
+		TWeakObjectPtr<const AHurlingPlayer> Passer;
+		FVector RunDir = FVector::ForwardVector;
+		float RunSpeedCmS = 0.f;
+		FVector MeetPoint = FVector::ZeroVector;
+		double MeetAt = 0.0;
+		double StartedAt = 0.0;
+		FVector DropPoint = FVector::ZeroVector;
+		bool bLaunched = false;
+		bool bLob = false;
+	};
+	FPlannedRun PlannedRun;
 	TWeakObjectPtr<AHurlingPlayer> PressingDefender;
 	float RivalCarryTime = 0.f;
 	float PressureTime = 0.f;

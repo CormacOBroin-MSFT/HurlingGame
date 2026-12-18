@@ -325,6 +325,7 @@ void AHurlingPracticeMode::ResetDrill(AHurlingPracticeController& Controller, bo
 	}
 
 	PressingDefender.Reset();
+	ClearPlannedRun();
 	RivalCarryTime = PressureTime = KeeperShotAge = 0.f;
 	KeeperRead = {};
 	bRepEngaged = bDefending;
@@ -535,6 +536,7 @@ AHurlingPlayer* AHurlingPracticeMode::FindReceiver(const AHurlingPlayer& Passer,
 
 void AHurlingPracticeMode::LinkPass(AHurlingPlayer& Passer, AHurlingPlayer* Runner, const FVector& Direction, bool bHandPass)
 {
+	ClearPlannedRun();
 	if (!IsValid(Runner))
 	{
 		if (IsSetPieceTaker(Passer))
@@ -575,8 +577,238 @@ void AHurlingPracticeMode::LinkPass(AHurlingPlayer& Passer, AHurlingPlayer* Runn
 	Passer.ShowCue(bHandPass ? TEXT("Hand pass into your teammate's run.") : TEXT("Hurley pass into your teammate's run."));
 }
 
-FHurlPassErrorSample AHurlingPracticeMode::SampleMatchStrikeError(const AHurlingPlayer& Striker, const FVector& PlanarDirection,
-	double DistanceCm, bool bHandPass, bool bOffSolo, bool bAllowMishit)
+AHurlingPlayer* AHurlingPracticeMode::FindThroughBallReceiver(const AHurlingPlayer& Passer, const FVector& Direction) const
+{
+	const UHurlPassingTuning& Passing = UHurlPassingTuning::GetDefault();
+	TArray<AHurlingPlayer*, TInlineAllocator<15>> Candidates;
+	if (IsMatch())
+	{
+		for (AHurlingPlayer* Candidate : GetMatchTeam(Passer.IsHome()))
+		{
+			if (IsValid(Candidate) && Candidate != &Passer && !Candidate->IsKeeper() && !Candidate->IsPlayerControlled())
+			{
+				Candidates.Add(Candidate);
+			}
+		}
+	}
+	else if (AHurlingPlayer* Runner = GetTeammate(Passer))
+	{
+		Candidates.Add(Runner);
+	}
+	AHurlingPlayer* Best = nullptr;
+	double BestScore = TNumericLimits<double>::Lowest();
+	for (AHurlingPlayer* Candidate : Candidates)
+	{
+		const FVector CandidateAt = Candidate->GetActorLocation();
+		const AHurlingPlayer* Marker = IsMatch() ? NearestMatchPlayer(!Passer.IsHome(), CandidateAt) : ClosestDefender(CandidateAt);
+		const double Space = Marker ? FVector::Dist2D(CandidateAt, Marker->GetActorLocation()) : static_cast<double>(Passing.ThroughSpaceCapCm);
+		const TOptional<double> Score = Passing.ScoreThroughBallCandidate(Passer.GetActorLocation(), Direction, CandidateAt,
+			Candidate->GetVelocity(), Passer.AttackEnd(), Space);
+		if (Score && *Score > BestScore)
+		{
+			BestScore = *Score;
+			Best = Candidate;
+		}
+	}
+	return Best;
+}
+
+FHurlPassFlightEnv AHurlingPracticeMode::GetPassFlightEnv() const
+{
+	FHurlPassFlightEnv Env;
+	Env.GravityZ = GetWorld()->GetGravityZ();
+	Env.Wind = GetBallWindAcceleration();
+	return Env;
+}
+
+FHurlPassRunner AHurlingPracticeMode::MakePassRunner(const AHurlingPlayer& Runner, const AHurlingPlayer& Passer, EHurlPassKind Kind) const
+{
+	const UHurlPassingTuning& Passing = UHurlPassingTuning::GetDefault();
+	if (PlannedRun.Runner.Get() == &Runner && !PlannedRun.bLaunched && PlannedRun.RunSpeedCmS > 0.f)
+	{
+		// He has been on the run the Y release gave him: lead that run, less whatever acceleration is still to come.
+		FHurlPassRunner Run;
+		Run.Position = Runner.GetActorLocation();
+		Run.MaxSpeedCmS = Runner.GetMaxRunSpeed();
+		Run.RunVelocity = PlannedRun.RunDir * static_cast<double>(PlannedRun.RunSpeedCmS);
+		const double Along = FVector::DotProduct(FVector(Runner.GetVelocity().X, Runner.GetVelocity().Y, 0.0), PlannedRun.RunDir);
+		Run.StartLagSec = Passing.StartRunLagSec * static_cast<float>(FMath::Clamp(1.0 - Along / PlannedRun.RunSpeedCmS, 0.0, 1.0));
+		Run.bStartedRun = Run.StartLagSec > 0.f;
+		return Run;
+	}
+	return Kind == EHurlPassKind::Lob
+		? Passing.MakeLobRunner(Runner.GetActorLocation(), Runner.GetVelocity(), Runner.GetMaxRunSpeed())
+		: Passing.MakeThroughRunner(Runner.GetActorLocation(), Runner.GetVelocity(), Passer.GetActorLocation(), Passer.AttackEnd(),
+			Runner.GetMaxRunSpeed());
+}
+
+void AHurlingPracticeMode::BeginPassRun(const AHurlingPlayer& Passer, AHurlingPlayer* Runner)
+{
+	ClearPlannedRun();
+	if (!IsValid(Runner) || Runner->IsPlayerControlled())
+	{
+		return;
+	}
+	const FHurlPassRunner Run = MakePassRunner(*Runner, Passer, EHurlPassKind::Through);
+	PlannedRun.Runner = Runner;
+	PlannedRun.Passer = &Passer;
+	PlannedRun.RunDir = Run.RunVelocity.GetSafeNormal2D();
+	PlannedRun.RunSpeedCmS = static_cast<float>(Run.RunVelocity.Size2D());
+	PlannedRun.StartedAt = GetWorld()->GetTimeSeconds();
+}
+
+void AHurlingPracticeMode::LaunchThroughBall(AHurlingPlayer& Passer, AHurlingPlayer* Runner, const FVector& Direction, float Power,
+	EHurlPassAssist Assist)
+{
+	const UHurlPassingTuning& Passing = UHurlPassingTuning::GetDefault();
+	const FVector Origin = Sliotar->GetActorLocation();
+	const bool bLocked = IsValid(Runner) && Assist != EHurlPassAssist::Manual;
+	const FHurlPassRunner Run = bLocked ? MakePassRunner(*Runner, Passer, EHurlPassKind::Through) : FHurlPassRunner();
+	const FHurlPassSolution Solution = Passing.SolveThroughBall(Assist, Origin, Direction, Power, bLocked ? &Run : nullptr, GetPassFlightEnv());
+	ReleasePlannedPass(Passer, bLocked ? Runner : nullptr, Solution, EHurlPassKind::Through);
+	Passer.ShowCue(bLocked ? TEXT("Through ball into your teammate's run.") : TEXT("Through ball into space."));
+}
+
+void AHurlingPracticeMode::LaunchLob(AHurlingPlayer& Passer, AHurlingPlayer* Runner, const FVector& Direction)
+{
+	const UHurlPassingTuning& Passing = UHurlPassingTuning::GetDefault();
+	const FVector Origin = Sliotar->GetActorLocation();
+	const FHurlPassFlightEnv Env = GetPassFlightEnv();
+	const FHurlPassSolution Solution = IsValid(Runner)
+		? Passing.SolveLobLead(Origin, MakePassRunner(*Runner, Passer, EHurlPassKind::Lob), Env)
+		: Passing.SolveLob(Origin, OnPitch(Origin + Direction.GetSafeNormal2D() * static_cast<double>(Passing.LobSpaceDistanceCm)), Env);
+	ReleasePlannedPass(Passer, Runner, Solution, EHurlPassKind::Lob);
+	Passer.ShowCue(IsValid(Runner) ? TEXT("Lob over the top to your teammate.") : TEXT("Lob into space."));
+}
+
+void AHurlingPracticeMode::ReleasePlannedPass(AHurlingPlayer& Passer, AHurlingPlayer* Runner, const FHurlPassSolution& Solution,
+	EHurlPassKind Kind)
+{
+	const UHurlPassingTuning& Passing = UHurlPassingTuning::GetDefault();
+	const FHurlPassFlightEnv Env = GetPassFlightEnv();
+	const FVector Origin = Sliotar->GetActorLocation();
+	FVector Velocity = Solution.Velocity;
+	if (IsMatch())
+	{
+		// Phase 2.3 error with the kind's larger sigma, the human assist bounds and the Phase 3 solo scale stacked.
+		const FHurlPassErrorSample Error = SampleMatchPassError(Passer, FVector(Velocity.X, Velocity.Y, 0.0).GetSafeNormal2D(),
+			FVector::Dist2D(Origin, Solution.Target), Kind, Passer.IsStrikingOffHurley());
+		Velocity = UHurlPassingTuning::ApplyError(Velocity, Error, UHurlAITuning::GetDefault());
+	}
+	// The locked receiver meets the struck ball; otherwise the teammate who can reach it with the least effort runs onto it.
+	AHurlingPlayer* Receiver = IsValid(Runner) && !Runner->IsPlayerControlled() ? Runner : nullptr;
+	FHurlPassMeet Meet;
+	if (Receiver)
+	{
+		Meet = Passing.PlanReceiverMeet(Origin, Velocity, MakePassRunner(*Receiver, Passer, Kind), Env);
+	}
+	else
+	{
+		TArray<AHurlingPlayer*, TInlineAllocator<15>> Candidates;
+		if (IsMatch())
+		{
+			for (AHurlingPlayer* Candidate : GetMatchTeam(Passer.IsHome()))
+			{
+				Candidates.Add(Candidate);
+			}
+		}
+		else
+		{
+			Candidates.Add(GetTeammate(Passer));
+		}
+		double Effort = TNumericLimits<double>::Max();
+		for (AHurlingPlayer* Candidate : Candidates)
+		{
+			if (!IsValid(Candidate) || Candidate == &Passer || Candidate->IsKeeper() || Candidate->IsPlayerControlled())
+			{
+				continue;
+			}
+			const FHurlPassMeet Option = Passing.PlanReceiverMeet(Origin, Velocity, MakePassRunner(*Candidate, Passer, Kind), Env);
+			const double Needed = Option.RunSpeedCmS / FMath::Max(static_cast<double>(Candidate->GetMaxRunSpeed()), 1.0);
+			if (Option.bReachable && Needed < Effort)
+			{
+				Effort = Needed;
+				Receiver = Candidate;
+				Meet = Option;
+			}
+		}
+		if (!Receiver)
+		{
+			Meet = Passing.PlanReceiverMeet(Origin, Velocity, FHurlPassRunner(), Env);
+		}
+	}
+	Sliotar->Pass(Velocity, Receiver, false, false);
+	const double Now = GetWorld()->GetTimeSeconds();
+	ClearPlannedRun();
+	PlannedRun.Passer = &Passer;
+	PlannedRun.bLaunched = true;
+	PlannedRun.bLob = Kind == EHurlPassKind::Lob;
+	PlannedRun.StartedAt = Now;
+	PlannedRun.DropPoint = Meet.DropPoint;
+	if (Receiver && Meet.bValid)
+	{
+		PlannedRun.Runner = Receiver;
+		PlannedRun.RunDir = Meet.RunDir;
+		PlannedRun.RunSpeedCmS = static_cast<float>(Meet.RunSpeedCmS);
+		PlannedRun.MeetPoint = Meet.MeetPoint;
+		PlannedRun.MeetAt = Now + Meet.MeetSec;
+		// If the ball is still in the air after the planned meet, the receiver falls back to chasing it from here.
+		PassRunTarget = OnPitch(Meet.MeetPoint + Meet.RunDir * static_cast<double>(Passing.RunCarrotCm));
+	}
+}
+
+bool AHurlingPracticeMode::IsPlannedRunActive(const AHurlingPlayer& Runner) const
+{
+	if (PlannedRun.Runner.Get() != &Runner)
+	{
+		return false;
+	}
+	const UHurlPassingTuning& Passing = UHurlPassingTuning::GetDefault();
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (!PlannedRun.bLaunched)
+	{
+		const AHurlingPlayer* Passer = PlannedRun.Passer.Get();
+		return Passer && Sliotar->GetCarrier() == Passer && Now - PlannedRun.StartedAt <= Passing.ProvisionalRunMaxSec;
+	}
+	return Sliotar->GetState() == ESliotarState::Pass && Sliotar->GetReceiver() == &Runner
+		&& Now <= PlannedRun.MeetAt + Passing.RunGraceSec;
+}
+
+void AHurlingPracticeMode::TickPlannedRun(AHurlingPlayer& Runner, float DeltaSeconds)
+{
+	const UHurlPassingTuning& Passing = UHurlPassingTuning::GetDefault();
+	const FVector Position = Runner.GetActorLocation();
+	FVector Dir = PlannedRun.RunDir;
+	double Speed = PlannedRun.RunSpeedCmS;
+	if (PlannedRun.bLaunched)
+	{
+		// Time the run so he reaches the meet point as the ball does, never stopping and never turning back for it.
+		const double Remaining = PlannedRun.MeetAt - GetWorld()->GetTimeSeconds();
+		const FVector ToMeet = FVector(PlannedRun.MeetPoint.X - Position.X, PlannedRun.MeetPoint.Y - Position.Y, 0.0);
+		const double Distance = ToMeet.Size();
+		const double Along = FVector::DotProduct(ToMeet, PlannedRun.RunDir);
+		const double Floor = Speed * Passing.RunMinSpeedFrac;
+		if (Remaining > 0.0 && Distance > Passing.RunArriveRadiusCm && Along > 0.0)
+		{
+			Dir = ToMeet / Distance;
+			Speed = FMath::Clamp(Distance / Remaining, Floor, static_cast<double>(Runner.GetMaxRunSpeed()));
+		}
+		else if (PlannedRun.RunSpeedCmS < Passing.RunningMinSpeedCmS)
+		{
+			// Not a run (a lob dropped onto him): settle on the spot and wait for it.
+			Runner.RunTimedTo(FVector(PlannedRun.MeetPoint.X, PlannedRun.MeetPoint.Y, Position.Z), Passing.RunningMinSpeedCmS, DeltaSeconds);
+			return;
+		}
+		else if (Remaining > 0.0 && Along <= 0.0)
+		{
+			Speed = Floor;
+		}
+	}
+	Runner.RunTimedTo(Position + Dir * static_cast<double>(Passing.RunCarrotCm), static_cast<float>(Speed), DeltaSeconds);
+}
+
+FHurlPassErrorContext AHurlingPracticeMode::MakePassErrorContext(const AHurlingPlayer& Striker, const FVector& PlanarDirection,
+	double DistanceCm, bool bHandPass, bool bOffSolo, bool bAllowMishit) const
 {
 	const UHurlAITuning& AITuning = UHurlAITuning::GetDefault();
 	const FHurlAIDifficultyPreset& Preset = AITuning.GetPreset(MatchOptions.Difficulty);
@@ -594,7 +826,24 @@ FHurlPassErrorSample AHurlingPracticeMode::SampleMatchStrikeError(const AHurling
 	ErrorCtx.bHandPass = bHandPass;
 	ErrorCtx.SigmaScale = bOffSolo ? UHurlHandlingTuning::GetDefault().ComputeSoloStrikeErrorScale(Preset.SkillFactor) : 1.f;
 	ErrorCtx.bAllowMishit = bAllowMishit;
-	return AITuning.SamplePassError(ErrorCtx, Preset, MatchAIRng);
+	return ErrorCtx;
+}
+
+FHurlPassErrorSample AHurlingPracticeMode::SampleMatchStrikeError(const AHurlingPlayer& Striker, const FVector& PlanarDirection,
+	double DistanceCm, bool bHandPass, bool bOffSolo, bool bAllowMishit)
+{
+	const UHurlAITuning& AITuning = UHurlAITuning::GetDefault();
+	return AITuning.SamplePassError(MakePassErrorContext(Striker, PlanarDirection, DistanceCm, bHandPass, bOffSolo, bAllowMishit),
+		AITuning.GetPreset(MatchOptions.Difficulty), MatchAIRng);
+}
+
+FHurlPassErrorSample AHurlingPracticeMode::SampleMatchPassError(const AHurlingPlayer& Striker, const FVector& PlanarDirection,
+	double DistanceCm, EHurlPassKind Kind, bool bOffSolo)
+{
+	const UHurlAITuning& AITuning = UHurlAITuning::GetDefault();
+	return UHurlPassingTuning::GetDefault().SampleError(Kind,
+		MakePassErrorContext(Striker, PlanarDirection, DistanceCm, /*bHandPass=*/false, bOffSolo, /*bAllowMishit=*/true),
+		AITuning.GetPreset(MatchOptions.Difficulty), AITuning, MatchAIRng);
 }
 
 FHurlStrikeErrorSample AHurlingPracticeMode::SampleMatchShotError(const AHurlingPlayer& Striker, const FVector& PlanarDirection,
@@ -720,6 +969,7 @@ void AHurlingPracticeMode::OnCollection(AHurlingPlayer& Collector, EHurlReceptio
 	bool bArrivedInAir, float ArrivalHeightCm)
 {
 	PuckOutOrigin.Reset();
+	ClearPlannedRun();
 	if (IsMatch())
 	{
 		const UHurlAITuning& AITuning = UHurlAITuning::GetDefault();
@@ -1062,6 +1312,11 @@ bool AHurlingPracticeMode::ContestFlight(const FVector& Previous, const FVector&
 
 void AHurlingPracticeMode::TickSupport(AHurlingPlayer& Runner, const AHurlingPlayer& Controlled, float DeltaSeconds)
 {
+	if (IsPlannedRunActive(Runner))
+	{
+		TickPlannedRun(Runner, DeltaSeconds);
+		return;
+	}
 	if (Sliotar->GetReceiver() == &Runner)
 	{
 		Runner.GuideTo(PassRunTarget, .88f, false, DeltaSeconds);

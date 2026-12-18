@@ -213,6 +213,7 @@ void AHurlingPracticeMode::ResetMatch(AHurlingPracticeController& Controller)
 	SetPieceTime = 0.f;
 	PreviousCarryPosition = FVector::ZeroVector;
 	PassRunTarget = FVector::ZeroVector;
+	ClearPlannedRun();
 	PressingDefender.Reset();
 	RivalCarryTime = PressureTime = KeeperShotAge = 0.f;
 	KeeperSetY = 0.0;
@@ -324,6 +325,7 @@ void AHurlingPracticeMode::QueueMatchRestart(ERestart Restart, const FVector& Pl
 	MatchMessage = MoveTemp(Message);
 	HomeChaser.Reset();
 	AwayChaser.Reset();
+	ClearPlannedRun();
 	BeginMatchCarry(nullptr, EHurlPossessionStart::Caught);
 	if (Restart == ERestart::Free || Restart == ERestart::Penalty || Restart == ERestart::Halftime || Restart == ERestart::FullTime)
 	{
@@ -1063,8 +1065,13 @@ void AHurlingPracticeMode::GuideMatchSide(bool bHome, const FVector& Ball, AHurl
 	const auto* Receiver = Sliotar->GetReceiver();
 	const FVector BallVelocity = Sliotar->GetFlightVelocity();
 	const double Horizon = Ball.Z > 120 ? .55 : .18;
+	// Defenders read a human lob's drop point instead of chasing the ball's line, so the drop can be contested.
+	const AHurlingPlayer* Lobber = PlannedRun.Passer.Get();
+	const bool bReadLobDrop = PlannedRun.bLob && PlannedRun.bLaunched && Sliotar->GetState() == ESliotarState::Pass
+		&& Lobber && Sliotar->GetLauncher() == Lobber && Lobber->IsHome() != bHome;
 	const FVector Pursuit = Sliotar->GetPuckOutFlightOrigin() ? PuckOutContestPoint()
 		: Carrier ? Carrier->GetActorLocation() + Carrier->GetVelocity() * .15
+		: bReadLobDrop ? InsidePitch(PlannedRun.DropPoint)
 		: Ball + (BallVelocity * Horizon).GetClampedToMaxSize2D(1450);
 	auto& Chaser = bHome ? HomeChaser : AwayChaser;
 	AHurlingPlayer* Nearest = bAttacking ? nullptr : NearestMatchPlayer(bHome, Pursuit);
@@ -1138,6 +1145,12 @@ void AHurlingPracticeMode::GuideMatchSide(bool bHome, const FVector& Ball, AHurl
 			const bool bCarrierSprint = (bEvadingCloseDef || ClosestDefDistCm > static_cast<double>(AITuning.CarryLaneClearDistCm))
 				&& Player->GetStamina() >= (bEvadingCloseDef ? AITuning.StaminaSprintResumeThreshold : AITuning.AISprintCarrierMinStamina);
 			Player->GuideTo(CarrierDest, AITuning.CarrierBasePace, false, DeltaSeconds, bCarrierSprint);
+			continue;
+		}
+		if (IsPlannedRunActive(*Player))
+		{
+			// Through ball or lob receiver: the run he started (or kept) on the release, timed to meet the ball in stride.
+			TickPlannedRun(*Player, DeltaSeconds);
 			continue;
 		}
 		if (Player == Receiver)

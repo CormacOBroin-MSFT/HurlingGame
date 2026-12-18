@@ -107,6 +107,12 @@ namespace
 		return FVector(Vector.X, Vector.Y, 0);
 	}
 
+	/** Steering strength toward an AI destination: full from 1.5 m out, easing to a stop on it. */
+	float ArrivalStrength(double DistCm)
+	{
+		return static_cast<float>(FMath::Clamp((DistCm - 24.0) / 130.0, 0.0, 1.0));
+	}
+
 	double Ease(double Time, double Duration)
 	{
 		const double Alpha = FMath::Clamp(Time / Duration, 0.0, 1.0);
@@ -619,7 +625,7 @@ void AHurlingPlayer::SetupPlayerInputComponent(UInputComponent* Input)
 	Input->BindAction(TEXT("Solo"), IE_Pressed, this, &AHurlingPlayer::BeginSoloInput);
 	Input->BindAction(TEXT("Solo"), IE_Released, this, &AHurlingPlayer::ReleaseSoloInput).bExecuteWhenPaused = true;
 	Input->BindAction(TEXT("Scoop"), IE_Pressed, this, &AHurlingPlayer::Scoop);
-	Input->BindAction(TEXT("Shoulder"), IE_Pressed, this, &AHurlingPlayer::Shoulder);
+	// Y / Triangle ("ThroughBall") is bound on AHurlingPracticeController, which also cycles the pass assist while paused.
 }
 
 void AHurlingPlayer::PossessedBy(AController* NewController)
@@ -701,17 +707,10 @@ void AHurlingPlayer::GuideTo(const FVector& Destination, float Pace, bool bGuard
 	const FHurlingAthleteProfile& Profile = GetAthleteProfile();
 	const FVector Direction = Planar(Destination - GetActorLocation());
 	const double DistCm = Direction.Size();
-	const float Strength = static_cast<float>(FMath::Clamp((DistCm - 24.0) / 130.0, 0.0, 1.0));
+	const float Strength = ArrivalStrength(DistCm);
 	const bool bCanSprint = bWantsSprint && !bGuard && !StaminaState.bExhausted
 		&& Strength > 0.35f && DistCm > static_cast<double>(AITuning.AISprintMinDistanceCm);
-	if (bCanSprint)
-	{
-		SprintRamp = FMath::Min(1.f, SprintRamp + DeltaSeconds / FMath::Max(Tuning.SprintRampSeconds, 0.1f));
-	}
-	else
-	{
-		SprintRamp = FMath::Max(0.f, SprintRamp - DeltaSeconds / FMath::Max(Tuning.SprintDecaySeconds, 0.05f));
-	}
+	StepSprintRamp(bCanSprint, DeltaSeconds);
 	const float CurrentSpeed = static_cast<float>(Planar(GetVelocity()).Size());
 	AITuning.StepStamina(StaminaState, bCanSprint, SprintRamp, CurrentSpeed, DeltaSeconds);
 	// Section 4.1 & Phase 2.4: apply TopSpeedScale and interpolate toward SprintSpeed via SprintRamp + stamina.
@@ -719,6 +718,36 @@ void AHurlingPlayer::GuideTo(const FVector& Destination, float Pace, bool bGuard
 	const float SprintLimit = Tuning.SprintSpeed * Profile.TopSpeedScale;
 	const float SpeedLimit = FMath::Lerp(BaseRunLimit, FMath::Max(BaseRunLimit, SprintLimit), SprintRamp);
 	Move(Direction, Strength, SpeedLimit, bGuard, DeltaSeconds);
+}
+
+void AHurlingPlayer::StepSprintRamp(bool bSprinting, float DeltaSeconds)
+{
+	const UHurlMovementTuning& Tuning = UHurlMovementTuning::GetDefault();
+	if (bSprinting)
+	{
+		SprintRamp = FMath::Min(1.f, SprintRamp + DeltaSeconds / FMath::Max(Tuning.SprintRampSeconds, 0.1f));
+	}
+	else
+	{
+		SprintRamp = FMath::Max(0.f, SprintRamp - DeltaSeconds / FMath::Max(Tuning.SprintDecaySeconds, 0.05f));
+	}
+}
+
+float AHurlingPlayer::GetMaxRunSpeed() const
+{
+	const UHurlMovementTuning& Tuning = UHurlMovementTuning::GetDefault();
+	return (StaminaState.bExhausted ? Tuning.RunSpeed : Tuning.SprintSpeed) * GetAthleteProfile().TopSpeedScale;
+}
+
+void AHurlingPlayer::RunTimedTo(const FVector& Destination, float SpeedCmS, float DeltaSeconds)
+{
+	const UHurlMovementTuning& Tuning = UHurlMovementTuning::GetDefault();
+	const FVector Direction = Planar(Destination - GetActorLocation());
+	const float SpeedLimit = FMath::Clamp(SpeedCmS, 0.f, GetMaxRunSpeed());
+	const bool bSprinting = SpeedLimit > Tuning.RunSpeed * GetAthleteProfile().TopSpeedScale;
+	StepSprintRamp(bSprinting, DeltaSeconds);
+	UHurlAITuning::GetDefault().StepStamina(StaminaState, bSprinting, SprintRamp, static_cast<float>(Planar(GetVelocity()).Size()), DeltaSeconds);
+	Move(Direction, ArrivalStrength(Direction.Size()), SpeedLimit, false, DeltaSeconds);
 }
 
 void AHurlingPlayer::Move(const FVector& Direction, float Strength, float SpeedLimit, bool bGuard, float DeltaSeconds)
@@ -1307,9 +1336,11 @@ void AHurlingPlayer::ClearToward(const FVector& Destination)
 void AHurlingPlayer::LoseSliotar()
 {
 	ShotStartedAt.Reset();
+	ThroughStartedAt.Reset();
 	QueuedShotAim.Reset();
 	QueuedPassTarget.Reset();
 	QueuedSwing = ESwing::None;
+	QueuedPassKind = EHurlPassKind::Standard;
 	AIReception.Reset();
 	bSoloSuppressedUntilRelease = false;
 	bStrikeFromSolo = false;
@@ -1547,7 +1578,7 @@ void AHurlingPlayer::BeginSoloInput()
 
 bool AHurlingPlayer::TrySolo()
 {
-	if (!CanSwing() || IsChargingShot() || (PracticeMode && PracticeMode->IsSetPieceTaker(*this))
+	if (!CanSwing() || IsChargingShot() || IsChargingThroughBall() || (PracticeMode && PracticeMode->IsSetPieceTaker(*this))
 		|| Sliotar->GetState() != ESliotarState::Carried)
 	{
 		return false;
@@ -1633,7 +1664,8 @@ void AHurlingPlayer::AdvanceSolo(float DeltaSeconds)
 	if (!bPopUpStrike && QueuedSwing != ESwing::None && Age <= Timing.Balance)
 	{
 		// A hand pass still has to come back to the hand; everything else is played straight off the hurley.
-		const bool bCatchForHandPass = QueuedSwing == ESwing::Pass && bCanReturn && PracticeMode && PracticeMode->IsContactDrill()
+		const bool bCatchForHandPass = QueuedSwing == ESwing::Pass && QueuedPassKind == EHurlPassKind::Standard
+			&& bCanReturn && PracticeMode && PracticeMode->IsContactDrill()
 			&& CanHandPassTo(QueuedPassTarget.IsValid() ? QueuedPassTarget.Get()
 				: PracticeMode->FindReceiver(*this, QueuedShotAim.Get(DriveDirection)));
 		if (Age < Timing.Release)
@@ -1665,7 +1697,7 @@ void AHurlingPlayer::AdvanceSolo(float DeltaSeconds)
 		return;
 	}
 	// With no legal return left the catch input does nothing: the sliotar stays on the bas until it is struck.
-	const bool bKeepSoloHeld = !bCanReturn || IsChargingShot() || (QueuedSwing == ESwing::None && (IsPlayerControlled()
+	const bool bKeepSoloHeld = !bCanReturn || IsChargingShot() || IsChargingThroughBall() || (QueuedSwing == ESwing::None && (IsPlayerControlled()
 		? ((bSoloHeld || bSoloInputHeld) && !bSoloSuppressedUntilRelease)
 		: (AISoloHoldRemaining > 0.f)));
 	if (Age == Timing.Balance && bKeepSoloHeld)
@@ -1833,7 +1865,7 @@ void AHurlingPlayer::ProcessInputBuffer()
 	switch (Pending)
 	{
 	case EBufferedAction::Pass:
-		if (CanSwing() && !IsChargingShot()) { InputBuffer.Consume(Pending, Now); Pass(); bConsumed = true; }
+		if (CanSwing() && !IsChargingShot() && !IsChargingThroughBall()) { InputBuffer.Consume(Pending, Now); Pass(); bConsumed = true; }
 		break;
 	case EBufferedAction::Solo:
 		if (TrySolo()) { InputBuffer.Consume(Pending, Now); bConsumed = true; }
@@ -1845,7 +1877,8 @@ void AHurlingPlayer::ProcessInputBuffer()
 		}
 		break;
 	case EBufferedAction::Shoulder:
-		if (StartContact(HurlingPractice::EContact::Shoulder)) { InputBuffer.Consume(Pending, Now); bConsumed = true; }
+		// A buffered Y only shoulders off the ball; with the sliotar, Y is the through ball.
+		if (!HasSliotar() && StartContact(HurlingPractice::EContact::Shoulder)) { InputBuffer.Consume(Pending, Now); bConsumed = true; }
 		break;
 	default:
 		break;
@@ -1862,9 +1895,15 @@ void AHurlingPlayer::Pass()
 			return;
 		}
 	}
+	if (IsChargingThroughBall())
+	{
+		return;
+	}
 	if (CanSwing(/*bAllowSolo=*/true) && !IsChargingShot())
 	{
-		if (PracticeMode && PracticeMode->IsContactDrill() && !PracticeMode->IsSetPieceTaker(*this)
+		// LB + A in open play is the lob; LB stays the goal modifier for B and the low-drive modifier on restarts.
+		const bool bLob = IsGoalModifierHeld() && PracticeMode && PracticeMode->IsContactDrill() && !PracticeMode->IsSetPieceTaker(*this);
+		if (!bLob && PracticeMode && PracticeMode->IsContactDrill() && !PracticeMode->IsSetPieceTaker(*this)
 			&& !PracticeMode->FindReceiver(*this, DriveDirection))
 		{
 			ShowCue(TEXT("Aim toward your teammate to pass."));
@@ -1877,6 +1916,7 @@ void AHurlingPlayer::Pass()
 			ReleaseSoloInput();
 		}
 		QueuedSwing = ESwing::Pass;
+		QueuedPassKind = bLob ? EHurlPassKind::Lob : EHurlPassKind::Standard;
 	}
 	else if (HasSliotar())
 	{
@@ -1884,9 +1924,66 @@ void AHurlingPlayer::Pass()
 	}
 }
 
+void AHurlingPlayer::PressThroughBall()
+{
+	if (!HasSliotar())
+	{
+		Shoulder();
+		return;
+	}
+	// With the sliotar, Y never shoulders: it charges a through ball in open play and does nothing elsewhere.
+	if (!PracticeMode || !PracticeMode->IsContactDrill() || PracticeMode->IsSetPieceTaker(*this)
+		|| !CanSwing(/*bAllowSolo=*/true) || IsChargingShot() || IsChargingThroughBall())
+	{
+		return;
+	}
+	if (SoloAge.IsSet())
+	{
+		bStrikeFromSolo = true;
+		bSoloSuppressedUntilRelease = true;
+	}
+	ReleaseSoloInput();
+	ThroughStartedAt = GetWorld()->GetTimeSeconds();
+}
+
+float AHurlingPlayer::GetThroughBallPower() const
+{
+	return IsChargingThroughBall()
+		? UHurlPassingTuning::GetDefault().ThroughChargeFromHeldSeconds(GetWorld()->GetTimeSeconds() - *ThroughStartedAt)
+		: 0.f;
+}
+
+void AHurlingPlayer::ReleaseThroughBall()
+{
+	if (!IsChargingThroughBall())
+	{
+		return;
+	}
+	ThroughPower = GetThroughBallPower();
+	ThroughStartedAt.Reset();
+	if (!PracticeMode || !CanSwing(/*bAllowSolo=*/true))
+	{
+		return;
+	}
+	const auto* ViewController = Cast<AHurlingPracticeController>(GetController());
+	ThroughAssist = ViewController ? ViewController->GetPassAssist() : EHurlPassAssist::Assisted;
+	// Assisted and Semi lock onto the best runner in the stick direction; Manual (or nobody there) plays it into space.
+	AHurlingPlayer* Runner = ThroughAssist == EHurlPassAssist::Manual ? nullptr : PracticeMode->FindThroughBallReceiver(*this, DriveDirection);
+	if (SoloAge.IsSet())
+	{
+		bStrikeFromSolo = true;
+		bSoloSuppressedUntilRelease = true;
+	}
+	QueuedSwing = ESwing::Pass;
+	QueuedPassKind = EHurlPassKind::Through;
+	QueuedPassTarget = Runner;
+	QueuedShotAim = DriveDirection;
+	PracticeMode->BeginPassRun(*this, Runner);
+}
+
 void AHurlingPlayer::BeginShot()
 {
-	if (CanSwing(/*bAllowSolo=*/true) && !IsChargingShot())
+	if (CanSwing(/*bAllowSolo=*/true) && !IsChargingShot() && !IsChargingThroughBall())
 	{
 		if (SoloAge.IsSet())
 		{
@@ -1965,7 +2062,18 @@ void AHurlingPlayer::PlayBall()
 	{
 		if (PracticeMode && PracticeMode->IsContactDrill())
 		{
-			PracticeMode->LinkPass(*this, StrikeReceiver.Get(), SwingDirection, bHandPassSwing);
+			if (SwingPassKind == EHurlPassKind::Through)
+			{
+				PracticeMode->LaunchThroughBall(*this, StrikeReceiver.Get(), SwingDirection, ThroughPower, ThroughAssist);
+			}
+			else if (SwingPassKind == EHurlPassKind::Lob)
+			{
+				PracticeMode->LaunchLob(*this, StrikeReceiver.Get(), SwingDirection);
+			}
+			else
+			{
+				PracticeMode->LinkPass(*this, StrikeReceiver.Get(), SwingDirection, bHandPassSwing);
+			}
 		}
 		else
 		{
@@ -2152,6 +2260,9 @@ bool AHurlingPlayer::ResetAt(const FTransform& Start)
 	StrikeLaunchSpeed = ShotPower = 0.f;
 	StrikeLoftInput = ShotLoftInput = 0.f;
 	bGoalAttempt = false;
+	ThroughStartedAt.Reset();
+	QueuedPassKind = SwingPassKind = EHurlPassKind::Standard;
+	ThroughPower = 0.f;
 	MotionMatcher.Reset();
 	InputBuffer.Clear();
 	SoloRhythm.Reset();
@@ -2229,7 +2340,7 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 	// catch, or recovery automatically flows onto the bas as soon as possession & stance permit).
 	const bool bWantsSolo = (bSoloHeld || bSoloInputHeld) && !bSoloSuppressedUntilRelease;
 	if (IsPlayerControlled() && bWantsSolo && !SoloAge && HasSliotar()
-		&& !IsChargingShot() && !IsShotCommitted() && Swing == ESwing::None && QueuedSwing == ESwing::None
+		&& !IsChargingShot() && !IsChargingThroughBall() && !IsShotCommitted() && Swing == ESwing::None && QueuedSwing == ESwing::None
 		&& !FeintState.IsActive())
 	{
 		TrySolo();
@@ -2612,13 +2723,18 @@ void AHurlingPlayer::BeginStrike()
 	bStrikeRun = bPopUpStrike ? bPopUpRun : StrikeLaunchSpeed > RunStrikeSpeed;
 	bHandPassSwing = false;
 	StrikeReceiver.Reset();
+	SwingPassKind = Swing == ESwing::Pass ? QueuedPassKind : EHurlPassKind::Standard;
+	QueuedPassKind = EHurlPassKind::Standard;
 	const auto* Anim = Cast<UHurlerAnimInstance>(GetMesh()->GetAnimInstance());
 	if (Swing == ESwing::Pass && PracticeMode && PracticeMode->IsContactDrill())
 	{
-		AHurlingPlayer* Receiver = QueuedPassTarget.IsValid() ? QueuedPassTarget.Get() : PracticeMode->FindReceiver(*this, SwingDirection);
+		// A through ball keeps the runner it locked on release (none on Manual); a lob and an A pass take the stick's receiver.
+		AHurlingPlayer* Receiver = QueuedPassTarget.IsValid() ? QueuedPassTarget.Get()
+			: SwingPassKind == EHurlPassKind::Through ? nullptr : PracticeMode->FindReceiver(*this, SwingDirection);
 		QueuedPassTarget.Reset();
 		StrikeReceiver = Receiver;
-		bHandPassSwing = !bPopUpStrike && CanHandPassTo(Receiver);
+		// Through balls and lobs are struck with the hurley.
+		bHandPassSwing = !bPopUpStrike && SwingPassKind == EHurlPassKind::Standard && CanHandPassTo(Receiver);
 	}
 	else
 	{
@@ -2769,6 +2885,7 @@ void AHurlingPlayer::FinishStrike()
 	StopStrikeTravel();
 	StrikeTravelEndAt = 0.f;
 	Swing = ESwing::None;
+	SwingPassKind = EHurlPassKind::Standard;
 	SwingClip = EHurlerClip::None;
 	StrikeReceiver.Reset();
 	bReleasePending = bHandPassSwing = bStrikeFromSolo = bPopUpStrike = false;

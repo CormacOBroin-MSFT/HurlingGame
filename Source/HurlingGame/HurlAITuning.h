@@ -759,6 +759,8 @@ public:
 	FHurlAIPassEvalResult EvaluatePassCandidate(const FHurlAIPassEvalInput& In, const FHurlAIDifficultyPreset& Preset) const;
 
 	float ComputeErrorSeverity01(const FHurlPassErrorContext& Ctx, const FHurlAIDifficultyPreset& Preset) const;
+	/** Direction/power sigmas and mishit chance for a pass (human assist bounds and SigmaScale applied), without drawing. */
+	FHurlPassErrorSample ComputePassErrorSigmas(const FHurlPassErrorContext& Ctx, const FHurlAIDifficultyPreset& Preset) const;
 	FHurlPassErrorSample SamplePassError(const FHurlPassErrorContext& Ctx, const FHurlAIDifficultyPreset& Preset, FRandomStream& Rng) const;
 
 	void StepStamina(FHurlStaminaState& State, bool bSprinting, float SprintRamp01, float CurrentSpeedCmS, float DeltaSeconds) const;

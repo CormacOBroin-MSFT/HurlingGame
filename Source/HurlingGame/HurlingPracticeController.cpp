@@ -116,6 +116,42 @@ namespace
 			UE_LOG(LogHurlingGame, Display, TEXT("hurl.Camera.Zoom -> %s (norm=%.2f)"),
 				PC->GetCameraZoomName(), PC->GetCameraZoomNormalized());
 		}));
+
+	FAutoConsoleCommandWithWorldAndArgs CmdPassAssist(
+		TEXT("hurl.Pass.Assist"),
+		TEXT("Through-ball assist level: assisted | semi | manual | 0..2"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			auto* PC = World ? World->GetFirstPlayerController<AHurlingPracticeController>() : nullptr;
+			if (!PC)
+			{
+				return;
+			}
+			if (Args.IsEmpty())
+			{
+				UE_LOG(LogHurlingGame, Display, TEXT("hurl.Pass.Assist = %s"), PC->GetPassAssistName());
+				return;
+			}
+			const FString Token = Args[0].TrimStartAndEnd();
+			if (Token.Equals(TEXT("assisted"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("0")))
+			{
+				PC->SetPassAssist(EHurlPassAssist::Assisted);
+			}
+			else if (Token.Equals(TEXT("semi"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("1")))
+			{
+				PC->SetPassAssist(EHurlPassAssist::Semi);
+			}
+			else if (Token.Equals(TEXT("manual"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("2")))
+			{
+				PC->SetPassAssist(EHurlPassAssist::Manual);
+			}
+			else
+			{
+				UE_LOG(LogHurlingGame, Warning, TEXT("hurl.Pass.Assist: unknown level '%s'. Use assisted | semi | manual | 0..2."), *Token);
+				return;
+			}
+			UE_LOG(LogHurlingGame, Display, TEXT("hurl.Pass.Assist -> %s"), PC->GetPassAssistName());
+		}));
 }
 
 AHurlingPracticeController::AHurlingPracticeController()
@@ -225,6 +261,8 @@ void AHurlingPracticeController::SetupInputComponent()
 	InputComponent->BindAction(TEXT("Pass"), IE_Pressed, this, &AHurlingPracticeController::ConfirmOrPass).bExecuteWhenPaused = true;
 	InputComponent->BindAction(TEXT("Shoot"), IE_Pressed, this, &AHurlingPracticeController::PressShoot).bExecuteWhenPaused = true;
 	InputComponent->BindAction(TEXT("Shoot"), IE_Released, this, &AHurlingPracticeController::ReleaseShoot);
+	InputComponent->BindAction(TEXT("ThroughBall"), IE_Pressed, this, &AHurlingPracticeController::PressThroughBall).bExecuteWhenPaused = true;
+	InputComponent->BindAction(TEXT("ThroughBall"), IE_Released, this, &AHurlingPracticeController::ReleaseThroughBall);
 }
 
 void AHurlingPracticeController::PressSwitchBumper()
@@ -347,6 +385,29 @@ float AHurlingPracticeController::GetCameraZoomNormalized() const
 	return FMath::Clamp((static_cast<float>(static_cast<int32>(CameraZoomLevel)) - Mid) / MaxHalfSpan, -1.f, 1.f);
 }
 
+void AHurlingPracticeController::SetPassAssist(EHurlPassAssist NewAssist)
+{
+	constexpr int32 Count = static_cast<int32>(EHurlPassAssist::Count);
+	PassAssist = static_cast<EHurlPassAssist>(FMath::Clamp(static_cast<int32>(NewAssist), 0, Count - 1));
+}
+
+void AHurlingPracticeController::CyclePassAssist(int32 Direction)
+{
+	constexpr int32 Count = static_cast<int32>(EHurlPassAssist::Count);
+	PassAssist = static_cast<EHurlPassAssist>((static_cast<int32>(PassAssist) + Direction % Count + Count) % Count);
+}
+
+const TCHAR* AHurlingPracticeController::GetPassAssistName() const
+{
+	switch (PassAssist)
+	{
+	case EHurlPassAssist::Semi:     return TEXT("Semi");
+	case EHurlPassAssist::Manual:   return TEXT("Manual");
+	case EHurlPassAssist::Assisted:
+	default:                        return TEXT("Assisted");
+	}
+}
+
 void AHurlingPracticeController::MoveSetupRow(int32 Direction)
 {
 	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
@@ -445,7 +506,46 @@ void AHurlingPracticeController::ConfirmOrPass()
 	}
 	if (auto* Hurler = Cast<AHurlingPlayer>(GetPawn()))
 	{
+		// LB held through A makes it a lob, so letting LB go must not also switch hurlers.
+		if (IsInputKeyDown(EKeys::Gamepad_LeftShoulder) || IsInputKeyDown(EKeys::Q))
+		{
+			SwitchPressAt.Reset();
+			SwitchPressHurler.Reset();
+		}
 		Hurler->Pass();
+	}
+}
+
+void AHurlingPracticeController::PressThroughBall()
+{
+	if (bSimulationSpectator)
+	{
+		return;
+	}
+	if (IsPaused())
+	{
+		const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
+		if (Mode && Mode->IsMatch() && Mode->GetMatchRestart() != HurlingMatch::ERestart::FullTime)
+		{
+			CyclePassAssist(1);
+		}
+		return;
+	}
+	if (auto* Replay = GetWorld()->GetSubsystem<UHurlingReplaySubsystem>(); Replay && Replay->IsPlayingReplay())
+	{
+		return;
+	}
+	if (auto* Hurler = Cast<AHurlingPlayer>(GetPawn()))
+	{
+		Hurler->PressThroughBall();
+	}
+}
+
+void AHurlingPracticeController::ReleaseThroughBall()
+{
+	if (auto* Hurler = Cast<AHurlingPlayer>(GetPawn()))
+	{
+		Hurler->ReleaseThroughBall();
 	}
 }
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GameFramework/PlayerController.h"
+#include "HurlPassingTuning.h"
 #include "HurlingMatch.h"
 #include "HurlingPracticeController.generated.h"
 
@@ -31,6 +32,11 @@ public:
 	void SetCameraZoomLevel(EHurlingCameraZoom NewZoom);
 	void AdjustCameraZoom(int32 Direction);
 	const TCHAR* GetCameraZoomName() const;
+	/** Through-ball assist (user setting: Y in the pause menu or hurl.Pass.Assist). */
+	EHurlPassAssist GetPassAssist() const { return PassAssist; }
+	void SetPassAssist(EHurlPassAssist NewAssist);
+	void CyclePassAssist(int32 Direction);
+	const TCHAR* GetPassAssistName() const;
 	/** Normalized zoom depth in [-1..+1]: -1 = Very Close, 0 = Normal (1.0x), +1 = Very Wide. */
 	float GetCameraZoomNormalized() const;
 	FVector ScreenToField(const FVector2D& Input, double AttackEnd) const;
@@ -51,6 +57,8 @@ private:
 	void PressShoot();
 	void ReleaseShoot();
 	void ConfirmOrPass();
+	void PressThroughBall();
+	void ReleaseThroughBall();
 	void MoveSetupRow(int32 Direction);
 	void NextSetupRow() { MoveSetupRow(1); }
 	void CycleCameraView(int32 Direction);
@@ -77,6 +85,7 @@ private:
 	EDrillCommand Command = EDrillCommand::None;
 	EHurlingCameraView CameraView = EHurlingCameraView::ProAngled;
 	EHurlingCameraZoom CameraZoomLevel = EHurlingCameraZoom::Normal;
+	EHurlPassAssist PassAssist = EHurlPassAssist::Assisted;
 	HurlingMatch::ESetupRow SetupRow = HurlingMatch::ESetupRow::Home;
 	TWeakObjectPtr<AHurlingPlayer> IntendedReceiver;
 	TWeakObjectPtr<AHurlingPlayer> SwitchPressHurler;
