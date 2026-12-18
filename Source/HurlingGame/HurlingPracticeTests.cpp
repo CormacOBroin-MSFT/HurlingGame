@@ -1763,7 +1763,8 @@ namespace
 			{
 				SendInput(*PC, EKeys::Gamepad_FaceButton_Right, IE_Released);
 				SendInput(*PC, EKeys::Gamepad_LeftY, IE_Axis, 0.f);
-				PC->SetCameraView(EHurlingCameraView::ProAngled);
+				UHurlCameraUserSettings::SetStorageOverride(FString());
+				PC->SetCameraView(EHurlingCameraView::Broadcast);
 				Test.AddError(FString::Printf(TEXT("The camera review did not advance past phase %d."), Phase));
 				return true;
 			}
@@ -1775,10 +1776,20 @@ namespace
 			FVector View;
 			FRotator Angle;
 			PC->GetPlayerViewPoint(View, Angle);
+			// PT P8a: Broadcast is the team-play default and the D-pad cycles Broadcast, End-to-End, Pro Angled.
+			if (!bCheckedDefault)
+			{
+				Test.TestTrue(FString::Printf(TEXT("Default camera view is Broadcast, side-on (yaw %.1f)"), Angle.Yaw),
+					PC->GetCameraView() == EHurlingCameraView::Broadcast && FMath::Abs(FMath::FindDeltaAngleDegrees(Angle.Yaw, BroadcastYaw)) <= 9.0);
+				TapInput(*PC, EKeys::Gamepad_DPad_Left);
+				bCheckedDefault = true;
+				CheckAt = Now + .9;
+				return false;
+			}
 			switch (Phase)
 			{
 			case 0:
-				Test.TestTrue(TEXT("Default camera view is Pro Angled turning upfield without changing controls"),
+				Test.TestTrue(TEXT("D-pad Left wraps from Broadcast to Pro Angled, turning upfield without changing controls"),
 					PC->GetCameraView() == EHurlingCameraView::ProAngled && Angle.Yaw > BroadcastYaw + 14.0);
 				TapInput(*PC, EKeys::Gamepad_Special_Left);
 				CheckAt = Now + .15;
@@ -1819,11 +1830,11 @@ namespace
 			case 5:
 			{
 				const FVector Foot = Player->GetActorLocation() - FVector(0, 0, CapsuleHalfHeight);
-				Test.TestTrue(TEXT("End-to-End frames the player and looks down the pitch toward far uprights"),
+				// PT P8a: End-to-End's Standard preset is the raised Madden look: the pitch ahead, not the far posts 125 m away.
+				Test.TestTrue(TEXT("End-to-End frames the player and looks 35 m down the pitch from behind him"),
 					Angle.Vector().X > .88 && View.X < Player->GetActorLocation().X - 1400
 					&& InCameraFrame(Foot, View, Angle, *Lens)
-					&& InCameraFrame(FVector(GoalLine, -PostOffset, PostHeight), View, Angle, *Lens)
-					&& InCameraFrame(FVector(GoalLine, PostOffset, PostHeight), View, Angle, *Lens));
+					&& InCameraFrame(Foot + FVector(3500.0, 0.0, 0.0), View, Angle, *Lens));
 				Test.TestTrue(TEXT("The behind-play input basis follows the attacking end after halftime"),
 					PC->ScreenToField(FVector2D(0, 1), -1.0).Equals(-FVector::ForwardVector)
 					&& PC->ScreenToField(FVector2D(1, 0), -1.0).Equals(-FVector::RightVector));
@@ -1903,6 +1914,9 @@ namespace
 			case 12:
 				Test.TestTrue(TEXT("D-pad Left returns from Broadcast to Pro Angled"),
 					PC->GetCameraView() == EHurlingCameraView::ProAngled);
+				// The D-pad saved each camera: leave the run's settings (and the view) at their defaults for the next test.
+				UHurlCameraUserSettings::SetStorageOverride(FString());
+				PC->SetCameraView(EHurlingCameraView::Broadcast);
 				return true;
 			}
 			++Phase;
@@ -1952,6 +1966,7 @@ namespace
 		double BroadcastPitch = 0.0;
 		float BroadcastFov = 0.f;
 		int32 Phase = 0;
+		bool bCheckedDefault = false;
 		int32 FlightSamples = 0, BallMisses = 0, PostSamples = 0, PostMisses = 0;
 	};
 }

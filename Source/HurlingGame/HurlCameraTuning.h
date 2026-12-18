@@ -2,7 +2,45 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
+#include "HurlCameraUserSettings.h"
 #include "HurlCameraTuning.generated.h"
+
+/**
+ * PT P8a: one closeness preset of a match camera, a coupled lens distance, height, field of view and pitch, so every stop
+ * is a whole look rather than a scale on one value. D-pad Up steps to the closer preset, Down to the wider one.
+ */
+USTRUCT(BlueprintType)
+struct FHurlCameraClosenessPreset
+{
+	GENERATED_BODY()
+
+	/** Shown in the pause menu and the camera badge. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Closeness")
+	FString Name;
+
+	/** Broadcast: beyond the near touchline; End-to-End: behind the rearmost framed point; Pro Angled: along the diagonal
+	 *  from the focus; Pro: behind the pro (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Closeness")
+	float DistanceCm = 0.f;
+
+	/** Lens height above the pitch (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Closeness")
+	float HeightCm = 0.f;
+
+	/** Horizontal field of view the framing widens from (degrees). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Closeness")
+	float FovDeg = 0.f;
+
+	/** The look's nominal pitch (End-to-End aims its lead from it) and the band the aim is held in (degrees). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Closeness")
+	float PitchDeg = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Closeness")
+	float MinPitchDeg = -45.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Closeness")
+	float MaxPitchDeg = 8.f;
+};
 
 /**
  * Phase 1 Camera & Replay Tuning DataAsset (HurlingGame Playtest Fixes Plan).
@@ -22,6 +60,10 @@ public:
 
 	/** Returns /Game/Ashfield/Data/DA_HurlCameraTuning if present, else the CDO with verified defaults. */
 	static const UHurlCameraTuning& GetDefault();
+
+	/** PT P8a: the camera's closeness preset (Index clamps to 0 = closest .. UHurlCameraUserSettings::PresetCount - 1). */
+	const FHurlCameraClosenessPreset& GetClosenessPreset(EHurlingCameraView View, int32 Index) const;
+	const TArray<FHurlCameraClosenessPreset>& GetClosenessPresets(EHurlingCameraView View) const;
 
 #if WITH_EDITOR
 	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Hurling|Camera")
@@ -109,14 +151,6 @@ public:
 	/** Tight ball position filter half-life during smooth ballistic flight to avoid phase lag on 30 m/s strikes (seconds). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Smoothness", meta = (ClampMin = "0.005", ClampMax = "0.10"))
 	float AirborneBallHalfLifeSec = 0.02f;
-
-	/** Smooth transition blend duration when switching camera view modes (seconds). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Smoothness", meta = (ClampMin = "0.10", ClampMax = "1.50"))
-	float ViewModeBlendSec = 0.85f;
-
-	/** Spring half-life used while smoothly transitioning between user camera view modes (seconds). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Smoothness", meta = (ClampMin = "0.08", ClampMax = "0.60"))
-	float ViewModeSwitchHalfLifeSec = 0.18f;
 
 	/** Spring half-life used when following a live airborne shot from a stationary striker (smooth, zero spike). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Smoothness", meta = (ClampMin = "0.15", ClampMax = "1.20"))
@@ -430,9 +464,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "20.0", ClampMax = "140.0"))
 	float MaxPitchSpeedDegPerSec = 60.f;
 
-	/** Global minimum horizontal FOV across all live camera modes (deg; spec: 28 deg). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "20.0", ClampMax = "40.0"))
-	float GlobalMinFovDeg = 28.f;
+	/** Global minimum horizontal FOV across all live camera modes (deg). Phase 1 held 28 deg; PT P8a lowers it for Broadcast's
+	 *  tele presets (Close 25 deg, Very Close 20 deg), which zoom the lens like a TV gantry instead of moving it in. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "15.0", ClampMax = "40.0"))
+	float GlobalMinFovDeg = 20.f;
 
 	/** Global maximum horizontal FOV across all live camera modes (deg; spec: 55 deg). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FramingSolver", meta = (ClampMin = "40.0", ClampMax = "65.0"))
@@ -455,37 +490,49 @@ public:
 	float UltrawideMinDistanceScale = 0.80f;
 
 	// =========================================================================
-	// User-Adjustable Camera Zoom / Depth (5 discrete presets: Very Close .. Very Wide)
+	// PT P8a — Closeness presets (5 per camera, D-pad Up/Down) and switching
 	// =========================================================================
-	/** Planar distance scale at the closest zoom depth preset (Very Close = -1.0; Normal = 1.0). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZoomDepth", meta = (ClampMin = "0.55", ClampMax = "0.95"))
-	float CameraZoomDistanceScaleMin = 0.76f;
+	/** A closeness change glides the shown lens from the old preset's pose to the new one on a critically damped spring that
+	 *  is halfway there after this long (seconds): crisp, never a one-frame pop. Changing camera is an instant cut. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Closeness", meta = (ClampMin = "0.03", ClampMax = "0.60"))
+	float ClosenessBlendHalfLifeSec = 0.12f;
 
-	/** Planar distance scale at the widest zoom depth preset (Very Wide = +1.0; Normal = 1.0). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZoomDepth", meta = (ClampMin = "1.05", ClampMax = "1.65"))
-	float CameraZoomDistanceScaleMax = 1.32f;
+	/** Long strikes (Broadcast and End-to-End): while the sliotar is in the air the lens may widen but never narrows (no
+	 *  zoom pumping as the striker, the ball and the landing spot move through the frame). It holds this long after the
+	 *  ball comes down (seconds)... */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Closeness", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float StrikeFovHoldAfterFlightSec = 0.15f;
 
-	/** Fraction of distance scaling also applied to default camera height so pitch angle stays readable (0..1). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZoomDepth", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float CameraZoomHeightScaleInfluence = 0.70f;
+	/** ...then returns to the preset on this half-life (seconds) and zoom-in rate cap (deg/s). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Closeness", meta = (ClampMin = "0.05", ClampMax = "1.0"))
+	float StrikeFovReleaseHalfLifeSec = 0.10f;
 
-	/** Tight horizontal FOV offset at Very Close preset (degrees; still clamped to GlobalMinFovDeg = 28 deg). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZoomDepth", meta = (ClampMin = "-10.0", ClampMax = "0.0"))
-	float CameraZoomFovOffsetMinDeg = -5.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Closeness", meta = (ClampMin = "5.0", ClampMax = "120.0"))
+	float StrikeFovReleaseRateDegPerSec = 60.f;
 
-	/** Wide horizontal FOV offset at Very Wide preset (degrees; still clamped to GlobalMaxFovDeg = 55 deg). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZoomDepth", meta = (ClampMin = "0.0", ClampMax = "14.0"))
-	float CameraZoomFovOffsetMaxDeg = 7.f;
+	/** The quick post-strike return ends once the lens is within this many degrees of the preset FOV, or after
+	 *  StrikeFovReleaseMaxSec, whichever comes first; the everyday zoom-in takes over from there. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Closeness", meta = (ClampMin = "0.0", ClampMax = "5.0"))
+	float StrikeFovReleaseDoneDeg = 0.5f;
 
-	/** Closest Broadcast distance outside touchline permitted when zoomed in to Very Close (cm; Normal stays >= 35 m). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZoomDepth", meta = (ClampMin = "2200.0", ClampMax = "3500.0"))
-	float CameraZoomBroadcastDistMinCm = 2800.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Closeness", meta = (ClampMin = "0.2", ClampMax = "5.0"))
+	float StrikeFovReleaseMaxSec = 2.0f;
 
-	/** Smooth exponential half-life blending user zoom depth changes (seconds; never a 1-frame snap). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZoomDepth", meta = (ClampMin = "0.08", ClampMax = "1.00"))
-	float CameraZoomBlendHalfLifeSec = 0.28f;
+	/** Long strikes to a team-mate (Broadcast and End-to-End): while the follow glides from the striker to the receiver,
+	 *  the sliotar takes this share of the player's pull on the focus (0..1), easing in and out on this half-life (s), so the
+	 *  camera stays with the catch instead of being dragged back up the field by the glide. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Closeness", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float StrikeLeadPlayerFade = 0.85f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Closeness", meta = (ClampMin = "0.05", ClampMax = "2.0"))
+	float StrikeLeadHalfLifeSec = 0.12f;
+
+	/** A player switch within this long (s) of the end of a long strike's flight counts as the hand-off to the receiver. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Closeness", meta = (ClampMin = "0.0", ClampMax = "2.0"))
+	float StrikeLeadHoldAfterFlightSec = 0.5f;
 
 	// =========================================================================
+	// 1.4 — Mode: Pro Angled	// =========================================================================
 	// 1.4 — Mode: Pro Angled (Default "northwest" angled view, players >= 9% H)
 	// =========================================================================
 	/** Diagonal yaw offset from pure side-on (-90 deg) toward attacking direction (degrees). */
@@ -496,29 +543,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "0.0", ClampMax = "24.0"))
 	float ProAngledPuckOutYawOffsetDeg = 2.f;
 
-	/** Default tight planar distance from focus along the angled view ray (cm; 22.0 m). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "1400.0", ClampMax = "3600.0"))
-	float ProAngledTightDistanceCm = 2200.f;
+	/** PT P8a closeness presets (planar distance along the diagonal, height, FOV, pitch band); Normal is the Phase 1 view. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled")
+	TArray<FHurlCameraClosenessPreset> ProAngledPresets;
 
 	/** Maximum planar pull-back distance at clamp limit when framing widely separated points (cm; 62 m). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "3000.0", ClampMax = "9000.0"))
 	float ProAngledMaxDistanceCm = 6200.f;
 
-	/** Default tight camera height above pitch (cm; 11.4 m — matches Phase 0 angled follow height). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "700.0", ClampMax = "2000.0"))
-	float ProAngledTightHeightCm = 1140.f;
-
 	/** Maximum camera elevation when raising to frame wide separations (cm; 22 m). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "1400.0", ClampMax = "3600.0"))
 	float ProAngledMaxHeightCm = 2200.f;
 
-	/** Default tight horizontal FOV in Pro Angled mode (degrees). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "28.0", ClampMax = "48.0"))
-	float ProAngledTightFovDeg = 37.f;
-
-	/** Required FOV threshold above which Pro Angled begins pulling the gantry back & raising elevation (degrees). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "32.0", ClampMax = "52.0"))
-	float ProAngledPullTriggerFovDeg = 41.f;
+	/** The gantry starts pulling back once the framing needs this much more than the preset's FOV (degrees). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "0.0", ClampMax = "20.0"))
+	float ProAngledPullTriggerMarginDeg = 4.f;
 
 	/** Extra planar distance smoothly added while sprint framing is active (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "0.0", ClampMax = "800.0"))
@@ -532,50 +571,27 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "5000.0", ClampMax = "11000.0"))
 	float ProAngledMaxXCm = 8800.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "-65.0", ClampMax = "-20.0"))
-	float ProAngledMinPitchDeg = -52.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "-20.0", ClampMax = "25.0"))
-	float ProAngledMaxPitchDeg = 18.f;
 
 	// =========================================================================
-	// 1.4 — Mode: Broadcast (Elevation 12-18 m, 35-50 m from touchline, 30-40 deg)
+	// 1.4 — Mode: Broadcast (side-on gantry beyond the near touchline; PT P8a closeness presets)
 	// =========================================================================
-	/** Minimum stand elevation (cm; spec: 12 m = 1200 cm). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "1200.0", ClampMax = "1800.0"))
-	float BroadcastMinElevationCm = 1200.f;
+	/** Closeness presets (distance beyond the near touchline, elevation, FOV, pitch band). Closeness is mainly the lens, as on
+	 *  a TV gantry: Very Close 26 m / 12 m / 20 deg to Very Wide 43 m / 24 m / 45 deg; Normal is the Phase 1 view. Play too
+	 *  wide for the preset widens the lens (to GlobalMaxFovDeg) with the gantry held, then hands priority to the sliotar. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast")
+	TArray<FHurlCameraClosenessPreset> BroadcastPresets;
 
-	/** Default stand elevation (cm; 13.2 m — matches pre-plan broadcast gantry height). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "1200.0", ClampMax = "1800.0"))
-	float BroadcastDefaultElevationCm = 1320.f;
+	/** The gantry lifts at most this far above the preset's elevation to see over the near terrace (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "0.0", ClampMax = "1500.0"))
+	float BroadcastClearanceLiftCm = 600.f;
 
-	/** Maximum stand elevation (cm; spec: 18 m = 1800 cm). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "1200.0", ClampMax = "1800.0"))
-	float BroadcastMaxElevationCm = 1800.f;
+	/** PT P8a: the side-on yaw lock relaxes while the gantry is still this far behind its spot on the rail (Start..Full, cm),
+	 *  so after a long strike the lens pans to the play at once instead of holding wide until the rail arrives. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "0.0", ClampMax = "5000.0"))
+	float BroadcastRailLagPanStartCm = 900.f;
 
-	/** Minimum distance outside the near touchline (cm; spec: 35 m = 3500 cm). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "3500.0", ClampMax = "5000.0"))
-	float BroadcastMinTouchlineDistCm = 3500.f;
-
-	/** Default tight distance outside the near touchline (cm; 35 m closest spec distance for crisp player size). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "3500.0", ClampMax = "5000.0"))
-	float BroadcastDefaultTouchlineDistCm = 3500.f;
-
-	/** Maximum distance outside the near touchline (cm; spec: 50 m = 5000 cm). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "3500.0", ClampMax = "5000.0"))
-	float BroadcastMaxTouchlineDistCm = 5000.f;
-
-	/** Normal Broadcast minimum FOV (deg; spec: 30 deg). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "28.0", ClampMax = "40.0"))
-	float BroadcastMinFovDeg = 30.f;
-
-	/** Default tight Broadcast FOV (deg; tight telephoto inside 30-40 deg for crisp FIFA-like player size). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "30.0", ClampMax = "40.0"))
-	float BroadcastDefaultFovDeg = 30.f;
-
-	/** Normal Broadcast maximum FOV before solver pulls back or uses emergency wide range (deg; spec: 40 deg). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "30.0", ClampMax = "55.0"))
-	float BroadcastMaxFovDeg = 40.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "1.0", ClampMax = "8000.0"))
+	float BroadcastRailLagPanFullCm = 2400.f;
 
 	/** Maximum rail travel along the touchline X axis (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "5000.0", ClampMax = "9000.0"))
@@ -589,42 +605,34 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "0.0", ClampMax = "1200.0"))
 	float BroadcastWideBiasDistanceAddCm = 280.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "-55.0", ClampMax = "-15.0"))
-	float BroadcastMinPitchDeg = -45.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|Broadcast", meta = (ClampMin = "-15.0", ClampMax = "20.0"))
-	float BroadcastMaxPitchDeg = 8.f;
-
 	// =========================================================================
 	// 1.4 — Mode: End-to-End (Behind attacking direction + landing-point lead)
 	// =========================================================================
-	/** Default tight setback behind the rearmost framed point along -Attack*X (cm; 17.5 m). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|EndToEnd", meta = (ClampMin = "1000.0", ClampMax = "3000.0"))
-	float EndToEndTightBehindCm = 1750.f;
+	/** PT P8a closeness presets ("NFL top to bottom"): setback behind the rearmost framed point, height, FOV and the pitch the
+	 *  forward look lead is aimed from (Close 14 m / 7 m .. High 37 m / 26 m). Standard (the default) is the Madden look. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|EndToEnd")
+	TArray<FHurlCameraClosenessPreset> EndToEndPresets;
 
-	/** Maximum setback behind the rearmost framed point when pulling back (cm; 48 m). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|EndToEnd", meta = (ClampMin = "2500.0", ClampMax = "8000.0"))
-	float EndToEndMaxBehindCm = 4800.f;
+	/** Wide play pulls the lens back and up from the preset by up to these (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|EndToEnd", meta = (ClampMin = "0.0", ClampMax = "6000.0"))
+	float EndToEndPullBehindAddCm = 3050.f;
 
-	/** Default tight height above pitch (cm; 5.2 m). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|EndToEnd", meta = (ClampMin = "250.0", ClampMax = "1200.0"))
-	float EndToEndTightHeightCm = 520.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|EndToEnd", meta = (ClampMin = "0.0", ClampMax = "3000.0"))
+	float EndToEndPullHeightAddCm = 1580.f;
 
-	/** Maximum height when raising for long strikes or wide lateral spreads (cm; 21 m). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|EndToEnd", meta = (ClampMin = "1000.0", ClampMax = "3200.0"))
-	float EndToEndMaxHeightCm = 2100.f;
+	/** The lens starts pulling back once the framing needs this much more than the preset's FOV (degrees). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|EndToEnd", meta = (ClampMin = "0.0", ClampMax = "20.0"))
+	float EndToEndPullTriggerMarginDeg = 4.f;
 
-	/** Default tight FOV in End-to-End mode (degrees; inside 28-55 deg). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|EndToEnd", meta = (ClampMin = "28.0", ClampMax = "55.0"))
-	float EndToEndTightFovDeg = 44.f;
+	/** Acceleration bound while an axis passes through zero speed (cm/s^2). The End-to-End presets trade setback against
+	 *  height as the spread changes, so the long axis can turn round mid-play; like Be a Pro, 30 fps frames never jump across
+	 *  +-5 cm/s. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|EndToEnd", meta = (ClampMin = "50.0", ClampMax = "1200.0"))
+	float EndToEndTurnaroundAccelCmS2 = 280.f;
 
 	/** Lateral tracking factor along Y relative to focus (0..1). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|EndToEnd", meta = (ClampMin = "0.30", ClampMax = "1.0"))
 	float EndToEndLateralFollowScale = 0.85f;
-
-	/** Natural forward downfield look lead when in possession (cm). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|EndToEnd", meta = (ClampMin = "0.0", ClampMax = "3500.0"))
-	float EndToEndForwardLookLeadCm = 1400.f;
 
 	/** Reduced forward look lead when standing near own goal line so keeper boots clear the own crossbar (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|EndToEnd", meta = (ClampMin = "0.0", ClampMax = "800.0"))
@@ -644,9 +652,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "600.0", ClampMax = "3000.0"))
 	float ProAngledSymSpreadFullCm = 1400.f;
 
-	/** Maximum distance camera may sit behind the defending goal line (cm). */
+	/** Maximum distance a low lens may sit behind the defending goal line (cm): pitch-side of the backstop net. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|EndToEnd", meta = (ClampMin = "200.0", ClampMax = "3000.0"))
 	float EndToEndMaxBehindGoalCm = 510.f;
+
+	/** The allowance grows with the preset's height: a lens high enough to clear the backstop net (its top plus
+	 *  StadiumClearMarginCm) may sit up to EndToEndHighBehindGoalCm behind the line, over the end terrace, fully once it is
+	 *  EndToEndBehindGoalHeightRampCm higher still (cm). The analytical stadium clearance keeps every sightline clear. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|EndToEnd", meta = (ClampMin = "200.0", ClampMax = "3000.0"))
+	float EndToEndHighBehindGoalCm = 2000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|EndToEnd", meta = (ClampMin = "100.0", ClampMax = "3000.0"))
+	float EndToEndBehindGoalHeightRampCm = 900.f;
 
 	/** Strength of landing-zone focus lead on long strikes in End-to-End view (0..1). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|EndToEnd", meta = (ClampMin = "0.0", ClampMax = "1.0"))
@@ -660,16 +677,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|EndToEnd", meta = (ClampMin = "0.0", ClampMax = "1400.0"))
 	float EndToEndWideBiasDistanceAddCm = 180.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|EndToEnd", meta = (ClampMin = "-60.0", ClampMax = "-15.0"))
-	float EndToEndMinPitchDeg = -48.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|EndToEnd", meta = (ClampMin = "-10.0", ClampMax = "20.0"))
-	float EndToEndMaxPitchDeg = 10.f;
 
 	// =========================================================================
 	// Phase 7 — Mode: Be a Pro (hybrid behind-and-above follow cam on the fixed hurler)
 	// =========================================================================
-	/** Camera height above the pitch at Normal zoom (cm; spec 4-6 m). */
+	/** PT P8a closeness presets for the Pro slot (the Phase 7 follow cam until P8b): distance behind and height above the
+	 *  pro, FOV and pitch band. The Phase 7 bands below are for Normal (BeAProDistanceCm / BeAProHeightCm) and scale with
+	 *  the preset's distance and height. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro")
+	TArray<FHurlCameraClosenessPreset> ProPresets;
+
+	/** Camera height above the pitch at Normal (cm; spec 4-6 m). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "300.0", ClampMax = "800.0"))
 	float BeAProHeightCm = 500.f;
 
@@ -700,11 +718,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "3.0"))
 	float BeAProBallWeight = 1.0f;
 
-	/** Default horizontal FOV; the solver widens it (to GlobalMaxFovDeg) to keep the pro and the ball framed (degrees). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "28.0", ClampMax = "55.0"))
-	float BeAProFovDeg = 46.f;
-
-	/** Each degree of extra FOV the framing needs beyond BeAProFovDeg pulls the camera back and down, fully over this span (degrees). */
+	/** Each degree of extra FOV the framing needs beyond the preset's FOV pulls the camera back and down, fully over this span (degrees). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "1.0", ClampMax = "30.0"))
 	float BeAProPullFovSpanDeg = 9.f;
 
@@ -903,11 +917,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.1", ClampMax = "30.0"))
 	float BeAProProScreenKeepFovRampDeg = 3.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "-70.0", ClampMax = "-10.0"))
-	float BeAProMinPitchDeg = -42.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "-10.0", ClampMax = "35.0"))
-	float BeAProMaxPitchDeg = 20.f;
 
 	/** The look target (a direction carrier) sits this far beyond the pro along the heading (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "100.0", ClampMax = "3000.0"))
@@ -928,6 +937,57 @@ public:
 	/** Padding kept round the sliotar (cm); the far rigs' 180 cm is several degrees this close. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "300.0"))
 	float BeAProBallFramingPaddingCm = 70.f;
+
+	// =========================================================================
+	// PT P8a — Stadium bounds for analytical camera clearance (Content/Ashfield/Data/stadium_layout.json; the stadium
+	// meshes have no collision, so sweeps cannot keep a lens out of them). Mirrored at both ends unless noted (cm).
+	// =========================================================================
+	/** Ball-stop net behind each goal: plane at |X|, half-width along Y and top. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stadium")
+	float BackstopXCm = 7875.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stadium")
+	float BackstopHalfWidthCm = 1230.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stadium")
+	float BackstopTopZCm = 905.f;
+
+	/** End terrace: front wall (with its fence top), back (with its fence top) and half-width along Y. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stadium")
+	float EndTerraceFrontXCm = 8500.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stadium")
+	float EndTerraceFrontTopZCm = 350.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stadium")
+	float EndTerraceBackXCm = 10140.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stadium")
+	float EndTerraceTopZCm = 720.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stadium")
+	float EndTerraceHalfWidthCm = 5450.f;
+
+	/** Scoreboard over the +X end terrace only: front face, back, half-width and top (canopy). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stadium")
+	float ScoreboardFrontXCm = 10212.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stadium")
+	float ScoreboardBackXCm = 10370.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stadium")
+	float ScoreboardHalfWidthCm = 510.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stadium")
+	float ScoreboardTopZCm = 1114.f;
+
+	/** Clearance kept above every stadium edge a lens or its sightline passes (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stadium", meta = (ClampMin = "0.0", ClampMax = "500.0"))
+	float StadiumClearMarginCm = 100.f;
+
+	/** Sightline clearance fades out this far beyond an edge's side (cm), so a lens never steps in height. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stadium", meta = (ClampMin = "10.0", ClampMax = "1500.0"))
+	float StadiumClearFeatherCm = 450.f;
 
 	// =========================================================================
 	// 1.5 — Replays (Fixed 60 Hz, Interpolated, Unified Springs, >= 2 s shots)

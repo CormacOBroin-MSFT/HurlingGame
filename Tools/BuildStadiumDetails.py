@@ -59,7 +59,9 @@ def scoreboard(seed=61):
     geo.tubes(rail[:1], rail[1:], 2.2, "SteelGalv", sides=6)
     # roof canopy over the top
     geo.slab(cx - D / 2 - 18.0, cx + D / 2 + 18.0, cy - W / 2 - 10.0, cy + W / 2 + 10.0, z0 + H + 8.0, z0 + H + 14.0, "SteelWhite", chamfer=0.8)
-    return dict(geo=geo, position=(cx, cy, z0))
+    # Camera clearance bounds (PT P8a): canopy front to the back gantry, canopy half-width, underside and canopy top.
+    bounds = dict(front_x=cx - D / 2 - 18.0, back_x=cx + D / 2 + 80.0, half_width_y=W / 2 + 10.0, bottom_z=z0, top_z=z0 + H + 14.0)
+    return dict(geo=geo, position=(cx, cy, z0), bounds=bounds)
 
 
 def flags(seed=71):

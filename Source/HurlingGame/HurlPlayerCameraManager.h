@@ -8,6 +8,7 @@
 class AHurlDeadBallCameraRig;
 class AHurlingPlayer;
 class UHurlCameraTuning;
+struct FHurlCameraClosenessPreset;
 
 /** Per-frame context, per-solve framing inputs and the solved pose shared by the per-camera evaluators (defined in the .cpp). */
 struct FHurlRigFrame;
@@ -21,7 +22,9 @@ struct FHurlRigPose;
  *    >= 0.5 s hysteretic state gates, 0.4-0.6 s target-switch spring, ~4 % central dead zone,
  *    and smooth collision/occlusion spring
  *  - Runs the analytic framing solver (active player + ball + predicted landing point with drag)
- *    for Pro Angled (default), Broadcast, and End-to-End modes inside 28-55 deg FOV and 25 m/s speed clamp
+ *    with one evaluator per camera (Broadcast, the team-play default; End-to-End; Pro Angled; the Be a Pro follow cam), each
+ *    at the player's closeness preset (PT P8a), inside the 20-55 deg FOV clamp and 25 m/s speed clamp
+ *  - Changing camera or the half-time change of ends is a hard cut; a closeness change glides (halfway in 0.12 s)
  *  - Sub-steps internally at <= 1/240 s so 30 / 60 / 144 fps paths match within < 5 cm
  *  - Falls back smoothly to prioritising the ball and exposing an off-screen active-player arrow if clamp limits are exceeded
  */
@@ -78,6 +81,12 @@ public:
 	/** Be a Pro: how fast the follow cam is orbiting round the pro (deg/s; 0 once settled). */
 	double GetProOrbitSpeedDegS() const { return FMath::Abs(ProHeadingYawVelDegS); }
 
+	/** PT P8a: the lens is still gliding to a new closeness preset (cm left of its position offset). */
+	double GetClosenessGlideRemainingCm() const { return ClosenessOffsetPos.Size(); }
+
+	/** PT P8a: a long strike is holding the lens wide (Broadcast and End-to-End), or it is returning from one. */
+	bool IsHoldingStrikeFov() const { return bStrikeFovHeld || bStrikeFovReleasing; }
+
 protected:
 	virtual void UpdateCamera(float DeltaTime) override;
 	virtual void UpdateViewTarget(FTViewTarget& OutVT, float DeltaTime) override;
@@ -93,8 +102,9 @@ private:
 	void EvaluateBeAPro(const FHurlRigFrame& Frame, const FHurlRigSolve& S, FHurlRigPose& Out) const;
 	void EvaluateProAngled(const FHurlRigFrame& Frame, const FHurlRigSolve& S, FHurlRigPose& Out) const;
 	/** Per-camera rules on the follow springs: the feed-forward target's rail clamp, and the aim's pitch band and yaw lock. */
-	void ClampViewFeedforward(const FHurlRigFrame& Frame, FVector& InOutCamPos) const;
-	void ResolveViewAim(const FHurlRigFrame& Frame, double& InOutYawDeg, double& OutMinPitch, double& OutMaxPitch) const;
+	void ClampViewFeedforward(const FHurlRigFrame& Frame, const FHurlCameraClosenessPreset& Preset, FVector& InOutCamPos) const;
+	void ResolveViewAim(const FHurlRigFrame& Frame, const FHurlCameraClosenessPreset& Preset, double& InOutYawDeg,
+		double& OutMinPitch, double& OutMaxPitch) const;
 	const AHurlingPlayer* GetCameraHurler() const;
 	/** Smooth pull-in offset from DesiredCamPos to clear world geometry between it and FocusPos; bStaticOnly ignores every
 	 *  moving actor (officials, crew), for the close Be a Pro follow cam. */
@@ -109,7 +119,32 @@ private:
 	bool bRigCut = false;
 	bool bLastFrameUsedExternalCamera = false;
 	uint8 LastViewMode = 0;
-	float ViewModeBlendRemaining = 0.f;
+	/** PT P8a: the match half last framed (its change, the ends swapping, is a hard cut). */
+	int32 LastMatchHalf = 0;
+	/** PT P8a: the closeness preset last framed, and the camera it was for. */
+	int32 LastClosenessPreset = INDEX_NONE;
+	uint8 LastClosenessView = 0;
+	/** PT P8a closeness glide: the shown lens's offset from the rig after a preset change, springing back to zero. */
+	FVector ClosenessOffsetPos = FVector::ZeroVector;
+	FVector ClosenessOffsetPosVel = FVector::ZeroVector;
+	double ClosenessOffsetYawDeg = 0.0;
+	double ClosenessOffsetYawVel = 0.0;
+	double ClosenessOffsetPitchDeg = 0.0;
+	double ClosenessOffsetPitchVel = 0.0;
+	float ClosenessOffsetFovDeg = 0.f;
+	float ClosenessOffsetFovVel = 0.f;
+	/** PT P8a long-strike lens hold (Broadcast and End-to-End): the widest FOV this flight needed, held until it is down. */
+	float StrikeHeldFovDeg = 0.f;
+	float StrikeHoldRemainingSec = 0.f;
+	bool bStrikeFovHeld = false;
+	bool bStrikeFovReleasing = false;
+	/** PT P8a (Broadcast and End-to-End): 0..1 how much of the player's pull on the focus the sliotar has taken while the
+	 *  follow glides from a long strike's striker to its receiver. */
+	float StrikeLeadAlpha = 0.f;
+	float StrikeLeadHoldRemainingSec = 0.f;
+	/** PT P8a: the pass receiver framed from the next frame on (latched at the frame end), and where he was then. */
+	TWeakObjectPtr<const AHurlingPlayer> PrevFrameReceiver;
+	FVector PrevReceiverPos = FVector::ZeroVector;
 	TWeakObjectPtr<const AHurlingPlayer> LastActivePlayer;
 	float TargetSwitchBlendRemaining = 0.f;
 
@@ -153,7 +188,7 @@ private:
 	FHurlHysteresisGate WideFramingGate;
 	float WideFramingBlend = 0.f;
 
-	// Dead-zone focus state (~4% screen width) & user zoom depth blend (-1=VeryClose .. 0=Normal .. +1=VeryWide)
+	// Dead-zone focus state (~4% screen width)
 	FVector DeadZonedFocus = FVector::ZeroVector;
 	/** Be a Pro: the focus is held as a dead-banded offset from the pro, so it travels with him instead of staying put in the world. */
 	FVector ProFocusOffset = FVector::ZeroVector;
@@ -178,7 +213,6 @@ private:
 	FVector2D LastFramingWeights = FVector2D(1.0, 1.0);
 	float BallPriorityAlpha = 0.f;
 	float ShotFlightTrackAlpha = 0.f;
-	float SmoothedZoomNorm = 0.f;
 
 	// Smooth occlusion / collision spring offset (never a 1-frame pop)
 	FVector CurrentOcclusionOffset = FVector::ZeroVector;

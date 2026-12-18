@@ -7,6 +7,12 @@
 #include "GameFramework/PlayerInput.h"
 #include "HurlCameraMetrics.h"
 #include "HurlCameraTuning.h"
+#include "HurlingHUD.h"
+#include "Dom/JsonObject.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "HurlPlayerCameraManager.h"
 #include "HurlingGame.h"
 #include "HurlingMatch.h"
@@ -28,6 +34,16 @@
 // they run its default (Pro Angled) view on the same fixed-player scenario and record how far it is from the follow-cam spec.
 #ifndef HURL_PT7_LEGACY_RED
 #define HURL_PT7_LEGACY_RED 0
+#endif
+
+// PT P8a: built with HURL_PT8A_LEGACY_RED 1 the P8a camera tests compile against 45094ef (one global zoom, no closeness
+// presets, no camera settings, no stadium bounds in the tuning): presets map to its five zoom levels and checks that need an
+// API it lacks report a failure. The tests that use only the new API (ZoomDepth's closeness rewrite) are left out.
+#ifndef HURL_PT8A_LEGACY_RED
+#define HURL_PT8A_LEGACY_RED 0
+#endif
+#if !HURL_PT8A_LEGACY_RED
+#include "HurlCameraUserSettings.h"
 #endif
 
 // Phase 7 follow-up: built with HURL_PT7_FOLLOWUP_RED 1 the Be a Pro crossing test compiles against 96ee104 (and the first
@@ -359,11 +375,33 @@ namespace
 	}
 
 	/** Executes the deterministic live-play scenario at a specific fixed FPS and captures full camera telemetry. */
+	/** PT P8a: selects the camera's closeness preset (0 = closest .. 4 = widest); 45094ef maps it to its global zoom level. */
+	void P8aSetCloseness(AHurlingPracticeController& PC, EHurlingCameraView View, int32 Preset)
+	{
+#if HURL_PT8A_LEGACY_RED
+		(void)View;
+		PC.SetCameraZoomLevel(static_cast<EHurlingCameraZoom>(FMath::Clamp(Preset, 0, 4)));
+#else
+		PC.SetCameraCloseness(View, Preset);
+#endif
+	}
+
+	int32 P8aGetCloseness(const AHurlingPracticeController& PC, EHurlingCameraView View)
+	{
+#if HURL_PT8A_LEGACY_RED
+		(void)View;
+		return static_cast<int32>(PC.GetCameraZoomLevel());
+#else
+		return PC.GetCameraCloseness(View);
+#endif
+	}
+
 	bool RunLiveScenarioAtFps(
 		FAutomationTestBase& Test,
 		EPTCameraModeUnderTest Mode,
 		int32 FixedFps,
-		TArray<FHurlCameraTelemetrySample>& OutSamples)
+		TArray<FHurlCameraTelemetrySample>& OutSamples,
+		int32 ClosenessPreset = INDEX_NONE)
 	{
 		OutSamples.Reset();
 		UWorld* W = FindPTGameWorld();
@@ -421,6 +459,11 @@ namespace
 		if (!Test.TestTrue(FString::Printf(TEXT("Select camera mode %s"), ModeLabel(Mode)), SelectCameraView(*PC, TargetView)))
 		{
 			return false;
+		}
+		const int32 SavedPreset = P8aGetCloseness(*PC, TargetView);
+		if (ClosenessPreset != INDEX_NONE)
+		{
+			P8aSetCloseness(*PC, TargetView, ClosenessPreset);
 		}
 
 		const float Dt = 1.f / static_cast<float>(FixedFps);
@@ -525,6 +568,7 @@ namespace
 
 		// Leave clean camera state
 		PC->SelectHurler(*PlayerA, false);
+		P8aSetCloseness(*PC, TargetView, SavedPreset);
 		if (bFixedPlayer)
 		{
 			PC->SetCameraView(EHurlingCameraView::ProAngled);
@@ -747,14 +791,14 @@ namespace
 			MedianDistance >= CamTestProMinDistanceCm && MedianDistance <= CamTestProMaxDistanceCm);
 	}
 
-	bool RunModeJitterTest(FAutomationTestBase& Test, EPTCameraModeUnderTest Mode)
+	bool RunModeJitterTest(FAutomationTestBase& Test, EPTCameraModeUnderTest Mode, int32 ClosenessPreset = INDEX_NONE)
 	{
 		using namespace HurlCameraMetrics;
 		TArray<FHurlCameraTelemetrySample> Runs[3];
 		for (int32 Idx = 0; Idx < 3; ++Idx)
 		{
 			const int32 Fps = TestFrameRates[Idx];
-			if (!RunLiveScenarioAtFps(Test, Mode, Fps, Runs[Idx]))
+			if (!RunLiveScenarioAtFps(Test, Mode, Fps, Runs[Idx], ClosenessPreset))
 			{
 				return false;
 			}
@@ -803,13 +847,14 @@ namespace
 		return true;
 	}
 
-	bool RunModeFramingTest(FAutomationTestBase& Test, EPTCameraModeUnderTest Mode)
+	bool RunModeFramingTest(FAutomationTestBase& Test, EPTCameraModeUnderTest Mode, int32 ClosenessPreset = INDEX_NONE)
 	{
 		using namespace HurlCameraMetrics;
+		const float GlobalMinFov = UHurlCameraTuning::GetDefault().GlobalMinFovDeg;
 		for (int32 Fps : TestFrameRates)
 		{
 			TArray<FHurlCameraTelemetrySample> Samples;
-			if (!RunLiveScenarioAtFps(Test, Mode, Fps, Samples))
+			if (!RunLiveScenarioAtFps(Test, Mode, Fps, Samples, ClosenessPreset))
 			{
 				return false;
 			}
@@ -839,10 +884,14 @@ namespace
 				FString::Printf(TEXT("%s @ %dfps: Active player inside inner-85%% safe frame %.2f%% >= %.1f%%"), ModeLabel(Mode), Fps, R.PlayerSafeFramePct, TargetPlayerSafeFramePct),
 				R.InPlayNonCutSamples > 0 && R.PlayerSafeFramePct >= TargetPlayerSafeFramePct);
 			Test.TestTrue(
-				FString::Printf(TEXT("%s @ %dfps: FOV [%.1f..%.1f] stays within [28..55] deg"), ModeLabel(Mode), Fps, R.MinFovDeg, R.MaxFovDeg),
-				R.MinFovDeg >= 27.9f && R.MaxFovDeg <= 55.1f);
+				FString::Printf(TEXT("%s @ %dfps: FOV [%.1f..%.1f] stays within [%.0f..55] deg"), ModeLabel(Mode), Fps, R.MinFovDeg, R.MaxFovDeg, GlobalMinFov),
+				R.MinFovDeg >= GlobalMinFov - 0.1f && R.MaxFovDeg <= 55.1f);
 
-			if (Mode == EPTCameraModeUnderTest::ProAngled)
+			if (ClosenessPreset != INDEX_NONE)
+			{
+				// PT P8a preset runs: the Phase 1 framing bars above; the preset's geometry is checked at the centre spot.
+			}
+			else if (Mode == EPTCameraModeUnderTest::ProAngled)
 			{
 				Test.TestTrue(
 					FString::Printf(TEXT("ProAngled @ %dfps: Mean player screen height %.1f%% >= 9.0%%"), Fps, R.MeanPlayerScreenHeightFrac * 100.f),
@@ -854,7 +903,8 @@ namespace
 			}
 			else if (Mode == EPTCameraModeUnderTest::Broadcast)
 			{
-				// Broadcast spec: elevation 12-18 m, 35-50 m from touchline (+42.5 m -> Y in [7750..9250] cm)
+				// PT P8a Broadcast Normal: the gantry holds 35 m beyond the touchline (plus its sprint / wide adds, 4 m) and 13.2 m
+				// up (lifted at most 6 m to see over the near terrace); the lens does the widening. Phase 1 held 12-18 m / 35-50 m.
 				double MinZ = TNumericLimits<double>::Max(), MaxZ = -TNumericLimits<double>::Max();
 				double MinTouchDist = TNumericLimits<double>::Max(), MaxTouchDist = -TNumericLimits<double>::Max();
 				for (const FHurlCameraTelemetrySample& S : Samples)
@@ -869,11 +919,11 @@ namespace
 					}
 				}
 				Test.TestTrue(
-					FString::Printf(TEXT("Broadcast @ %dfps: Elevation [%.1f..%.1f m] inside [12..18 m]"), Fps, MinZ / 100.0, MaxZ / 100.0),
-					MinZ >= 1190.0 && MaxZ <= 1810.0);
+					FString::Printf(TEXT("Broadcast @ %dfps: Elevation [%.1f..%.1f m] inside [13.2..19.2 m]"), Fps, MinZ / 100.0, MaxZ / 100.0),
+					MinZ >= 1310.0 && MaxZ <= 1930.0);
 				Test.TestTrue(
-					FString::Printf(TEXT("Broadcast @ %dfps: Distance from touchline [%.1f..%.1f m] inside [35..50 m]"), Fps, MinTouchDist / 100.0, MaxTouchDist / 100.0),
-					MinTouchDist >= 3490.0 && MaxTouchDist <= 5010.0);
+					FString::Printf(TEXT("Broadcast @ %dfps: Distance from touchline [%.1f..%.1f m] inside [35..39.5 m]"), Fps, MinTouchDist / 100.0, MaxTouchDist / 100.0),
+					MinTouchDist >= 3490.0 && MaxTouchDist <= 3960.0);
 			}
 		}
 		return true;
@@ -1675,8 +1725,9 @@ bool FHurlPTCameraBehaviorsTest::RunTest(const FString&)
 }
 
 // ============================================================================================================
-// Phase 1 User-Adjustable Camera Zoom / Depth Test (5 presets, monotonic scaling across modes, smooth 30/60/144 blend)
+// Phase 1 Camera Zoom / Depth Test, PT P8a: per-camera closeness presets (clamped stepping, monotonic distance, crisp glides)
 // ============================================================================================================
+#if !HURL_PT8A_LEGACY_RED
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraZoomDepthTest, "HurlingGame.PT.Camera.ZoomDepth",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
@@ -1708,19 +1759,24 @@ bool FHurlPTCameraZoomDepthTest::RunTest(const FString&)
 	}
 
 	const EHurlingCameraView SavedView = PC->GetCameraView();
-	const EHurlingCameraZoom SavedZoom = PC->GetCameraZoomLevel();
+	const auto Cameras = UHurlCameraUserSettings::GetCycle(true);
+	TArray<int32> SavedPresets;
+	for (const EHurlingCameraView View : Cameras)
+	{
+		SavedPresets.Add(PC->GetCameraCloseness(View));
+	}
+	const int32 Widest = PC->GetCameraClosenessCount() - 1;
 
-	// 1. Verify default preset & clamped stepping across all 5 discrete zoom levels.
-	PC->SetCameraZoomLevel(EHurlingCameraZoom::Normal);
-	TestEqual(TEXT("Normal zoom normalizes to 0.0"), PC->GetCameraZoomNormalized(), 0.f);
-	PC->AdjustCameraZoom(-10);
-	TestEqual(TEXT("Adjusting far in clamps at VeryClose"), PC->GetCameraZoomLevel(), EHurlingCameraZoom::VeryClose);
-	TestEqual(TEXT("VeryClose normalizes to -1.0"), PC->GetCameraZoomNormalized(), -1.f);
-	PC->AdjustCameraZoom(10);
-	TestEqual(TEXT("Adjusting far out clamps at VeryWide"), PC->GetCameraZoomLevel(), EHurlingCameraZoom::VeryWide);
-	TestEqual(TEXT("VeryWide normalizes to +1.0"), PC->GetCameraZoomNormalized(), 1.f);
+	// 1. PT P8a: each camera's closeness (D-pad Up closer, Down wider) clamps at its closest and widest presets.
+	PC->SetCameraView(EHurlingCameraView::Broadcast);
+	PC->SetCameraCloseness(EHurlingCameraView::Broadcast, 2);
+	PC->AdjustCameraCloseness(-10);
+	TestEqual(TEXT("Stepping far in clamps at the closest preset"), PC->GetCameraCloseness(), 0);
+	PC->AdjustCameraCloseness(10);
+	TestEqual(TEXT("Stepping far out clamps at the widest preset"), PC->GetCameraCloseness(), Widest);
+	TestEqual(TEXT("Five presets per camera"), PC->GetCameraClosenessCount(), 5);
 
-	// 2. Verify monotonic distance scaling across VeryClose < Normal < VeryWide in every camera mode.
+	// 2. Verify monotonic distance scaling from the closest to the widest preset in every camera.
 	const FVector MidPos(0.0, 0.0, HurlingPractice::CapsuleHalfHeight + 2.0);
 	const FVector BallMid = MidPos + FVector(38.0, 16.0, 12.0);
 	PlayerA->SetActorLocation(MidPos, false, nullptr, ETeleportType::TeleportPhysics);
@@ -1732,55 +1788,60 @@ bool FHurlPTCameraZoomDepthTest::RunTest(const FString&)
 	StateComp->NotifyPossessionGained(PlayerA, true);
 	StateComp->UpdatePostPhysicsState(BallMid, FVector::ZeroVector, 1.f / 60.f);
 
-	const EHurlingCameraView Modes[] = {EHurlingCameraView::ProAngled, EHurlingCameraView::Broadcast, EHurlingCameraView::EndToEnd};
-	for (EHurlingCameraView Mode : Modes)
+	for (const EHurlingCameraView Mode : Cameras)
 	{
 		PC->SetCameraView(Mode);
 		double PrevDist = -1.0;
-		for (int32 ZIdx = 0; ZIdx < static_cast<int32>(EHurlingCameraZoom::Count); ++ZIdx)
+		for (int32 PIdx = 0; PIdx <= Widest; ++PIdx)
 		{
-			PC->SetCameraZoomLevel(static_cast<EHurlingCameraZoom>(ZIdx));
+			PC->SetCameraCloseness(Mode, PIdx);
 			Director->ResetDirector(true);
 			CamMgr->ResetCameraRig();
 			PC->UpdateCameraManager(1.f / 60.f);
 			const FMinimalViewInfo& POV = CamMgr->GetCameraCacheView();
 			const double Dist = FVector::Dist2D(POV.Location, MidPos);
-			TestTrue(FString::Printf(TEXT("%s zoom %s FOV %.1f inside [28..55] deg"), PC->GetCameraViewName(), PC->GetCameraZoomName(), POV.FOV),
-				POV.FOV >= 27.9f && POV.FOV <= 55.1f);
+			const float MinFov = UHurlCameraTuning::GetDefault().GlobalMinFovDeg;
+			TestTrue(FString::Printf(TEXT("%s %s FOV %.1f inside [%.0f..55] deg"), PC->GetCameraViewName(), *PC->GetCameraClosenessName(), POV.FOV, MinFov),
+				POV.FOV >= MinFov - 0.1f && POV.FOV <= 55.1f);
 			if (PrevDist > 0.0)
 			{
-				TestTrue(FString::Printf(TEXT("%s zoom %s dist %.0f cm > prev %.0f cm"), PC->GetCameraViewName(), PC->GetCameraZoomName(), Dist, PrevDist),
+				TestTrue(FString::Printf(TEXT("%s %s dist %.0f cm > prev %.0f cm"), PC->GetCameraViewName(), *PC->GetCameraClosenessName(), Dist, PrevDist),
 					Dist > PrevDist + 20.0);
 			}
 			PrevDist = Dist;
 		}
 	}
 
-	// 3. Verify live mid-play zoom transitions (Normal -> VeryClose -> VeryWide) are smooth (no 1-frame snap)
-	//    and frame-rate independent across 30 / 60 / 144 fps!
+	// 3. Live mid-play closeness changes (Normal -> Very Close at 1.0 s -> Very Wide at 2.5 s) glide crisply, never in one
+	//    frame, are smooth outside the glides, and follow the same path at 30 / 60 / 144 fps.
 	PC->SetCameraView(EHurlingCameraView::ProAngled);
+	constexpr double ZoomTestFirstChangeSec = 1.0;
+	constexpr double ZoomTestSecondChangeSec = 2.5;
+	constexpr double ZoomTestGlideSec = 1.2;
+	constexpr double ZoomTestRunSec = 5.0;
 	TArray<FHurlCameraTelemetrySample> Runs[3];
 	for (int32 RIdx = 0; RIdx < 3; ++RIdx)
 	{
 		const int32 Fps = TestFrameRates[RIdx];
 		const float Dt = 1.f / static_cast<float>(Fps);
-		const int32 TotalFrames = Fps * 4; // 4.0 s: 0..1s Normal, 1..2.5s VeryClose, 2.5..4s VeryWide
-		PC->SetCameraZoomLevel(EHurlingCameraZoom::Normal);
+		const int32 TotalFrames = FMath::RoundToInt(ZoomTestRunSec * Fps);
+		PC->SetCameraCloseness(EHurlingCameraView::ProAngled, 2);
 		Director->ResetDirector(true);
 		CamMgr->ResetCameraRig();
 
-		double MaxSingleFrameStepCm = 0.0;
-		FVector PrevLoc = FVector::ZeroVector;
+		double MaxFirstStepFrac = 0.0;
+		double MaxStepFrac = 0.0;
+		TArray<FVector> Rel;
 		for (int32 Frame = 0; Frame < TotalFrames; ++Frame)
 		{
 			const double T = static_cast<double>(Frame) / static_cast<double>(Fps);
-			if (T >= 2.5 - 1e-6)
+			if (T >= ZoomTestSecondChangeSec - 1e-6)
 			{
-				PC->SetCameraZoomLevel(EHurlingCameraZoom::VeryWide);
+				PC->SetCameraCloseness(EHurlingCameraView::ProAngled, Widest);
 			}
-			else if (T >= 1.0 - 1e-6)
+			else if (T >= ZoomTestFirstChangeSec - 1e-6)
 			{
-				PC->SetCameraZoomLevel(EHurlingCameraZoom::VeryClose);
+				PC->SetCameraCloseness(EHurlingCameraView::ProAngled, 0);
 			}
 			const FVector PPos(-1200.0 + 480.0 * T, 0.0, HurlingPractice::CapsuleHalfHeight + 2.0);
 			const FVector BPos = PPos + FVector(38.0, 16.0, 12.0);
@@ -1792,11 +1853,7 @@ bool FHurlPTCameraZoomDepthTest::RunTest(const FString&)
 
 			const FMinimalViewInfo& POV = CamMgr->GetCameraCacheView();
 			const float Aspect = POV.bConstrainAspectRatio ? POV.AspectRatio : CamMgr->ResolveViewportAspectRatio();
-			if (Frame > 0)
-			{
-				MaxSingleFrameStepCm = FMath::Max(MaxSingleFrameStepCm, FVector::Dist(POV.Location, PrevLoc));
-			}
-			PrevLoc = POV.Location;
+			Rel.Add(POV.Location - PPos);
 
 			FHurlCameraTelemetrySample Sm;
 			Sm.TimeSec = T;
@@ -1806,16 +1863,38 @@ bool FHurlPTCameraZoomDepthTest::RunTest(const FString&)
 			Sm.FovDeg = POV.FOV;
 			Sm.Aspect = Aspect;
 			Sm.bInPlay = true;
-			Sm.bCut = (Frame == 0) || CamMgr->DidRigCut();
+			// The deliberate closeness glides are judged on their own (below), not by the steady-play smoothness bars.
+			const bool bInGlide = (T >= ZoomTestFirstChangeSec - 1e-6 && T < ZoomTestFirstChangeSec + ZoomTestGlideSec)
+				|| (T >= ZoomTestSecondChangeSec - 1e-6 && T < ZoomTestSecondChangeSec + ZoomTestGlideSec);
+			Sm.bCut = (Frame == 0) || CamMgr->DidRigCut() || bInGlide;
 			Sm.bBallInFront = AHurlPlayerCameraManager::ProjectWorldToNormalizedScreen(BPos, POV.Location, POV.Rotation, POV.FOV, Aspect, Sm.BallUV);
 			Sm.bPlayerInFront = AHurlPlayerCameraManager::ProjectWorldToNormalizedScreen(PPos, POV.Location, POV.Rotation, POV.FOV, Aspect, Sm.PlayerUV);
 			Runs[RIdx].Add(Sm);
 		}
 
+		// Each glide, measured on the lens's offset from the running player: the first frame moves it only a little, no frame
+		// takes a big share of the change, and it has settled by the end of the window.
+		for (const double ChangeT : {ZoomTestFirstChangeSec, ZoomTestSecondChangeSec})
+		{
+			const int32 C = FMath::RoundToInt(ChangeT * Fps);
+			const int32 E = FMath::Min(Rel.Num() - 1, C + FMath::RoundToInt(ZoomTestGlideSec * Fps) - 1);
+			const double Change = FMath::Max(1.0, FVector::Dist(Rel[C], Rel[E]));
+			MaxFirstStepFrac = FMath::Max(MaxFirstStepFrac, FVector::Dist(Rel[C + 1], Rel[C]) / Change);
+			for (int32 I = C + 1; I <= E; ++I)
+			{
+				MaxStepFrac = FMath::Max(MaxStepFrac, FVector::Dist(Rel[I], Rel[I - 1]) / Change);
+			}
+		}
+
 		const FHurlCameraMetricsReport Rep = Evaluate(Runs[RIdx], false);
-		AddInfo(FString::Printf(TEXT("[PT.Camera.ZoomDepth @ %dfps] %s maxStep=%.1fcm"), Fps, *Rep.ToSummaryString(), MaxSingleFrameStepCm));
-		TestTrue(FString::Printf(TEXT("ZoomDepth @ %dfps: no 1-frame snap (max step %.1f cm < 120 cm)"), Fps, MaxSingleFrameStepCm),
-			MaxSingleFrameStepCm < 120.0);
+		AddInfo(FString::Printf(TEXT("[PT.Camera.ZoomDepth @ %dfps] %s firstGlideStep=%.1f%% maxGlideStep=%.1f%%"),
+			Fps, *Rep.ToSummaryString(), MaxFirstStepFrac * 100.0, MaxStepFrac * 100.0));
+		// Per 60 fps frame: no more than 5 % on the first frame or 12 % on any (scaled to the frame's length).
+		const double FrameScale = 60.0 / static_cast<double>(Fps);
+		TestTrue(FString::Printf(TEXT("ZoomDepth @ %dfps: no one-frame pop (first glide frame %.1f%% of the change < %.1f%%)"), Fps, MaxFirstStepFrac * 100.0,
+			5.0 * FrameScale), MaxFirstStepFrac < 0.05 * FrameScale);
+		TestTrue(FString::Printf(TEXT("ZoomDepth @ %dfps: no frame takes more than %.1f%% of a glide (%.1f%%)"), Fps, 12.0 * FrameScale, MaxStepFrac * 100.0),
+			MaxStepFrac < 0.12 * FrameScale);
 		TestTrue(FString::Printf(TEXT("ZoomDepth @ %dfps: pos jitter RMS %.3f < 0.50 cm, max %.3f < 2.0 cm"), Fps, Rep.PositionJitterRmsCm, Rep.PositionJitterMaxCm),
 			Rep.PositionJitterRmsCm < TargetPosJitterRmsCm && Rep.PositionJitterMaxCm < TargetPosJitterMaxCm);
 		TestTrue(FString::Printf(TEXT("ZoomDepth @ %dfps: rot jitter RMS %.4f < 0.03 deg, max %.4f < 0.15 deg"), Fps, Rep.RotationJitterRmsDeg, Rep.RotationJitterMaxDeg),
@@ -1829,7 +1908,750 @@ bool FHurlPTCameraZoomDepthTest::RunTest(const FString&)
 		Cmp30_144.ComparedSamples > 20 && Cmp30_144.MaxDiffCm < TargetFrameTimeMatchCm);
 
 	PC->SetCameraView(SavedView);
-	PC->SetCameraZoomLevel(SavedZoom);
+	for (int32 I = 0; I < Cameras.Num(); ++I)
+	{
+		PC->SetCameraCloseness(Cameras[I], SavedPresets[I]);
+	}
+	return true;
+}
+
+#endif // !HURL_PT8A_LEGACY_RED
+
+// ============================================================================================================
+// PT P8a: closeness presets, stadium clearance, Broadcast long strikes, and the Phase 1 bars at presets 0 / 2 / 4
+// ============================================================================================================
+namespace
+{
+	/** The cameras P8a gives five closeness presets (Pro is the Be a Pro follow cam until P8b). */
+	const EHurlingCameraView P8aCameras[] = {EHurlingCameraView::Broadcast, EHurlingCameraView::EndToEnd,
+		EHurlingCameraView::ProAngled, EHurlingCameraView::BeAPro};
+	constexpr int32 P8aPresetCount = 5;
+	/** Owner bars (17 Dec 2026): the player's on-screen height at Very Close is >= 2.5x Very Wide's, each step >= 1.2x. */
+	constexpr double P8aCloseToWideMinRatio = 2.5;
+	constexpr double P8aStepMinRatio = 1.2;
+	/** Each preset's measured centre-spot screen height (fraction of the screen) must stay within this share of its band. */
+	constexpr double P8aBandTolerance = 0.10;
+	/** A closeness change: the first frame moves the lens less than this share of the change; 90 % / 99 % done by these (s). */
+	constexpr double P8aGlideFirstFrameMaxFrac = 0.05;
+	/** Owner: about a 0.12 s half-life. */
+	constexpr double P8aGlideHalfSec = 0.15;
+	constexpr double P8aGlide90Sec = 0.35;
+	constexpr double P8aGlide99Sec = 0.60;
+	constexpr double P8aCentreSettleSec = 1.5;
+	constexpr double P8aPlayerHeightCm = HurlingPractice::CapsuleHalfHeight * 2.0;
+
+	/**
+	 * Measured player screen height (fraction of the screen height) at the centre spot, settled, 16:9, presets 0..4 (closest
+	 * first): HurlingGame.PT.Camera.Closeness.* on the P8a build. Broadcast, End-to-End, Pro Angled, Pro.
+	 */
+	const double P8aMeasuredScreenHeight[4][P8aPresetCount] = {
+		{0.1305, 0.0980, 0.0760, 0.0568, 0.0426},
+		{0.2049, 0.1540, 0.1096, 0.0795, 0.0583},
+		{0.3050, 0.2465, 0.1791, 0.1285, 0.0948},
+		{0.5749, 0.4491, 0.3654, 0.2810, 0.2115},
+	};
+
+	const TCHAR* P8aCameraLabel(EHurlingCameraView View)
+	{
+		switch (View)
+		{
+		case EHurlingCameraView::Broadcast: return TEXT("Broadcast");
+		case EHurlingCameraView::EndToEnd:  return TEXT("EndToEnd");
+		case EHurlingCameraView::BeAPro:    return TEXT("Pro");
+		case EHurlingCameraView::ProAngled:
+		default:                            return TEXT("ProAngled");
+		}
+	}
+
+	int32 P8aCameraIndex(EHurlingCameraView View)
+	{
+		for (int32 I = 0; I < UE_ARRAY_COUNT(P8aCameras); ++I)
+		{
+			if (P8aCameras[I] == View)
+			{
+				return I;
+			}
+		}
+		return 0;
+	}
+
+	struct FP8aRig
+	{
+		AHurlingPracticeController* PC = nullptr;
+		AHurlingPracticeMode* Mode = nullptr;
+		AHurlPlayerCameraManager* CamMgr = nullptr;
+		UMatchCameraDirector* Director = nullptr;
+		AHurlingSliotar* Ball = nullptr;
+		USliotarStateComponent* State = nullptr;
+		AHurlingPlayer* PlayerA = nullptr;
+		AHurlingPlayer* PlayerB = nullptr;
+	};
+
+	bool P8aGetRig(FAutomationTestBase& Test, FP8aRig& Out)
+	{
+		UWorld* W = FindPTGameWorld();
+		Out.PC = W ? W->GetFirstPlayerController<AHurlingPracticeController>() : nullptr;
+		Out.Mode = W ? W->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
+		Out.CamMgr = Out.PC ? Cast<AHurlPlayerCameraManager>(Out.PC->PlayerCameraManager) : nullptr;
+		Out.Director = W ? W->GetSubsystem<UMatchCameraDirector>() : nullptr;
+		Out.Ball = Out.Mode ? Out.Mode->GetSliotar() : nullptr;
+		Out.State = Out.Ball ? Out.Ball->GetStateComponent() : nullptr;
+		if (Out.Mode && Out.Mode->GetMatchTeam(true).Num() < 11)
+		{
+			// The camera tests stage their own play; they need the match roster (the QuickMatch map starts a match).
+			Out.Mode->SetDrill(*Out.PC, EPracticeDrill::Match);
+		}
+		const auto& Home = Out.Mode ? Out.Mode->GetMatchTeam(true) : TArray<TObjectPtr<AHurlingPlayer>>();
+		Out.PlayerA = Home.Num() > 7 ? Home[7].Get() : nullptr;
+		Out.PlayerB = Home.Num() > 10 ? Home[10].Get() : nullptr;
+		return Test.TestTrue(TEXT("P8a camera rig: world, controller, camera manager, director, sliotar and two home hurlers"),
+			Out.PC && Out.CamMgr && Out.Director && Out.Ball && Out.State && Out.PlayerA && Out.PlayerB);
+	}
+
+	void P8aPlace(AHurlingPlayer& Player, const FVector& Pos, const FVector& Vel = FVector::ZeroVector)
+	{
+		Player.SetActorLocation(Pos, false, nullptr, ETeleportType::TeleportPhysics);
+		if (auto* Move = Player.GetCharacterMovement())
+		{
+			Move->Velocity = Vel;
+		}
+	}
+
+	/** Stages PlayerA holding the sliotar at At (standing) and hard-cuts the rig onto it with View at Preset. */
+	void P8aStageHeld(FP8aRig& Rig, EHurlingCameraView View, int32 Preset, const FVector& At, float Dt)
+	{
+		Rig.PC->SetCameraView(View);
+		P8aSetCloseness(*Rig.PC, View, Preset);
+		P8aPlace(*Rig.PlayerA, At);
+		const FVector BallAt = At + FVector(38.0, 16.0, 12.0);
+		Rig.Ball->SetActorLocation(BallAt, false, nullptr, ETeleportType::TeleportPhysics);
+		Rig.PC->SelectHurler(*Rig.PlayerA, false);
+		Rig.Director->BindToSliotar(Rig.Ball);
+		Rig.State->ResetState();
+		Rig.State->NotifyPossessionGained(Rig.PlayerA, true);
+		Rig.State->UpdatePostPhysicsState(BallAt, FVector::ZeroVector, Dt);
+		Rig.Director->ResetDirector(true);
+		Rig.CamMgr->ResetCameraRig();
+	}
+
+	void P8aTick(FP8aRig& Rig, const FVector& At, float Dt)
+	{
+		P8aPlace(*Rig.PlayerA, At);
+		const FVector BallAt = At + FVector(38.0, 16.0, 12.0);
+		Rig.Ball->SetActorLocation(BallAt, false, nullptr, ETeleportType::TeleportPhysics);
+		Rig.State->UpdatePostPhysicsState(BallAt, FVector::ZeroVector, Dt);
+		Rig.PC->UpdateCameraManager(Dt);
+	}
+
+	struct FP8aShot
+	{
+		double HeightCm = 0.0;
+		double DistanceCm = 0.0;
+		float FovDeg = 0.f;
+		double PitchDeg = 0.0;
+		double ScreenHeight = 0.0;
+	};
+
+	FP8aShot P8aMeasure(const FP8aRig& Rig, const FVector& At)
+	{
+		const FMinimalViewInfo& POV = Rig.CamMgr->GetCameraCacheView();
+		const float Aspect = POV.bConstrainAspectRatio ? POV.AspectRatio : Rig.CamMgr->ResolveViewportAspectRatio();
+		FP8aShot Shot;
+		Shot.HeightCm = POV.Location.Z;
+		Shot.DistanceCm = FVector::Dist2D(POV.Location, At);
+		Shot.FovDeg = POV.FOV;
+		Shot.PitchDeg = POV.Rotation.Pitch;
+		Shot.ScreenHeight = HurlCameraMetrics::ComputePlayerScreenHeightFrac(At - FVector(0.0, 0.0, HurlingPractice::CapsuleHalfHeight),
+			P8aPlayerHeightCm, POV.Location, POV.Rotation, POV.FOV, Aspect);
+		return Shot;
+	}
+
+	/** The settled look of a camera's preset with the player holding the sliotar on the centre spot. */
+	FP8aShot P8aMeasureCentreSpot(FP8aRig& Rig, EHurlingCameraView View, int32 Preset)
+	{
+		const FVector Centre(0.0, 0.0, HurlingPractice::CapsuleHalfHeight + 2.0);
+		constexpr float Dt = 1.f / 60.f;
+		P8aStageHeld(Rig, View, Preset, Centre, Dt);
+		for (int32 Frame = 0; Frame < FMath::RoundToInt(P8aCentreSettleSec * 60.0); ++Frame)
+		{
+			P8aTick(Rig, Centre, Dt);
+		}
+		return P8aMeasure(Rig, Centre);
+	}
+
+	/** Measures all five presets of View at the centre spot and checks the owner bars (ratios) and the measured bands. */
+	bool P8aCheckClosenessBars(FAutomationTestBase& Test, FP8aRig& Rig, EHurlingCameraView View, TArray<FP8aShot>& OutShots)
+	{
+		OutShots.Reset();
+		for (int32 Preset = 0; Preset < P8aPresetCount; ++Preset)
+		{
+			OutShots.Add(P8aMeasureCentreSpot(Rig, View, Preset));
+			const FP8aShot& S = OutShots.Last();
+			Test.AddInfo(FString::Printf(TEXT("[PT8a] Closeness %s preset %d: height %.2f m, distance %.2f m, FOV %.1f deg, pitch %.1f deg, player %.2f%% of the screen height"),
+				P8aCameraLabel(View), Preset, S.HeightCm / 100.0, S.DistanceCm / 100.0, S.FovDeg, S.PitchDeg, S.ScreenHeight * 100.0));
+		}
+		const double CloseToWide = OutShots[0].ScreenHeight / FMath::Max(OutShots.Last().ScreenHeight, 1e-6);
+		Test.TestTrue(FString::Printf(TEXT("%s: closest preset shows the player %.2fx the widest's height (>= %.1fx)"), P8aCameraLabel(View), CloseToWide, P8aCloseToWideMinRatio),
+			CloseToWide >= P8aCloseToWideMinRatio);
+		for (int32 Preset = 1; Preset < P8aPresetCount; ++Preset)
+		{
+			const FP8aShot& Closer = OutShots[Preset - 1];
+			const FP8aShot& Wider = OutShots[Preset];
+			const double Step = Closer.ScreenHeight / FMath::Max(Wider.ScreenHeight, 1e-6);
+			Test.TestTrue(FString::Printf(TEXT("%s: preset %d -> %d shrinks the player %.2fx (>= %.1fx)"), P8aCameraLabel(View), Preset - 1, Preset, Step, P8aStepMinRatio),
+				Step >= P8aStepMinRatio);
+			Test.TestTrue(FString::Printf(TEXT("%s: preset %d -> %d moves the lens back (%.0f -> %.0f cm) and not lower (%.0f -> %.0f cm)"),
+				P8aCameraLabel(View), Preset - 1, Preset, Closer.DistanceCm, Wider.DistanceCm, Closer.HeightCm, Wider.HeightCm),
+				Wider.DistanceCm > Closer.DistanceCm && Wider.HeightCm >= Closer.HeightCm - 1.0);
+			Test.TestTrue(FString::Printf(TEXT("%s: preset %d -> %d does not narrow the lens (%.1f -> %.1f deg)"), P8aCameraLabel(View), Preset - 1, Preset, Closer.FovDeg, Wider.FovDeg),
+				Wider.FovDeg >= Closer.FovDeg - 0.1f);
+		}
+		const int32 Cam = P8aCameraIndex(View);
+		for (int32 Preset = 0; Preset < P8aPresetCount; ++Preset)
+		{
+			const double Band = P8aMeasuredScreenHeight[Cam][Preset];
+			if (Band > 0.0)
+			{
+				Test.TestTrue(FString::Printf(TEXT("%s preset %d: player %.2f%% of the screen inside its measured band %.2f%% +-%.0f%%"),
+					P8aCameraLabel(View), Preset, OutShots[Preset].ScreenHeight * 100.0, Band * 100.0, P8aBandTolerance * 100.0),
+					FMath::Abs(OutShots[Preset].ScreenHeight - Band) <= Band * P8aBandTolerance);
+			}
+		}
+		return true;
+	}
+
+	/** A closeness change mid-play: glides crisply (no one-frame pop) and settles (relative to the player, at 60 fps). */
+	void P8aCheckClosenessGlide(FAutomationTestBase& Test, FP8aRig& Rig, EHurlingCameraView View, int32 From, int32 To)
+	{
+		const FVector At(-600.0, 300.0, HurlingPractice::CapsuleHalfHeight + 2.0);
+		constexpr float Dt = 1.f / 60.f;
+		constexpr double ChangeSec = 1.0;
+		constexpr double RunSec = ChangeSec + P8aGlide99Sec + 0.8;
+		P8aStageHeld(Rig, View, From, At, Dt);
+		TArray<FVector> Rel;
+		TArray<float> Fov;
+		const int32 ChangeFrame = FMath::RoundToInt(ChangeSec * 60.0);
+		for (int32 Frame = 0; Frame < FMath::RoundToInt(RunSec * 60.0); ++Frame)
+		{
+			if (Frame == ChangeFrame)
+			{
+				P8aSetCloseness(*Rig.PC, View, To);
+			}
+			P8aTick(Rig, At, Dt);
+			const FMinimalViewInfo& POV = Rig.CamMgr->GetCameraCacheView();
+			Rel.Add(POV.Location - At);
+			Fov.Add(POV.FOV);
+		}
+		const FVector Start = Rel[ChangeFrame - 1];
+		const FVector End = Rel.Last();
+		const double Change = FMath::Max(1.0, FVector::Dist(Start, End));
+		const auto DoneAt = [&](double Sec)
+		{
+			const int32 I = FMath::Min(Rel.Num() - 1, ChangeFrame - 1 + FMath::RoundToInt(Sec * 60.0));
+			return 1.0 - FVector::Dist(Rel[I], End) / Change;
+		};
+		// The change frame itself still shows the old preset; the glide starts on the next one.
+		const double FirstFrame = FMath::Max(FVector::Dist(Rel[ChangeFrame], Start), FVector::Dist(Rel[ChangeFrame + 1], Rel[ChangeFrame])) / Change;
+		const double DoneHalf = DoneAt(P8aGlideHalfSec);
+		const double Done90 = DoneAt(P8aGlide90Sec);
+		const double Done99 = DoneAt(P8aGlide99Sec);
+		Test.AddInfo(FString::Printf(TEXT("[PT8a] Closeness %s glide %d -> %d: %.1f m change, first frame %.1f%%, %.1f%% done at %.2f s, %.1f%% at %.2f s, %.1f%% at %.2f s, FOV %.1f -> %.1f deg"),
+			P8aCameraLabel(View), From, To, Change / 100.0, FirstFrame * 100.0, DoneHalf * 100.0, P8aGlideHalfSec, Done90 * 100.0, P8aGlide90Sec,
+			Done99 * 100.0, P8aGlide99Sec, Fov[ChangeFrame - 1], Fov.Last()));
+		Test.TestTrue(FString::Printf(TEXT("%s glide %d -> %d: no one-frame pop (first frame %.1f%% of the change < %.0f%%)"), P8aCameraLabel(View), From, To,
+			FirstFrame * 100.0, P8aGlideFirstFrameMaxFrac * 100.0), FirstFrame < P8aGlideFirstFrameMaxFrac);
+		Test.TestTrue(FString::Printf(TEXT("%s glide %d -> %d: halfway by %.2f s (%.1f%%)"), P8aCameraLabel(View), From, To, P8aGlideHalfSec, DoneHalf * 100.0),
+			DoneHalf >= 0.5);
+		Test.TestTrue(FString::Printf(TEXT("%s glide %d -> %d: crisp (%.1f%% done by %.2f s, >= 90%%)"), P8aCameraLabel(View), From, To, Done90 * 100.0, P8aGlide90Sec),
+			Done90 >= 0.90);
+		Test.TestTrue(FString::Printf(TEXT("%s glide %d -> %d: settled (%.1f%% done by %.2f s, >= 99%%)"), P8aCameraLabel(View), From, To, Done99 * 100.0, P8aGlide99Sec),
+			Done99 >= 0.99);
+	}
+
+	bool RunP8aClosenessTest(FAutomationTestBase& Test, EHurlingCameraView View)
+	{
+		FP8aRig Rig;
+		if (!P8aGetRig(Test, Rig))
+		{
+			return false;
+		}
+		const EHurlingCameraView SavedView = Rig.PC->GetCameraView();
+		const int32 SavedPreset = P8aGetCloseness(*Rig.PC, View);
+		TArray<FP8aShot> Shots;
+		P8aCheckClosenessBars(Test, Rig, View, Shots);
+		P8aCheckClosenessGlide(Test, Rig, View, 2, 0);
+		P8aCheckClosenessGlide(Test, Rig, View, 0, P8aPresetCount - 1);
+		P8aSetCloseness(*Rig.PC, View, SavedPreset);
+		Rig.PC->SetCameraView(SavedView);
+		return true;
+	}
+
+	/** The P1 jitter / framing scenario at presets 0, 2 and 4, after the preset's own bars at the centre spot. */
+	bool RunP8aPresetTest(FAutomationTestBase& Test, EPTCameraModeUnderTest Mode, bool bJitter)
+	{
+		const EHurlingCameraView View = ResolveViewEnum(Mode);
+		FP8aRig Rig;
+		if (!P8aGetRig(Test, Rig))
+		{
+			return false;
+		}
+		const int32 SavedPreset = P8aGetCloseness(*Rig.PC, View);
+		const FP8aShot Closest = P8aMeasureCentreSpot(Rig, View, 0);
+		const FP8aShot Widest = P8aMeasureCentreSpot(Rig, View, P8aPresetCount - 1);
+		const double Ratio = Closest.ScreenHeight / FMath::Max(Widest.ScreenHeight, 1e-6);
+		Test.TestTrue(FString::Printf(TEXT("%s: the presets under test span %.2fx in player height (>= %.1fx)"), ModeLabel(Mode), Ratio, P8aCloseToWideMinRatio),
+			Ratio >= P8aCloseToWideMinRatio);
+		P8aSetCloseness(*Rig.PC, View, SavedPreset);
+		for (const int32 Preset : {0, 2, P8aPresetCount - 1})
+		{
+			Test.AddInfo(FString::Printf(TEXT("[PT8a] %s %s at preset %d"), bJitter ? TEXT("Jitter") : TEXT("Framing"), ModeLabel(Mode), Preset));
+			const bool bOk = bJitter ? RunModeJitterTest(Test, Mode, Preset) : RunModeFramingTest(Test, Mode, Preset);
+			if (!bOk)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	// ---- Stadium clearance (stadium_layout.json; the stadium meshes have no collision) ----
+	struct FP8aStadium
+	{
+		double BackstopX = 0.0, BackstopHalfY = 0.0, BackstopTopZ = 0.0;
+		double TerraceFrontX = 0.0, TerraceFrontTopZ = 0.0, TerraceBackX = 0.0, TerraceTopZ = 0.0, TerraceHalfY = 0.0;
+		double BoardFrontX = 0.0, BoardBackX = 0.0, BoardHalfY = 0.0, BoardTopZ = 0.0;
+	};
+
+	bool P8aReadStadium(FAutomationTestBase& Test, FP8aStadium& Out)
+	{
+		FString Text;
+		const FString Path = FPaths::ProjectContentDir() / TEXT("Ashfield/Data/stadium_layout.json");
+		TSharedPtr<FJsonObject> Root;
+		if (!Test.TestTrue(TEXT("stadium_layout.json reads"), FFileHelper::LoadFileToString(Text, *Path)
+			&& FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) && Root.IsValid()))
+		{
+			return false;
+		}
+		const TSharedPtr<FJsonObject>* Info = nullptr;
+		const TSharedPtr<FJsonObject>* Stop = nullptr;
+		const TSharedPtr<FJsonObject>* Terrace = nullptr;
+		const TSharedPtr<FJsonObject>* Board = nullptr;
+		if (!Test.TestTrue(TEXT("stadium_layout.json has the ball-stop, end terrace and scoreboard bounds"),
+			Root->TryGetObjectField(TEXT("info"), Info) && (*Info)->TryGetObjectField(TEXT("ballstop"), Stop)
+			&& (*Info)->TryGetObjectField(TEXT("end_terrace"), Terrace) && (*Info)->TryGetObjectField(TEXT("scoreboard"), Board)))
+		{
+			return false;
+		}
+		Out.BackstopX = (*Stop)->GetNumberField(TEXT("x"));
+		Out.BackstopHalfY = (*Stop)->GetNumberField(TEXT("half_width_y"));
+		Out.BackstopTopZ = (*Stop)->GetNumberField(TEXT("top_z"));
+		Out.TerraceFrontX = (*Terrace)->GetNumberField(TEXT("front_x"));
+		Out.TerraceFrontTopZ = (*Terrace)->GetNumberField(TEXT("front_fence_top_z"));
+		Out.TerraceBackX = (*Terrace)->GetNumberField(TEXT("back_x"));
+		Out.TerraceTopZ = (*Terrace)->GetNumberField(TEXT("back_fence_top_z"));
+		Out.TerraceHalfY = (*Terrace)->GetNumberField(TEXT("half_width_y"));
+		Out.BoardFrontX = (*Board)->GetNumberField(TEXT("front_x"));
+		Out.BoardBackX = (*Board)->GetNumberField(TEXT("back_x"));
+		Out.BoardHalfY = (*Board)->GetNumberField(TEXT("half_width_y"));
+		Out.BoardTopZ = (*Board)->GetNumberField(TEXT("top_z"));
+		// The ball-stop poles listed in the layout sit on the same plane and width.
+		const TArray<TSharedPtr<FJsonValue>>* Poles = nullptr;
+		if ((*Info)->TryGetArrayField(TEXT("ballstop_pole_sockets_ue"), Poles) && Poles->Num() > 0)
+		{
+			const TArray<TSharedPtr<FJsonValue>>& Pole = (*Poles)[0]->AsArray();
+			Test.TestTrue(TEXT("The ball-stop bounds match the pole sockets"),
+				FMath::IsNearlyEqual(FMath::Abs(Pole[0]->AsNumber()), Out.BackstopX, 1.0) && FMath::IsNearlyEqual(FMath::Abs(Pole[1]->AsNumber()), Out.BackstopHalfY, 1.0));
+		}
+		return true;
+	}
+
+	/** Lowest a sightline from Cam to Target clears at the plane |X| = EdgeX within HalfY (or a large number if it does not cross). */
+	double P8aSightlineZAt(const FVector& Cam, const FVector& Target, double EdgeX, double HalfY)
+	{
+		const double End = Cam.X >= 0.0 ? 1.0 : -1.0;
+		const double CamAlong = Cam.X * End;
+		const double TargetAlong = Target.X * End;
+		if (CamAlong <= EdgeX || TargetAlong >= EdgeX)
+		{
+			return TNumericLimits<double>::Max();
+		}
+		const double T = (CamAlong - EdgeX) / (CamAlong - TargetAlong);
+		const FVector At = FMath::Lerp(Cam, Target, T);
+		return FMath::Abs(At.Y) <= HalfY ? At.Z : TNumericLimits<double>::Max();
+	}
+
+	/** Every way a lens at Cam looking at Target can be inside, or see through, the stadium's end structures (empty = clear). */
+	FString P8aStadiumViolation(const FP8aStadium& S, const FVector& Cam, const FVector& Target)
+	{
+		using namespace HurlingPractice;
+		const double CamAlong = FMath::Abs(Cam.X);
+		if (CamAlong >= S.TerraceFrontX && CamAlong <= S.TerraceBackX && FMath::Abs(Cam.Y) <= S.TerraceHalfY && Cam.Z < S.TerraceTopZ)
+		{
+			return FString::Printf(TEXT("lens inside the end terrace (z %.0f < %.0f)"), Cam.Z, S.TerraceTopZ);
+		}
+		if (Cam.X >= S.BoardFrontX && Cam.X <= S.BoardBackX && FMath::Abs(Cam.Y) <= S.BoardHalfY && Cam.Z < S.BoardTopZ)
+		{
+			return TEXT("lens inside the scoreboard");
+		}
+		struct FEdge { const TCHAR* Name; double X, HalfY, TopZ; bool bPlusXOnly; };
+		const FEdge Edges[] = {
+			{TEXT("ball-stop net"), S.BackstopX, S.BackstopHalfY, S.BackstopTopZ, false},
+			{TEXT("end terrace front"), S.TerraceFrontX, S.TerraceHalfY, S.TerraceFrontTopZ, false},
+			{TEXT("end terrace back"), S.TerraceBackX, S.TerraceHalfY, S.TerraceTopZ, false},
+			{TEXT("scoreboard"), S.BoardFrontX, S.BoardHalfY, S.BoardTopZ, true},
+			{TEXT("crossbar"), GoalLine, PostOffset, CrossbarHeight + CrossbarThickness, false},
+		};
+		for (const FEdge& E : Edges)
+		{
+			if (E.bPlusXOnly && Cam.X < 0.0)
+			{
+				continue;
+			}
+			const double Z = P8aSightlineZAt(Cam, Target, E.X, E.HalfY);
+			if (Z < E.TopZ)
+			{
+				return FString::Printf(TEXT("sightline under the %s (%.0f < %.0f cm)"), E.Name, Z, E.TopZ);
+			}
+		}
+		return FString();
+	}
+
+	struct FP8aClearCase
+	{
+		FVector Player;
+		FVector Ball;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraClosenessBroadcastTest, "HurlingGame.PT.Camera.Closeness.Broadcast",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FHurlPTCameraClosenessBroadcastTest::RunTest(const FString&)
+{
+	return RunP8aClosenessTest(*this, EHurlingCameraView::Broadcast);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraClosenessEndToEndTest, "HurlingGame.PT.Camera.Closeness.EndToEnd",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FHurlPTCameraClosenessEndToEndTest::RunTest(const FString&)
+{
+	return RunP8aClosenessTest(*this, EHurlingCameraView::EndToEnd);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraClosenessProAngledTest, "HurlingGame.PT.Camera.Closeness.ProAngled",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FHurlPTCameraClosenessProAngledTest::RunTest(const FString&)
+{
+	return RunP8aClosenessTest(*this, EHurlingCameraView::ProAngled);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraClosenessProTest, "HurlingGame.PT.Camera.Closeness.Pro",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FHurlPTCameraClosenessProTest::RunTest(const FString&)
+{
+	return RunP8aClosenessTest(*this, EHurlingCameraView::BeAPro);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraPresetsJitterBroadcastTest, "HurlingGame.PT.Camera.Presets.Jitter.Broadcast",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FHurlPTCameraPresetsJitterBroadcastTest::RunTest(const FString&)
+{
+	return RunP8aPresetTest(*this, EPTCameraModeUnderTest::Broadcast, true);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraPresetsJitterEndToEndTest, "HurlingGame.PT.Camera.Presets.Jitter.EndToEnd",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FHurlPTCameraPresetsJitterEndToEndTest::RunTest(const FString&)
+{
+	return RunP8aPresetTest(*this, EPTCameraModeUnderTest::EndToEnd, true);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraPresetsJitterProAngledTest, "HurlingGame.PT.Camera.Presets.Jitter.ProAngled",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FHurlPTCameraPresetsJitterProAngledTest::RunTest(const FString&)
+{
+	return RunP8aPresetTest(*this, EPTCameraModeUnderTest::ProAngled, true);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraPresetsFramingBroadcastTest, "HurlingGame.PT.Camera.Presets.Framing.Broadcast",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FHurlPTCameraPresetsFramingBroadcastTest::RunTest(const FString&)
+{
+	return RunP8aPresetTest(*this, EPTCameraModeUnderTest::Broadcast, false);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraPresetsFramingEndToEndTest, "HurlingGame.PT.Camera.Presets.Framing.EndToEnd",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FHurlPTCameraPresetsFramingEndToEndTest::RunTest(const FString&)
+{
+	return RunP8aPresetTest(*this, EPTCameraModeUnderTest::EndToEnd, false);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraPresetsFramingProAngledTest, "HurlingGame.PT.Camera.Presets.Framing.ProAngled",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FHurlPTCameraPresetsFramingProAngledTest::RunTest(const FString&)
+{
+	return RunP8aPresetTest(*this, EPTCameraModeUnderTest::ProAngled, false);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraStadiumClearanceTest, "HurlingGame.PT.Camera.StadiumClearance",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FHurlPTCameraStadiumClearanceTest::RunTest(const FString&)
+{
+	using namespace HurlingPractice;
+	FP8aStadium Stadium;
+	FP8aRig Rig;
+	if (!P8aReadStadium(*this, Stadium) || !P8aGetRig(*this, Rig))
+	{
+		return false;
+	}
+#if HURL_PT8A_LEGACY_RED
+	AddError(TEXT("45094ef's camera tuning has no stadium bounds to keep in step with stadium_layout.json."));
+#else
+	// The camera's analytical clearance uses the tuning's copy of the bounds: it must match the layout.
+	const UHurlCameraTuning& T = UHurlCameraTuning::GetDefault();
+	TestTrue(TEXT("Tuning ball-stop bounds match stadium_layout.json"), FMath::IsNearlyEqual(static_cast<double>(T.BackstopXCm), Stadium.BackstopX, 1.0)
+		&& FMath::IsNearlyEqual(static_cast<double>(T.BackstopHalfWidthCm), Stadium.BackstopHalfY, 1.0)
+		&& FMath::IsNearlyEqual(static_cast<double>(T.BackstopTopZCm), Stadium.BackstopTopZ, 1.0));
+	TestTrue(TEXT("Tuning end-terrace bounds match stadium_layout.json"), FMath::IsNearlyEqual(static_cast<double>(T.EndTerraceFrontXCm), Stadium.TerraceFrontX, 1.0)
+		&& FMath::IsNearlyEqual(static_cast<double>(T.EndTerraceFrontTopZCm), Stadium.TerraceFrontTopZ, 1.0)
+		&& FMath::IsNearlyEqual(static_cast<double>(T.EndTerraceBackXCm), Stadium.TerraceBackX, 1.0)
+		&& FMath::IsNearlyEqual(static_cast<double>(T.EndTerraceTopZCm), Stadium.TerraceTopZ, 1.0)
+		&& FMath::IsNearlyEqual(static_cast<double>(T.EndTerraceHalfWidthCm), Stadium.TerraceHalfY, 1.0));
+	TestTrue(TEXT("Tuning scoreboard bounds match stadium_layout.json"), FMath::IsNearlyEqual(static_cast<double>(T.ScoreboardFrontXCm), Stadium.BoardFrontX, 1.0)
+		&& FMath::IsNearlyEqual(static_cast<double>(T.ScoreboardBackXCm), Stadium.BoardBackX, 1.0)
+		&& FMath::IsNearlyEqual(static_cast<double>(T.ScoreboardHalfWidthCm), Stadium.BoardHalfY, 1.0)
+		&& FMath::IsNearlyEqual(static_cast<double>(T.ScoreboardTopZCm), Stadium.BoardTopZ, 1.0));
+#endif
+
+	// Play across the pitch, its ends and corners, and long balls; every camera and preset, each lens pose of a hard cut and
+	// the second after it, judged against the layout's bounds (the lens and its sightline to the player's boots).
+	TArray<FP8aClearCase> Cases;
+	const double Z = CapsuleHalfHeight + 2.0;
+	for (const double X : {-7100.0, -6600.0, -5250.0, -2500.0, 0.0, 2500.0, 5250.0, 6600.0, 7100.0})
+	{
+		for (const double Y : {-4000.0, -1200.0, 0.0, 1200.0, 4000.0})
+		{
+			Cases.Add({FVector(X, Y, Z), FVector(X + 38.0, Y + 16.0, Z + 12.0)});
+		}
+	}
+	Cases.Add({FVector(-GoalLine + 300.0, 0.0, Z), FVector(-GoalLine + 4500.0, 2500.0, BallRadius)});
+	Cases.Add({FVector(-GoalLine + 2000.0, -3000.0, Z), FVector(GoalLine - 2000.0, 3000.0, BallRadius)});
+	Cases.Add({FVector(GoalLine - 300.0, 3500.0, Z), FVector(-1000.0, -3500.0, BallRadius)});
+
+	constexpr float Dt = 1.f / 30.f;
+	constexpr int32 FramesPerCase = 30;
+	const EHurlingCameraView SavedView = Rig.PC->GetCameraView();
+	int32 Poses = 0;
+	for (const EHurlingCameraView View : {EHurlingCameraView::Broadcast, EHurlingCameraView::EndToEnd, EHurlingCameraView::ProAngled})
+	{
+		const int32 SavedPreset = P8aGetCloseness(*Rig.PC, View);
+		for (int32 Preset = 0; Preset < P8aPresetCount; ++Preset)
+		{
+			int32 Violations = 0;
+			FString First;
+			double MaxLensX = 0.0;
+			for (const FP8aClearCase& Case : Cases)
+			{
+				P8aStageHeld(Rig, View, Preset, Case.Player, Dt);
+				Rig.Ball->SetActorLocation(Case.Ball, false, nullptr, ETeleportType::TeleportPhysics);
+				for (int32 Frame = 0; Frame < FramesPerCase; ++Frame)
+				{
+					P8aPlace(*Rig.PlayerA, Case.Player);
+					Rig.Ball->SetActorLocation(Case.Ball, false, nullptr, ETeleportType::TeleportPhysics);
+					Rig.State->UpdatePostPhysicsState(Case.Ball, FVector::ZeroVector, Dt);
+					Rig.PC->UpdateCameraManager(Dt);
+					const FVector Cam = Rig.CamMgr->GetCameraCacheView().Location;
+					MaxLensX = FMath::Max(MaxLensX, FMath::Abs(Cam.X));
+					const FString Why = P8aStadiumViolation(Stadium, Cam, Case.Player - FVector(0.0, 0.0, CapsuleHalfHeight));
+					++Poses;
+					if (!Why.IsEmpty())
+					{
+						if (Violations++ == 0)
+						{
+							First = FString::Printf(TEXT("player %s, lens %s: %s"), *Case.Player.ToCompactString(), *Cam.ToCompactString(), *Why);
+						}
+					}
+				}
+			}
+			AddInfo(FString::Printf(TEXT("[PT8a] StadiumClearance %s preset %d: %d cases, furthest lens |X| %.1f m, %d poses inside or seeing through the stadium%s%s"),
+				P8aCameraLabel(View), Preset, Cases.Num(), MaxLensX / 100.0, Violations, First.IsEmpty() ? TEXT("") : TEXT(": first "), *First));
+			TestEqual(FString::Printf(TEXT("%s preset %d: no lens pose inside or seeing through the ball-stop net, end terrace, scoreboard or crossbar"),
+				P8aCameraLabel(View), Preset), Violations, 0);
+		}
+		P8aSetCloseness(*Rig.PC, View, SavedPreset);
+	}
+
+	// End-to-End's high presets keep their setback behind a player on his own 20: the allowance behind the goal scales with
+	// the lens's height (over the ball-stop net and the end terrace, with the sightlines clear).
+	{
+		const FVector Own20(-GoalLine + TwentyMetreLine, 0.0, Z);
+		const int32 SavedPreset = P8aGetCloseness(*Rig.PC, EHurlingCameraView::EndToEnd);
+		P8aStageHeld(Rig, EHurlingCameraView::EndToEnd, P8aPresetCount - 1, Own20, Dt);
+		for (int32 Frame = 0; Frame < 60; ++Frame)
+		{
+			P8aTick(Rig, Own20, Dt);
+		}
+		const FVector Cam = Rig.CamMgr->GetCameraCacheView().Location;
+		const double BehindLine = -GoalLine - Cam.X;
+		AddInfo(FString::Printf(TEXT("[PT8a] StadiumClearance End-to-End widest preset, player on his own 20: lens %.1f m behind the goal line, %.1f m up"),
+			BehindLine / 100.0, Cam.Z / 100.0));
+		TestTrue(FString::Printf(TEXT("End-to-End widest preset sits back over the end (%.1f m behind the goal line, >= 10 m)"), BehindLine / 100.0),
+			BehindLine >= 1000.0);
+		P8aSetCloseness(*Rig.PC, EHurlingCameraView::EndToEnd, SavedPreset);
+	}
+	Rig.PC->SetCameraView(SavedView);
+	AddInfo(FString::Printf(TEXT("[PT8a] StadiumClearance checked %d lens poses"), Poses));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraBroadcastLongStrikeTest, "HurlingGame.PT.Camera.Broadcast.LongStrikeNoPump",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FHurlPTCameraBroadcastLongStrikeTest::RunTest(const FString&)
+{
+	using namespace HurlingPractice;
+	using namespace HurlCameraMetrics;
+	FP8aRig Rig;
+	if (!P8aGetRig(*this, Rig))
+	{
+		return false;
+	}
+	// A 70 m strike at Broadcast's closest preset: the striker on the near half, his teammate takes it 70 m upfield.
+	constexpr double LongStrikeStrikeT = 1.0;
+	constexpr double LongStrikeAfterSec = 3.0;
+	constexpr double LongStrikeReturnSec = 1.5;
+	constexpr double LongStrikeReturnFovTolDeg = 1.0;
+	constexpr double LongStrikePumpTolDeg = 0.25;
+	constexpr double LongStrikeMinWidenDeg = 5.0;
+	constexpr double LongStrikeLeadSec = 1.0;
+	constexpr double LongStrikeBallFramePct = 95.0;
+	constexpr double LongStrikeCatchZ = 160.0;
+	const double Z = CapsuleHalfHeight + 2.0;
+	const FVector Striker(-3500.0, -600.0, Z);
+	const FVector StrikeOrigin = Striker + FVector(40.0, 0.0, 20.0);
+	const FVector StrikeVel(2840.0, 40.0, 1450.0);
+	// Where the integrated flight comes down to catching height.
+	double CatchT = 0.0;
+	FVector CatchPos = StrikeOrigin;
+	for (double U = 0.5; U < 6.0; U += 1.0 / 240.0)
+	{
+		FVector P, V;
+		EvaluateBallisticState(StrikeOrigin, StrikeVel, U, P, V);
+		if (V.Z < 0.0 && P.Z <= LongStrikeCatchZ)
+		{
+			CatchT = U;
+			CatchPos = P;
+			break;
+		}
+	}
+	const FVector Receiver(CatchPos.X, CatchPos.Y, Z);
+	AddInfo(FString::Printf(TEXT("[PT8a] LongStrike: %.1f m strike, caught after %.2f s"), FVector::Dist2D(CatchPos, StrikeOrigin) / 100.0, CatchT));
+	if (!TestTrue(TEXT("The strike carries 60-80 m"), FVector::Dist2D(CatchPos, StrikeOrigin) > 6000.0 && FVector::Dist2D(CatchPos, StrikeOrigin) < 8000.0))
+	{
+		return false;
+	}
+
+	const int32 SavedPreset = P8aGetCloseness(*Rig.PC, EHurlingCameraView::Broadcast);
+	const EHurlingCameraView SavedView = Rig.PC->GetCameraView();
+	for (const int32 Fps : {30, 60})
+	{
+		const float Dt = 1.f / static_cast<float>(Fps);
+		P8aStageHeld(Rig, EHurlingCameraView::Broadcast, 0, Striker, Dt);
+		P8aPlace(*Rig.PlayerB, Receiver);
+		// The preset's settled look before the strike.
+		for (int32 Frame = 0; Frame < FMath::RoundToInt(LongStrikeStrikeT * Fps); ++Frame)
+		{
+			P8aTick(Rig, Striker, Dt);
+		}
+		const FMinimalViewInfo Settled = Rig.CamMgr->GetCameraCacheView();
+		const double PresetFov = Settled.FOV;
+		const double PresetTouch = Settled.Location.Y - Touchline;
+		const double PresetZ = Settled.Location.Z;
+
+		bool bStruck = false, bCaught = false;
+		double MaxFlightFov = PresetFov, RunMaxFov = PresetFov, MaxFlightDrop = 0.0;
+		double PostMinFov = 1000.0, MaxPostRise = 0.0, FovAtReturn = 0.0;
+		double MaxGantryDrift = 0.0;
+		int32 FlightFrames = 0, BallInFrame = 0, LeadFrames = 0, LeadOnScreen = 0;
+		const int32 TotalFrames = FMath::RoundToInt((LongStrikeStrikeT + CatchT + LongStrikeAfterSec) * Fps);
+		for (int32 Frame = FMath::RoundToInt(LongStrikeStrikeT * Fps); Frame < TotalFrames; ++Frame)
+		{
+			const double T = static_cast<double>(Frame) / Fps;
+			const double U = T - LongStrikeStrikeT;
+			FVector BallPos, BallVel = FVector::ZeroVector;
+			const bool bFlight = U < CatchT - 1e-6;
+			if (bFlight)
+			{
+				EvaluateBallisticState(StrikeOrigin, StrikeVel, U, BallPos, BallVel);
+			}
+			else
+			{
+				BallPos = Receiver + FVector(36.0, 16.0, 12.0);
+			}
+			P8aPlace(*Rig.PlayerA, Striker);
+			P8aPlace(*Rig.PlayerB, Receiver);
+			Rig.Ball->SetActorLocation(BallPos, false, nullptr, ETeleportType::TeleportPhysics);
+			if (!bStruck)
+			{
+				bStruck = true;
+				Rig.State->NotifyStrike(Rig.PlayerA, Rig.PlayerB, BallPos, BallVel, false, false);
+			}
+			if (!bFlight && !bCaught)
+			{
+				bCaught = true;
+				Rig.State->NotifyPossessionGained(Rig.PlayerB, true);
+				Rig.PC->SelectHurler(*Rig.PlayerB, true);
+			}
+			Rig.State->UpdatePostPhysicsState(BallPos, BallVel, Dt);
+			Rig.PC->UpdateCameraManager(Dt);
+			const FMinimalViewInfo& POV = Rig.CamMgr->GetCameraCacheView();
+			const float Aspect = POV.bConstrainAspectRatio ? POV.AspectRatio : Rig.CamMgr->ResolveViewportAspectRatio();
+			MaxGantryDrift = FMath::Max(MaxGantryDrift, FMath::Max(POV.Location.Y - Touchline - PresetTouch, POV.Location.Z - PresetZ));
+			if (bFlight)
+			{
+				++FlightFrames;
+				FVector2D UV;
+				BallInFrame += IsInsideSafeFrame(UV, AHurlPlayerCameraManager::ProjectWorldToNormalizedScreen(BallPos, POV.Location, POV.Rotation, POV.FOV, Aspect, UV)) ? 1 : 0;
+				if (U >= 0.1)
+				{
+					RunMaxFov = FMath::Max(RunMaxFov, static_cast<double>(POV.FOV));
+					MaxFlightDrop = FMath::Max(MaxFlightDrop, RunMaxFov - POV.FOV);
+				}
+				MaxFlightFov = FMath::Max(MaxFlightFov, static_cast<double>(POV.FOV));
+				if (U >= CatchT - LongStrikeLeadSec)
+				{
+					// The landing-point lead: where it comes down is on screen as it arrives.
+					++LeadFrames;
+					FVector2D LandUV;
+					const bool bFront = AHurlPlayerCameraManager::ProjectWorldToNormalizedScreen(CatchPos, POV.Location, POV.Rotation, POV.FOV, Aspect, LandUV);
+					LeadOnScreen += bFront && LandUV.X >= 0.0 && LandUV.X <= 1.0 && LandUV.Y >= 0.0 && LandUV.Y <= 1.0 ? 1 : 0;
+				}
+			}
+			else
+			{
+				PostMinFov = FMath::Min(PostMinFov, static_cast<double>(POV.FOV));
+				MaxPostRise = FMath::Max(MaxPostRise, POV.FOV - PostMinFov);
+				if (U <= CatchT + LongStrikeReturnSec)
+				{
+					FovAtReturn = POV.FOV;
+				}
+			}
+		}
+		const double BallPct = FlightFrames > 0 ? 100.0 * BallInFrame / FlightFrames : 0.0;
+		AddInfo(FString::Printf(TEXT("[PT8a] LongStrike @ %dfps: preset FOV %.1f, widest in flight %.1f, largest narrowing in flight %.2f deg, re-widening after the catch %.2f deg, FOV %.2f deg 1.5 s after the catch, gantry drift %.0f cm, ball in 85%% frame %.1f%%, landing on screen %d/%d"),
+			Fps, PresetFov, MaxFlightFov, MaxFlightDrop, MaxPostRise, FovAtReturn, MaxGantryDrift, BallPct, LeadOnScreen, LeadFrames));
+		TestTrue(FString::Printf(TEXT("@%dfps: the lens widens for the strike (%.1f -> %.1f deg)"), Fps, PresetFov, MaxFlightFov), MaxFlightFov >= PresetFov + LongStrikeMinWidenDeg);
+		TestTrue(FString::Printf(TEXT("@%dfps: no zoom pumping in flight (narrowed %.2f deg from its widest)"), Fps, MaxFlightDrop), MaxFlightDrop <= LongStrikePumpTolDeg);
+		TestTrue(FString::Printf(TEXT("@%dfps: one return after the catch (re-widened %.2f deg)"), Fps, MaxPostRise), MaxPostRise <= LongStrikePumpTolDeg);
+		TestTrue(FString::Printf(TEXT("@%dfps: back to the preset within 1.5 s of the catch (%.2f vs %.2f deg)"), Fps, FovAtReturn, PresetFov),
+			FMath::Abs(FovAtReturn - PresetFov) <= LongStrikeReturnFovTolDeg);
+		TestTrue(FString::Printf(TEXT("@%dfps: the gantry holds its preset distance and height (drift %.0f cm <= 500 cm)"), Fps, MaxGantryDrift), MaxGantryDrift <= 500.0);
+		TestTrue(FString::Printf(TEXT("@%dfps: the landing spot is on screen as the ball comes down (%d/%d frames)"), Fps, LeadOnScreen, LeadFrames),
+			LeadFrames > 0 && LeadOnScreen == LeadFrames);
+		TestTrue(FString::Printf(TEXT("@%dfps: ball inside the 85%% frame in flight %.1f%% (>= %.0f%%)"), Fps, BallPct, LongStrikeBallFramePct), BallPct >= LongStrikeBallFramePct);
+	}
+	P8aSetCloseness(*Rig.PC, EHurlingCameraView::Broadcast, SavedPreset);
+	Rig.PC->SetCameraView(SavedView);
+	Rig.PC->SelectHurler(*Rig.PlayerA, false);
 	return true;
 }
 

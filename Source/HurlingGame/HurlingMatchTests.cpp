@@ -210,7 +210,7 @@ namespace
 				Home[13]->ResetAt(FTransform(FVector(2590, -2520, CapsuleHalfHeight + 2)));
 				Ball.GiveTo(*Home[10]);
 				Controller->SelectHurler(*Home[10], false);
-				Tap(EKeys::Gamepad_DPad_Right); // Switch from Pro Angled to Broadcast before the possession changes.
+				Tap(EKeys::Gamepad_DPad_Right); // Switch from Broadcast (the team-play default) to End-to-End before the possession changes.
 				Tap(EKeys::Gamepad_FaceButton_Bottom);
 				++Phase;
 			}
@@ -227,9 +227,9 @@ namespace
 			else if (Phase == 12 && PassTarget.IsValid() && Ball.GetCarrier() == PassTarget.Get())
 			{
 				Test.TestTrue(TEXT("Catching the pass hands over controller possession"), Controller->GetPawn() == PassTarget.Get());
-				Test.TestTrue(TEXT("Handing over possession retains the selected Broadcast view"),
-					Controller->GetCameraView() == EHurlingCameraView::Broadcast);
-				Tap(EKeys::Gamepad_DPad_Left);
+				Test.TestTrue(TEXT("Handing over possession retains the selected End-to-End view"),
+					Controller->GetCameraView() == EHurlingCameraView::EndToEnd);
+				Tap(EKeys::Gamepad_DPad_Left); // Back to Broadcast, where the stick's X runs along the pitch.
 				Axis(1.f);
 				++Phase;
 			}

@@ -233,7 +233,6 @@ private:
 	};
 
 	virtual void BeginPlay() override;
-	virtual void PossessedBy(AController* NewController) override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
 
@@ -256,8 +255,6 @@ private:
 	bool CanSwing(bool bAllowSolo = false) const;
 	bool TryCollect(double Reach, double Height);
 	void PlayBall();
-	void UpdateCamera(float DeltaSeconds);
-	void UpdateUpfieldCamera(float DeltaSeconds, const AHurlingPracticeController& ViewController);
 	// Reads UHurlingLookSettings: the lens, the arm and the colour grade of this player's broadcast camera.
 	void ApplyLook();
 
