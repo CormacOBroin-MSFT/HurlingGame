@@ -32,7 +32,7 @@ public:
 	void ApplySavedCamera(bool bBeAPro);
 	const TCHAR* GetCameraViewName() const;
 	static const TCHAR* GetCameraViewName(EHurlingCameraView View);
-	/** Cameras in the D-pad cycle: Broadcast, End-to-End, Pro Angled; in a Be a Pro match the Pro camera joins before Pro Angled. */
+	/** Cameras in the D-pad cycle: Broadcast, End-to-End, Pro, Pro Angled (PT P8b: the Pro camera in every mode). */
 	int32 GetCameraViewCycleCount() const;
 	/** PT P8a closeness: each camera's preset (0 = closest .. GetCameraClosenessCount() - 1 = widest), saved per camera. */
 	int32 GetCameraCloseness() const { return GetCameraCloseness(CameraView); }
@@ -55,6 +55,8 @@ public:
 	/** Be a Pro: the camera yaw the left stick is read against (latched while it is held through a camera swing). */
 	double GetProStickYawDeg() const { return ProStickYawDeg; }
 	bool IsSelectingSwitchTarget() const { return bSelectingSwitchTarget; }
+	/** PT P8b: R3 held in the Pro camera swings the view onto the sliotar (cleared on a camera change and on pause). */
+	bool IsBallFocusHeld() const;
 	const AHurlingPlayer* GetSwitchPreview() const;
 	HurlingMatch::ESetupRow GetSetupRow() const { return SetupRow; }
 
@@ -86,6 +88,10 @@ private:
 	void QueueSwitch() { Command = EDrillCommand::Switch; }
 	void PressSwitchBumper();
 	void ReleaseSwitchBumper();
+	/** R3: ball focus (held) in the Pro camera, the switch-target pick (tap) on every other camera. */
+	void PressRightStick();
+	void ReleaseRightStick();
+	void SetBallFocus(bool bHeld);
 	void ToggleSwitchSelection();
 	void UpdateSwitchSelection();
 	void ClearSwitchSelection();

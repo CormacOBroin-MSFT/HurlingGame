@@ -8,12 +8,28 @@
 class AHurlDeadBallCameraRig;
 class AHurlingPlayer;
 class UHurlCameraTuning;
+class USliotarStateComponent;
 struct FHurlCameraClosenessPreset;
 
 /** Per-frame context, per-solve framing inputs and the solved pose shared by the per-camera evaluators (defined in the .cpp). */
 struct FHurlRigFrame;
 struct FHurlRigSolve;
 struct FHurlRigPose;
+
+/** PT P8b: the Pro camera's arrival ring, a shrinking ring on the predicted catch point of a pass coming to the controlled
+ *  hurler from off screen (SliotarPredictor at chest height). It clears on the catch, a deflection, a bounce or a new
+ *  receiver. */
+struct FHurlArrivalRing
+{
+	bool bVisible = false;
+	FVector CatchPoint = FVector::ZeroVector;
+	/** Seconds until the sliotar reaches the catch point. */
+	float TimeLeftSec = 0.f;
+	/** 1 when the pass is struck, shrinking to 0 at the catch. */
+	float RadiusAlpha = 0.f;
+	/** The ring's radius on the pitch (UHurlCameraTuning ProArrivalRing*RadiusCm). */
+	float RadiusCm = 0.f;
+};
 
 /**
  * Phase 1 Unified Match Camera Manager (Layers 4 & 5):
@@ -22,7 +38,7 @@ struct FHurlRigPose;
  *    >= 0.5 s hysteretic state gates, 0.4-0.6 s target-switch spring, ~4 % central dead zone,
  *    and smooth collision/occlusion spring
  *  - Runs the analytic framing solver (active player + ball + predicted landing point with drag)
- *    with one evaluator per camera (Broadcast, the team-play default; End-to-End; Pro Angled; the Be a Pro follow cam), each
+ *    with one evaluator per camera (Broadcast, the team-play default; End-to-End; Pro Angled; PT P8b Pro, the FIFA-style Be a Pro camera), each
  *    at the player's closeness preset (PT P8a), inside the 20-55 deg FOV clamp and 25 m/s speed clamp
  *  - Changing camera or the half-time change of ends is a hard cut; a closeness change glides (halfway in 0.12 s)
  *  - Sub-steps internally at <= 1/240 s so 30 / 60 / 144 fps paths match within < 5 cm
@@ -71,15 +87,29 @@ public:
 	/** The framing solver's dead-zoned focus point (the weighted centre of the active player, sliotar and landing point). */
 	FVector GetFramingFocus() const { return DeadZonedFocus; }
 
-	/** Player and sliotar weights the framing solver used on its last evaluation (Be a Pro: 1.5 / 1.0). */
-	FVector2D GetLastFramingWeights() const { return LastFramingWeights; }
-
-	/** Be a Pro: the sliotar has left the screen (Phase 1.3 fallback); unit screen direction toward it (+X right, +Y down). */
+	/** Pro camera: the sliotar is off screen (or within ProBallArrowEdgeFrac of the edge); unit screen direction toward it
+	 *  (+X right, +Y down) and its distance from the controlled hurler on the ground (cm), for the BALL edge arrow. */
 	bool IsBallOffScreen() const { return bBallOffScreen; }
 	FVector2D GetBallOffScreenDir() const { return BallOffScreenDir; }
+	double GetBallOffScreenDistanceCm() const { return BallOffScreenDistanceCm; }
 
-	/** Be a Pro: how fast the follow cam is orbiting round the pro (deg/s; 0 once settled). */
-	double GetProOrbitSpeedDegS() const { return FMath::Abs(ProHeadingYawVelDegS); }
+	/** PT P8b Pro camera: the heading the lens faces (deg) and its swing spring's rate (deg/s). */
+	double GetProHeadingYawDeg() const { return ProHeadingYawDeg; }
+	double GetProSwingRateDegS() const { return FMath::Abs(ProHeadingYawVelDegS); }
+	/** The heading the swing spring is heading for (deg; the last substep's solve). */
+	double GetProHeadingTargetYawDeg() const { return ProHeadingTargetYawDeg; }
+
+	/** PT P8b ball focus (R3 held in the Pro camera): the input, latched at the frame end, and how far the view has swung
+	 *  onto the sliotar (0..1). Cleared on a camera change, pause and ResetCameraRig. */
+	void SetBallFocusHeld(bool bHeld) { bBallFocusInput = bHeld; }
+	bool IsBallFocusHeld() const { return bBallFocusInput; }
+	float GetBallFocusAlpha() const { return BallFocusAlpha; }
+
+	/** PT P8b: 0..1 how far the Pro camera's framing is relaxed for the pro's own long strike. */
+	float GetStrikeRelaxAlpha() const { return ProRelaxAlpha; }
+
+	/** PT P8b: the arrival ring (Pro camera). */
+	const FHurlArrivalRing& GetArrivalRing() const { return ArrivalRing; }
 
 	/** PT P8a: the lens is still gliding to a new closeness preset (cm left of its position offset). */
 	double GetClosenessGlideRemainingCm() const { return ClosenessOffsetPos.Size(); }
@@ -106,8 +136,11 @@ private:
 	void ResolveViewAim(const FHurlRigFrame& Frame, const FHurlCameraClosenessPreset& Preset, double& InOutYawDeg,
 		double& OutMinPitch, double& OutMaxPitch) const;
 	const AHurlingPlayer* GetCameraHurler() const;
+	/** PT P8b: updates the Pro camera's arrival ring at the frame end. */
+	void UpdateArrivalRing(const FMatchCameraDirectorOutput& DirOut, const USliotarStateComponent* BallState, const AHurlingPlayer* ActivePlayer,
+		bool bBallOnScreen, float Dt, const FVector& BallPos, bool bPuckOutInFlight);
 	/** Smooth pull-in offset from DesiredCamPos to clear world geometry between it and FocusPos; bStaticOnly ignores every
-	 *  moving actor (officials, crew), for the close Be a Pro follow cam. */
+	 *  moving actor (officials, crew), for the close Pro camera. */
 	FVector ComputeWorldOcclusionOffset(const FVector& FocusPos, const FVector& DesiredCamPos, bool bStaticOnly = false) const;
 
 	// Once-per-UpdateCamera guard prevents double-ticking if a PendingViewTarget blend ever visits two hurlers.
@@ -190,27 +223,37 @@ private:
 
 	// Dead-zone focus state (~4% screen width)
 	FVector DeadZonedFocus = FVector::ZeroVector;
-	/** Be a Pro: the focus is held as a dead-banded offset from the pro, so it travels with him instead of staying put in the world. */
-	FVector ProFocusOffset = FVector::ZeroVector;
-	/** Be a Pro: 0 aims at the dead-banded play (loose and carried balls), 1 at the live sliotar and its landing (in flight). */
-	float ProFlightAimAlpha = 0.f;
-	/** Be a Pro: the follow cam's heading round the pro (deg), swung toward the play at a bounded orbit rate. */
+	/** PT P8b Pro camera: the heading the lens faces (deg), swung toward the play inside ProSwingMaxDeg on a bounded spring. */
 	double ProHeadingYawDeg = 0.0;
 	double ProHeadingYawVelDegS = 0.0;
+	double ProHeadingTargetYawDeg = 0.0;
 	bool bProHeadingValid = false;
-	/** Be a Pro: 0..1 how far the pro and the ball have outgrown the lens (eased); spends the camera's headroom. */
-	float ProWideAlpha = 0.f;
-	/** Be a Pro: last solved aim yaw and its eased rate (the lens turns at that rate so a moving aim never lags), and the
-	 *  last pitch bearing of the pro from the lens (the lens tilts with it). */
-	double ProAimPrevYawDeg = 0.0;
-	double ProAimYawRateDegS = 0.0;
-	double ProAimYawRateAccel = 0.0;
-	double ProBearingPitchDeg = 0.0;
-	bool bProAimRateValid = false;
-	/** Be a Pro: the sliotar is off screen (the Phase 1.3 fallback arrow), and its screen direction. */
+	/** Ball focus: the R3 input, the value latched at the last frame end (what the substeps use), and the eased swing. */
+	bool bBallFocusInput = false;
+	bool bBallFocusLatched = false;
+	float BallFocusAlpha = 0.f;
+	float BallFocusVel = 0.f;
+	/** How much of ball focus's quick swing the heading and lens use (held until the heading is back in its band). */
+	float ProFocusDynamics = 0.f;
+	/** The pro's planar velocity the Pro lens leads with (per substep). */
+	FVector ProTrackVel = FVector::ZeroVector;
+	/** The pro's own long strike: time left of the relaxed framing, and its eased weight. */
+	float ProRelaxRemainingSec = 0.f;
+	float ProRelaxAlpha = 0.f;
+	float ProRelaxVel = 0.f;
+	/** Arrival ring: the flight it was latched for (its prediction's start), time into it, and the predicted catch. */
+	FHurlArrivalRing ArrivalRing;
+	bool bArrivalArmed = false;
+	bool bArrivalSpent = false;
+	FVector ArrivalKeyStart = FVector::ZeroVector;
+	FVector ArrivalKeyVel = FVector::ZeroVector;
+	TWeakObjectPtr<const AHurlingPlayer> ArrivalReceiver;
+	float ArrivalElapsedSec = 0.f;
+	float ArrivalTotalSec = 0.f;
+	/** Pro camera: the sliotar is off screen (the BALL arrow), its screen direction and distance from the hurler. */
 	bool bBallOffScreen = false;
 	FVector2D BallOffScreenDir = FVector2D(1.0, 0.0);
-	FVector2D LastFramingWeights = FVector2D(1.0, 1.0);
+	double BallOffScreenDistanceCm = 0.0;
 	float BallPriorityAlpha = 0.f;
 	float ShotFlightTrackAlpha = 0.f;
 

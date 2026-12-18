@@ -51,13 +51,11 @@ namespace HurlProPT
 	constexpr double ProTestBehindCm = 1400.0;
 	/** Hurlers cleared out of the call tests stand frozen at the far end, beyond any pass (cm). */
 	constexpr double ProTestFarEndX = 6600.0;
-	/** Camera checks: Phase 7 follow-cam band (cm) and the planar weights (pro 1.5 : ball 1.0). */
+	/** Camera checks: the Pro camera's band at Normal (cm). */
 	constexpr double ProTestCamMinHeightCm = 400.0;
 	constexpr double ProTestCamMaxHeightCm = 600.0;
 	constexpr double ProTestCamMinDistanceCm = 700.0;
 	constexpr double ProTestCamMaxDistanceCm = 1000.0;
-	constexpr double ProTestPlayerWeight = 1.5;
-	constexpr double ProTestBallWeight = 1.0;
 	constexpr double ProTestCamRunSec = 2.6;
 	constexpr double ProTestCamSampleAfterSec = 1.0;
 	/** Indicator target vs the role spot (the ball rolls a little between the tick and the check; cm). */
@@ -942,8 +940,8 @@ namespace HurlProPT
 	};
 
 	/**
-	 * Be a Pro starts on its follow cam, which joins the D-pad cycle only in this mode; the solver weights the pro 1.5 to the
-	 * ball's 1.0, and as he runs the camera stays 4-6 m up and 7-10 m back.
+	 * Be a Pro starts on the Pro camera, one of four in the D-pad cycle; it faces the attacking goal (PT P8b), and as he runs
+	 * the camera stays 4-6 m up and 7-10 m back.
 	 */
 	class FCheckProCamera final : public FProTestSequence
 	{
@@ -1013,19 +1011,13 @@ namespace HurlProPT
 #if HURL_PT7_LEGACY_RED
 					Test.AddError(TEXT("ad2a5e7's camera has no Be a Pro framing weights."));
 #else
-					const FVector2D Weights = CamMgr->GetLastFramingWeights();
-					Test.TestTrue(FString::Printf(TEXT("The framing solver weights the pro %.2f and the ball %.2f"), Weights.X, Weights.Y),
-						FMath::IsNearlyEqual(Weights.X, ProTestPlayerWeight, 1e-3) && FMath::IsNearlyEqual(Weights.Y, ProTestBallWeight, 1e-3));
+					// PT P8b: the FIFA-style Pro camera (no Phase 7 1.5 : 1.0 weighting): it faces the attacking goal, swung
+					// toward the sliotar only inside its limit.
 					const UHurlCameraTuning& CamT = UHurlCameraTuning::GetDefault();
-					Test.TestTrue(TEXT("Those weights are the camera tuning's Be a Pro values"),
-						FMath::IsNearlyEqual(Weights.X, static_cast<double>(CamT.BeAProPlayerWeight), 1e-3)
-						&& FMath::IsNearlyEqual(Weights.Y, static_cast<double>(CamT.BeAProBallWeight), 1e-3));
-					const FVector P = Pro->GetVisualFocusLocation();
-					const FVector B = Ball.GetActorLocation();
-					const FVector Expected = (P * ProTestPlayerWeight + B * ProTestBallWeight) / (ProTestPlayerWeight + ProTestBallWeight);
-					const double FocusErr = FVector::Dist2D(CamMgr->GetFramingFocus(), Expected);
-					Test.TestTrue(FString::Printf(TEXT("The solver's focus is the 1.5 : 1.0 weighted pro/ball point (%.0f cm off)"), FocusErr),
-						FocusErr <= ProTestIndicatorTolCm);
+					const double AttackYaw = Attack >= 0.0 ? 0.0 : 180.0;
+					const double YawOff = FMath::Abs(FMath::FindDeltaAngleDegrees(AttackYaw, static_cast<double>(CamMgr->GetCameraRotation().Yaw)));
+					Test.TestTrue(FString::Printf(TEXT("The Pro camera faces the attacking goal (%.1f deg off it, swing limit %.0f deg)"),
+						YawOff, CamT.ProSwingMaxDeg), YawOff <= static_cast<double>(CamT.ProSwingMaxDeg) + 0.5);
 #endif
 					ProTestInput(*PC, EKeys::Gamepad_LeftY, IE_Axis, 1.f);
 					At = Now;

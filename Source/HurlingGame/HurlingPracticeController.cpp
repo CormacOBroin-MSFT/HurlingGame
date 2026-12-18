@@ -334,7 +334,8 @@ void AHurlingPracticeController::SetupInputComponent()
 	InputComponent->BindAction(TEXT("SwitchHurler"), IE_Pressed, this, &AHurlingPracticeController::QueueSwitch);
 	InputComponent->BindAction(TEXT("SwitchOrGuard"), IE_Pressed, this, &AHurlingPracticeController::PressSwitchBumper);
 	InputComponent->BindAction(TEXT("SwitchOrGuard"), IE_Released, this, &AHurlingPracticeController::ReleaseSwitchBumper);
-	InputComponent->BindAction(TEXT("SelectSwitchTarget"), IE_Pressed, this, &AHurlingPracticeController::ToggleSwitchSelection);
+	InputComponent->BindAction(TEXT("SelectSwitchTarget"), IE_Pressed, this, &AHurlingPracticeController::PressRightStick);
+	InputComponent->BindAction(TEXT("SelectSwitchTarget"), IE_Released, this, &AHurlingPracticeController::ReleaseRightStick);
 	InputComponent->BindAction(TEXT("NextCameraView"), IE_Pressed, this, &AHurlingPracticeController::NextCameraView).bExecuteWhenPaused = true;
 	InputComponent->BindAction(TEXT("PreviousCameraView"), IE_Pressed, this, &AHurlingPracticeController::PreviousCameraView).bExecuteWhenPaused = true;
 	InputComponent->BindAction(TEXT("NextSetupRow"), IE_Pressed, this, &AHurlingPracticeController::NextSetupRow).bExecuteWhenPaused = true;
@@ -371,6 +372,36 @@ void AHurlingPracticeController::ReleaseSwitchBumper()
 const AHurlingPlayer* AHurlingPracticeController::GetSwitchPreview() const
 {
 	return SwitchPreview.Get();
+}
+
+void AHurlingPracticeController::PressRightStick()
+{
+	// PT P8b: R3 is ball focus (a hold) in the Pro camera; on every other camera it keeps its tap-to-pick switch role.
+	if (CameraView == EHurlingCameraView::BeAPro)
+	{
+		SetBallFocus(true);
+		return;
+	}
+	ToggleSwitchSelection();
+}
+
+void AHurlingPracticeController::ReleaseRightStick()
+{
+	SetBallFocus(false);
+}
+
+void AHurlingPracticeController::SetBallFocus(bool bHeld)
+{
+	if (auto* CamMgr = Cast<AHurlPlayerCameraManager>(PlayerCameraManager))
+	{
+		CamMgr->SetBallFocusHeld(bHeld && CameraView == EHurlingCameraView::BeAPro && !IsPaused());
+	}
+}
+
+bool AHurlingPracticeController::IsBallFocusHeld() const
+{
+	const auto* CamMgr = Cast<AHurlPlayerCameraManager>(PlayerCameraManager);
+	return CamMgr && CamMgr->IsBallFocusHeld();
 }
 
 void AHurlingPracticeController::ToggleSwitchSelection()
@@ -418,7 +449,15 @@ void AHurlingPracticeController::SetCameraView(EHurlingCameraView NewView)
 {
 	constexpr int32 Count = static_cast<int32>(EHurlingCameraView::Count);
 	const int32 Clamped = FMath::Clamp(static_cast<int32>(NewView), 0, Count - 1);
+	const EHurlingCameraView Previous = CameraView;
 	CameraView = static_cast<EHurlingCameraView>(Clamped);
+	if (CameraView != Previous)
+	{
+		// PT P8b: R3's held ball focus and its switch-target pick never carry over to another camera.
+		bSelectingSwitchTarget = false;
+		SwitchPreview.Reset();
+		SetBallFocus(false);
+	}
 }
 
 void AHurlingPracticeController::SelectCameraView(EHurlingCameraView NewView)
@@ -572,6 +611,7 @@ void AHurlingPracticeController::OpenMenu()
 		{
 			ClearReception();
 			ClearSwitchSelection();
+			SetBallFocus(false);
 			if (auto* Hurler = Cast<AHurlingPlayer>(GetPawn()))
 			{
 				Hurler->CancelShotCharge();

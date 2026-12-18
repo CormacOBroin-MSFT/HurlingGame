@@ -86,6 +86,26 @@ const TCHAR* AHurlingHUD::AimPrompt(double Attack, double CameraYawDeg)
 	return Goal.X > 0.0 ? TEXT("Aim right") : TEXT("Aim left");
 }
 
+FVector2D AHurlingHUD::RadarUV(const FVector& World, double CameraYawDeg, bool& bOutPortrait)
+{
+	using namespace HurlingPractice;
+	// The camera's forward snapped to the nearest pitch axis is the radar's up; its right is the radar's right.
+	const double Yaw = FMath::DegreesToRadians(CameraYawDeg);
+	const double Cos = FMath::Cos(Yaw);
+	const double Sin = FMath::Sin(Yaw);
+	bOutPortrait = FMath::Abs(Cos) >= FMath::Abs(Sin);
+	const FVector Up = bOutPortrait ? FVector(Cos >= 0.0 ? 1.0 : -1.0, 0.0, 0.0) : FVector(0.0, Sin >= 0.0 ? 1.0 : -1.0, 0.0);
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Up);
+	const double UpHalf = bOutPortrait ? GoalLine : Touchline;
+	const double RightHalf = bOutPortrait ? Touchline : GoalLine;
+	return FVector2D(0.5 + FVector::DotProduct(World, Right) / (2.0 * RightHalf), 0.5 - FVector::DotProduct(World, Up) / (2.0 * UpHalf));
+}
+
+FString AHurlingHUD::BallArrowLabel(double DistanceCm)
+{
+	return FString::Printf(TEXT("BALL • %d m"), FMath::RoundToInt(DistanceCm / 100.0));
+}
+
 AHurlingHUD::AHurlingHUD()
 {
 	static ConstructorHelpers::FObjectFinder<UFont> Roboto(TEXT("/Engine/EngineFonts/Roboto.Roboto"));
@@ -342,8 +362,8 @@ void AHurlingHUD::DrawHUD()
 			DrawLabel(TEXT("LS Move   •   RT Sprint   •   Hold RB Solo on bas   •   D-pad L/R Camera   •   U/D Closeness"), White, X + 26 * S, GuideY + 26 * S, 11);
 			DrawLabel(TEXT("A Pass   •   LB + A Lob   •   Hold Y Through ball   •   B Point   •   LB + B Goal"), Quiet, X + 26 * S, GuideY + 48 * S, 11);
 			DrawLabel(TEXT("Off the ball:  X Tackle / Scoop / Jump catch   •   B Shoulder   •   Hold LT Jockey   •   Hold LB Guard"), Quiet, X + 26 * S, GuideY + 70 * S, 11);
-			DrawLabel(Options.bBeAPro ? TEXT("Be a Pro:  A off the ball Call for pass   •   You stay on your hurler   •   B then A Feint")
-				: TEXT("Tap LB Switch nearest   •   R3 + RS + Tap LB Pick teammate   •   B then A Feint"), Quiet, X + 26 * S, GuideY + 92 * S, 11);
+			DrawLabel(Options.bBeAPro ? TEXT("Be a Pro:  A off the ball Call for pass   •   Hold R3 Ball focus   •   B then A Feint")
+				: TEXT("Tap LB Switch nearest   •   R3 + RS + Tap LB Pick teammate (Pro camera: hold R3 Ball focus)   •   B then A Feint"), Quiet, X + 26 * S, GuideY + 92 * S, 11);
 		}
 		return;
 	}
@@ -564,42 +584,55 @@ void AHurlingHUD::DrawHUD()
 	}
 
 	// ---- Bottom-Center Subtle Translucent Broadcast Pitch Radar ----
+	// PT P8b: the radar turns with the camera (RadarUV): portrait, attacking up the screen, behind cameras that look down
+	// the pitch (Pro, End-to-End); landscape for the side-on ones. An off-screen sliotar gets a larger marker.
 	if (bFirstTouch || bMatch)
 	{
 		using namespace HurlingPractice;
-		const float RadarW = 204.f * S;
-		const float RadarH = 118.f * S;
+		bool bPortrait = false;
+		RadarUV(FVector::ZeroVector, ViewYawDeg, bPortrait);
+		const float RadarLong = 204.f * S;
+		const float RadarShort = 118.f * S;
+		const float RadarW = bPortrait ? RadarShort : RadarLong;
+		const float RadarH = bPortrait ? RadarLong : RadarShort;
 		const float RadarX = (Width - RadarW) * 0.5f;
 		const float RadarY = Height - Margin - RadarH;
 		const FLinearColor LineCol(0.86f, 0.94f, 0.88f, 0.44f);
 		Box(RadarX, RadarY, RadarW, RadarH, FLinearColor(0.02f, 0.06f, 0.035f, 0.42f));
+		const auto ToRadar = [&](const FVector& World, double MinFrac, double MaxFrac)
+		{
+			bool bUnused = false;
+			const FVector2D UV = RadarUV(World, ViewYawDeg, bUnused);
+			return FVector2D(RadarX + RadarW * FMath::Clamp(UV.X, MinFrac, MaxFrac), RadarY + RadarH * FMath::Clamp(UV.Y, MinFrac, MaxFrac));
+		};
 		const auto FieldLine = [&](double X0, double Y0, double X1, double Y1)
 		{
-			DrawLine(RadarX + RadarW * X0, RadarY + RadarH * Y0,
-				RadarX + RadarW * X1, RadarY + RadarH * Y1, LineCol, 1.f);
+			const FVector2D A = ToRadar(FVector(X0, Y0, 0.0), 0.0, 1.0);
+			const FVector2D B = ToRadar(FVector(X1, Y1, 0.0), 0.0, 1.0);
+			DrawLine(A.X, A.Y, B.X, B.Y, LineCol, 1.f);
 		};
-		FieldLine(0, 0, 1, 0);
-		FieldLine(1, 0, 1, 1);
-		FieldLine(1, 1, 0, 1);
-		FieldLine(0, 1, 0, 0);
-		FieldLine(0.5, 0, 0.5, 1);
-		for (double Edge : {0.0, 1.0})
+		FieldLine(-GoalLine, -Touchline, GoalLine, -Touchline);
+		FieldLine(GoalLine, -Touchline, GoalLine, Touchline);
+		FieldLine(GoalLine, Touchline, -GoalLine, Touchline);
+		FieldLine(-GoalLine, Touchline, -GoalLine, -Touchline);
+		FieldLine(0.0, -Touchline, 0.0, Touchline);
+		for (const double End : {-1.0, 1.0})
 		{
-			const double Sign = Edge == 0.0 ? 1.0 : -1.0;
-			const double Line20 = Edge + Sign * (2000.0 / (2.0 * GoalLine));
-			const double Line45 = Edge + Sign * (4500.0 / (2.0 * GoalLine));
-			FieldLine(Line20, 0, Line20, 1);
-			FieldLine(Line45, 0, Line45, 1);
-			const double BoxX = Edge + Sign * 0.09;
-			FieldLine(Edge, 0.39, BoxX, 0.39);
-			FieldLine(BoxX, 0.39, BoxX, 0.61);
-			FieldLine(BoxX, 0.61, Edge, 0.61);
+			const double Line20 = End * (GoalLine - 2000.0);
+			const double Line45 = End * (GoalLine - 4500.0);
+			FieldLine(Line20, -Touchline, Line20, Touchline);
+			FieldLine(Line45, -Touchline, Line45, Touchline);
+			// The small box: 9 % of the radar's length deep, the middle 22 % of its width.
+			const double BoxX = End * GoalLine * (1.0 - 2.0 * 0.09);
+			const double BoxY = Touchline * 0.22;
+			FieldLine(End * GoalLine, -BoxY, BoxX, -BoxY);
+			FieldLine(BoxX, -BoxY, BoxX, BoxY);
+			FieldLine(BoxX, BoxY, End * GoalLine, BoxY);
 		}
 		const auto Dot = [&](const FVector& Pos, const FLinearColor& Col, float Sz)
 		{
-			const float X = RadarX + RadarW * FMath::Clamp(0.5 + Pos.X / (2.0 * GoalLine), 0.02, 0.98);
-			const float Y = RadarY + RadarH * FMath::Clamp(0.5 + Pos.Y / (2.0 * Touchline), 0.03, 0.97);
-			Box(X - Sz * S * 0.5f, Y - Sz * S * 0.5f, Sz * S, Sz * S, Col);
+			const FVector2D At = ToRadar(Pos, 0.02, 0.98);
+			Box(At.X - Sz * S * 0.5f, At.Y - Sz * S * 0.5f, Sz * S, Sz * S, Col);
 		};
 		if (bMatch)
 		{
@@ -624,6 +657,11 @@ void AHurlingHUD::DrawHUD()
 		}
 		Dot(Player->GetActorLocation(), Gold, 7.5f);
 		Dot(Player->GetActorLocation(), White, 4.5f);
+		const auto* RadarCam = Cast<AHurlPlayerCameraManager>(Controller->PlayerCameraManager);
+		if (RadarCam && RadarCam->IsBallOffScreen())
+		{
+			Dot(Ball->GetActorLocation(), Gold, 7.f);
+		}
 		Dot(Ball->GetActorLocation(), White, 3.2f);
 	}
 
@@ -909,12 +947,13 @@ void AHurlingHUD::DrawHUD()
 		const FVector2D Perp(-Dir.Y, Dir.X);
 		const FVector2D WingA = Tip - Dir * (16.f * S) + Perp * (10.f * S);
 		const FVector2D WingB = Tip - Dir * (16.f * S) - Perp * (10.f * S);
-		const FVector2D BadgePos = Tip - Dir * (30.f * S);
+		const FVector2D BadgePos = Tip - Dir * ((22.f + 3.6f * static_cast<float>(Label.Len())) * S);
 
 		DrawLine(WingA.X, WingA.Y, Tip.X, Tip.Y, Color, 3.f * S);
 		DrawLine(WingB.X, WingB.Y, Tip.X, Tip.Y, Color, 3.f * S);
 		DrawLine(WingA.X, WingA.Y, WingB.X, WingB.Y, Color, 2.f * S);
-		Box(BadgePos.X - 15.f * S, BadgePos.Y - 10.f * S, 30.f * S, 20.f * S, DarkGlass);
+		const float BadgeHalfW = FMath::Max(15.f, 3.6f * static_cast<float>(Label.Len()) + 6.f) * S;
+		Box(BadgePos.X - BadgeHalfW, BadgePos.Y - 10.f * S, 2.f * BadgeHalfW, 20.f * S, DarkGlass);
 		DrawLabel(Label, Color, BadgePos.X, BadgePos.Y - 8.f * S, 9, true, true);
 	};
 	FVector2D Screen;
@@ -932,8 +971,33 @@ void AHurlingHUD::DrawHUD()
 	}
 	if (const auto* CamMgr = Cast<AHurlPlayerCameraManager>(Controller->PlayerCameraManager); CamMgr && CamMgr->IsBallOffScreen())
 	{
-		// Be a Pro: when the pro and the play can't share the lens, the sliotar gets the same edge arrow.
-		DrawEdgeArrow(CamMgr->GetBallOffScreenDir(), Gold, TEXT("BALL"));
+		// PT P8b Pro camera: the sliotar off screen gets the edge arrow with how far it is from the hurler.
+		DrawEdgeArrow(CamMgr->GetBallOffScreenDir(), Gold, BallArrowLabel(CamMgr->GetBallOffScreenDistanceCm()));
+	}
+	if (const auto* CamMgr = Cast<AHurlPlayerCameraManager>(Controller->PlayerCameraManager); CamMgr && CamMgr->GetArrivalRing().bVisible)
+	{
+		// PT P8b: a pass coming to him from off screen: a ring on the catch point that shrinks as the sliotar arrives.
+		const FHurlArrivalRing& Ring = CamMgr->GetArrivalRing();
+		const FVector Spot(Ring.CatchPoint.X, Ring.CatchPoint.Y, 4.0);
+		constexpr int32 RingSegments = 20;
+		FVector2D Prev;
+		bool bPrevOk = Project(Spot + FVector(Ring.RadiusCm, 0, 0), Prev);
+		for (int32 Segment = 1; Segment <= RingSegments; ++Segment)
+		{
+			const double Angle = UE_TWO_PI * Segment / RingSegments;
+			FVector2D Next;
+			const bool bNextOk = Project(Spot + FVector(Ring.RadiusCm * FMath::Cos(Angle), Ring.RadiusCm * FMath::Sin(Angle), 0), Next);
+			if (bPrevOk && bNextOk)
+			{
+				DrawLine(Prev.X, Prev.Y, Next.X, Next.Y, Mint, 2.5f * S);
+			}
+			Prev = Next;
+			bPrevOk = bNextOk;
+		}
+		if (Project(Spot + FVector(0, 0, 40), Screen))
+		{
+			DrawLabel(FString::Printf(TEXT("%.1f s"), Ring.TimeLeftSec), Mint, Screen.X, Screen.Y - 14.f * S, 9, true, true);
+		}
 	}
 	if (bMatch && Mode->IsBeAPro())
 	{

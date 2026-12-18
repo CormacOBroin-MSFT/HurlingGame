@@ -5,15 +5,15 @@
 #include "HurlCameraUserSettings.generated.h"
 
 /**
- * The match cameras. The D-pad cycles Broadcast -> End-to-End -> Pro Angled in team play; in Be a Pro the Pro camera (BeAPro,
- * the Phase 7 follow cam) joins the cycle between End-to-End and Pro Angled. Values are stored in GameUserSettings.ini.
+ * The match cameras. The D-pad cycles Broadcast -> End-to-End -> Pro -> Pro Angled in every mode (BeAPro is the PT P8b
+ * FIFA-style Pro camera, following the controlled hurler in team play). Values are stored in GameUserSettings.ini.
  */
 enum class EHurlingCameraView : uint8 { ProAngled, Broadcast, EndToEnd, BeAPro, Count };
 
 /**
  * PT P8a: the player's camera choices, saved to GameUserSettings.ini (section /Script/HurlingGame.HurlCameraUserSettings):
  * the camera last used in team play and in Be a Pro, and each camera's closeness preset (0 = closest .. 4 = widest).
- * Out-of-range or corrupt values clamp when loaded. Automation runs never touch the real file: they start from the defaults
+ * Out-of-range presets clamp when loaded; a camera value that is not a camera falls back to the mode's default. Automation runs never touch the real file: they start from the defaults
  * and save to Saved/Automation/HurlCameraUserSettings.ini, and tests can point the settings at their own file.
  */
 UCLASS(config = GameUserSettings, configdonotcheckdefaults)

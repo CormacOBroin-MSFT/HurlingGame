@@ -49,13 +49,9 @@ UHurlCameraUserSettings& UHurlCameraUserSettings::Get()
 
 TArray<EHurlingCameraView, TInlineAllocator<4>> UHurlCameraUserSettings::GetCycle(bool bBeAPro)
 {
-	TArray<EHurlingCameraView, TInlineAllocator<4>> Cycle{EHurlingCameraView::Broadcast, EHurlingCameraView::EndToEnd};
-	if (bBeAPro)
-	{
-		Cycle.Add(EHurlingCameraView::BeAPro);
-	}
-	Cycle.Add(EHurlingCameraView::ProAngled);
-	return Cycle;
+	// PT P8b: the Pro camera is in the cycle in every mode (in team play it follows the controlled hurler).
+	(void)bBeAPro;
+	return {EHurlingCameraView::Broadcast, EHurlingCameraView::EndToEnd, EHurlingCameraView::BeAPro, EHurlingCameraView::ProAngled};
 }
 
 bool UHurlCameraUserSettings::IsInCycle(EHurlingCameraView View, bool bBeAPro)
@@ -70,8 +66,14 @@ EHurlingCameraView UHurlCameraUserSettings::GetDefaultCamera(bool bBeAPro)
 
 EHurlingCameraView UHurlCameraUserSettings::GetCamera(bool bBeAPro) const
 {
+	// PT P8b: a value that is not a camera at all falls back to the mode's default rather than clamping onto whichever
+	// camera sits at the end of the enum.
 	const int32 Raw = bBeAPro ? BeAProCamera : TeamPlayCamera;
-	const EHurlingCameraView View = static_cast<EHurlingCameraView>(FMath::Clamp(Raw, 0, static_cast<int32>(EHurlingCameraView::Count) - 1));
+	if (Raw < 0 || Raw >= static_cast<int32>(EHurlingCameraView::Count))
+	{
+		return GetDefaultCamera(bBeAPro);
+	}
+	const EHurlingCameraView View = static_cast<EHurlingCameraView>(Raw);
 	return IsInCycle(View, bBeAPro) ? View : GetDefaultCamera(bBeAPro);
 }
 

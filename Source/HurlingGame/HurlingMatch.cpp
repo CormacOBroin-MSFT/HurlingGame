@@ -482,7 +482,9 @@ void AHurlingPracticeMode::TakeMatchRestart(AHurlingPracticeController& Controll
 		}
 		// Step 6: Hard-cut to dedicated dead-ball ACineCameraActor for Free, 65, Sideline, and Penalty restarts,
 		// and cleanly cut the live camera rig onto the keeper's puck-out setup at the stoppage restart.
-		if (Restart == ERestart::Free || Restart == ERestart::SixtyFive || Restart == ERestart::Sideline || Restart == ERestart::Penalty)
+		// PT P8b: in Be a Pro the dead-ball camera is only for the pro's own set piece; anyone else's keeps the camera on him.
+		const bool bDeadBallCamera = !IsBeAPro() || (Taker && Taker == GetProHurler());
+		if (bDeadBallCamera && (Restart == ERestart::Free || Restart == ERestart::SixtyFive || Restart == ERestart::Sideline || Restart == ERestart::Penalty))
 		{
 			if (auto* CamMgr = Cast<AHurlPlayerCameraManager>(Controller.PlayerCameraManager))
 			{
