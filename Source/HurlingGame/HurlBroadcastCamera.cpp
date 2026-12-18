@@ -69,6 +69,7 @@ AHurlBroadcastCamera::AHurlBroadcastCamera()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = true;
+	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
 
 	CameraComponent = CreateDefaultSubobject<UCameraComponent>(TEXT("BroadcastCameraComponent"));
 	RootComponent = CameraComponent;

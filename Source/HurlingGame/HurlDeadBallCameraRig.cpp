@@ -4,6 +4,7 @@
 #include "CineCameraComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "HurlCameraTuning.h"
 #include "HurlingCameraOptics.h"
 #include "HurlingLookSettings.h"
 #include "HurlingPlayer.h"
@@ -86,13 +87,14 @@ ACineCameraActor* AHurlDeadBallCameraRig::ActivateForRestart(
 	}
 
 	using namespace HurlingPractice;
+	const UHurlCameraTuning& Tuning = UHurlCameraTuning::GetDefault();
 	const double End = FMath::IsNearlyZero(AttackEnd) ? 1.0 : FMath::Sign(AttackEnd);
-	const FVector TakerLoc = Taker ? Taker->GetActorLocation() : Spot;
+	const FVector TakerLoc = Taker ? Taker->GetVisualFocusLocation() : Spot;
 	const FVector GoalTarget(End * GoalLine, 0.0, CrossbarHeight + 65.0);
 
 	FVector CamLoc = TakerLoc;
 	FVector LookTarget = GoalTarget;
-	float FocalLengthMm = 38.f;
+	float FocalLengthMm = Tuning.DeadBallFreeFocalLengthMm;
 
 	switch (RestartType)
 	{
@@ -106,9 +108,13 @@ ACineCameraActor* AHurlDeadBallCameraRig::ActivateForRestart(
 			AimDir = FVector(End, 0.0, 0.0);
 		}
 		const FVector RightDir(-AimDir.Y, AimDir.X, 0.0);
-		CamLoc = TakerLoc - AimDir * 680.0 + RightDir * 110.0 + FVector(0.0, 0.0, 265.0);
-		LookTarget = FMath::Lerp(TakerLoc + AimDir * 1400.0 + FVector(0.0, 0.0, 140.0), GoalTarget, 0.55);
-		FocalLengthMm = RestartType == HurlingMatch::ERestart::SixtyFive ? 44.f : 38.f;
+		CamLoc = TakerLoc - AimDir * static_cast<double>(Tuning.DeadBallFreeBackCm)
+			+ RightDir * static_cast<double>(Tuning.DeadBallFreeRightCm)
+			+ FVector(0.0, 0.0, static_cast<double>(Tuning.DeadBallFreeUpCm));
+		LookTarget = FMath::Lerp(TakerLoc + AimDir * static_cast<double>(Tuning.DeadBallFreeLookLeadCm) + FVector(0.0, 0.0, 140.0), GoalTarget, 0.55);
+		FocalLengthMm = RestartType == HurlingMatch::ERestart::SixtyFive
+			? Tuning.DeadBallSixtyFiveFocalLengthMm
+			: Tuning.DeadBallFreeFocalLengthMm;
 		break;
 	}
 	case HurlingMatch::ERestart::Sideline:
@@ -116,18 +122,20 @@ ACineCameraActor* AHurlDeadBallCameraRig::ActivateForRestart(
 		// Behind the taker near the touchline, framing infield receivers across the pitch.
 		const double InfieldY = -FMath::Sign(FMath::IsNearlyZero(Spot.Y) ? 1.0 : Spot.Y);
 		const FVector InfieldDir = FVector(End * 0.65, InfieldY * 0.76, 0.0).GetSafeNormal();
-		CamLoc = TakerLoc - InfieldDir * 640.0 + FVector(0.0, 0.0, 285.0);
-		LookTarget = TakerLoc + InfieldDir * 2200.0 + FVector(0.0, 0.0, 130.0);
-		FocalLengthMm = 34.f;
+		CamLoc = TakerLoc - InfieldDir * static_cast<double>(Tuning.DeadBallSidelineBackCm)
+			+ FVector(0.0, 0.0, static_cast<double>(Tuning.DeadBallSidelineUpCm));
+		LookTarget = TakerLoc + InfieldDir * static_cast<double>(Tuning.DeadBallSidelineLookLeadCm) + FVector(0.0, 0.0, 130.0);
+		FocalLengthMm = Tuning.DeadBallSidelineFocalLengthMm;
 		break;
 	}
 	case HurlingMatch::ERestart::Penalty:
 	{
 		// Fixed dramatic setup framing striker, goalkeeper, and entire goal mouth; holds goal mouth on strike.
 		const FVector AimDir(End, 0.0, 0.0);
-		CamLoc = TakerLoc - AimDir * 620.0 + FVector(0.0, 155.0, 240.0);
-		LookTarget = FVector(End * GoalLine, 0.0, 155.0);
-		FocalLengthMm = 40.f;
+		CamLoc = TakerLoc - AimDir * static_cast<double>(Tuning.DeadBallPenaltyBackCm)
+			+ FVector(0.0, static_cast<double>(Tuning.DeadBallPenaltySideCm), static_cast<double>(Tuning.DeadBallPenaltyUpCm));
+		LookTarget = FVector(End * GoalLine, 0.0, static_cast<double>(Tuning.DeadBallPenaltyLookZCm));
+		FocalLengthMm = Tuning.DeadBallPenaltyFocalLengthMm;
 		break;
 	}
 	default:
@@ -149,6 +157,7 @@ ACineCameraActor* AHurlDeadBallCameraRig::ActivateForRestart(
 
 void AHurlDeadBallCameraRig::BlendBackToBroadcast(APlayerController* PC, AActor* BroadcastTarget, float BlendSeconds)
 {
+	(void)BlendSeconds;
 	if (!PC || !BroadcastTarget)
 	{
 		ActiveRestart = HurlingMatch::ERestart::None;
@@ -156,7 +165,10 @@ void AHurlDeadBallCameraRig::BlendBackToBroadcast(APlayerController* PC, AActor*
 	}
 	if (IsActiveDeadBallCamera(PC->GetViewTarget()))
 	{
-		PC->SetViewTargetWithBlend(BroadcastTarget, FMath::Clamp(BlendSeconds, 0.25f, 0.80f), EViewTargetBlendFunction::VTBlend_Cubic);
+		// Clean broadcast cut back from the dead-ball cine camera on release (avoids a 50 m
+		// unbounded cubic fly-across inside in-play frames; AHurlPlayerCameraManager re-seeds
+		// cleanly on the cut frame).
+		PC->SetViewTarget(BroadcastTarget);
 	}
 	ActiveRestart = HurlingMatch::ERestart::None;
 }

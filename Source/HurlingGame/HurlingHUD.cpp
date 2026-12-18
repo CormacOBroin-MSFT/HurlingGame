@@ -10,6 +10,8 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "HurlAnimMetrics.h"
+#include "HurlCameraTuning.h"
+#include "HurlPlayerCameraManager.h"
 #include "HurlingPlayer.h"
 #include "HurlingPortraitRig.h"
 #include "HurlingPracticeController.h"
@@ -85,7 +87,7 @@ void AHurlingHUD::DrawHUD()
 	}
 
 	const auto* PracticeController = Cast<AHurlingPracticeController>(Controller);
-	const bool bUpfield = PracticeController && PracticeController->GetCameraView() == EHurlingCameraView::Upfield;
+	const bool bUpfield = PracticeController && PracticeController->GetCameraView() == EHurlingCameraView::EndToEnd;
 	const float Width = Canvas->ClipX;
 	const float Height = Canvas->ClipY;
 	const float S = FMath::Clamp(Width / 1600.f, 0.65f, 2.2f);
@@ -186,7 +188,7 @@ void AHurlingHUD::DrawHUD()
 		const FOptions& Options = Mode->GetMatchOptions();
 		const bool bShowControls = Mode->IsSetup() || Controller->IsPaused();
 		const float ModalW = 580.f * S;
-		const float ModalH = (bShowControls ? 452.f : 332.f) * S;
+		const float ModalH = (bShowControls ? 518.f : 332.f) * S;
 		const float X = (Width - ModalW) * 0.5f;
 		const float Y = (Height - ModalH) * 0.5f;
 		Box(0, 0, Width, Height, FLinearColor(0.01f, 0.018f, 0.024f, 0.62f));
@@ -234,15 +236,40 @@ void AHurlingHUD::DrawHUD()
 				DrawLabel(FString::Printf(TEXT("%d total points  •  %d shots"), Score.Total(), Score.Attempts),
 					Quiet, X + 48 * S, RowY + 28 * S, 11);
 			}
+			if (Controller->IsPaused() && !bFullTime)
+			{
+				const float CamRowY = Y + 236.f * S;
+				Box(X + 18 * S, CamRowY - 5 * S, ModalW - 36 * S, 34 * S, FLinearColor(0.11f, 0.24f, 0.28f, 0.88f));
+				DrawLabel(TEXT("Camera"), White, X + 30 * S, CamRowY + 2 * S, 13, true);
+				DrawLabel(FString::Printf(TEXT("<  %s  >"), PracticeController->GetCameraViewName()),
+					Gold, X + 206 * S, CamRowY + 2 * S, 13, true);
+				DrawLabel(TEXT("D-pad L/R"), Quiet, X + 458 * S, CamRowY + 4 * S, 11, true);
+
+				const float ZoomRowY = Y + 276.f * S;
+				Box(X + 18 * S, ZoomRowY - 5 * S, ModalW - 36 * S, 34 * S, FLinearColor(0.11f, 0.24f, 0.28f, 0.88f));
+				DrawLabel(TEXT("Zoom Depth"), White, X + 30 * S, ZoomRowY + 2 * S, 13, true);
+				DrawLabel(FString::Printf(TEXT("<  %s  >"), PracticeController->GetCameraZoomName()),
+					Gold, X + 206 * S, ZoomRowY + 2 * S, 13, true);
+				const int32 ZoomIdx = static_cast<int32>(PracticeController->GetCameraZoomLevel());
+				constexpr int32 ZoomSteps = static_cast<int32>(EHurlingCameraZoom::Count);
+				for (int32 Pip = 0; Pip < ZoomSteps; ++Pip)
+				{
+					const float PipX = X + (358.f + 16.f * Pip) * S;
+					const FLinearColor PipCol = (Pip == ZoomIdx) ? Gold
+						: (Pip < ZoomIdx ? Mint : FLinearColor(1.f, 1.f, 1.f, 0.20f));
+					Box(PipX, ZoomRowY + 7 * S, 11 * S, 10 * S, PipCol);
+				}
+				DrawLabel(TEXT("D-pad U/D"), Quiet, X + 458 * S, ZoomRowY + 4 * S, 11, true);
+			}
 			DrawLabel(bFullTime ? TEXT("A  Rematch     B  Team setup") : TEXT("A / Menu  Resume     View  Restart     B  Team setup"),
-				Mint, X + 26 * S, Y + 272 * S, 12, true);
+				Mint, X + 26 * S, Y + (bFullTime ? 272.f : 326.f) * S, 12, true);
 		}
 		if (bShowControls)
 		{
-			const float GuideY = Y + 324 * S;
+			const float GuideY = Y + 368 * S;
 			Box(X + 22 * S, GuideY - 6 * S, ModalW - 44 * S, 1.5f * S, FLinearColor(1.f, 1.f, 1.f, 0.14f));
 			DrawLabel(TEXT("CONTROLLER"), Gold, X + 26 * S, GuideY + 4 * S, 10, true);
-			DrawLabel(TEXT("LS Move   •   RT Sprint   •   Hold RB Solo on bas   •   D-pad L/R Camera"), White, X + 26 * S, GuideY + 26 * S, 11);
+			DrawLabel(TEXT("LS Move   •   RT Sprint   •   Hold RB Solo on bas   •   D-pad Camera / Zoom"), White, X + 26 * S, GuideY + 26 * S, 11);
 			DrawLabel(TEXT("A Pass / Hand pass   •   B Point shot   •   LB + B Goal   •   B then A Feint"), Quiet, X + 26 * S, GuideY + 48 * S, 11);
 			DrawLabel(TEXT("X Scoop / Jump catch / Tackle   •   Y Shoulder   •   Hold LB Guard"), Quiet, X + 26 * S, GuideY + 70 * S, 11);
 			DrawLabel(TEXT("Tap LB Switch nearest   •   R3 + RS + Tap LB Pick teammate   •   Menu Pause"), Quiet, X + 26 * S, GuideY + 92 * S, 11);
@@ -360,13 +387,15 @@ void AHurlingHUD::DrawHUD()
 			DrawWindArrow(Margin + 94 * S, WindY + 11 * S);
 		}
 
-		// Top-Right minimal camera badge
+		// Top-Right minimal camera & zoom badge (controller-only)
 		if (PracticeController)
 		{
-			const float CamW = 192 * S;
+			const float CamW = 264 * S;
 			const float CamX = Width - Margin - CamW;
 			Box(CamX, Margin, CamW, 24 * S, FLinearColor(0.03f, 0.045f, 0.055f, 0.68f));
-			DrawLabel(FString::Printf(TEXT("%s  •  D-PAD L/R"), *FString(PracticeController->GetCameraViewName()).ToUpper()),
+			DrawLabel(FString::Printf(TEXT("%s  •  %s  •  D-PAD"),
+				*FString(PracticeController->GetCameraViewName()).ToUpper(),
+				*FString(PracticeController->GetCameraZoomName()).ToUpper()),
 				Quiet, CamX + CamW * 0.5f, Margin + 4 * S, 9, true, true);
 		}
 	}
@@ -707,13 +736,39 @@ void AHurlingHUD::DrawHUD()
 			BannerX + BannerW * 0.5f, BannerY + 11 * S, 15, true, true);
 	}
 
-	// ---- On-pitch markers (controlled hurler, sliotar, pass target) ----
+	// ---- On-pitch markers (controlled hurler, sliotar, pass target, off-screen active player arrow) ----
 	FVector2D Screen;
 	if (Project(Player->GetActorLocation() + FVector(0, 0, 114), Screen))
 	{
 		DrawLine(Screen.X - 7 * S, Screen.Y - 5 * S, Screen.X + 7 * S, Screen.Y - 5 * S, Mint, 2 * S);
 		DrawLine(Screen.X - 7 * S, Screen.Y - 5 * S, Screen.X, Screen.Y + 2 * S, Mint, 2 * S);
 		DrawLine(Screen.X, Screen.Y + 2 * S, Screen.X + 7 * S, Screen.Y - 5 * S, Mint, 2 * S);
+	}
+	else if (const auto* CamMgr = Cast<AHurlPlayerCameraManager>(Controller->PlayerCameraManager);
+		CamMgr && CamMgr->IsActivePlayerOffScreen())
+	{
+		// Phase 1.3: When clamp limits force ball priority and active player is off-screen, render a directional edge arrow.
+		const FVector2D Dir = CamMgr->GetActivePlayerOffScreenDir().GetSafeNormal();
+		if (!Dir.IsNearlyZero())
+		{
+			const float EdgePad = 48.f * S;
+			const float HalfW = FMath::Max(40.f, Width * 0.5f - EdgePad);
+			const float HalfH = FMath::Max(40.f, Height * 0.5f - EdgePad);
+			const float ScaleX = FMath::Abs(Dir.X) > 1e-4f ? (HalfW / FMath::Abs(static_cast<float>(Dir.X))) : 1e6f;
+			const float ScaleY = FMath::Abs(Dir.Y) > 1e-4f ? (HalfH / FMath::Abs(static_cast<float>(Dir.Y))) : 1e6f;
+			const float EdgeT = FMath::Min(ScaleX, ScaleY);
+			const FVector2D Tip(Width * 0.5f + static_cast<float>(Dir.X) * EdgeT, Height * 0.5f + static_cast<float>(Dir.Y) * EdgeT);
+			const FVector2D Perp(-Dir.Y, Dir.X);
+			const FVector2D WingA = Tip - Dir * (16.f * S) + Perp * (10.f * S);
+			const FVector2D WingB = Tip - Dir * (16.f * S) - Perp * (10.f * S);
+			const FVector2D BadgePos = Tip - Dir * (30.f * S);
+
+			DrawLine(WingA.X, WingA.Y, Tip.X, Tip.Y, Mint, 3.f * S);
+			DrawLine(WingB.X, WingB.Y, Tip.X, Tip.Y, Mint, 3.f * S);
+			DrawLine(WingA.X, WingA.Y, WingB.X, WingB.Y, Mint, 2.f * S);
+			Box(BadgePos.X - 15.f * S, BadgePos.Y - 10.f * S, 30.f * S, 20.f * S, DarkGlass);
+			DrawLabel(FString::Printf(TEXT("#%d"), Player->GetShirtNumber()), Mint, BadgePos.X, BadgePos.Y - 8.f * S, 9, true, true);
+		}
 	}
 	if (State != ESliotarState::Carried && Project(Ball->GetActorLocation() + FVector(0, 0, 24), Screen))
 	{
@@ -794,7 +849,6 @@ void AHurlingHUD::DrawHUD()
 	{
 		if (const UMatchCameraDirector* CamDir = GetWorld()->GetSubsystem<UMatchCameraDirector>())
 		{
-			const UMatchCameraSettings& CamCfg = UMatchCameraSettings::GetDefault();
 			const FMatchCameraDirectorOutput& Out = CamDir->GetLastOutput();
 			const USliotarStateComponent* SliotarState = CamDir->GetBoundStateComponent();
 
@@ -809,13 +863,12 @@ void AHurlingHUD::DrawHUD()
 				DrawLabel(Tag, Col, X0 + 6 * S, Y0 + 4 * S, 9, true);
 			};
 
-			// Dead zone (central 30% x 25%), Soft zone (central 70% x 60%), Hard Safe Frame (8-10% margin)
-			const float DzW = CamCfg.DeadZoneWidthFrac * 0.5f, DzH = CamCfg.DeadZoneHeightFrac * 0.5f;
-			const float SzW = CamCfg.SoftZoneWidthFrac * 0.5f, SzH = CamCfg.SoftZoneHeightFrac * 0.5f;
-			const float Sm = CamCfg.SafeFrameMarginFrac;
-			DrawZoneRect(Sm, Sm, 1.f - Sm, 1.f - Sm, FLinearColor(0.95f, 0.28f, 0.25f, 0.72f), 1.8f * S, TEXT("SAFE FRAME"));
-			DrawZoneRect(0.5f - SzW, 0.5f - SzH, 0.5f + SzW, 0.5f + SzH, FLinearColor(0.98f, 0.74f, 0.20f, 0.60f), 1.4f * S, TEXT("SOFT ZONE"));
-			DrawZoneRect(0.5f - DzW, 0.5f - DzH, 0.5f + DzW, 0.5f + DzH, FLinearColor(0.28f, 0.90f, 0.48f, 0.65f), 1.4f * S, TEXT("DEAD ZONE"));
+			// Dead zone (~4% central), Safe Frame (inner 85%) from UHurlCameraTuning
+			const UHurlCameraTuning& Tuning = UHurlCameraTuning::GetDefault();
+			const float DzW = Tuning.DeadZoneWidthFrac * 0.5f, DzH = Tuning.DeadZoneHeightFrac * 0.5f;
+			const float Sm = (1.f - Tuning.SafeFrameHardInnerFrac) * 0.5f;
+			DrawZoneRect(Sm, Sm, 1.f - Sm, 1.f - Sm, FLinearColor(0.95f, 0.28f, 0.25f, 0.72f), 1.8f * S, TEXT("SAFE FRAME (85%)"));
+			DrawZoneRect(0.5f - DzW, 0.5f - DzH, 0.5f + DzW, 0.5f + DzH, FLinearColor(0.28f, 0.90f, 0.48f, 0.65f), 1.4f * S, TEXT("DEAD ZONE (4%)"));
 
 			// On-screen crosshairs for smoothed focus (blue) and ball (gold/red if outside safe frame)
 			const float Fx = static_cast<float>(CamDir->LastFocusScreenUV.X) * Width;

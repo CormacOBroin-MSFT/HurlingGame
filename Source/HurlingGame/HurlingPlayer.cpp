@@ -375,6 +375,24 @@ bool AHurlingPlayer::IsUsingMetaHumanRig() const
 	return MetaHumanRig != nullptr && MetaHumanRig->IsActive();
 }
 
+FVector AHurlingPlayer::GetVisualFocusLocation() const
+{
+	const USkeletalMeshComponent* VisualMesh = nullptr;
+	if (IsUsingMetaHumanRig() && MetaHumanRig->GetMetaHumanBody())
+	{
+		VisualMesh = MetaHumanRig->GetMetaHumanBody();
+	}
+	else
+	{
+		VisualMesh = GetMesh();
+	}
+	if (VisualMesh && VisualMesh->IsRegistered())
+	{
+		return VisualMesh->GetComponentLocation() + FVector(0.0, 0.0, HurlingPractice::CapsuleHalfHeight);
+	}
+	return GetActorLocation();
+}
+
 USkeletalMesh* AHurlingPlayer::GetArchetypeMesh() const
 {
 	if (MetaHumanRig && MetaHumanRig->IsActive() && MetaHumanRig->GetMetaHumanBody())
@@ -606,7 +624,7 @@ void AHurlingPlayer::PossessedBy(AController* NewController)
 {
 	Super::PossessedBy(NewController);
 	if (const auto* ViewController = Cast<AHurlingPracticeController>(NewController);
-		ViewController && (ViewController->GetCameraView() == EHurlingCameraView::Upfield
+		ViewController && (ViewController->GetCameraView() == EHurlingCameraView::EndToEnd
 			|| (Sliotar && Sliotar->GetPuckOutFlightOrigin())))
 	{
 		// Seed the incoming rig in the selected mode before a possession blend.
@@ -2027,13 +2045,13 @@ void AHurlingPlayer::UpdateCamera(float DeltaSeconds)
 	using namespace HurlingPractice;
 	const UHurlingLookSettings& Look = *GetDefault<UHurlingLookSettings>();
 	const auto* ViewController = Cast<AHurlingPracticeController>(GetController());
-	const EHurlingCameraView CameraView = ViewController ? ViewController->GetCameraView() : EHurlingCameraView::Broadcast;
-	if (ViewController && CameraView == EHurlingCameraView::Upfield)
+	const EHurlingCameraView CameraView = ViewController ? ViewController->GetCameraView() : EHurlingCameraView::ProAngled;
+	if (ViewController && CameraView == EHurlingCameraView::EndToEnd)
 	{
 		UpdateUpfieldCamera(DeltaSeconds, *ViewController);
 		return;
 	}
-	const bool bShotFollow = CameraView == EHurlingCameraView::ShotFollow;
+	const bool bShotFollow = CameraView == EHurlingCameraView::ProAngled;
 	const FVector Player = GetActorLocation();
 	const double Attack = PracticeMode && PracticeMode->IsMatch() ? AttackEnd() : 1.0;
 	FVector Lead = Look.FocusOffset;
@@ -2042,13 +2060,7 @@ void AHurlingPlayer::UpdateCamera(float DeltaSeconds)
 	float Fov = Look.BroadcastFov;
 	double BasePitch = Look.BroadcastPitch;
 	double Yaw = BroadcastYaw;
-	if (CameraView == EHurlingCameraView::Tactical)
-	{
-		Distance += 900.f;
-		Fov += 6.f;
-		BasePitch -= 15.0;
-	}
-	else if (bShotFollow)
+	if (bShotFollow)
 	{
 		Distance = FMath::Max(800.f, Distance - 240.f);
 		Fov -= 4.f;

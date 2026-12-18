@@ -11,6 +11,7 @@
 #include "HurlingPracticeController.h"
 #include "HurlingReplaySubsystem.h"
 #include "HurlingSidelineCast.h"
+#include "HurlCameraTuning.h"
 #include "HurlDeadBallCameraRig.h"
 #include "HurlPlaytestSim.h"
 #include "HurlPlayerCameraManager.h"
@@ -433,7 +434,8 @@ void AHurlingPracticeMode::TakeMatchRestart(AHurlingPracticeController& Controll
 		{
 			Controller.SelectHurler(*Next, true);
 		}
-		// Step 6: Hard-cut to dedicated dead-ball ACineCameraActor for Free, 65, Sideline, and Penalty restarts.
+		// Step 6: Hard-cut to dedicated dead-ball ACineCameraActor for Free, 65, Sideline, and Penalty restarts,
+		// and cleanly cut the live camera rig onto the keeper's puck-out setup at the stoppage restart.
 		if (Restart == ERestart::Free || Restart == ERestart::SixtyFive || Restart == ERestart::Sideline || Restart == ERestart::Penalty)
 		{
 			if (auto* CamMgr = Cast<AHurlPlayerCameraManager>(Controller.PlayerCameraManager))
@@ -442,6 +444,13 @@ void AHurlingPracticeMode::TakeMatchRestart(AHurlingPracticeController& Controll
 				{
 					Rig->ActivateForRestart(&Controller, Restart, Taker, Location, AttackEnd(bHomeRestarts));
 				}
+			}
+		}
+		else if (Restart == ERestart::PuckOut)
+		{
+			if (auto* CamMgr = Cast<AHurlPlayerCameraManager>(Controller.PlayerCameraManager))
+			{
+				CamMgr->ResetCameraRig();
 			}
 		}
 	}
@@ -533,9 +542,10 @@ void AHurlingPracticeMode::ReleaseMatchSetPiece(AHurlingPlayer& Player, const FV
 			{
 				if (AHurlDeadBallCameraRig* Rig = CamMgr->GetOrCreateDeadBallRig())
 				{
+					const UHurlCameraTuning& Tuning = UHurlCameraTuning::GetDefault();
 					const float BlendSec = ReleasedRestart == ERestart::Penalty
-						? 0.60f
-						: UMatchCameraSettings::GetDefault().DeadBallToBroadcastBlendSec;
+						? Tuning.DeadBallPenaltyBlendBackSec
+						: Tuning.DeadBallBlendBackSec;
 					Rig->BlendBackToBroadcast(Controller, Controller->GetCameraHurler(), BlendSec);
 				}
 			}
@@ -677,7 +687,7 @@ void AHurlingPracticeMode::TickMatch(float DeltaSeconds)
 			Replay->TickReplay(DeltaSeconds, Controller);
 			return;
 		}
-		Replay->RecordFrame(DeltaSeconds, Sliotar, HomeTeam, AwayTeam);
+		// Live match replay frames are captured post-movement / post-physics inside AHurlPlayerCameraManager::UpdateCamera.
 	}
 	if (Pitch && Pitch->GetLiveProps())
 	{
@@ -809,6 +819,16 @@ void AHurlingPracticeMode::TickMatch(float DeltaSeconds)
 	}
 	GuideMatchSide(true, Ball, Carrier, DeltaSeconds);
 	GuideMatchSide(false, Ball, Carrier, DeltaSeconds);
+	// In AI-vs-AI spectator sim, mirror a human tapping LB off-ball to track the active home chaser (no gameplay/AI impact).
+	if (Controller->IsSimulationSpectator() && (!Carrier || !Carrier->IsHome()) && HomeChaser.IsValid())
+	{
+		const AHurlingPlayer* CurrentSpec = Controller->GetCameraHurler();
+		if (!CurrentSpec || (CurrentSpec != HomeChaser.Get()
+			&& FVector::Dist2D(HomeChaser->GetActorLocation(), Ball) + 600.0 < FVector::Dist2D(CurrentSpec->GetActorLocation(), Ball)))
+		{
+			Controller->SelectHurler(*HomeChaser, true);
+		}
+	}
 }
 
 void AHurlingPracticeMode::GuideMatchSide(bool bHome, const FVector& Ball, AHurlingPlayer* Carrier, float DeltaSeconds)

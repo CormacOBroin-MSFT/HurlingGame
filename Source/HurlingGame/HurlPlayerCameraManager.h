@@ -2,17 +2,22 @@
 
 #include "CoreMinimal.h"
 #include "Camera/PlayerCameraManager.h"
+#include "MatchCameraDirector.h"
 #include "HurlPlayerCameraManager.generated.h"
 
 class AHurlDeadBallCameraRig;
 class AHurlingPlayer;
-class UMatchCameraDirector;
 
 /**
- * Layers 4 (Framer) & 5 (Critically Damped Smoother) running post-physics inside UpdateViewTarget.
- * Never uses a USpringArmComponent for the match camera.
- * Drives the virtual sideline rail with screen-space dead zone, soft zone, hard safe-frame clamp,
- * and half-life critically damped springs across Yaw, Pitch, FOV, and RailX.
+ * Phase 1 Unified Match Camera Manager (Layers 4 & 5):
+ *  - Ticks post-movement / post-animation / post-physics (TG_PostUpdateWork)
+ *  - Tracks smoothed visual mesh root (never raw capsule), 0.3 s filtered velocities,
+ *    >= 0.5 s hysteretic state gates, 0.4-0.6 s target-switch spring, ~4 % central dead zone,
+ *    and smooth collision/occlusion spring
+ *  - Runs the analytic framing solver (active player + ball + predicted landing point with drag)
+ *    for Pro Angled (default), Broadcast, and End-to-End modes inside 28-55 deg FOV and 25 m/s speed clamp
+ *  - Sub-steps internally at <= 1/240 s so 30 / 60 / 144 fps paths match within < 5 cm
+ *  - Falls back smoothly to prioritising the ball and exposing an off-screen active-player arrow if clamp limits are exceeded
  */
 UCLASS()
 class HURLINGGAME_API AHurlPlayerCameraManager : public APlayerCameraManager
@@ -31,7 +36,7 @@ public:
 		float AspectRatio,
 		FVector2D& OutUV);
 
-	/** Resets all spring states cleanly (used on match resets & automated scenario runs). */
+	/** Resets all spring, hysteresis, and framing states cleanly (used on match resets & automated runs). */
 	void ResetCameraRig();
 
 	/** Returns the spawned dead-ball cine camera rig (creates lazily if needed). */
@@ -48,49 +53,100 @@ public:
 	float ResolveViewportAspectRatio() const;
 	bool DidRigCut() const { return bRigCut; }
 
+	/** True when clamp limits forced ball priority and the active player is outside the viewport. */
+	bool IsActivePlayerOffScreen() const { return bActivePlayerOffScreen; }
+
+	/** Unit 2D screen-space direction from screen center toward an off-screen active player (+X right, +Y down). */
+	FVector2D GetActivePlayerOffScreenDir() const { return ActivePlayerOffScreenDir; }
+
 protected:
 	virtual void UpdateCamera(float DeltaTime) override;
 	virtual void UpdateViewTarget(FTViewTarget& OutVT, float DeltaTime) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
-	void EvaluateBroadcastRailRig(float DeltaTime, FMinimalViewInfo& OutPOV);
-	void EvaluateUpfieldRig(float DeltaTime, FMinimalViewInfo& OutPOV);
+	void EvaluateUnifiedMatchRig(float DeltaTime, FMinimalViewInfo& OutPOV);
 	const AHurlingPlayer* GetCameraHurler() const;
+	FVector ComputeWorldOcclusionOffset(const FVector& FocusPos, const FVector& DesiredCamPos) const;
 
-	// Layer 5 critically damped spring state (no constant-alpha Lerps anywhere!)
+	// Once-per-UpdateCamera guard prevents double-ticking if a PendingViewTarget blend ever visits two hurlers.
+	bool bEvaluatedRigThisUpdate = false;
+	FMinimalViewInfo CachedRigPOV;
+
+	// Core initialization & mode state
 	bool bRigInitialized = false;
 	bool bRigCut = false;
+	bool bLastFrameUsedExternalCamera = false;
 	uint8 LastViewMode = 0;
-	float ViewModeBlendTimer = 0.f;
+	float ViewModeBlendRemaining = 0.f;
+	TWeakObjectPtr<const AHurlingPlayer> LastActivePlayer;
+	float TargetSwitchBlendRemaining = 0.f;
+
+	// Previous-frame raw inputs for exact linear interpolation across internal substeps (30/60/144 fps match)
+	bool bHasPrevRawInputs = false;
+	FVector PrevRawPlayerPos = FVector::ZeroVector;
+	FVector PrevRawPlayerVel = FVector::ZeroVector;
+	FVector PrevRawBallPos = FVector::ZeroVector;
+	FVector PrevRawBallVel = FVector::ZeroVector;
+	FVector PrevRawLandingPos = FVector::ZeroVector;
+	float PrevTargetLandingWeight = 0.f;
+	bool bPrevBallAirborne = false;
+	float FlightRemainingTrackedSec = 0.f;
 	FVector LastTrackedBallPos = FVector::ZeroVector;
-	FVector SmoothedFocus = FVector::ZeroVector;
-	FVector SmoothedFocusVel = FVector::ZeroVector;
 
-	double CurrentRailX = 0.0;
-	double CurrentRailXVel = 0.0;
-	double CurrentRailY = 7750.0;
-	double CurrentRailYVel = 0.0;
-	double CurrentRailZ = 1850.0;
-	double CurrentRailZVel = 0.0;
+	// Cascaded smooth desired-position pre-filter so macroscopic position acceleration stays gently bounded
+	FVector PreFilteredCamPos = FVector::ZeroVector;
+	FVector PreFilteredCamVel = FVector::ZeroVector;
 
+	// Smoothed visual root & ball states
+	FVector SmoothedPlayerPos = FVector::ZeroVector;
+	FVector SmoothedPlayerVel = FVector::ZeroVector;
+	FVector SmoothedBallPos = FVector::ZeroVector;
+	FVector SmoothedBallVel = FVector::ZeroVector;
+	FVector SmoothedLandingPos = FVector::ZeroVector;
+	float EffectiveLandingWeight = 0.f;
+
+	// Filtered velocities (0.3 s half-life) & look-ahead state
+	FVector FilteredPlayerVel = FVector::ZeroVector;
+	FVector FilteredBallVel = FVector::ZeroVector;
+	FVector SmoothedLookAheadDir = FVector(1.0, 0.0, 0.0);
+	FVector SmoothedLookAheadDirVel = FVector::ZeroVector;
+	FVector CurrentLookAheadVec = FVector::ZeroVector;
+	FVector CurrentLookAheadVel = FVector::ZeroVector;
+
+	// Hysteresis gates (>= 0.5 s dwell) & smooth blend factors
+	FHurlHysteresisGate SprintGate;
+	float SprintBlend = 0.f;
+	FHurlHysteresisGate LookAheadGate;
+	float LookAheadEnableBlend = 0.f;
+	FHurlHysteresisGate WideFramingGate;
+	float WideFramingBlend = 0.f;
+
+	// Dead-zone focus state (~4% screen width) & user zoom depth blend (-1=VeryClose .. 0=Normal .. +1=VeryWide)
+	FVector DeadZonedFocus = FVector::ZeroVector;
+	float BallPriorityAlpha = 0.f;
+	float ShotFlightTrackAlpha = 0.f;
+	float SmoothedZoomNorm = 0.f;
+
+	// Smooth occlusion / collision spring offset (never a 1-frame pop)
+	FVector CurrentOcclusionOffset = FVector::ZeroVector;
+	FVector CurrentOcclusionVel = FVector::ZeroVector;
+
+	// Camera pose springs (bounded speed <= 25 m/s, bounded accel -> zero judder!)
+	FVector CurrentCamPos = FVector(0.0, 7750.0, 1450.0);
+	FVector CurrentCamVel = FVector::ZeroVector;
+	FVector SmoothedLookTarget = FVector::ZeroVector;
+	FVector SmoothedLookTargetVel = FVector::ZeroVector;
 	double CurrentYawDeg = -90.0;
 	double CurrentYawVelDegS = 0.0;
 	double CurrentPitchDeg = -22.0;
 	double CurrentPitchVelDegS = 0.0;
-
-	float CurrentFovDeg = 42.f;
+	float CurrentFovDeg = 36.f;
 	float CurrentFovVel = 0.f;
 
-	// Upfield smooth spring state (for D-Pad L/R End-On Pro view without SpringArm)
-	bool bUpfieldInitialized = false;
-	FVector LastUpfieldAnchor = FVector::ZeroVector;
-	FVector UpfieldCamPos = FVector::ZeroVector;
-	FVector UpfieldCamVel = FVector::ZeroVector;
-	FVector UpfieldLookAt = FVector::ZeroVector;
-	FVector UpfieldLookVel = FVector::ZeroVector;
-	float UpfieldFovDeg = 52.f;
-	float UpfieldFovVel = 0.f;
+	// Off-screen active-player indicator state (for AHurlingHUD)
+	bool bActivePlayerOffScreen = false;
+	FVector2D ActivePlayerOffScreenDir = FVector2D(1.0, 0.0);
 
 	// Automated diagnostics
 	float PeakYawSpeedDegS = 0.f;
