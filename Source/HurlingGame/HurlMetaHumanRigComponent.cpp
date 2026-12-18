@@ -1154,6 +1154,20 @@ void UHurlMetaHumanRigComponent::ApplyBudgetState(
 	}
 }
 
+void UHurlMetaHumanRigComponent::ResetAnimState()
+{
+	if (!IsActive())
+	{
+		return;
+	}
+	if (MetaHumanBody && MetaHumanBody->IsRegistered())
+	{
+		MetaHumanBody->ClearAnimScriptInstance();
+		MetaHumanBody->InitAnim(true);
+		MetaHumanBody->RefreshBoneTransforms();
+	}
+}
+
 void UHurlMetaHumanRigComponent::UnregisterFromBudgetSubsystem()
 {
 	if (UWorld* WorldObj = GetWorld())

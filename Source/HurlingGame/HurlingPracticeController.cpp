@@ -239,6 +239,10 @@ void AHurlingPracticeController::QueueReset()
 
 void AHurlingPracticeController::OpenMenu()
 {
+	if (bSimulationSpectator)
+	{
+		return;
+	}
 	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
 	if (Mode && Mode->IsMatch() && Mode->GetMatchRestart() != HurlingMatch::ERestart::FullTime)
 	{
@@ -261,6 +265,10 @@ void AHurlingPracticeController::OpenMenu()
 
 void AHurlingPracticeController::ConfirmOrPass()
 {
+	if (bSimulationSpectator)
+	{
+		return;
+	}
 	if (IsPaused())
 	{
 		SetPause(false);
@@ -385,8 +393,50 @@ void AHurlingPracticeController::CompleteReception(AHurlingPlayer& Receiver)
 	ClearReception();
 }
 
+AHurlingPlayer* AHurlingPracticeController::GetCameraHurler() const
+{
+	return bSimulationSpectator ? SpectatedHurler.Get() : Cast<AHurlingPlayer>(GetPawn());
+}
+
+void AHurlingPracticeController::SetSimulationSpectator(bool bEnabled)
+{
+	if (bSimulationSpectator == bEnabled)
+	{
+		return;
+	}
+	AHurlingPlayer* Current = GetCameraHurler();
+	bSimulationSpectator = bEnabled;
+	ClearReception();
+	ClearSwitchSelection();
+	Command = EDrillCommand::None;
+	if (bEnabled)
+	{
+		bAutoManageActiveCameraTarget = false;
+		UnPossess();
+		ChangeState(NAME_Inactive);
+	}
+	else
+	{
+		bAutoManageActiveCameraTarget = true;
+		SpectatedHurler.Reset();
+	}
+	if (Current)
+	{
+		SelectHurler(*Current, false);
+	}
+}
+
 void AHurlingPracticeController::SelectHurler(AHurlingPlayer& Hurler, bool bBlend)
 {
+	if (bSimulationSpectator)
+	{
+		SpectatedHurler = &Hurler;
+		if (GetViewTarget() != &Hurler)
+		{
+			SetViewTargetWithBlend(&Hurler, bBlend ? .42f : 0.f, VTBlend_Cubic, 0.f, true);
+		}
+		return;
+	}
 	if (GetPawn() == &Hurler)
 	{
 		if (!bBlend)
@@ -423,7 +473,7 @@ void AHurlingPracticeController::SelectHurler(AHurlingPlayer& Hurler, bool bBlen
 void AHurlingPracticeController::PostProcessInput(float DeltaTime, bool bGamePaused)
 {
 	Super::PostProcessInput(DeltaTime, bGamePaused);
-	if (bGamePaused || !PlayerInput)
+	if (bGamePaused || !PlayerInput || bSimulationSpectator)
 	{
 		return;
 	}

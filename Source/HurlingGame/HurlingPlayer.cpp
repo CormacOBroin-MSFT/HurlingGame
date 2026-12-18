@@ -31,6 +31,7 @@
 #include "HurlingPracticeMode.h"
 #include "HurlingSliotar.h"
 #include "HurlPlayerCameraManager.h"
+#include "HurlPlaytestSim.h"
 #include "SliotarStateComponent.h"
 #include "HurlingStadiumLiveProps.h"
 #include "HurlingTurfShellActor.h"
@@ -1307,6 +1308,10 @@ bool AHurlingPlayer::StartContact(HurlingPractice::EContact Action)
 	ContactAge = 0.f;
 	ContactMomentum = Planar(GetVelocity());
 	bContactPending = true;
+	if (auto* Stats = UHurlPlaytestSim::ActiveStats(GetWorld()))
+	{
+		++Stats->Tackles;
+	}
 	return true;
 }
 
@@ -1475,6 +1480,10 @@ bool AHurlingPlayer::TickJostleWith(AHurlingPlayer& Defender, float DeltaSeconds
 	}
 	if (Out.bDispossessed && Sliotar)
 	{
+		if (auto* Stats = UHurlPlaytestSim::ActiveStats(GetWorld()))
+		{
+			++Stats->JostleSpills;
+		}
 		ReceiveContact(Out.CarrierLateralImpulse * 1.4f, FMath::Max(Out.StaggerDuration, 0.55f));
 		Sliotar->MarkTouch(Defender);
 		const FVector SpillDir = (Defender.GetActorForwardVector() + Out.CarrierLateralImpulse.GetSafeNormal2D()).GetSafeNormal2D();
@@ -1836,10 +1845,15 @@ bool AHurlingPlayer::ResetAt(const FTransform& Start)
 		}
 	}
 	DriveDirection = Start.GetRotation().GetForwardVector();
+	SwingDirection = DriveDirection;
+	StrikeReceiver.Reset();
+	ContactMomentum = FVector::ZeroVector;
 	LoseSliotar();
-	bSoloInputHeld = false;
+	bSoloHeld = bSoloInputHeld = bSoloBasContact = false;
+	AISoloHoldRemaining = 0.f;
 	HighFieldLeapRemaining = JumpCatchCooldown = AITackleCooldown = AIPressCloseTime = 0.f;
-	StrikeLaunchSpeed = 0.f;
+	StrikeLaunchSpeed = ShotPower = 0.f;
+	bGoalAttempt = false;
 	MotionMatcher.Reset();
 	InputBuffer.Clear();
 	SoloRhythm.Reset();
@@ -1848,22 +1862,46 @@ bool AHurlingPlayer::ResetAt(const FTransform& Start)
 	ClearSkillOverlay();
 	DesiredMoveVelocity = FVector::ZeroVector;
 	PreviousYawRateDegS = 0.f;
+	PreviousYaw = static_cast<float>(Start.Rotator().Yaw);
 	bJostledThisTick = false;
 	Contact = HurlingPractice::EContact::None;
+	ContactAge = SkidCooldown = 0.f;
 	bContactPending = bGuarding = false;
 	RecoveryTime = SaveTime = 0.f;
+	SaveSide = SaveHeight = 0.0;
 	GaitPhase = GuardPhase = IdlePhase = 0.f;
 	CarryBlend = GuardBlend = ActionBlend = LookBlend = 0.f;
 	ActionClip = EHurlerClip::None;
+	ActionTime = ActionLower = 0.f;
+	LookLocal = FVector::ZeroVector;
 	LeanForward = LeanRight = PreviousSpeed = 0.f;
 	SprintRamp = CutCommitRemaining = CutExitBoostRemaining = 0.f;
 	CutOldDir = CutNewDir = FVector::ZeroVector;
 	StickFlickHistory.Reset();
 	ScoopAge = HitAge = ReactionAge = 10.f;
+	ScoopOrigin = FVector::ZeroVector;
+	bScoopRun = false;
+	HitSide = 0.f;
 	ReactionClip = EHurlerClip::None;
 	PracticeCue.Reset();
+	CueUntil = 0.0;
 	UpdateAnimation(0.f);
 	return true;
+}
+
+void AHurlingPlayer::ResetForNewMatch()
+{
+	if (USkeletalMeshComponent* DriverMesh = GetMesh())
+	{
+		DriverMesh->ClearAnimScriptInstance();
+		DriverMesh->InitAnim(true);
+		DriverMesh->RefreshBoneTransforms();
+	}
+	if (MetaHumanRig)
+	{
+		MetaHumanRig->ResetAnimState();
+	}
+	UpdateAnimation(0.f);
 }
 
 void AHurlingPlayer::Tick(float DeltaSeconds)

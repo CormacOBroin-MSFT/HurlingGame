@@ -5,6 +5,7 @@
 #include "HurlingGame.h"
 #include "HurlingPlayer.h"
 #include "HurlingPractice.h"
+#include "HurlingPracticeMode.h"
 
 USliotarStateComponent::USliotarStateComponent()
 {
@@ -44,13 +45,15 @@ void USliotarStateComponent::RecordEvent(const TCHAR* EventName, const FString& 
 void USliotarStateComponent::RunFlightPrediction(const FVector& Origin, const FVector& Velocity, double PreferredAttackEnd)
 {
 	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	const auto* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
+	const double WindTime = Mode ? Mode->GetBallWindTime() : Now;
 	FSliotarPredictorParams Params;
 	Params.StepSeconds = 1.0 / 120.0;
 	Params.HorizonSeconds = 4.0;
 	Params.GravityZ = GetWorld() ? static_cast<double>(GetWorld()->GetGravityZ()) : -980.0;
 	Params.QuadraticDragCm = FSliotarPredictor::DefaultQuadraticDragCm;
 	Params.LinearDamping = 0.015;
-	Params.WindAcceleration = HurlingPractice::WindAt(Now) * 0.064;
+	Params.WindAcceleration = HurlingPractice::WindAt(WindTime) * 0.064;
 	Params.PreferredAttackEnd = PreferredAttackEnd;
 
 	ActivePrediction = FSliotarPredictor::Simulate(Origin, Velocity, Now, Params);
@@ -63,6 +66,25 @@ void USliotarStateComponent::RunFlightPrediction(const FVector& Origin, const FV
 			FString::Printf(TEXT("%s (%.2fs)"), FSliotarPredictor::GetOutcomeName(ActivePrediction.Outcome), ActivePrediction.TimeToEndLine));
 		OnShotDetected.Broadcast(ActivePrediction.Outcome, ActivePrediction);
 	}
+}
+
+void USliotarStateComponent::ResetState()
+{
+	BallState = ESliotarAuthState::Loose;
+	OwnerPlayer.Reset();
+	LastTouchPlayer.Reset();
+	IntendedTarget.Reset();
+	ActiveRestartType = HurlingMatch::ERestart::None;
+	bCurrentFlightIsPuckOut = false;
+	bCurrentFlightIsHandPass = false;
+	bLastGainWasCleanCatch = false;
+	LastStateChangeTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	ActivePrediction.Reset();
+	InterpolatedPosition = FVector::ZeroVector;
+	CachedVelocity = FVector::ZeroVector;
+	ContestedClusterCentroid = FVector::ZeroVector;
+	ContestedPlayerCount = 0;
+	RecentEvents.Reset();
 }
 
 void USliotarStateComponent::NotifyWhistle(HurlingMatch::ERestart RestartType, const FVector& Spot, bool bHomeRestarts)

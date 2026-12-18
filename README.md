@@ -14,12 +14,12 @@ Open `Saved\WindowsPlaytest\HurlingGame.exe` for playtesting. It is the refreshe
 
 ## Setup
 
-Use Epic's Unreal Engine 5.7.4 and Visual Studio 2022 Build Tools 17.14 with the C++ workload (MSVC 14.44), a Windows 11 SDK (10.0.22621.0 or newer), and the .NET Framework 4.8 SDK and targeting pack. VS Code is the project source editor; it does not replace the Microsoft compiler.
+Use Epic's Unreal Engine 5.8.4 and Visual Studio 2022 Build Tools 17.14 with the C++ workload (MSVC 14.44), a Windows 11 SDK (10.0.22621.0 or newer), and the .NET Framework 4.8 SDK and targeting pack. VS Code is the project source editor; it does not replace the Microsoft compiler.
 
 With Unreal Editor closed, run from the repository root in PowerShell:
 
 ```powershell
-& 'C:\Program Files\Epic Games\UE_5.7\Engine\Build\BatchFiles\Build.bat' HurlingGameEditor Win64 Development "-Project=$((Resolve-Path .\HurlingGame.uproject).Path)" -WaitMutex
+& 'C:\Program Files\Epic Games\UE_5.8\Engine\Build\BatchFiles\Build.bat' HurlingGameEditor Win64 Development "-Project=$((Resolve-Path .\HurlingGame.uproject).Path)" -WaitMutex
 ```
 
 Open `HurlingGame.uproject` in Unreal Editor after building. To regenerate VS Code project files, use **Tools > Refresh Visual Studio Code Project** in the editor.
@@ -37,6 +37,18 @@ Press **Play** in Unreal Editor to open **Match Setup**. Use **D-pad up/down** t
 - Play starts with a throw-in, resumes with puck-outs after scores, and uses sideline cuts and 65s. Teams swap ends at halftime. `?QuickMatch` skips setup; `?HalfSeconds=120` starts a custom-length match directly. Substitutions and multiplayer are outside the local match.
 - During a restart, aim without leaving the mark. **A** pucks the ball into play, **B** goes for a point, and **LB+B** drives low. On a penalty, **B** drives low on its own. If you leave a restart unattended, the taker plays it automatically. The camera follows a puck-out from the hand until the ball is recovered or play restarts. Sideline cuts, frees, 65s, and penalties use a planted ground strike.
 - The match carry meter allows about seven running steps in hand: **13.8 m or 2.6 seconds**, whichever comes first. This is more forgiving than the standard GAA four-step rule. Soloing on the hurley does not use the meter, and catching it again gives you a fresh allowance. Play the ball away before a third catch. A strong charge from the front or back gives away a free, or a penalty if committed by a defender in their own large rectangle. Keep shoulder challenges side-on.
+
+## AI-vs-AI playtest baseline
+
+See the [Phase 0 systems report](Docs/PlaytestSystemsReport.md) for the pre-change gameplay and camera settings. Build the editor target above first, then run:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Run-PlaytestSim.ps1 -Workers 3 -CheckDeterminism
+```
+
+The runner launches TestPitch in QuickMatch with `-NullRHI`, a fixed 60 Hz step, deterministic Chaos, and synchronous animation/component ticks. Fixed delta alone did not produce repeatable pass stats: carried balls and releases use evaluated sockets. It runs `hurl.Sim.Run <matches> <minutes> <seed>` (default: 20 matches, 10 live-clock minutes each, seeds 120600–120619). Both sides use the current Senior AI. Each match runs in a fresh hidden below-normal-priority process, reseeds the gameplay random stream, and sets a small centre throw-in offset; wind restarts at each match's elapsed time. Use `-Workers N` to run up to `N` matches concurrently and merge their stats and camera frames in exact match order with zero cross-match state carryover; each worker consumes ~3.5–4 GiB of RAM, so choose a count that fits the machine. `-CheckDeterminism` repeats match 1 at the starting seed in a fresh process and verifies exact equality (both stats and camera SHA-256 on `-Matches 1`, or exact row-1 equality on multi-match runs). For a short smoke run use `-Matches 2 -Minutes 0.5 -Name sim_smoke`. Rendered standalone QuickMatch can use the same command with a fixed step. Fixed-step runs can use world time dilation; compare only runs with matching timestep, dilation, build, content and tick settings.
+
+`Saved\Sim\<name>.csv` measures targeted passes, not clearances. Pass length/lateral change is from release to first catch, block, ground hit or stoppage; a completion requires a teammate's catch before ground. Receive-to-release is sampled for open-play possessions released as a pass, clearance or strike, not for lost possession or set-piece setup. Shot bands use planar distance to centre posts at release; scores and saves apply to that flight before it ends. Tackle wins mean a spill from a discrete poke or shoulder attempt; separate jostle spills are not counted as won attempts. Handling fouls include overcarry and third catch. The `_camera.csv` is the final manager POV every update, including cut and dead-ball flags and normalized screen coordinates for the sliotar and spectated hurler (−1 if behind the lens). The spectator follows the home-side camera selection without possessing any hurler.
 
 ## Practice drills
 

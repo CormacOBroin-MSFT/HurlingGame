@@ -3,6 +3,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "HurlPlaytestSim.h"
 #include "HurlingAudioSubsystem.h"
 #include "HurlingGame.h"
 #include "HurlingPitch.h"
@@ -81,6 +82,7 @@ void AHurlingSliotar::BeginPlay()
 
 void AHurlingSliotar::GiveTo(AHurlingPlayer& Player)
 {
+	const bool bNewCarrier = Carrier.Get() != &Player;
 	const bool bWasInAir = (State == ESliotarState::Pass || State == ESliotarState::Shot)
 		&& GetActorLocation().Z > 45.0;
 	if (!IsInPossession())
@@ -97,6 +99,18 @@ void AHurlingSliotar::GiveTo(AHurlingPlayer& Player)
 		Carrier->LoseSliotar();
 	}
 	Carrier = &Player;
+	if (bNewCarrier)
+	{
+		if (auto* Stats = UHurlPlaytestSim::ActiveStats(GetWorld()))
+		{
+			Stats->EndPass(GetActorLocation(), Player.IsHome());
+			const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
+			if (!Mode->IsSetPieceTaker(Player))
+			{
+				Stats->Collect(GetWorld()->GetTimeSeconds());
+			}
+		}
+	}
 	MarkTouch(Player);
 	FlightTrail.Reset();
 	Launcher.Reset();
@@ -134,6 +148,12 @@ void AHurlingSliotar::MoveWithCarrier(const AHurlingPlayer& Player, bool bSolo, 
 
 void AHurlingSliotar::PlaceLoose(const FVector& Position)
 {
+	if (auto* Stats = UHurlPlaytestSim::ActiveStats(GetWorld()))
+	{
+		Stats->EndPass(GetActorLocation());
+		Stats->EndShot();
+		Stats->AbandonPossession();
+	}
 	if (AHurlingPlayer* PreviousCarrier = Carrier.Get())
 	{
 		PreviousCarrier->LoseSliotar();
@@ -146,6 +166,8 @@ void AHurlingSliotar::PlaceLoose(const FVector& Position)
 	bLastTouchWasHandPass = false;
 	SpilledAt = -1.0;
 	bPracticeGatePass = false;
+	Mesh->SetSimulatePhysics(false);
+	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
 	Launch(ESliotarState::Loose, FVector::ZeroVector);
 	Mesh->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
@@ -184,6 +206,14 @@ void AHurlingSliotar::Launch(ESliotarState NextState, const FVector& Velocity)
 
 void AHurlingSliotar::Pass(const FVector& Velocity, AHurlingPlayer* Receiver, bool bCountPracticeGate, bool bHandPass)
 {
+	if (auto* Stats = UHurlPlaytestSim::ActiveStats(GetWorld()); Stats && Carrier.IsValid())
+	{
+		Stats->Release(GetWorld()->GetTimeSeconds());
+		if (Receiver)
+		{
+			Stats->StartPass(GetActorLocation(), Carrier->IsHome());
+		}
+	}
 	Launcher = Carrier;
 	PassReceiver = Receiver;
 	bPracticeGatePass = bCountPracticeGate;
@@ -219,6 +249,12 @@ void AHurlingSliotar::Strike(const FVector& Velocity, float Power, bool bGoalAtt
 	Launcher = Carrier;
 	if (AHurlingPlayer* Shooter = Launcher.Get())
 	{
+		if (auto* Stats = UHurlPlaytestSim::ActiveStats(GetWorld()))
+		{
+			Stats->Release(GetWorld()->GetTimeSeconds());
+			const FVector Posts(HurlingPractice::GoalLine * Shooter->AttackEnd(), 0.0, 0.0);
+			Stats->StartShot(FVector::Dist2D(GetActorLocation(), Posts), bGoalAttempt);
+		}
 		if (auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>())
 		{
 			Mode->RecordMatchShot(*Shooter);
@@ -261,6 +297,12 @@ void AHurlingSliotar::Strike(const FVector& Velocity, float Power, bool bGoalAtt
 
 void AHurlingSliotar::KnockLoose(const FVector& Position, const FVector& Velocity, AHurlingPlayer* Tackler)
 {
+	if (auto* Stats = UHurlPlaytestSim::ActiveStats(GetWorld()))
+	{
+		Stats->EndPass(Position);
+		Stats->EndShot();
+		Stats->AbandonPossession();
+	}
 	const bool bWasInFlight = (State == ESliotarState::Shot || State == ESliotarState::Pass);
 	Dispossessed = Carrier;
 	LastTackler = Tackler;
@@ -297,6 +339,10 @@ void AHurlingSliotar::ParryShot(const FVector& Position, const FVector& Velocity
 {
 	check(State == ESliotarState::Shot && LastShot.Result == HurlingPractice::EResult::Unresolved);
 	LastShot.Result = HurlingPractice::EResult::Saved;
+	if (auto* Stats = UHurlPlaytestSim::ActiveStats(GetWorld()))
+	{
+		Stats->EndShot(false, true);
+	}
 	KnockLoose(Position, Velocity);
 }
 
@@ -339,6 +385,10 @@ void AHurlingSliotar::AnnounceScore(bool bGoal, double End)
 	if (State == ESliotarState::Shot && LastShot.Result == HurlingPractice::EResult::Unresolved)
 	{
 		LastShot.Result = bGoal ? HurlingPractice::EResult::Goal : HurlingPractice::EResult::Point;
+		if (auto* Stats = UHurlPlaytestSim::ActiveStats(GetWorld()))
+		{
+			Stats->EndShot(true);
+		}
 	}
 	if (StateComponent)
 	{
@@ -425,7 +475,8 @@ void AHurlingSliotar::Tick(float DeltaSeconds)
 	}
 	else if (bTraceFlight)
 	{
-		const FVector WindAcceleration = HurlingPractice::WindAt(Now) * .064;
+		const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
+		const FVector WindAcceleration = HurlingPractice::WindAt(Mode ? Mode->GetBallWindTime() : Now) * .064;
 		const FVector Vel = GetFlightVelocity();
 		const double Speed = Vel.Size();
 		const FVector QuadDrag = (Speed > 1e-3)
@@ -462,6 +513,11 @@ void AHurlingSliotar::Tick(float DeltaSeconds)
 	}
 	if (!ResolveFlight(Current) && Current.Z < -150.0 && (State == ESliotarState::Pass || State == ESliotarState::Shot))
 	{
+		if (auto* Stats = UHurlPlaytestSim::ActiveStats(GetWorld()))
+		{
+			Stats->EndPass(Current);
+			Stats->EndShot();
+		}
 		if (State == ESliotarState::Shot && LastShot.Result == HurlingPractice::EResult::Unresolved)
 		{
 			LastShot.Result = HurlingPractice::EResult::OutOfBounds;
@@ -544,6 +600,10 @@ void AHurlingSliotar::OnBallHit(UPrimitiveComponent*, AActor*, UPrimitiveCompone
 	}
 	if (State == ESliotarState::Shot)
 	{
+		if (auto* Stats = UHurlPlaytestSim::ActiveStats(GetWorld()))
+		{
+			Stats->EndShot();
+		}
 		LastShot.RangeMetres = FVector::Dist2D(ShotOrigin, Hit.ImpactPoint) / 100.0;
 		LastShot.bLanded = true;
 		BestRange = FMath::Max(BestRange, LastShot.RangeMetres);
@@ -559,6 +619,10 @@ void AHurlingSliotar::OnBallHit(UPrimitiveComponent*, AActor*, UPrimitiveCompone
 	}
 	else if (State == ESliotarState::Pass)
 	{
+		if (auto* Stats = UHurlPlaytestSim::ActiveStats(GetWorld()))
+		{
+			Stats->EndPass(Hit.ImpactPoint);
+		}
 		if (bPracticeGatePass)
 		{
 			LastPass.bLanded = true;
