@@ -107,6 +107,11 @@ struct FHurlerPoseInput
 	float CarryAlpha = 0.f;                         // 1 while the sliotar is in the left hand
 	float GuardAlpha = 0.f;                         // 1 while in the defensive stance
 	bool bKeeper = false;
+	/** fix-visual-qa-1 V6: the keeper defending his goal off the ball. Drives the keeper stance (the PSD_Hurling_Keeper crouch
+	 *  set and the legacy keeper base) and turns off the carry layer, two-hand IK and foot lock; bKeeper alone is identity. */
+	bool bKeeperGoalStance = false;
+	/** ... and its blend (1 = fully in the stance), easing the carry layer, foot lock and foot placement in and out. */
+	float KeeperStanceAlpha = 0.f;
 
 	EHurlerClip Action = EHurlerClip::None;         // overlay clip, played at ActionTime seconds
 	float ActionTime = 0.f;
@@ -286,6 +291,12 @@ public:
 
 	UPROPERTY(BlueprintReadOnly, Category = "Hurling|Anim")
 	bool bLastSelectedPivotDB = false;
+
+	/** fix-visual-qa-1 V6: the goal stance the last Pose Search database selection was made for, and how long ago it changed
+	 *  (database changes interrupt for KeeperStanceInterruptSec after it). */
+	bool bLastSearchedKeeperGoalStance = false;
+	float KeeperStanceChangeAge = 1e6f;
+	static constexpr float KeeperStanceInterruptSec = 0.6f;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Hurling|Anim")
 	TObjectPtr<UPoseSearchDatabase> DefaultDatabase = nullptr;

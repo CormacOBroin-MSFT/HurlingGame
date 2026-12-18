@@ -205,6 +205,12 @@ public:
 	const FString& GetPracticeCue() const { return PracticeCue; }
 	int32 GetPassTarget() const;
 	bool IsChargingShot() const { return ShotStartedAt.IsSet(); }
+	/** fix-visual-qa-1 V6: the keeper in his goal stance (the crouch set): off the ball, not the set-piece taker, not
+	 *  charging or swinging, and KeeperStanceResumeSec past the last of those (a puck-out's follow-through finishes
+	 *  standing). Holding the sliotar he stands and carries like any hurler. */
+	bool IsInKeeperGoalStance() const;
+	/** The keeper is playing the ball: holding it, the set-piece taker, charging or swinging. */
+	bool IsKeeperOnTheBall() const;
 	bool IsShotCommitted() const { return QueuedSwing == ESwing::Shot || (Swing == ESwing::Shot && bReleasePending); }
 	void CancelShotCharge() { ShotStartedAt.Reset(); }
 	float GetShotPower() const;
@@ -409,6 +415,10 @@ private:
 	float StrikeAge = 0.f;
 	ESwing QueuedSwing = ESwing::None;
 	ESwing Swing = ESwing::None;
+	/** fix-visual-qa-1 V6: world time until which the keeper stays out of his goal stance after his last touch, charge or
+	 *  swing, and the stance's blend (1 = in the stance) for the carry layer, foot lock and foot placement. */
+	double KeeperStanceHeldUntil = -1.0;
+	float KeeperStanceBlend = 0.f;
 	EHurlerRole DrillRole = EHurlerRole::Captain;
 	int32 ShirtNumber = 11;
 	int32 MatchClub = INDEX_NONE;

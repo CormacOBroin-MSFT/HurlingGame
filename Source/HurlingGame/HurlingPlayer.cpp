@@ -27,6 +27,7 @@
 #include "HurlingAudioSubsystem.h"
 #include "HurlingCameraOptics.h"
 #include "HurlingGame.h"
+#include "HurlingGameState.h"
 #include "HurlingLookSettings.h"
 #include "HurlingPitch.h"
 #include "HurlingPracticeController.h"
@@ -3144,6 +3145,26 @@ AHurlingPlayer::FActionChoice AHurlingPlayer::ChooseAction() const
 	return Choice;
 }
 
+bool AHurlingPlayer::IsKeeperOnTheBall() const
+{
+	if (!IsKeeper())
+	{
+		return false;
+	}
+	if (HasSliotar() || IsChargingShot() || IsChargingThroughBall() || Swing != ESwing::None)
+	{
+		return true;
+	}
+	const auto* MatchGameState = GetWorld() ? GetWorld()->GetGameState<AHurlingGameState>() : nullptr;
+	return MatchGameState && MatchGameState->IsSetPieceTaker(*this);
+}
+
+bool AHurlingPlayer::IsInKeeperGoalStance() const
+{
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	return IsKeeper() && !IsKeeperOnTheBall() && Now >= KeeperStanceHeldUntil;
+}
+
 void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 {
 	UHurlAnimMetricsSubsystem::FScopedAnimGameThreadTimer AnimGtTimer;
@@ -3175,8 +3196,10 @@ void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 	const FTransform MeshTransform = Body->GetComponentTransform();
 
 	CarryBlend = FMath::FInterpConstantTo(CarryBlend, bCarry ? 1.f : 0.f, Dt, 5.f);
-	// The LT jockey shares the guard (jockey) locomotion set and the DefendHook hurley stance.
-	const bool bDefensiveStance = IsGuarding() || IsJockeying();
+	// The LT jockey shares the guard (jockey) locomotion set and the DefendHook hurley stance. fix-visual-qa-1 V6: not for a
+	// keeper inside his post-release hold (his clearance finishes standing, not in a guard crouch).
+	const bool bKeeperStandingHold = IsKeeper() && GetWorld() && GetWorld()->GetTimeSeconds() < KeeperStanceHeldUntil;
+	const bool bDefensiveStance = (IsGuarding() || IsJockeying()) && !bKeeperStandingHold;
 	GuardBlend = FMath::FInterpConstantTo(GuardBlend, bDefensiveStance ? 1.f : 0.f, Dt, 6.f);
 
 	const float Rate = Anim->GaitRate(Speed, CarryBlend > .5f);
@@ -3318,6 +3341,18 @@ void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 		ResolvedGroundZ = static_cast<float>(CMC->CurrentFloor.HitResult.ImpactPoint.Z);
 	}
 
+	// fix-visual-qa-1 V6: the keeper's goal stance only while he defends the goal off the ball; it resumes only
+	// KeeperStanceResumeSec after he last played the ball, and its layers blend over KeeperStanceBlendSec.
+	if (IsKeeperOnTheBall() && GetWorld())
+	{
+		KeeperStanceHeldUntil = GetWorld()->GetTimeSeconds() + static_cast<double>(UHurlStrikeTuning::GetDefault().KeeperStanceResumeSec);
+	}
+	const bool bKeeperGoalStance = IsInKeeperGoalStance();
+	const float StanceTarget = bKeeperGoalStance ? 1.f : 0.f;
+	KeeperStanceBlend = DeltaSeconds > 0.f
+		? FMath::FInterpConstantTo(KeeperStanceBlend, StanceTarget, DeltaSeconds, 1.f / FMath::Max(UHurlStrikeTuning::GetDefault().KeeperStanceBlendSec, 0.01f))
+		: StanceTarget;
+
 	// Section 3.1.5: On the native UE 5.8 Pose Search path (hurl.Anim.UseLegacyMM == 0), skip the legacy
 	// game-thread exhaustive MotionMatcher search completely; Pose Search evaluates on worker threads in ABP_Hurler_MM.
 	FHurlingMotionPlayback MatchPlayback;
@@ -3360,7 +3395,7 @@ void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 		MatchQuery.DesiredYawRateDegS = DesiredYawRateDegS;
 		MatchQuery.DesiredTag = MatchTag;
 		MatchQuery.BuildPredictedTrajectory(CurrentVelRF, DesiredVelRF, YawRateDegS, DesiredYawRateDegS);
-		const bool bMatched = !IsKeeper() && MotionMatcher.Advance(Dt, MatchQuery);
+		const bool bMatched = !bKeeperGoalStance && MotionMatcher.Advance(Dt, MatchQuery);
 		if (bMatched)
 		{
 			MatchPlayback = MotionMatcher.GetPlayback();
@@ -3376,6 +3411,8 @@ void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 	Input.CarryAlpha = CarryBlend;
 	Input.GuardAlpha = GuardBlend;
 	Input.bKeeper = IsKeeper();
+	Input.bKeeperGoalStance = bKeeperGoalStance;
+	Input.KeeperStanceAlpha = KeeperStanceBlend;
 	Input.Action = ActionClip;
 	Input.ActionTime = ActionTime;
 	Input.ActionWeight = ActionBlend;

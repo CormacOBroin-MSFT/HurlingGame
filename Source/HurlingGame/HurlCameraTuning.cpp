@@ -46,7 +46,8 @@ UHurlCameraTuning::UHurlCameraTuning()
 		Make(TEXT("Standard"), 1800.f, 950.f, 51.f, -24.f, -44.f, 4.f),
 		Make(TEXT("Wide"), 2300.f, 1400.f, 52.f, -25.5f, -46.f, 2.f),
 		Make(TEXT("Very Wide"), 2900.f, 1900.f, 54.f, -27.f, -48.f, 0.f),
-		Make(TEXT("High"), 3700.f, 2600.f, 55.f, -28.f, -52.f, -4.f),
+		// The All-22: about 28 m up and 38 m back, looking down the pitch at -34 deg (spec -32..-38).
+		Make(TEXT("High"), 3800.f, 2800.f, 55.f, -34.f, -52.f, -4.f),
 	};
 	// Planar distance along the diagonal / height / lens.
 	ProAngledPresets = {
