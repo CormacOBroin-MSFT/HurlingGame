@@ -91,6 +91,24 @@ void AHurlingPracticeMode::InitGame(const FString& MapName, const FString& Optio
 			? EPracticeDrill::Match : bIsTestPitch ? EPracticeDrill::Solo : EPracticeDrill::Setup;
 	MatchHalfLength = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("HalfSeconds"),
 		static_cast<int32>(HurlingMatch::HalfSeconds)), 15, 2100);
+	const FString DiffOpt = UGameplayStatics::ParseOption(Options, TEXT("Difficulty"));
+	if (DiffOpt.Equals(TEXT("Amateur"), ESearchCase::IgnoreCase))
+	{
+		MatchOptions.Difficulty = HurlingMatch::EDifficulty::Amateur;
+	}
+	else if (DiffOpt.Equals(TEXT("Club"), ESearchCase::IgnoreCase))
+	{
+		MatchOptions.Difficulty = HurlingMatch::EDifficulty::Club;
+	}
+	else if (DiffOpt.Equals(TEXT("InterCounty"), ESearchCase::IgnoreCase) || DiffOpt.Equals(TEXT("Inter-county"), ESearchCase::IgnoreCase))
+	{
+		MatchOptions.Difficulty = HurlingMatch::EDifficulty::InterCounty;
+	}
+	else if (DiffOpt.Equals(TEXT("AllStar"), ESearchCase::IgnoreCase) || DiffOpt.Equals(TEXT("All-Star"), ESearchCase::IgnoreCase))
+	{
+		MatchOptions.Difficulty = HurlingMatch::EDifficulty::AllStar;
+	}
+	MatchAIRng.Initialize(MatchSeedValue);
 
 	FActorSpawnParameters Spawn;
 	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -382,13 +400,100 @@ void AHurlingPracticeMode::OnScore(bool bGoal, double ScoringEnd)
 	}
 }
 
+AHurlingPlayer* AHurlingPracticeMode::FindBestAIPassTarget(const AHurlingPlayer& Passer, double& OutScore, const FVector& PreferredDir) const
+{
+	OutScore = -1.e6;
+	if (!IsMatch())
+	{
+		return nullptr;
+	}
+	const UHurlAITuning& AITuning = UHurlAITuning::GetDefault();
+	const FHurlAIDifficultyPreset& Preset = AITuning.GetPreset(MatchOptions.Difficulty);
+	const bool bSetPiece = IsSetPieceTaker(Passer);
+	const bool bPuckOut = bSetPiece && GetReadySetPiece() == HurlingMatch::ERestart::PuckOut;
+	const double NowSec = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	const FVector PasserPos = Passer.GetActorLocation();
+	const FVector PasserForward = Passer.GetActorForwardVector().GetSafeNormal2D();
+	const double Attack = Passer.AttackEnd();
+
+	TArray<FVector, TInlineAllocator<15>> OpponentPositions;
+	double NearestOppToPasserCm = 100000.0;
+	for (const AHurlingPlayer* Opp : GetMatchTeam(!Passer.IsHome()))
+	{
+		if (!IsValid(Opp))
+		{
+			continue;
+		}
+		const FVector OppPos = Opp->GetActorLocation();
+		OpponentPositions.Add(OppPos);
+		NearestOppToPasserCm = FMath::Min(NearestOppToPasserCm, FVector::Dist2D(PasserPos, OppPos));
+	}
+
+	AHurlingPlayer* BestTarget = nullptr;
+	for (AHurlingPlayer* Candidate : GetMatchTeam(Passer.IsHome()))
+	{
+		if (!IsValid(Candidate) || Candidate == &Passer)
+		{
+			continue;
+		}
+		const FVector CandPos = Candidate->GetActorLocation();
+		const double DistCm = FVector::Dist2D(PasserPos, CandPos);
+		const bool bShortHand = !bSetPiece && DistCm <= static_cast<double>(AITuning.HandPassMaxRangeCm);
+		const float NominalSpeed = bShortHand ? AITuning.HandPassNominalSpeedCmS : AITuning.HurleyPassNominalSpeedCmS;
+		const float FlightSec = FMath::Clamp(static_cast<float>(DistCm) / FMath::Max(NominalSpeed, 1.f),
+			AITuning.PassFlightMinSec, AITuning.PassFlightMaxSec);
+		const FVector CandVel2D(Candidate->GetVelocity().X, Candidate->GetVelocity().Y, 0.0);
+		const FVector LeadDest = OnPitch(CandPos + CandVel2D * FlightSec);
+
+		double NearestOppToCandCm = 100000.0;
+		for (const FVector& OppPos : OpponentPositions)
+		{
+			NearestOppToCandCm = FMath::Min(NearestOppToCandCm, FVector::Dist2D(CandPos, OppPos));
+		}
+
+		FHurlAIPassEvalInput EvalIn;
+		EvalIn.PasserPos = PasserPos;
+		EvalIn.PasserForward = PasserForward;
+		EvalIn.TargetPos = CandPos;
+		EvalIn.TargetVelocity = CandVel2D;
+		EvalIn.PreferredDir = PreferredDir;
+		EvalIn.AttackEnd = Attack;
+		EvalIn.TimeOnBallSec = Passer.GetAITimeOnBall();
+		EvalIn.NearestOpponentToPasserCm = static_cast<float>(NearestOppToPasserCm);
+		EvalIn.NearestOpponentToTargetCm = static_cast<float>(NearestOppToCandCm);
+		EvalIn.InterceptionRisk = AITuning.ComputeInterceptionLaneRisk(PasserPos, LeadDest, FlightSec, OpponentPositions);
+		EvalIn.bRecentlyScanned = Passer.HasRecentlyScanned(Candidate, NowSec, AITuning.ScanMemorySec);
+		EvalIn.bIsPuckOut = bPuckOut;
+		EvalIn.bIsSetPiece = bSetPiece;
+
+		const FHurlAIPassEvalResult Eval = AITuning.EvaluatePassCandidate(EvalIn, Preset);
+		if (Eval.bEligible && Eval.TotalScore > OutScore)
+		{
+			OutScore = Eval.TotalScore;
+			BestTarget = Candidate;
+		}
+	}
+	return BestTarget;
+}
+
 AHurlingPlayer* AHurlingPracticeMode::FindReceiver(const AHurlingPlayer& Passer, const FVector& Direction) const
 {
 	if (IsMatch())
 	{
+		if (!Passer.IsPlayerControlled())
+		{
+			double UnusedScore = 0.0;
+			return FindBestAIPassTarget(Passer, UnusedScore, Direction);
+		}
+		const UHurlAITuning& AITuning = UHurlAITuning::GetDefault();
 		AHurlingPlayer* Target = nullptr;
 		double Best = -1.e6;
-		const bool bPuckOut = IsSetPieceTaker(Passer) && GetReadySetPiece() == HurlingMatch::ERestart::PuckOut;
+		const bool bSetPiece = IsSetPieceTaker(Passer);
+		const bool bPuckOut = bSetPiece && GetReadySetPiece() == HurlingMatch::ERestart::PuckOut;
+		const double MinDist = bPuckOut ? static_cast<double>(AITuning.PuckOutMinPassDistanceCm) : static_cast<double>(AITuning.MinPassDistanceCm);
+		const double MaxDist = static_cast<double>(AITuning.MaxPassDistanceCm);
+		const double CosOpenAssist = FMath::Cos(FMath::DegreesToRadians(AITuning.HumanPassAssistMaxAngleDeg));
+		const double CosSetPieceAssist = FMath::Cos(FMath::DegreesToRadians(AITuning.HumanPassAssistSetPieceAngleDeg));
 		for (AHurlingPlayer* Candidate : GetMatchTeam(Passer.IsHome()))
 		{
 			if (!IsValid(Candidate) || Candidate == &Passer)
@@ -398,13 +503,16 @@ AHurlingPlayer* AHurlingPracticeMode::FindReceiver(const AHurlingPlayer& Passer,
 			const FVector Delta = Candidate->GetActorLocation() - Passer.GetActorLocation();
 			const double Distance = Delta.Size2D();
 			const double Alignment = FVector::DotProduct(Direction, Delta.GetSafeNormal2D());
-			if (Distance < (bPuckOut ? HurlingMatch::PuckOutDistance + 150.0 : 220.0) || Distance > 4200 || Alignment < .38)
+			const double MinAlign = (bSetPiece || Distance <= static_cast<double>(AITuning.HandPassMaxRangeCm)) ? CosSetPieceAssist : CosOpenAssist;
+			if (Distance < MinDist || Distance > MaxDist || Alignment < MinAlign)
 			{
 				continue;
 			}
 			const AHurlingPlayer* Marker = NearestMatchPlayer(!Passer.IsHome(), Candidate->GetActorLocation());
-			const double Room = Marker ? FVector::Dist2D(Candidate->GetActorLocation(), Marker->GetActorLocation()) : 900.0;
-			const double Score = Alignment * 2.5 - Distance / 4400.0 + FMath::Min(Room / 1600.0, .38);
+			const double Room = Marker ? FVector::Dist2D(Candidate->GetActorLocation(), Marker->GetActorLocation())
+				: static_cast<double>(AITuning.ReceiverSpaceCapCm);
+			const double Score = Alignment * 2.5 - Distance / static_cast<double>(AITuning.BaseDistanceCostDivisorCm)
+				+ FMath::Min(Room / static_cast<double>(AITuning.ReceiverSpaceCapCm), 1.0) * 0.38;
 			if (Score > Best)
 			{
 				Best = Score;
@@ -436,14 +544,46 @@ void AHurlingPracticeMode::LinkPass(AHurlingPlayer& Passer, AHurlingPlayer* Runn
 		Passer.ShowCue(TEXT("Aim toward your teammate to pass."));
 		return;
 	}
+	const UHurlAITuning& AITuning = UHurlAITuning::GetDefault();
 	const FVector Origin = Sliotar->GetActorLocation();
 	const double Distance = FVector::Dist2D(Origin, Runner->GetActorLocation());
-	const double Flight = FMath::Clamp(Distance / (bHandPass ? 1550.0 : 1950.0), .22, 1.28);
+	const double NominalSpeed = bHandPass
+		? static_cast<double>(AITuning.HandPassNominalSpeedCmS)
+		: static_cast<double>(AITuning.HurleyPassNominalSpeedCmS);
+	const double Flight = FMath::Clamp(Distance / FMath::Max(NominalSpeed, 1.0),
+		static_cast<double>(AITuning.PassFlightMinSec), static_cast<double>(AITuning.PassFlightMaxSec));
 	const FVector Running = FVector(Runner->GetVelocity().X, Runner->GetVelocity().Y, 0);
 	const FVector Target = OnPitch(Runner->GetActorLocation() + Running * Flight + FVector(0, 0, 26));
 	PassRunTarget = OnPitch(Target + Running.GetSafeNormal2D() * 105);
 	FVector Velocity = (Target - Origin) / Flight;
 	Velocity.Z -= .5 * GetWorld()->GetGravityZ() * Flight;
+
+	// Phase 2.3: Apply deterministic Gaussian direction/power error & mishits for both AI teams and bounded human assist.
+	if (IsMatch())
+	{
+		const FHurlAIDifficultyPreset& Preset = AITuning.GetPreset(MatchOptions.Difficulty);
+		const AHurlingPlayer* NearestOpp = NearestMatchPlayer(!Passer.IsHome(), Passer.GetActorLocation(), nullptr, FVector::ZeroVector, true);
+		const double NearestOppCm = NearestOpp ? FVector::Dist2D(Passer.GetActorLocation(), NearestOpp->GetActorLocation()) : 10000.0;
+		const FVector PlanarDir = FVector(Velocity.X, Velocity.Y, 0.0).GetSafeNormal2D();
+		const FVector LocalAim = Passer.GetActorQuat().UnrotateVector(PlanarDir);
+		const float LocalAimAngleDeg = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(LocalAim.Y, FMath::Max(LocalAim.X, 0.05))));
+
+		FHurlPassErrorContext ErrorCtx;
+		ErrorCtx.DistanceCm = static_cast<float>(Distance);
+		ErrorCtx.NearestOpponentCm = static_cast<float>(NearestOppCm);
+		ErrorCtx.PasserSpeedCmS = static_cast<float>(Passer.GetVelocity().Size2D());
+		ErrorCtx.bWeakSide = LocalAimAngleDeg < AITuning.WeakSideAngleThresholdDeg;
+		ErrorCtx.bIsHuman = Passer.IsPlayerControlled();
+		ErrorCtx.bHandPass = bHandPass;
+
+		const FHurlPassErrorSample Err = AITuning.SamplePassError(ErrorCtx, Preset, MatchAIRng);
+		const FVector HorizVel = FVector(Velocity.X, Velocity.Y, 0.0).RotateAngleAxis(static_cast<double>(Err.DirectionErrorDeg), FVector::UpVector)
+			* static_cast<double>(Err.PowerMultiplier);
+		const double Coupling = static_cast<double>(Err.bMishit ? AITuning.MishitPowerVertCoupling : AITuning.PowerErrorVertCoupling);
+		const double VertScale = FMath::Lerp(1.0, static_cast<double>(Err.PowerMultiplier), Coupling);
+		Velocity = FVector(HorizVel.X, HorizVel.Y, Velocity.Z * VertScale);
+	}
+
 	Sliotar->Pass(Velocity, Runner, false, bHandPass);
 	Passer.ShowCue(bHandPass ? TEXT("Hand pass into your teammate's run.") : TEXT("Hurley pass into your teammate's run."));
 }
@@ -517,9 +657,22 @@ void AHurlingPracticeMode::NotifyPlayer(const TCHAR* Cue) const
 	}
 }
 
-void AHurlingPracticeMode::OnCollection(AHurlingPlayer& Collector)
+void AHurlingPracticeMode::OnCollection(AHurlingPlayer& Collector, EHurlReceptionKind ReceptionKind,
+	bool bArrivedInAir, float ArrivalHeightCm)
 {
 	PuckOutOrigin.Reset();
+	if (IsMatch())
+	{
+		const UHurlAITuning& AITuning = UHurlAITuning::GetDefault();
+		const FHurlAIDifficultyPreset& Preset = AITuning.GetPreset(MatchOptions.Difficulty);
+		const AHurlingPlayer* NearestOpp = NearestMatchPlayer(!Collector.IsHome(), Collector.GetActorLocation(), nullptr, FVector::ZeroVector, true);
+		const bool bUnderPressure = NearestOpp
+			&& FVector::DistSquared2D(Collector.GetActorLocation(), NearestOpp->GetActorLocation())
+				<= FMath::Square(static_cast<double>(AITuning.ControlPressureRadiusCm));
+		const EHurlReceptionKind ResolvedKind = IsSetPieceTaker(Collector) ? EHurlReceptionKind::SetPiece : ReceptionKind;
+		Collector.BeginAIReception(ResolvedKind, GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0,
+			bUnderPressure, bArrivedInAir, ArrivalHeightCm, Preset, AITuning);
+	}
 	if (IsContactDrill() && Collector.IsHome())
 	{
 		if (auto* Controller = GetWorld()->GetFirstPlayerController<AHurlingPracticeController>())
@@ -810,7 +963,7 @@ bool AHurlingPracticeMode::ContestFlight(const FVector& Previous, const FVector&
 		Sliotar->GiveTo(*Receiver);
 		Receiver->NotifyPassCatch(bWasLeaping, CatchAt);
 		++Contest.Links;
-		OnCollection(*Receiver);
+		OnCollection(*Receiver, EHurlReceptionKind::CleanCatch, /*bArrivedInAir=*/true, static_cast<float>(CatchAt.Z));
 		if (Receiver->IsHome())
 		{
 			Receiver->ShowCue(TEXT("Pass received. You're on the ball."));

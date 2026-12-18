@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "HurlAITuning.h"
 #include "HurlerAnim.h"
 #include "HurlingKinesthetics.h"
 #include "HurlingMotionMatcher.h"
@@ -20,6 +21,32 @@ class USpringArmComponent;
 
 enum class EHurlerRole : uint8 { Captain, Support, Visitor, Keeper, HomeKeeper };
 
+struct FHurlAIReceptionState
+{
+	EHurlReceptionKind Kind = EHurlReceptionKind::None;
+	double ReceivedAtSec = -1.0;
+	float ControlRemainingSec = 0.f;
+	float DecisionRemainingSec = 0.f;
+	float TimeOnBallSec = 0.f;
+	float ActionCooldownSec = 0.f;
+	bool bUnderPressureAtReception = false;
+	bool bArrivedInAir = false;
+	float ArrivalHeightCm = 0.f;
+	bool bFirstTimeStrikeRolled = false;
+	bool bFirstTimeStrikeApproved = false;
+
+	void Reset()
+	{
+		*this = FHurlAIReceptionState{};
+	}
+};
+
+struct FHurlAIScannedTeammate
+{
+	TWeakObjectPtr<const AHurlingPlayer> Player;
+	double ScannedAtSec = -100.0;
+};
+
 UCLASS()
 class AHurlingPlayer final : public ACharacter
 {
@@ -28,7 +55,7 @@ class AHurlingPlayer final : public ACharacter
 public:
 	AHurlingPlayer();
 	void ApplyDriveInput(const FVector2D& RawStick, float RawSprint, bool bGuard, float DeltaSeconds, bool bSolo = false);
-	void GuideTo(const FVector& Destination, float Pace, bool bGuard, float DeltaSeconds);
+	void GuideTo(const FVector& Destination, float Pace, bool bGuard, float DeltaSeconds, bool bWantsSprint = false);
 	void SetDrillRole(EHurlerRole InRole, int32 InShirtNumber) { DrillRole = InRole; ShirtNumber = InShirtNumber; }
 	void SetMatchClub(int32 ClubIndex);
 	void ApplyTeamLook();
@@ -40,8 +67,34 @@ public:
 	bool IsKeeper() const { return DrillRole == EHurlerRole::Keeper || DrillRole == EHurlerRole::HomeKeeper; }
 	double AttackEnd() const;
 	bool TryAIPass(const FVector& Direction);
+	bool TryAIPassTo(AHurlingPlayer& Target);
 	bool TryAIShot(const FVector& Direction, float Power, bool bGoal);
 	bool TrySolo();
+
+	// Phase 2 AI reception control, scanning (with head-turn hook), and stamina APIs.
+	void BeginAIReception(EHurlReceptionKind Kind, double NowSec, bool bUnderPressure, bool bArrivedInAir,
+		float ArrivalHeightCm, const FHurlAIDifficultyPreset& Preset, const UHurlAITuning& Tuning);
+	void TickAIReception(float DeltaSeconds);
+	void ClearAIReception() { AIReception.Reset(); }
+	const FHurlAIReceptionState& GetAIReceptionState() const { return AIReception; }
+	FHurlAIReceptionState& GetMutableAIReceptionState() { return AIReception; }
+	bool IsAIReadyToAct() const;
+	float GetAITimeOnBall() const { return AIReception.TimeOnBallSec; }
+	float GetAIAwareness() const { return UHurlAITuning::GetDefault().ComputePlayerAwareness(ShirtNumber, GetArchetypeIndex()); }
+
+	void TickAIScan(float DeltaSeconds, double NowSec, const TArray<TObjectPtr<AHurlingPlayer>>& Teammates,
+		const FHurlAIDifficultyPreset& Preset, const UHurlAITuning& Tuning, FRandomStream& Rng);
+	void RecordScannedTeammate(const AHurlingPlayer* Teammate, double NowSec);
+	void SeedInitialScanCooldown(float CooldownSec) { ScanCooldownSec = FMath::Max(0.f, CooldownSec); }
+	void ClearAIScanMemory();
+	bool HasRecentlyScanned(const AHurlingPlayer* Teammate, double NowSec, float MemorySec) const;
+	bool IsScanningHeadTurnActive() const { return ScanHeadTurnRemainingSec > 0.f; }
+	FVector GetScanLookTargetWorld() const { return ScanLookWorldTarget; }
+
+	float GetStamina() const { return StaminaState.Value; }
+	bool IsStaminaExhausted() const { return StaminaState.bExhausted; }
+	bool IsAISprinting() const { return SprintRamp > 0.20f; }
+	void SetStaminaForTest(float NewValue, bool bExhausted = false) { StaminaState.Value = FMath::Clamp(NewValue, 0.f, 1.f); StaminaState.bExhausted = bExhausted; }
 	bool IsTossingSliotar() const;
 	void AimSetPiece(const FVector& Direction);
 	int32 GetShirtNumber() const { return ShirtNumber; }
@@ -184,8 +237,18 @@ private:
 	FVector DriveDirection = FVector::ForwardVector;
 	FVector SwingDirection = FVector::ForwardVector;
 	TOptional<FVector> QueuedShotAim;
+	TWeakObjectPtr<AHurlingPlayer> QueuedPassTarget;
 	TWeakObjectPtr<AHurlingPlayer> StrikeReceiver;
 	FVector ContactMomentum = FVector::ZeroVector;
+
+	// Phase 2 AI reception, shoulder-scan memory + head-turn hook, and stamina state.
+	FHurlAIReceptionState AIReception;
+	TArray<FHurlAIScannedTeammate, TInlineAllocator<15>> ScannedTeammates;
+	float ScanCooldownSec = 0.f;
+	float ScanHeadTurnRemainingSec = 0.f;
+	int32 NextScanSide = 1;
+	FVector ScanLookWorldTarget = FVector::ZeroVector;
+	FHurlStaminaState StaminaState;
 
 	// Animation state, driven on the game thread and handed to UHurlerAnimInstance each tick.
 	float GaitPhase = 0.f;

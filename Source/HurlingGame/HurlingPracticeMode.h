@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
+#include "HurlAITuning.h"
 #include "HurlingMatch.h"
 #include "HurlingPracticeMode.generated.h"
 
@@ -59,11 +60,15 @@ public:
 	void ObserveMatchBall(const FVector& Previous, const FVector& Current);
 	void ReleaseMatchSetPiece(AHurlingPlayer& Player, const FVector& Origin);
 	AHurlingPlayer* FindReceiver(const AHurlingPlayer& Passer, const FVector& Direction) const;
+	AHurlingPlayer* FindBestAIPassTarget(const AHurlingPlayer& Passer, double& OutScore, const FVector& PreferredDir = FVector::ZeroVector) const;
+	void SetMatchDifficulty(HurlingMatch::EDifficulty NewDifficulty) { MatchOptions.Difficulty = NewDifficulty; }
+	FRandomStream& GetMatchAIRng() { return MatchAIRng; }
+	void SeedMatchAIRng(int32 Seed) { MatchAIRng.Initialize(Seed); }
 
 	void SetDrill(AHurlingPracticeController& Controller, EPracticeDrill NewDrill);
 	void AdjustMatchOption(HurlingMatch::ESetupRow Row, int32 Direction);
 	void StartSelectedMatch(AHurlingPracticeController& Controller);
-	bool StartSimMatch(float SimHalfSeconds, const FVector2D& ThrowInOffset);
+	bool StartSimMatch(float SimHalfSeconds, const FVector2D& ThrowInOffset, int32 Seed = 120600);
 	void StopSimMatch();
 	double GetBallWindTime() const;
 	void RecordMatchShot(const AHurlingPlayer& Player);
@@ -75,7 +80,8 @@ public:
 	void LinkPass(AHurlingPlayer& Passer, AHurlingPlayer* Runner, const FVector& Direction, bool bHandPass);
 	void ResolveContact(AHurlingPlayer& Initiator, HurlingPractice::EContact Action, const FVector& Approach);
 	bool ContestFlight(const FVector& Previous, const FVector& Current);
-	void OnCollection(AHurlingPlayer& Collector);
+	void OnCollection(AHurlingPlayer& Collector, EHurlReceptionKind ReceptionKind = EHurlReceptionKind::CleanCatch,
+		bool bArrivedInAir = false, float ArrivalHeightCm = 0.f);
 	void OnScore(bool bGoal = false, double ScoringEnd = 1.0);
 
 private:
@@ -158,7 +164,8 @@ private:
 	TWeakObjectPtr<AHurlingPlayer> LastMatchCarrier;
 	FVector PreviousCarryPosition = FVector::ZeroVector;
 	HurlingMatch::FCarry MatchCarry;
-	float DecisionTime = 0.f;
+	FRandomStream MatchAIRng;
+	int32 MatchSeedValue = 120600;
 	TWeakObjectPtr<AHurlingPlayer> HomeChaser;
 	TWeakObjectPtr<AHurlingPlayer> AwayChaser;
 
