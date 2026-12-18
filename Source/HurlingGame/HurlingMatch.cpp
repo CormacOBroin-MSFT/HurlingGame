@@ -286,15 +286,8 @@ void AHurlingPracticeMode::ResetMatch(AHurlingPracticeController& Controller)
 		CamMgr->ResetCameraRig();
 	}
 	ResetBeAProState();
-	// Be a Pro defaults to its follow cam; leaving it, a selected follow cam falls back to the team-play default.
-	if (IsBeAPro())
-	{
-		Controller.SetCameraView(EHurlingCameraView::BeAPro);
-	}
-	else if (Controller.GetCameraView() == EHurlingCameraView::BeAPro)
-	{
-		Controller.SetCameraView(EHurlingCameraView::ProAngled);
-	}
+	// Each mode opens on its saved camera: Broadcast in team play and the Pro camera in Be a Pro until one is chosen.
+	Controller.ApplySavedCamera(IsBeAPro());
 	PlaceMatchFormation(Controller);
 	const UHurlAITuning& InitAITuning = UHurlAITuning::GetDefault();
 	const FHurlAIDifficultyPreset& InitAIPreset = InitAITuning.GetPreset(MatchOptions.Difficulty);

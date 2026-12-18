@@ -411,9 +411,18 @@
    0.0,
    -0.29237170472273677
   ],
+  "ballstop": {
+   "x": 7875.0,
+   "half_width_y": 1230.0,
+   "top_z": 905.0
+  },
   "end_terrace": {
    "top_z": 380.0,
    "back_x": 10140.0,
+   "front_x": 8500.0,
+   "front_fence_top_z": 350.0,
+   "back_fence_top_z": 720.0,
+   "half_width_y": 5450.0,
    "mirrored_by_game": "rotate 180 degrees about Z for the -X end"
   },
   "scoreboard": {
@@ -425,7 +434,12 @@
    "facing": "toward the pitch (-X in Blender/Unreal)",
    "panels": [
     "ScorePanel (4 emissive blank quads, UV 0-1 each)"
-   ]
+   ],
+   "front_x": 10212.0,
+   "back_x": 10370.0,
+   "half_width_y": 510.0,
+   "bottom_z": 760.0,
+   "top_z": 1114.0
   }
  },
  "interface": {

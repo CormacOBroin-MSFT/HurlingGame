@@ -160,9 +160,9 @@ namespace HurlProPT
 				Replay->SkipReplay();
 				Replay->SetAllowInAutomation(false);
 			}
-			// Back to team play on its default camera, so the tests after these start from the usual match.
+			// Back to team play on its default camera (PT P8a: Broadcast), so the tests after these start from the usual match.
 			PC->ConsoleCommand(TEXT("hurl.BeAPro off"));
-			PC->SetCameraView(EHurlingCameraView::ProAngled);
+			PC->SetCameraView(EHurlingCameraView::Broadcast);
 			if (auto* Mode = PC->GetWorld()->GetAuthGameMode<AHurlingPracticeMode>())
 			{
 				Mode->ResetDrill(*PC, false);

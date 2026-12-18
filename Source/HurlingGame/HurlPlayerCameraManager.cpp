@@ -9,6 +9,7 @@
 #include "GameFramework/PlayerController.h"
 #include "HurlCameraMetrics.h"
 #include "HurlCameraTuning.h"
+#include "HurlCameraUserSettings.h"
 #include "HurlDeadBallCameraRig.h"
 #include "HurlPlaytestSim.h"
 #include "HurlingCameraOptics.h"
@@ -239,7 +240,130 @@ namespace
 		const double ReqZ = RefGroundPos.Z + (ClearHeight - RefGroundPos.Z) / (1.0 - TLine);
 		return FMath::Lerp(CamPos.Z, FMath::Max(CamPos.Z, ReqZ), PostBlend);
 	}
+
+	// PT P8a: the lowest a lens at CamPos may sit to clear the ends of the ground (the stadium meshes have no collision): it
+	// stays above the end terrace and the +X scoreboard it is over, and its sightline down to RefGroundPos passes over the
+	// ball-stop net, the terrace's front fence, its back and the scoreboard (UHurlCameraTuning Stadium, stadium_layout.json).
+	double ComputeEndStandClearZ(const FVector& RefGroundPos, const FVector& CamPos, const UHurlCameraTuning& T)
+	{
+		const double End = CamPos.X >= 0.0 ? 1.0 : -1.0;
+		const double CamAlong = CamPos.X * End;
+		const double RefAlong = RefGroundPos.X * End;
+		const double Margin = static_cast<double>(T.StadiumClearMarginCm);
+		const double Feather = static_cast<double>(T.StadiumClearFeatherCm);
+		double MinZ = CamPos.Z;
+		// Over a structure: the lens itself clears its top, fading in over the feather so it never steps.
+		const auto Over = [&](double FrontX, double BackX, double HalfWidth, double TopZ)
+		{
+			const double Along = FMath::SmoothStep(FrontX - Margin - Feather, FrontX - Margin, CamAlong)
+				* (1.0 - FMath::SmoothStep(BackX + Margin, BackX + Margin + Feather, CamAlong));
+			const double Across = 1.0 - FMath::SmoothStep(HalfWidth + Margin, HalfWidth + Margin + Feather, FMath::Abs(CamPos.Y));
+			MinZ = FMath::Lerp(MinZ, FMath::Max(MinZ, TopZ + Margin), Along * Across);
+		};
+		// Behind an edge: the line to the target clears its top where it crosses it.
+		const auto Sightline = [&](double EdgeX, double HalfWidth, double TopZ)
+		{
+			if (CamAlong <= EdgeX || RefAlong >= EdgeX)
+			{
+				return;
+			}
+			const double TLine = FMath::Min((CamAlong - EdgeX) / FMath::Max(1.0, CamAlong - RefAlong), 0.9);
+			const double AtY = FMath::Lerp(CamPos.Y, RefGroundPos.Y, TLine);
+			const double Across = 1.0 - FMath::SmoothStep(HalfWidth, HalfWidth + Feather, FMath::Abs(AtY));
+			const double ReqZ = RefGroundPos.Z + (TopZ + Margin - RefGroundPos.Z) / (1.0 - TLine);
+			MinZ = FMath::Lerp(MinZ, FMath::Max(MinZ, ReqZ), Across);
+		};
+		Over(static_cast<double>(T.EndTerraceFrontXCm), static_cast<double>(T.EndTerraceBackXCm),
+			static_cast<double>(T.EndTerraceHalfWidthCm), static_cast<double>(T.EndTerraceTopZCm));
+		Sightline(static_cast<double>(T.BackstopXCm), static_cast<double>(T.BackstopHalfWidthCm), static_cast<double>(T.BackstopTopZCm));
+		Sightline(static_cast<double>(T.EndTerraceFrontXCm), static_cast<double>(T.EndTerraceHalfWidthCm), static_cast<double>(T.EndTerraceFrontTopZCm));
+		Sightline(static_cast<double>(T.EndTerraceBackXCm), static_cast<double>(T.EndTerraceHalfWidthCm), static_cast<double>(T.EndTerraceTopZCm));
+		if (End > 0.0)
+		{
+			Over(static_cast<double>(T.ScoreboardFrontXCm), static_cast<double>(T.ScoreboardBackXCm),
+				static_cast<double>(T.ScoreboardHalfWidthCm), static_cast<double>(T.ScoreboardTopZCm));
+			Sightline(static_cast<double>(T.ScoreboardFrontXCm), static_cast<double>(T.ScoreboardHalfWidthCm), static_cast<double>(T.ScoreboardTopZCm));
+		}
+		return MinZ;
+	}
+
+	// PT P8a: how far behind its defending goal line an End-to-End lens of PresetHeightCm may go. A lens that clears the
+	// ball-stop net may sit back over the end terrace, the higher the further (cm).
+	double ComputeEndToEndBehindGoalAllowance(double PresetHeightCm, const UHurlCameraTuning& T)
+	{
+		const double ClearNet = static_cast<double>(T.BackstopTopZCm + T.StadiumClearMarginCm);
+		const double Alpha = FMath::SmoothStep(ClearNet, ClearNet + static_cast<double>(T.EndToEndBehindGoalHeightRampCm), PresetHeightCm);
+		return FMath::Lerp(static_cast<double>(T.EndToEndMaxBehindGoalCm), static_cast<double>(T.EndToEndHighBehindGoalCm), Alpha);
+	}
 }
+
+/** Per-frame context every camera evaluator shares. */
+struct FHurlRigFrame
+{
+	const UHurlCameraTuning& T;
+	EHurlingCameraView View = EHurlingCameraView::ProAngled;
+	bool bBeAPro = false;
+	float Aspect = 16.f / 9.f;
+	double AttackSign = 1.0;
+	double ModeWp = 1.0;
+	double ModeWb = 1.0;
+	bool bHardCut = false;
+	/** End-to-End attacks up the screen for the human's team: it flips only at half-time, never on a turnover. */
+	double EndToEndAttackSign = 1.0;
+	bool bIsPuckOutSetup = false;
+	bool bPuckOutInFlight = false;
+	bool bIsLiveShot = false;
+	bool bHoldGoalMouth = false;
+	double DirAttackEndSign = 1.0;
+	/** PT P8a: a pass in the air to a team-mate frames its receiver too (every camera but Be a Pro). */
+	bool bFrameReceiver = false;
+};
+
+/** One solve's inputs (the smoothed play at a substep) and the framing quantities derived from them. */
+struct FHurlRigSolve
+{
+	FVector PlayerPos = FVector::ZeroVector;
+	FVector BallPos = FVector::ZeroVector;
+	FVector LandingPos = FVector::ZeroVector;
+	float LandingWeight = 0.f;
+	FVector Focus = FVector::ZeroVector;
+	float BallPriority = 0.f;
+	/** The camera's closeness preset this solve uses (owned by UHurlCameraTuning). */
+	const FHurlCameraClosenessPreset* Preset = nullptr;
+	/** The pass receiver framed with the play (FHurlRigFrame::bFrameReceiver). */
+	FVector ReceiverPos = FVector::ZeroVector;
+
+	double UltrawideScale = 1.0;
+	double Prio = 0.0;
+	FVector BlendedLanding = FVector::ZeroVector;
+	double PlayerHalfH = 0.0;
+	double BallPad = 0.0;
+	FVector CenterAll = FVector::ZeroVector;
+	FVector CenterBall = FVector::ZeroVector;
+	double PostApproach = 0.0;
+	double ShotEnd = 1.0;
+	double FitCompress = 0.0;
+	double FitDrop = 0.0;
+	FVector FitPlayerPos = FVector::ZeroVector;
+	TArray<FFramingFitPoint, TInlineAllocator<10>> ActiveFitPts;
+	TArray<FFramingFitPoint, TInlineAllocator<8>> BallOnlyPts;
+	FVector EffectiveCenter = FVector::ZeroVector;
+	FVector EffectiveFocus = FVector::ZeroVector;
+	float SafeTargetInner = 0.68f;
+	float MinFov = 28.f;
+	float MaxFov = 55.f;
+};
+
+/** A camera's solved desired pose (Be a Pro also reports the heading it wants and how far it let the pro go). */
+struct FHurlRigPose
+{
+	FVector CamPos = FVector::ZeroVector;
+	FVector LookTarget = FVector::ZeroVector;
+	float FovDeg = 0.f;
+	bool bHitClampFallback = false;
+	double ProHeadingYaw = 0.0;
+	double ProPitchDrop = 1.0;
+};
 
 AHurlPlayerCameraManager::AHurlPlayerCameraManager()
 {
@@ -307,8 +431,24 @@ void AHurlPlayerCameraManager::ResetCameraRig()
 	bEvaluatedRigThisUpdate = false;
 	bLastFrameUsedExternalCamera = false;
 	bHasPrevRawInputs = false;
-	ViewModeBlendRemaining = 0.f;
 	TargetSwitchBlendRemaining = 0.f;
+	LastClosenessPreset = INDEX_NONE;
+	ClosenessOffsetPos = FVector::ZeroVector;
+	ClosenessOffsetPosVel = FVector::ZeroVector;
+	ClosenessOffsetYawDeg = 0.0;
+	ClosenessOffsetYawVel = 0.0;
+	ClosenessOffsetPitchDeg = 0.0;
+	ClosenessOffsetPitchVel = 0.0;
+	ClosenessOffsetFovDeg = 0.f;
+	ClosenessOffsetFovVel = 0.f;
+	StrikeHeldFovDeg = 0.f;
+	StrikeHoldRemainingSec = 0.f;
+	bStrikeFovHeld = false;
+	bStrikeFovReleasing = false;
+	StrikeLeadAlpha = 0.f;
+	StrikeLeadHoldRemainingSec = 0.f;
+	PrevFrameReceiver.Reset();
+	PrevReceiverPos = FVector::ZeroVector;
 	LastActivePlayer.Reset();
 	LastTrackedBallPos = FVector::ZeroVector;
 	SmoothedPlayerPos = FVector::ZeroVector;
@@ -334,7 +474,6 @@ void AHurlPlayerCameraManager::ResetCameraRig()
 	ProFlightAimAlpha = 0.f;
 	BallPriorityAlpha = 0.f;
 	ShotFlightTrackAlpha = 0.f;
-	SmoothedZoomNorm = 0.f;
 	CurrentOcclusionOffset = FVector::ZeroVector;
 	CurrentOcclusionVel = FVector::ZeroVector;
 	CurrentCamVel = FVector::ZeroVector;
@@ -513,6 +652,810 @@ FVector AHurlPlayerCameraManager::ComputeWorldOcclusionOffset(const FVector& Foc
 	return Offset;
 }
 
+// The framing quantities every camera solves from: the weighted centres, the shot's posts, the fit points and the ball
+// priority split (Phase 1.3).
+void AHurlPlayerCameraManager::PrepareRigSolve(const FHurlRigFrame& Frame, FHurlRigSolve& S) const
+{
+	using namespace HurlingPractice;
+	const UHurlCameraTuning& T = Frame.T;
+	const float Aspect = Frame.Aspect;
+	const bool bBeAPro = Frame.bBeAPro;
+	const double AttackSign = Frame.AttackSign;
+	const double ModeWp = Frame.ModeWp;
+	const double ModeWb = Frame.ModeWb;
+	const bool bIsPuckOutSetup = Frame.bIsPuckOutSetup;
+	const bool bPuckOutInFlight = Frame.bPuckOutInFlight;
+	const bool bIsLiveShot = Frame.bIsLiveShot;
+	const FVector& SubPlayerPos = S.PlayerPos;
+	const FVector& SubBallPos = S.BallPos;
+	const FVector& SubLandingPos = S.LandingPos;
+	const float SubLandingWeight = S.LandingWeight;
+	const FVector& SubFocus = S.Focus;
+	const float SubBallPriority = S.BallPriority;
+	const double UltrawideScale = (Aspect > T.UltrawideAspectThreshold)
+		? FMath::Clamp(1.778 / static_cast<double>(Aspect), static_cast<double>(T.UltrawideMinDistanceScale), 1.0)
+		: 1.0;
+
+	const double Prio = FMath::Clamp(static_cast<double>(SubBallPriority), 0.0, 1.0);
+	const FVector BlendedLanding = FMath::Lerp(SubFocus, SubLandingPos, static_cast<double>(SubLandingWeight));
+	const double PlayerHalfH = static_cast<double>(bBeAPro ? T.BeAProPlayerFramingHalfHeightCm : T.PlayerFramingHalfHeightCm);
+	const double BallPad = static_cast<double>(bBeAPro ? T.BeAProBallFramingPaddingCm : T.BallFramingPaddingCm);
+
+	// PT P8a: a long strike's landing-point lead takes over the striker's weight here too (StrikeLeadAlpha; 0 elsewhere).
+	const double Wp = ModeWp * (1.0 - static_cast<double>(StrikeLeadAlpha * T.StrikeLeadPlayerFade));
+	const double Wb = ModeWb;
+	const double Wl = static_cast<double>(SubLandingWeight);
+	FVector CenterAll = (SubPlayerPos * Wp + SubBallPos * Wb + SubLandingPos * Wl) / FMath::Max(Wp + Wb + Wl, 0.01);
+	if (bIsPuckOutSetup)
+	{
+		// Frame keeper + outfield receiving wave cleanly during puck-out setup.
+		CenterAll.X = FMath::Clamp(CenterAll.X + AttackSign * static_cast<double>(T.PuckOutSetupLeadCm), -GoalLine + 500.0, GoalLine - 500.0);
+	}
+	FVector CenterBall = (SubBallPos * Wb + SubLandingPos * Wl) / FMath::Max(Wb + Wl, 0.01);
+	if (bPuckOutInFlight)
+	{
+		// Cap planar downfield lead ahead of the airborne puck-out and preserve minimum setup lead
+		// while EffectiveLandingWeight ramps up so the camera never dips backward on release.
+		const FVector Delta2D(CenterBall.X - SubBallPos.X, CenterBall.Y - SubBallPos.Y, 0.0);
+		const FVector Capped2D = Delta2D.GetClampedToMaxSize(static_cast<double>(T.PuckOutFlightLeadCapCm));
+		const double MinLeadX = AttackSign * static_cast<double>(T.PuckOutSetupLeadCm);
+		const double LeadX = (Capped2D.X * AttackSign < static_cast<double>(T.PuckOutSetupLeadCm))
+			? MinLeadX
+			: Capped2D.X;
+		CenterBall.X = SubBallPos.X + LeadX;
+		CenterBall.Y = SubBallPos.Y + Capped2D.Y;
+	}
+	double PostApproach = 0.0;
+	double ShotEnd = AttackSign;
+	if (bIsLiveShot && !Frame.bHoldGoalMouth)
+	{
+		ShotEnd = !FMath::IsNearlyZero(Frame.DirAttackEndSign) ? FMath::Sign(Frame.DirAttackEndSign) : AttackSign;
+		PostApproach = 1.0 - FMath::SmoothStep(
+			static_cast<double>(T.ShotPostApproachFullDistCm),
+			static_cast<double>(T.ShotPostApproachStartDistCm),
+			FMath::Max(0.0, GoalLine - ShotEnd * SubBallPos.X));
+		const FVector PostMid(ShotEnd * GoalLine, 0.0, PostHeight * 0.45);
+		CenterBall = FMath::Lerp(CenterBall, PostMid, PostApproach * static_cast<double>(T.ShotPostFocusBlend));
+	}
+
+	// Continuous C-infinity framing fit points: smoothly blends the active player point onto CenterBall as Prio -> 1 (zero step cliffs!).
+	// Be a Pro first squeezes the pro's box to his centre, then lets him go.
+	double FitCompress = Prio, FitDrop = Prio;
+	if (bBeAPro)
+	{
+		SplitProBallPriority(Prio, static_cast<double>(T.BeAProBallPriorityCompressShare), FitCompress, FitDrop);
+	}
+	const FVector FitPlayerPos = FMath::Lerp(SubPlayerPos, CenterBall, FitDrop);
+	const double FitPlayerHalfH = PlayerHalfH * (1.0 - FitCompress);
+	const double FitPlayerPad = (bBeAPro ? static_cast<double>(T.BeAProPlayerFramingPadCm) : 55.0) * (1.0 - FitCompress) + 10.0;
+
+	TArray<FFramingFitPoint, TInlineAllocator<10>>& ActiveFitPts = S.ActiveFitPts;
+	ActiveFitPts.Add({FitPlayerPos + FVector(0.0, 0.0, FitPlayerHalfH), FitPlayerPad});
+	ActiveFitPts.Add({FitPlayerPos - FVector(0.0, 0.0, FitPlayerHalfH), FitPlayerPad});
+	ActiveFitPts.Add({SubBallPos, BallPad});
+	if (SubLandingWeight > 0.02f && !bPuckOutInFlight)
+	{
+		ActiveFitPts.Add({BlendedLanding, BallPad * static_cast<double>(SubLandingWeight)});
+	}
+	if (Frame.bFrameReceiver)
+	{
+		// The receiver gets the active player's box (and gives way to the sliotar the same way), so a switch to him mid-pass
+		// finds him already in shot at every closeness.
+		const FVector FitReceiverPos = FMath::Lerp(S.ReceiverPos, CenterBall, FitDrop);
+		ActiveFitPts.Add({FitReceiverPos + FVector(0.0, 0.0, FitPlayerHalfH), FitPlayerPad});
+		ActiveFitPts.Add({FitReceiverPos - FVector(0.0, 0.0, FitPlayerHalfH), FitPlayerPad});
+	}
+	if (PostApproach > 0.01)
+	{
+		ActiveFitPts.Add({FMath::Lerp(SubBallPos, FVector(ShotEnd * GoalLine, -PostOffset, 0.0), PostApproach), 35.0});
+		ActiveFitPts.Add({FMath::Lerp(SubBallPos, FVector(ShotEnd * GoalLine,  PostOffset, 0.0), PostApproach), 35.0});
+		ActiveFitPts.Add({FMath::Lerp(SubBallPos, FVector(ShotEnd * GoalLine, -PostOffset, PostHeight), PostApproach), 35.0});
+		ActiveFitPts.Add({FMath::Lerp(SubBallPos, FVector(ShotEnd * GoalLine,  PostOffset, PostHeight), PostApproach), 35.0});
+	}
+
+	TArray<FFramingFitPoint, TInlineAllocator<8>>& BallOnlyPts = S.BallOnlyPts;
+	BallOnlyPts.Add({SubBallPos, BallPad});
+	if (SubLandingWeight > 0.02f && !bPuckOutInFlight)
+	{
+		BallOnlyPts.Add({BlendedLanding, BallPad * static_cast<double>(SubLandingWeight)});
+	}
+	if (PostApproach > 0.01)
+	{
+		BallOnlyPts.Add({FMath::Lerp(SubBallPos, FVector(ShotEnd * GoalLine, -PostOffset, 0.0), PostApproach), 35.0});
+		BallOnlyPts.Add({FMath::Lerp(SubBallPos, FVector(ShotEnd * GoalLine,  PostOffset, 0.0), PostApproach), 35.0});
+		BallOnlyPts.Add({FMath::Lerp(SubBallPos, FVector(ShotEnd * GoalLine, -PostOffset, PostHeight), PostApproach), 35.0});
+		BallOnlyPts.Add({FMath::Lerp(SubBallPos, FVector(ShotEnd * GoalLine,  PostOffset, PostHeight), PostApproach), 35.0});
+	}
+
+	const FVector EffectiveCenter = FMath::Lerp(CenterAll, CenterBall, Prio);
+	const FVector EffectiveFocus = FMath::Lerp(SubFocus, CenterBall, FitDrop);
+
+	const float SafeTargetInner = T.SafeFrameTargetInnerFrac;
+	const float MinFov = T.GlobalMinFovDeg;
+	const float MaxFov = T.GlobalMaxFovDeg;
+
+	S.UltrawideScale = UltrawideScale;
+	S.Prio = Prio;
+	S.BlendedLanding = BlendedLanding;
+	S.PlayerHalfH = PlayerHalfH;
+	S.BallPad = BallPad;
+	S.CenterAll = CenterAll;
+	S.CenterBall = CenterBall;
+	S.PostApproach = PostApproach;
+	S.ShotEnd = ShotEnd;
+	S.FitCompress = FitCompress;
+	S.FitDrop = FitDrop;
+	S.FitPlayerPos = FitPlayerPos;
+	S.EffectiveCenter = EffectiveCenter;
+	S.EffectiveFocus = EffectiveFocus;
+	S.SafeTargetInner = SafeTargetInner;
+	S.MinFov = MinFov;
+	S.MaxFov = MaxFov;
+}
+
+// Broadcast: the side-on gantry on the near-stand rail (Phase 1.4).
+void AHurlPlayerCameraManager::EvaluateBroadcast(const FHurlRigFrame& Frame, const FHurlRigSolve& S, FHurlRigPose& Out) const
+{
+	using namespace HurlingPractice;
+	const UHurlCameraTuning& T = Frame.T;
+	const float Aspect = Frame.Aspect;
+	const FVector& SubPlayerPos = S.PlayerPos;
+	const FVector& SubBallPos = S.BallPos;
+	const double UltrawideScale = S.UltrawideScale;
+	const double Prio = S.Prio;
+	const FVector& CenterBall = S.CenterBall;
+	const auto& ActiveFitPts = S.ActiveFitPts;
+	const auto& BallOnlyPts = S.BallOnlyPts;
+	const FVector& EffectiveCenter = S.EffectiveCenter;
+	const FVector& EffectiveFocus = S.EffectiveFocus;
+	const float SafeTargetInner = S.SafeTargetInner;
+	const float MinFov = S.MinFov;
+	const float MaxFov = S.MaxFov;
+	const FHurlCameraClosenessPreset& Preset = *S.Preset;
+	bool& OutHitClampFallback = Out.bHitClampFallback;
+	FVector& OutDesiredCamPos = Out.CamPos;
+	FVector& OutDesiredLookTarget = Out.LookTarget;
+	float& OutDesiredFovDeg = Out.FovDeg;
+
+	// The side-on gantry on its rail beyond the near touchline at the preset's distance and elevation (lifted only to see
+	// over the near terrace). Closeness is the lens, as on TV: play too wide for the preset widens the lens up to
+	// GlobalMaxFovDeg with the gantry held, so it comes straight back; wider still hands priority to the sliotar.
+	const double PresetTouch = static_cast<double>(Preset.DistanceCm);
+	const double PresetElev = static_cast<double>(Preset.HeightCm);
+	const double MaxElev = PresetElev + static_cast<double>(T.BroadcastClearanceLiftCm);
+	const float PresetFov = FMath::Clamp(Preset.FovDeg, MinFov, MaxFov);
+	const double MinPitch = static_cast<double>(Preset.MinPitchDeg);
+	const double MaxPitch = static_cast<double>(Preset.MaxPitchDeg);
+
+	const double BaseTouch = FMath::Max(PresetTouch,
+		(PresetTouch
+			+ static_cast<double>(T.BroadcastSprintDistanceAddCm) * static_cast<double>(SprintBlend)
+			+ static_cast<double>(T.BroadcastWideBiasDistanceAddCm) * static_cast<double>(WideFramingBlend)) * UltrawideScale);
+
+	FVector LookPt = FMath::Lerp(EffectiveFocus, EffectiveCenter, 0.65);
+	const double HighBallMidZ = Prio > 0.55 ? CenterBall.Z : (0.5 * (SubPlayerPos.Z + SubBallPos.Z));
+	LookPt.Z = FMath::Clamp(FMath::Max(LookPt.Z, HighBallMidZ), 85.0, 950.0);
+	const double RailMaxX = static_cast<double>(T.BroadcastRailMaxXCm);
+	const auto PlaceGantry = [&](const FVector& Look)
+	{
+		FVector Pos(FMath::Clamp(Look.X, -RailMaxX, RailMaxX), Touchline + BaseTouch, PresetElev);
+		Pos.Z = FMath::Clamp(ComputeNearTerraceClearZ(FVector(Look.X, FMath::Max(SubPlayerPos.Y, SubBallPos.Y), 0.0), Pos, T), PresetElev, MaxElev);
+		return Pos;
+	};
+	const auto AimAt = [&](const FVector& Pos, const FVector& Look)
+	{
+		FRotator Rot = (Look - Pos).Rotation();
+		Rot.Pitch = FMath::Clamp(Rot.Pitch, MinPitch, MaxPitch);
+		Rot.Roll = 0.0;
+		return Rot;
+	};
+
+	FVector CandPos = PlaceGantry(LookPt);
+	FRotator CandRot = AimAt(CandPos, LookPt);
+	float ReqFov = PresetFov;
+	EvaluateFramingRequiredFov(CandPos, CandRot, Aspect, SafeTargetInner, ActiveFitPts, ReqFov);
+	float SolvedFov = FMath::Max(PresetFov, ReqFov);
+	if (SolvedFov > MaxFov)
+	{
+		OutHitClampFallback = true;
+		const FVector BallLook(CenterBall.X, CenterBall.Y, FMath::Clamp(CenterBall.Z, 90.0, 950.0));
+		LookPt = FMath::Lerp(LookPt, BallLook, Prio);
+		CandPos = PlaceGantry(LookPt);
+		CandRot = AimAt(CandPos, LookPt);
+		EvaluateFramingRequiredFov(CandPos, CandRot, Aspect, SafeTargetInner, BallOnlyPts, ReqFov);
+		SolvedFov = FMath::Max(PresetFov, ReqFov);
+	}
+	SolvedFov = FMath::Clamp(SolvedFov, PresetFov, MaxFov);
+
+	OutDesiredCamPos = CandPos;
+	OutDesiredLookTarget = LookPt;
+	OutDesiredFovDeg = SolvedFov;
+}
+
+// End-to-End: behind the attacking direction, with the landing-point lead on long strikes (Phase 1.4).
+void AHurlPlayerCameraManager::EvaluateEndToEnd(const FHurlRigFrame& Frame, const FHurlRigSolve& S, FHurlRigPose& Out) const
+{
+	using namespace HurlingPractice;
+	const UHurlCameraTuning& T = Frame.T;
+	const float Aspect = Frame.Aspect;
+	const double AttackSign = Frame.EndToEndAttackSign;
+	const FVector& SubPlayerPos = S.PlayerPos;
+	const FVector& SubBallPos = S.BallPos;
+	const FVector& SubLandingPos = S.LandingPos;
+	const float SubLandingWeight = S.LandingWeight;
+	const double UltrawideScale = S.UltrawideScale;
+	const FHurlCameraClosenessPreset& Preset = *S.Preset;
+	const double Prio = S.Prio;
+	const FVector& BlendedLanding = S.BlendedLanding;
+	const FVector& CenterBall = S.CenterBall;
+	const double PostApproach = S.PostApproach;
+	const double ShotEnd = S.ShotEnd;
+	const FVector& FitPlayerPos = S.FitPlayerPos;
+	const auto& ActiveFitPts = S.ActiveFitPts;
+	const auto& BallOnlyPts = S.BallOnlyPts;
+	const FVector& EffectiveCenter = S.EffectiveCenter;
+	const FVector& EffectiveFocus = S.EffectiveFocus;
+	const float SafeTargetInner = S.SafeTargetInner;
+	const float MinFov = S.MinFov;
+	const float MaxFov = S.MaxFov;
+	bool& OutHitClampFallback = Out.bHitClampFallback;
+	FVector& OutDesiredCamPos = Out.CamPos;
+	FVector& OutDesiredLookTarget = Out.LookTarget;
+	float& OutDesiredFovDeg = Out.FovDeg;
+
+	// 1.4 End-to-End: behind attacking direction, using landing-point lead on long strikes!
+	// PT P8a: "NFL top to bottom". The preset's setback, height and lens, aimed down the pitch at its pitch; the lens may go
+	// back over the end terrace once it is high enough to clear the ball-stop net, and every sightline clears the stadium.
+	const double PresetBehind = static_cast<double>(Preset.DistanceCm);
+	const double MaxBehind = PresetBehind + static_cast<double>(T.EndToEndPullBehindAddCm);
+	const double BaseBehind = FMath::Clamp(
+		(PresetBehind
+			+ static_cast<double>(T.EndToEndSprintDistanceAddCm) * static_cast<double>(SprintBlend)
+			+ static_cast<double>(T.EndToEndWideBiasDistanceAddCm) * static_cast<double>(WideFramingBlend)) * UltrawideScale,
+		PresetBehind * static_cast<double>(T.UltrawideMinDistanceScale),
+		MaxBehind);
+	const double MaxHeight = static_cast<double>(Preset.HeightCm + T.EndToEndPullHeightAddCm);
+	const double BaseHeight = FMath::Clamp(static_cast<double>(Preset.HeightCm), static_cast<double>(T.MinCameraHeightCm), MaxHeight);
+	const float ModeEndTightFov = FMath::Clamp(Preset.FovDeg, MinFov, MaxFov);
+	const double MinPitch = static_cast<double>(Preset.MinPitchDeg);
+	const double MaxPitch = static_cast<double>(Preset.MaxPitchDeg);
+	// The forward look lead puts the preset's pitch through a point this far past the focus from its nominal setback.
+	const double LeadRise = static_cast<double>(Preset.HeightCm) - (EffectiveFocus.Z + 90.0);
+	const double PresetLead = Preset.PitchDeg < -1.f
+		? FMath::Max(0.0, LeadRise / FMath::Tan(FMath::DegreesToRadians(-static_cast<double>(Preset.PitchDeg))) - PresetBehind)
+		: 0.0;
+	const FVector ClearRef(SubPlayerPos.X, SubPlayerPos.Y, 0.0);
+	const auto ClearStadium = [&](FVector& Pos)
+	{
+		Pos.Z = FMath::Clamp(ComputeCrossbarClearZ(ClearRef, Pos, AttackSign, T), static_cast<double>(T.MinCameraHeightCm), MaxHeight);
+		Pos.Z = ComputeEndStandClearZ(ClearRef, Pos, T);
+	};
+
+	double RearAlongAttack = FMath::Min(FitPlayerPos.X * AttackSign, SubBallPos.X * AttackSign);
+	if (SubLandingWeight > 0.05f)
+	{
+		RearAlongAttack = FMath::Min(RearAlongAttack, BlendedLanding.X * AttackSign);
+	}
+	const double FrontAlongAttack = FMath::Max(
+		FMath::Max(FitPlayerPos.X * AttackSign, SubBallPos.X * AttackSign),
+		BlendedLanding.X * AttackSign);
+	const double DepthSpan = FMath::Max(0.0, FrontAlongAttack - RearAlongAttack);
+	const double LateralSpan = FMath::Max(
+		FMath::Abs(FitPlayerPos.Y - SubBallPos.Y),
+		SubLandingWeight > 0.05f ? FMath::Abs(FitPlayerPos.Y - BlendedLanding.Y) : 0.0);
+
+	const double OwnGoalDist = FMath::Max(0.0, FitPlayerPos.X * AttackSign + GoalLine);
+	const double NearOwnGoal = 1.0 - FMath::SmoothStep(
+		static_cast<double>(T.EndToEndNearOwnGoalFullCm),
+		static_cast<double>(T.EndToEndNearOwnGoalStartCm),
+		OwnGoalDist);
+	const double ForwardLead = FMath::Lerp(
+		PresetLead,
+		static_cast<double>(T.EndToEndNearOwnGoalLookLeadCm),
+		NearOwnGoal)
+		* (1.0 - 0.6 * static_cast<double>(WideFramingBlend))
+		* (1.0 - static_cast<double>(SubLandingWeight))
+		* (1.0 - Prio);
+	FVector BaseLook = EffectiveFocus + FVector(AttackSign * ForwardLead, 0.0, FMath::Lerp(90.0, 40.0, NearOwnGoal));
+	if (SubLandingWeight > 0.01f)
+	{
+		const FVector StrikeFocus = FMath::Lerp(EffectiveCenter, SubLandingPos, static_cast<double>(T.EndToEndLandingLeadFraction));
+		BaseLook = FMath::Lerp(BaseLook, StrikeFocus, static_cast<double>(SubLandingWeight));
+	}
+	if (PostApproach > 0.01)
+	{
+		BaseLook = FMath::Lerp(BaseLook, FVector(ShotEnd * GoalLine, 0.0, PostHeight * 0.45), PostApproach * 0.45);
+	}
+	BaseLook.Z = FMath::Clamp(BaseLook.Z, FMath::Lerp(110.0, 70.0, NearOwnGoal), 920.0);
+
+	const double SpanExpand = FMath::Clamp(
+		FMath::Max((DepthSpan - 1200.0) / 3800.0, (LateralSpan - 900.0) / 2800.0), 0.0, 1.0);
+	// On forward strikes, favour elevation rise & FOV over sudden backward X-axis retreat
+	// so End-to-End never reverses backward while the player is running upfield.
+	const double BehindExpandScale = FMath::Lerp(0.55, 0.22, static_cast<double>(SubLandingWeight));
+	double Behind = FMath::Lerp(BaseBehind, MaxBehind, SpanExpand * BehindExpandScale);
+	double Height = FMath::Lerp(BaseHeight, MaxHeight, SpanExpand * 0.85);
+
+	// Behind the goal the lens may sit back as far as its height allows (over the net and terrace), but no further than keeps
+	// the crossbar below its sightline to play close to the line (at the preset's height) when that play is between the posts.
+	const double HeightAllowance = ComputeEndToEndBehindGoalAllowance(static_cast<double>(Preset.HeightCm), T);
+	const double CrossbarTop = CrossbarHeight + CrossbarThickness + static_cast<double>(T.CrossbarClearMarginCm);
+	const double RearFromLine = FMath::Max(0.0, RearAlongAttack + GoalLine);
+	const double CrossbarAllowance = FMath::Max(static_cast<double>(T.EndToEndMaxBehindGoalCm),
+		RearFromLine * FMath::Max(0.0, static_cast<double>(Preset.HeightCm) - CrossbarTop) / CrossbarTop);
+	const double BetweenPosts = 1.0 - FMath::SmoothStep(PostOffset, PostOffset + static_cast<double>(T.StadiumClearFeatherCm), FMath::Abs(FitPlayerPos.Y));
+	const double MinCamXAlongAttack = -(GoalLine + FMath::Lerp(HeightAllowance, FMath::Min(HeightAllowance, CrossbarAllowance), BetweenPosts));
+	double CamXAlongAttack = FMath::Max(MinCamXAlongAttack, RearAlongAttack - Behind);
+	double CamY = BaseLook.Y * static_cast<double>(T.EndToEndLateralFollowScale);
+
+	FVector CandPos(AttackSign * CamXAlongAttack, CamY, Height);
+	ClearStadium(CandPos);
+
+	FRotator CandRot = (BaseLook - CandPos).Rotation();
+	CandRot.Pitch = FMath::Clamp(CandRot.Pitch, MinPitch, MaxPitch);
+	CandRot.Roll = 0.0;
+
+	float ReqFov = ModeEndTightFov;
+	bool bAllInFront = EvaluateFramingRequiredFov(CandPos, CandRot, Aspect, SafeTargetInner, ActiveFitPts, ReqFov);
+
+	const float EndPullTriggerFov = FMath::Min(ModeEndTightFov + T.EndToEndPullTriggerMarginDeg, MaxFov - 2.f);
+	const double SpreadPullGate = FMath::SmoothStep(350.0, 1400.0, FMath::Max(DepthSpan, LateralSpan));
+	if (!bAllInFront || (ReqFov > EndPullTriggerFov && SpreadPullGate > 0.001))
+	{
+		const double ExtraPull = !bAllInFront
+			? 1.0
+			: FMath::Clamp(static_cast<double>(ReqFov - EndPullTriggerFov) / 22.0, 0.0, 1.0) * SpreadPullGate;
+		Behind = FMath::Lerp(Behind, MaxBehind, ExtraPull);
+		Height = FMath::Lerp(Height, MaxHeight, ExtraPull);
+		CamXAlongAttack = FMath::Max(MinCamXAlongAttack, RearAlongAttack - Behind);
+		const FVector MidFit = FMath::Lerp((SubPlayerPos + SubBallPos) * 0.5, CenterBall, Prio);
+		const double PullLookForwardX = FMath::Max(MidFit.X * AttackSign, RearAlongAttack + 600.0 * (1.0 - NearOwnGoal)) * AttackSign;
+		const double PullLookZ = FMath::Clamp(MidFit.Z + 80.0 * (1.0 - NearOwnGoal), FMath::Lerp(130.0, 65.0, NearOwnGoal), 920.0);
+		BaseLook = FMath::Lerp(BaseLook, FVector(PullLookForwardX, MidFit.Y, PullLookZ), ExtraPull * 0.55 * (1.0 - 0.65 * NearOwnGoal));
+		CamY = BaseLook.Y * static_cast<double>(T.EndToEndLateralFollowScale);
+		CandPos = FVector(AttackSign * CamXAlongAttack, CamY, Height);
+		ClearStadium(CandPos);
+		CandRot = (BaseLook - CandPos).Rotation();
+		CandRot.Pitch = FMath::Clamp(CandRot.Pitch, MinPitch, MaxPitch);
+		CandRot.Roll = 0.0;
+		bAllInFront = EvaluateFramingRequiredFov(CandPos, CandRot, Aspect, SafeTargetInner, ActiveFitPts, ReqFov);
+	}
+
+	float SolvedFov = FMath::Max(ModeEndTightFov, ReqFov);
+	if (!bAllInFront || SolvedFov > MaxFov)
+	{
+		OutHitClampFallback = true;
+		const double BallRear = FMath::Min(SubBallPos.X * AttackSign, BlendedLanding.X * AttackSign);
+		const double BallCamX = FMath::Max(MinCamXAlongAttack, BallRear - FMath::Min(MaxBehind, BaseBehind * 1.4));
+		const FVector BallCandPos(AttackSign * BallCamX, CenterBall.Y * static_cast<double>(T.EndToEndLateralFollowScale), FMath::Lerp(BaseHeight, MaxHeight, 0.55));
+		const FVector BallLook(CenterBall.X, CenterBall.Y, FMath::Clamp(CenterBall.Z, 130.0, 920.0));
+		CandPos = FMath::Lerp(CandPos, BallCandPos, Prio);
+		ClearStadium(CandPos);
+		BaseLook = FMath::Lerp(BaseLook, BallLook, Prio);
+		CandRot = (BaseLook - CandPos).Rotation();
+		CandRot.Pitch = FMath::Clamp(CandRot.Pitch, MinPitch, MaxPitch);
+		CandRot.Roll = 0.0;
+		EvaluateFramingRequiredFov(CandPos, CandRot, Aspect, SafeTargetInner, BallOnlyPts, ReqFov);
+		SolvedFov = FMath::Clamp(FMath::Max(ModeEndTightFov, ReqFov), MinFov, MaxFov);
+	}
+	else
+	{
+		SolvedFov = FMath::Clamp(SolvedFov, MinFov, MaxFov);
+	}
+
+	OutDesiredCamPos = CandPos;
+	OutDesiredLookTarget = BaseLook;
+	OutDesiredFovDeg = SolvedFov;
+}
+
+// Be a Pro (Phase 7): the follow cam behind and above the fixed hurler.
+void AHurlPlayerCameraManager::EvaluateBeAPro(const FHurlRigFrame& Frame, const FHurlRigSolve& S, FHurlRigPose& Out) const
+{
+	using namespace HurlingPractice;
+	const UHurlCameraTuning& T = Frame.T;
+	const float Aspect = Frame.Aspect;
+	const double AttackSign = Frame.AttackSign;
+	const bool bHardCut = Frame.bHardCut;
+	const FVector& SubPlayerPos = S.PlayerPos;
+	const FVector& SubBallPos = S.BallPos;
+	const FHurlCameraClosenessPreset& Preset = *S.Preset;
+	const double PlayerHalfH = S.PlayerHalfH;
+	const double BallPad = S.BallPad;
+	const FVector& CenterBall = S.CenterBall;
+	const double FitCompress = S.FitCompress;
+	const double FitDrop = S.FitDrop;
+	const auto& ActiveFitPts = S.ActiveFitPts;
+	const auto& BallOnlyPts = S.BallOnlyPts;
+	const FVector& EffectiveFocus = S.EffectiveFocus;
+	const float MinFov = S.MinFov;
+	const float MaxFov = S.MaxFov;
+	double& SolvedProHeadingYaw = Out.ProHeadingYaw;
+	double& SolvedProPitchDrop = Out.ProPitchDrop;
+	bool& OutHitClampFallback = Out.bHitClampFallback;
+	FVector& OutDesiredCamPos = Out.CamPos;
+	FVector& OutDesiredLookTarget = Out.LookTarget;
+	float& OutDesiredFovDeg = Out.FovDeg;
+
+	// Phase 7 Be a Pro: a hybrid behind-and-above follow cam on the fixed hurler (4-6 m up, 7-10 m back). It sits behind
+	// him on the line toward the weighted focus (pro 1.5 : ball 1.0), blended with the attacking direction when the play
+	// is on top of him, so the sliotar stays in view; pitch and yaw centre the pro and the play.
+	// PT P8a: the Phase 7 bands are Normal's (BeAProDistanceCm / BeAProHeightCm); the other presets scale them.
+	const double DistScale = static_cast<double>(Preset.DistanceCm) / static_cast<double>(T.BeAProDistanceCm);
+	const double HeightScale = static_cast<double>(Preset.HeightCm) / static_cast<double>(T.BeAProHeightCm);
+	const double MinDist = static_cast<double>(T.BeAProMinDistanceCm) * DistScale;
+	const double MaxDist = FMath::Lerp(static_cast<double>(T.BeAProMaxDistanceCm), static_cast<double>(T.BeAProWideMaxDistanceCm),
+		static_cast<double>(ProWideAlpha)) * DistScale;
+	const double MinHeight = static_cast<double>(T.BeAProMinHeightCm) * HeightScale;
+	const double MaxHeight = static_cast<double>(T.BeAProMaxHeightCm) * HeightScale;
+	const double BaseDist = FMath::Clamp(static_cast<double>(Preset.DistanceCm), MinDist, MaxDist);
+	const double BaseHeight = FMath::Clamp(static_cast<double>(Preset.HeightCm), MinHeight, MaxHeight);
+	const float ModeProFov = FMath::Clamp(Preset.FovDeg, MinFov, MaxFov);
+
+	const FVector ToFocus(EffectiveFocus.X - SubPlayerPos.X, EffectiveFocus.Y - SubPlayerPos.Y, 0.0);
+	const double HeadingAlpha = FMath::SmoothStep(
+		static_cast<double>(T.BeAProHeadingFocusMinCm), static_cast<double>(T.BeAProHeadingFocusFullCm), ToFocus.Size())
+		* static_cast<double>(T.BeAProHeadingFocusBlend);
+	const double AttackYaw = AttackSign >= 0.0 ? 0.0 : 180.0;
+	const double FocusYaw = ToFocus.IsNearlyZero() ? AttackYaw : static_cast<double>(ToFocus.Rotation().Yaw);
+	SolvedProHeadingYaw = FMath::UnwindDegrees(AttackYaw + FMath::FindDeltaAngleDegrees(AttackYaw, FocusYaw) * HeadingAlpha);
+	// The camera orbits round the pro to a new heading instead of cutting across him when the play swaps sides.
+	const double HeadingYaw = (bHardCut || !bProHeadingValid) ? SolvedProHeadingYaw : ProHeadingYawDeg;
+	const FRotator HeadingRot(0.0, HeadingYaw, 0.0);
+	const FVector Fwd = HeadingRot.Vector();
+
+	// The play end: the sliotar itself on the ground; in flight it follows the live sliotar and its landing, so a rising
+	// strike never runs off the top.
+	const FVector AimPlayFree = FMath::Lerp(SubBallPos, CenterBall, static_cast<double>(ProFlightAimAlpha));
+	// Points to centre: the pro (his framing box scaled by BoxScale, or left out) and the play.
+	const FVector AimPlay = FMath::Lerp(AimPlayFree, CenterBall, FitDrop);
+	const auto BuildAimPts = [&](double BoxScale, bool bWithPro, TArray<FFramingFitPoint, TInlineAllocator<4>>& OutPts)
+	{
+		OutPts.Reset();
+		if (bWithPro)
+		{
+			const double AimPlayerHalfH = PlayerHalfH * BoxScale;
+			const double AimPlayerPad = static_cast<double>(T.BeAProPlayerFramingPadCm) * BoxScale + 10.0;
+			OutPts.Add({SubPlayerPos + FVector(0.0, 0.0, AimPlayerHalfH), AimPlayerPad});
+			OutPts.Add({SubPlayerPos - FVector(0.0, 0.0, AimPlayerHalfH), AimPlayerPad});
+		}
+		OutPts.Add({AimPlay, BallPad});
+		// The sliotar itself is always framed (the dead-banded play end trails it), and in flight it gets lead room for
+		// its climb or fall.
+		const double LeadPad = FMath::Abs(SmoothedBallVel.Z) * static_cast<double>(T.BeAProFlightLeadSec);
+		OutPts.Add({SubBallPos, BallPad + LeadPad * static_cast<double>(ProFlightAimAlpha)});
+	};
+	TArray<FFramingFitPoint, TInlineAllocator<4>> AimPtsWithPro;
+	TArray<FFramingFitPoint, TInlineAllocator<4>> AimPtsProCentre;
+	TArray<FFramingFitPoint, TInlineAllocator<4>> AimPtsPlay;
+	BuildAimPts(1.0, true, AimPtsWithPro);
+	BuildAimPts(0.0, true, AimPtsProCentre);
+	BuildAimPts(0.0, false, AimPtsPlay);
+
+	const auto PlaceFollow = [&](double Dist, double Height) -> FVector
+	{
+		FVector Pos = FVector(SubPlayerPos.X, SubPlayerPos.Y, 0.0) - Fwd * Dist;
+		Pos.Z = Height;
+		return Pos;
+	};
+	// Yaw and pitch from Origin that centre the angular extents of Pts, measured about the direction to them (so a lens
+	// still swinging round to a new heading keeps looking at the play).
+	const auto CentreFrom = [&](const FVector& Origin, const TArray<FFramingFitPoint, TInlineAllocator<4>>& Pts, FRotator& OutRot) -> bool
+	{
+		FVector Mean = FVector::ZeroVector;
+		for (const FFramingFitPoint& Pt : Pts)
+		{
+			Mean += Pt.Position;
+		}
+		const FVector ToMean = (Mean / FMath::Max(Pts.Num(), 1) - Origin).GetSafeNormal2D();
+		const double BaseYaw = ToMean.IsNearlyZero() ? HeadingYaw : static_cast<double>(ToMean.Rotation().Yaw);
+		const FRotator BaseRot(0.0, BaseYaw, 0.0);
+		const FVector BaseFwd = BaseRot.Vector();
+		const FVector BaseRight = FRotationMatrix(BaseRot).GetScaledAxis(EAxis::Y);
+		double MinYaw = TNumericLimits<double>::Max(), MaxYaw = TNumericLimits<double>::Lowest();
+		double MinPitch = TNumericLimits<double>::Max(), MaxPitch = TNumericLimits<double>::Lowest();
+		bool bFront = true;
+		for (const FFramingFitPoint& Pt : Pts)
+		{
+			const FVector D = Pt.Position - Origin;
+			const double Depth = FVector::DotProduct(D, BaseFwd);
+			if (Depth < static_cast<double>(T.BeAProMinFitDepthCm))
+			{
+				bFront = false;
+				continue;
+			}
+			const double Lateral = FVector::DotProduct(D, BaseRight);
+			const double Ground = FMath::Sqrt(Depth * Depth + Lateral * Lateral);
+			MinYaw = FMath::Min(MinYaw, FMath::RadiansToDegrees(FMath::Atan2(Lateral - Pt.PaddingCm, Depth)));
+			MaxYaw = FMath::Max(MaxYaw, FMath::RadiansToDegrees(FMath::Atan2(Lateral + Pt.PaddingCm, Depth)));
+			MinPitch = FMath::Min(MinPitch, FMath::RadiansToDegrees(FMath::Atan2(D.Z - Pt.PaddingCm, Ground)));
+			MaxPitch = FMath::Max(MaxPitch, FMath::RadiansToDegrees(FMath::Atan2(D.Z + Pt.PaddingCm, Ground)));
+		}
+		const double YawOffset = MinYaw <= MaxYaw ? 0.5 * (MinYaw + MaxYaw) : 0.0;
+		const double Pitch = MinPitch <= MaxPitch ? 0.5 * (MinPitch + MaxPitch) : static_cast<double>(Preset.MinPitchDeg);
+		OutRot = FRotator(FMath::Clamp(Pitch, static_cast<double>(Preset.MinPitchDeg), static_cast<double>(Preset.MaxPitchDeg)),
+			FMath::UnwindDegrees(BaseYaw + YawOffset), 0.0);
+		return bFront;
+	};
+
+	// The pull is judged with the pro in: while the ball has priority the camera still backs off to bring him back.
+	FVector CandPos = PlaceFollow(BaseDist, BaseHeight);
+	FRotator CandRot;
+	bool bFront = CentreFrom(CandPos, AimPtsWithPro, CandRot);
+	float ReqFov = ModeProFov;
+	bFront &= EvaluateFramingRequiredFov(CandPos, CandRot, Aspect, T.BeAProSafeFrameTargetInnerFrac, AimPtsWithPro, ReqFov);
+	// Wider play pulls the camera back and down inside its 7-10 m / 4-6 m band before the lens widens further; wide play
+	// (the pair outgrowing the live lens) takes the whole pull.
+	const double Pull = !bFront ? 1.0
+		: FMath::Max(FMath::Clamp(static_cast<double>(ReqFov - ModeProFov) / static_cast<double>(T.BeAProPullFovSpanDeg), 0.0, 1.0),
+			static_cast<double>(ProWideAlpha));
+	CandPos = PlaceFollow(FMath::Lerp(BaseDist, MaxDist, Pull), FMath::Lerp(BaseHeight, MinHeight, Pull));
+
+	// Aim from the live lens, which trails the desired pose in height and pull, so the frame it actually shows is
+	// centred. Ball priority blends the aim angles (the pro's box, then his centre, then the play alone), never the
+	// points, which are tens of metres apart.
+	const FVector AimOrigin = bHardCut ? CandPos : CurrentCamPos;
+	FRotator ProRot, ProCentreRot, PlayRot;
+	CentreFrom(AimOrigin, AimPtsWithPro, ProRot);
+	CentreFrom(AimOrigin, AimPtsProCentre, ProCentreRot);
+	CentreFrom(AimOrigin, AimPtsPlay, PlayRot);
+	const auto BlendRot = [](const FRotator& A, const FRotator& B, double Alpha)
+	{
+		return FRotator(FMath::Lerp(A.Pitch, B.Pitch, Alpha),
+			FMath::UnwindDegrees(A.Yaw + FMath::FindDeltaAngleDegrees(A.Yaw, B.Yaw) * Alpha), 0.0);
+	};
+	const FRotator KeepRot = BlendRot(ProRot, ProCentreRot, FitCompress);
+	CandRot = BlendRot(KeepRot, PlayRot, FitDrop);
+	// Play too wide for the lens turns the yaw to it, but the pitch keeps the pro's height in (centred with the play on
+	// the turned lens) as long as they fit the frame on the vertical: he only drops off the top or bottom when they
+	// truly cannot share it.
+	TArray<FFramingFitPoint, TInlineAllocator<4>> KeepPts;
+	BuildAimPts(1.0 - FitCompress, true, KeepPts);
+	double KeepPitch = KeepRot.Pitch, KeepSpan = 180.0;
+	if (!CentrePitchAtYaw(AimOrigin, CandRot.Yaw, KeepPts, static_cast<double>(T.BeAProMinFitDepthCm), KeepPitch, KeepSpan))
+	{
+		KeepSpan = 180.0;
+	}
+	KeepPitch = FMath::Clamp(KeepPitch, static_cast<double>(Preset.MinPitchDeg), static_cast<double>(Preset.MaxPitchDeg));
+	const double UsableV = UsableVerticalAngleDeg(MaxFov, Aspect, static_cast<double>(T.SafeFrameHardInnerFrac) - 0.02);
+	const double PitchDrop = FitDrop * FMath::SmoothStep(UsableV - static_cast<double>(T.BeAProVerticalKeepMarginDeg), UsableV, KeepSpan);
+	CandRot.Pitch = FMath::Lerp(FMath::Lerp(static_cast<double>(KeepRot.Pitch), KeepPitch, FitDrop), static_cast<double>(PlayRot.Pitch), PitchDrop);
+	SolvedProPitchDrop = PitchDrop;
+	// The pro never leaves the screen: the turn to the play stops where he would cross its edge and the lens opens
+	// fully; play still outside the frame gets the off-screen arrow (the Phase 1.3 fallback).
+	const double KeepTurnDeg = KeepPointOnScreen(AimOrigin, CandRot, SubPlayerPos, MaxFov, Aspect, static_cast<double>(T.BeAProProScreenKeepFrac));
+	CandRot.Pitch = FMath::Clamp(static_cast<double>(CandRot.Pitch), static_cast<double>(Preset.MinPitchDeg), static_cast<double>(Preset.MaxPitchDeg));
+	// The look target only carries the aim direction: hold it a steady depth past the pro so the flying ball or a new
+	// landing spot never drags it along the ray faster than its spring can follow.
+	const double LookDepth = FVector::Dist2D(SubPlayerPos, AimOrigin) + static_cast<double>(T.BeAProLookDepthPastProCm);
+	const FVector CandLook = AimOrigin + CandRot.Vector() * LookDepth;
+	TArray<FFramingFitPoint, TInlineAllocator<12>> ProFovPts(ActiveFitPts);
+	if (FitDrop > 0.01)
+	{
+		const double KeepHalfH = PlayerHalfH * (1.0 - FitCompress);
+		const double KeepPad = static_cast<double>(T.BeAProPlayerFramingPadCm) * (1.0 - FitCompress) + 10.0;
+		ProFovPts.Add(ProVerticalStandIn({SubPlayerPos + FVector(0.0, 0.0, KeepHalfH), KeepPad}, PitchDrop));
+		ProFovPts.Add(ProVerticalStandIn({SubPlayerPos - FVector(0.0, 0.0, KeepHalfH), KeepPad}, PitchDrop));
+	}
+	const bool bAllInFront = EvaluateFramingRequiredFov(AimOrigin, CandRot, Aspect, T.BeAProSafeFrameTargetInnerFrac, ProFovPts, ReqFov);
+	float SolvedFov = FMath::Max(ModeProFov, ReqFov);
+	if (!bAllInFront || SolvedFov > MaxFov)
+	{
+		OutHitClampFallback = true;
+		EvaluateFramingRequiredFov(AimOrigin, CandRot, Aspect, T.BeAProSafeFrameTargetInnerFrac, BallOnlyPts, ReqFov);
+		SolvedFov = FMath::Clamp(FMath::Max(ModeProFov, ReqFov), MinFov, MaxFov);
+	}
+	else
+	{
+		SolvedFov = FMath::Clamp(SolvedFov, MinFov, MaxFov);
+	}
+	SolvedFov = FMath::Lerp(SolvedFov, MaxFov, static_cast<float>(FMath::SmoothStep(0.0, static_cast<double>(T.BeAProProScreenKeepFovRampDeg), KeepTurnDeg)));
+
+	OutDesiredCamPos = CandPos;
+	OutDesiredLookTarget = CandLook;
+	OutDesiredFovDeg = SolvedFov;
+}
+
+// Pro Angled: the diagonal "northwest" view (Phase 1.4).
+void AHurlPlayerCameraManager::EvaluateProAngled(const FHurlRigFrame& Frame, const FHurlRigSolve& S, FHurlRigPose& Out) const
+{
+	using namespace HurlingPractice;
+	const UHurlCameraTuning& T = Frame.T;
+	const float Aspect = Frame.Aspect;
+	const double AttackSign = Frame.AttackSign;
+	const bool bIsPuckOutSetup = Frame.bIsPuckOutSetup;
+	const bool bPuckOutInFlight = Frame.bPuckOutInFlight;
+	const FVector& SubPlayerPos = S.PlayerPos;
+	const FVector& SubBallPos = S.BallPos;
+	const float SubLandingWeight = S.LandingWeight;
+	const double UltrawideScale = S.UltrawideScale;
+	const FHurlCameraClosenessPreset& Preset = *S.Preset;
+	const double MinPitch = static_cast<double>(Preset.MinPitchDeg);
+	const double MaxPitch = static_cast<double>(Preset.MaxPitchDeg);
+	const double Prio = S.Prio;
+	const FVector& CenterBall = S.CenterBall;
+	const auto& ActiveFitPts = S.ActiveFitPts;
+	const auto& BallOnlyPts = S.BallOnlyPts;
+	const FVector& EffectiveCenter = S.EffectiveCenter;
+	const FVector& EffectiveFocus = S.EffectiveFocus;
+	const float SafeTargetInner = S.SafeTargetInner;
+	const float MinFov = S.MinFov;
+	const float MaxFov = S.MaxFov;
+	bool& OutHitClampFallback = Out.bHitClampFallback;
+	FVector& OutDesiredCamPos = Out.CamPos;
+	FVector& OutDesiredLookTarget = Out.LookTarget;
+	float& OutDesiredFovDeg = Out.FovDeg;
+
+	// 1.4 Pro Angled (Default "northwest" angled view): keep diagonal angle & openness, >= 9% player height!
+	const double PuckOutAngleBlend = (bIsPuckOutSetup || bPuckOutInFlight) ? 1.0 : 0.0;
+	const double EffectiveYawOffsetDeg = FMath::Lerp(
+		static_cast<double>(T.ProAngledYawOffsetDeg),
+		static_cast<double>(T.ProAngledPuckOutYawOffsetDeg),
+		PuckOutAngleBlend);
+	const double YawOffsetRad = FMath::DegreesToRadians(EffectiveYawOffsetDeg);
+	const FVector DiagDir2D(-AttackSign * FMath::Sin(YawOffsetRad), FMath::Cos(YawOffsetRad), 0.0);
+
+	const double PresetDist = static_cast<double>(Preset.DistanceCm);
+	const double MaxDist = FMath::Max(static_cast<double>(T.ProAngledMaxDistanceCm), PresetDist);
+	const double BaseDist = FMath::Clamp(
+		(PresetDist
+			+ static_cast<double>(T.ProAngledSprintDistanceAddCm) * static_cast<double>(SprintBlend)
+			+ static_cast<double>(T.ProAngledWideBiasDistanceAddCm) * static_cast<double>(WideFramingBlend)) * UltrawideScale,
+		PresetDist * static_cast<double>(T.UltrawideMinDistanceScale),
+		MaxDist);
+	const double MaxHeight = FMath::Max(static_cast<double>(T.ProAngledMaxHeightCm), static_cast<double>(Preset.HeightCm));
+	const double BaseHeight = FMath::Clamp(static_cast<double>(Preset.HeightCm), static_cast<double>(T.MinCameraHeightCm), MaxHeight);
+	const float ModeProTightFov = FMath::Clamp(Preset.FovDeg, MinFov, MaxFov - 6.f);
+
+	// Center LookPt symmetrically between ActivePlayer and Ball on ground/loose play,
+	// while preserving landing-zone & goal-post lead on airborne strikes and puck-outs!
+	const FVector PairMid = FMath::Lerp((SubPlayerPos + SubBallPos) * 0.5, CenterBall, Prio);
+	const double PairSpread = FVector::Dist(SubPlayerPos, SubBallPos);
+	const double SymAlpha = FMath::SmoothStep(
+		static_cast<double>(T.ProAngledSymSpreadStartCm),
+		static_cast<double>(T.ProAngledSymSpreadFullCm),
+		PairSpread)
+		* (1.0 - 0.35 * static_cast<double>(SubLandingWeight))
+		* (1.0 - Prio);
+	const double CenterWeight = bIsPuckOutSetup ? 0.90 : FMath::Lerp(0.55, 0.92, Prio);
+	FVector LookPt = FMath::Lerp(FMath::Lerp(EffectiveFocus, EffectiveCenter, CenterWeight), PairMid, SymAlpha);
+	const double LoftMidZ = (SubBallPos.Z > SubPlayerPos.Z + 120.0)
+		? (0.72 * SubBallPos.Z + 0.28 * SubPlayerPos.Z)
+		: (0.50 * (SubPlayerPos.Z + SubBallPos.Z));
+	const double HighBallMidZ = FMath::Lerp(LoftMidZ, CenterBall.Z, Prio);
+	LookPt.Z = FMath::Clamp(FMath::Max(LookPt.Z, HighBallMidZ), static_cast<double>(T.LookTargetMinZCm), static_cast<double>(T.LookTargetMaxZCm));
+
+	auto MakeProPos = [&](const FVector& FocusCenter, double DistCm, double HeightCm) -> FVector
+	{
+		FVector Pos(
+			FMath::Clamp(FocusCenter.X + DiagDir2D.X * DistCm, -static_cast<double>(T.ProAngledMaxXCm), static_cast<double>(T.ProAngledMaxXCm)),
+			FocusCenter.Y + DiagDir2D.Y * DistCm,
+			HeightCm);
+		const FVector RefGround(FocusCenter.X, FMath::Max(SubPlayerPos.Y, SubBallPos.Y), 0.0);
+		Pos.Z = FMath::Clamp(ComputeNearTerraceClearZ(RefGround, Pos, T), static_cast<double>(T.MinCameraHeightCm), MaxHeight);
+		Pos.Z = ComputeEndStandClearZ(RefGround, Pos, T);
+		return Pos;
+	};
+
+	FVector CandPos = MakeProPos(LookPt, BaseDist, BaseHeight);
+	FRotator CandRot = (LookPt - CandPos).Rotation();
+	CandRot.Pitch = FMath::Clamp(CandRot.Pitch, MinPitch, MaxPitch);
+	CandRot.Roll = 0.0;
+
+	float ReqFov = ModeProTightFov;
+	bool bAllInFront = EvaluateFramingRequiredFov(CandPos, CandRot, Aspect, SafeTargetInner, ActiveFitPts, ReqFov);
+
+	const float ProPullTriggerFov = FMath::Clamp(Preset.FovDeg + T.ProAngledPullTriggerMarginDeg, ModeProTightFov, MaxFov - 4.f);
+	if (!bAllInFront || ReqFov > ProPullTriggerFov)
+	{
+		const double TanTrigger = FMath::Tan(FMath::DegreesToRadians(0.5 * static_cast<double>(ProPullTriggerFov)));
+		const double TanReq = FMath::Tan(FMath::DegreesToRadians(0.5 * FMath::Clamp(static_cast<double>(ReqFov), 10.0, 140.0)));
+		const double Ratio = !bAllInFront ? 2.5 : FMath::Max(1.0, TanReq / FMath::Max(TanTrigger, 0.05));
+
+		const double PullFactor = FMath::Pow(Ratio, 0.85);
+		const double WideDist = FMath::Clamp(BaseDist * PullFactor, BaseDist, MaxDist);
+		const double PullFrac = (MaxDist > BaseDist) ? (WideDist - BaseDist) / (MaxDist - BaseDist) : 0.0;
+		const double WideHeight = FMath::Lerp(BaseHeight, MaxHeight, FMath::Clamp(PullFrac * 1.15, 0.0, 1.0));
+
+		const FVector MidFit = FMath::Lerp((SubPlayerPos + SubBallPos) * 0.5, CenterBall, Prio);
+		const double PullLookZ = FMath::Clamp(FMath::Max(LookPt.Z, MidFit.Z), static_cast<double>(T.LookTargetMinZCm), static_cast<double>(T.LookTargetMaxZCm));
+		LookPt = FMath::Lerp(LookPt, FVector(MidFit.X, MidFit.Y, PullLookZ), FMath::Clamp(PullFrac, 0.0, 1.0));
+		CandPos = MakeProPos(LookPt, WideDist, WideHeight);
+		CandRot = (LookPt - CandPos).Rotation();
+		CandRot.Pitch = FMath::Clamp(CandRot.Pitch, MinPitch, MaxPitch);
+		CandRot.Roll = 0.0;
+		bAllInFront = EvaluateFramingRequiredFov(CandPos, CandRot, Aspect, SafeTargetInner, ActiveFitPts, ReqFov);
+	}
+
+	float SolvedFov = FMath::Max(ModeProTightFov, ReqFov);
+	if (!bAllInFront || SolvedFov > MaxFov)
+	{
+		const FVector ClampPos = MakeProPos(LookPt, MaxDist, MaxHeight);
+		FRotator ClampRot = (LookPt - ClampPos).Rotation();
+		ClampRot.Pitch = FMath::Clamp(ClampRot.Pitch, MinPitch, MaxPitch);
+		ClampRot.Roll = 0.0;
+		bAllInFront = EvaluateFramingRequiredFov(ClampPos, ClampRot, Aspect, SafeTargetInner, ActiveFitPts, ReqFov);
+		if (bAllInFront && ReqFov <= MaxFov)
+		{
+			CandPos = ClampPos;
+			SolvedFov = FMath::Clamp(FMath::Max(ModeProTightFov, ReqFov), MinFov, MaxFov);
+		}
+		else
+		{
+			OutHitClampFallback = true;
+			const FVector BallLook(CenterBall.X, CenterBall.Y, FMath::Clamp(CenterBall.Z, 85.0, 950.0));
+			const FVector BallPosCam = MakeProPos(BallLook, FMath::Min(MaxDist, BaseDist * 1.45), FMath::Lerp(BaseHeight, MaxHeight, 0.45));
+			CandPos = FMath::Lerp(ClampPos, BallPosCam, Prio);
+			LookPt = FMath::Lerp(LookPt, BallLook, Prio);
+			CandRot = (LookPt - CandPos).Rotation();
+			CandRot.Pitch = FMath::Clamp(CandRot.Pitch, MinPitch, MaxPitch);
+			CandRot.Roll = 0.0;
+			EvaluateFramingRequiredFov(CandPos, CandRot, Aspect, SafeTargetInner, BallOnlyPts, ReqFov);
+			SolvedFov = FMath::Clamp(FMath::Max(ModeProTightFov, ReqFov), MinFov, MaxFov);
+		}
+	}
+	else
+	{
+		SolvedFov = FMath::Clamp(SolvedFov, MinFov, MaxFov);
+	}
+
+	OutDesiredCamPos = CandPos;
+	OutDesiredLookTarget = LookPt;
+	OutDesiredFovDeg = SolvedFov;
+}
+
+// The follow springs' per-camera rails: Broadcast and Pro Angled travel inside their X clamps, End-to-End never goes further
+// behind the defending goal than its allowance.
+void AHurlPlayerCameraManager::ClampViewFeedforward(const FHurlRigFrame& Frame, const FHurlCameraClosenessPreset& Preset, FVector& FeedforwardCamPos) const
+{
+	using namespace HurlingPractice;
+	const UHurlCameraTuning& T = Frame.T;
+	if (Frame.View == EHurlingCameraView::Broadcast)
+	{
+		FeedforwardCamPos.X = FMath::Clamp(FeedforwardCamPos.X, -static_cast<double>(T.BroadcastRailMaxXCm), static_cast<double>(T.BroadcastRailMaxXCm));
+	}
+	else if (Frame.View == EHurlingCameraView::ProAngled)
+	{
+		FeedforwardCamPos.X = FMath::Clamp(FeedforwardCamPos.X, -static_cast<double>(T.ProAngledMaxXCm), static_cast<double>(T.ProAngledMaxXCm));
+	}
+	else if (Frame.View == EHurlingCameraView::EndToEnd)
+	{
+		const double MinCamXAlongAttack = -(GoalLine + ComputeEndToEndBehindGoalAllowance(static_cast<double>(Preset.HeightCm), T));
+		if (FeedforwardCamPos.X * Frame.EndToEndAttackSign < MinCamXAlongAttack)
+		{
+			FeedforwardCamPos.X = Frame.EndToEndAttackSign * MinCamXAlongAttack;
+		}
+	}
+}
+
+// The aim's per-camera pitch band, and Broadcast's yaw lock near side-on.
+void AHurlPlayerCameraManager::ResolveViewAim(const FHurlRigFrame& Frame, const FHurlCameraClosenessPreset& Preset, double& TargetYawDeg, double& MinPitch, double& MaxPitch) const
+{
+	using namespace HurlingPractice;
+	const UHurlCameraTuning& T = Frame.T;
+	// Every camera holds its aim inside its closeness preset's pitch band.
+	MinPitch = static_cast<double>(Preset.MinPitchDeg);
+	MaxPitch = static_cast<double>(Preset.MaxPitchDeg);
+	if (Frame.View == EHurlingCameraView::Broadcast)
+	{
+		// Keep Broadcast deterministically anchored near side-on (-90 deg) across midfield play,
+		// only allowing wider pan when play nears the endlines beyond the rail clamp or requires ball-priority tracking.
+		const double EndlinePanNeed = FMath::SmoothStep(
+			static_cast<double>(T.BroadcastRailMaxXCm) - 1400.0,
+			static_cast<double>(T.BroadcastRailMaxXCm),
+			FMath::Abs(SmoothedLookTarget.X));
+		// PT P8a: and while the gantry is still travelling its rail to the play (after a long strike), so the lens pans to the
+		// play at once instead of holding wide until the rail arrives.
+		const double RailMaxX = static_cast<double>(T.BroadcastRailMaxXCm);
+		const double RailLag = FMath::Max(FMath::Abs(FMath::Clamp(SmoothedLookTarget.X, -RailMaxX, RailMaxX) - CurrentCamPos.X),
+			FMath::Abs(FMath::Clamp(SmoothedBallPos.X, -RailMaxX, RailMaxX) - CurrentCamPos.X));
+		const double RailLagPan = FMath::SmoothStep(static_cast<double>(T.BroadcastRailLagPanStartCm), static_cast<double>(T.BroadcastRailLagPanFullCm), RailLag);
+		const double FreePanAlpha = FMath::Clamp(FMath::Max3(EndlinePanNeed, static_cast<double>(BallPriorityAlpha) * 0.75, RailLagPan), 0.0, 1.0);
+		const double DeltaFromSide = FMath::FindDeltaAngleDegrees(BroadcastYaw, TargetYawDeg);
+		const double SideLockedYaw = FMath::UnwindDegrees(BroadcastYaw + FMath::Clamp(DeltaFromSide * 0.35, -8.0, 8.0));
+		TargetYawDeg = FMath::UnwindDegrees(SideLockedYaw + FMath::FindDeltaAngleDegrees(SideLockedYaw, TargetYawDeg) * FreePanAlpha);
+	}
+}
+
 void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimalViewInfo& OutPOV)
 {
 	using namespace HurlingPractice;
@@ -522,7 +1465,13 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 	const UHurlCameraTuning& T = UHurlCameraTuning::GetDefault();
 	const AHurlingPracticeController* PracticePC = Cast<AHurlingPracticeController>(PCOwner);
 	const EHurlingCameraView ViewMode = PracticePC ? PracticePC->GetCameraView() : EHurlingCameraView::ProAngled;
-	const float TargetZoomNorm = PracticePC ? PracticePC->GetCameraZoomNormalized() : 0.f;
+	// PT P8a: the selected camera's closeness preset (saved per camera).
+	const int32 ClosenessIndex = PracticePC ? PracticePC->GetCameraCloseness(ViewMode) : UHurlCameraUserSettings::Get().GetPreset(ViewMode);
+	const FHurlCameraClosenessPreset& Preset = T.GetClosenessPreset(ViewMode, ClosenessIndex);
+	const FHurlCameraClosenessPreset* PrevPreset = LastClosenessPreset != INDEX_NONE && LastClosenessView == static_cast<uint8>(ViewMode)
+		&& LastClosenessPreset != ClosenessIndex ? &T.GetClosenessPreset(ViewMode, LastClosenessPreset) : nullptr;
+	LastClosenessPreset = ClosenessIndex;
+	LastClosenessView = static_cast<uint8>(ViewMode);
 	// Phase 7: the Be a Pro follow cam weights the fixed hurler 1.5 against the sliotar's 1.0 in the same framing solver.
 	const bool bBeAPro = ViewMode == EHurlingCameraView::BeAPro;
 	const double ModeWp = static_cast<double>(bBeAPro ? T.BeAProPlayerWeight : T.ActivePlayerWeight);
@@ -570,8 +1519,27 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 		&& FVector::Dist2D(CurrRawBallPos, LastTrackedBallPos) > static_cast<double>(T.HardCutTeleportDistanceCm);
 	LastTrackedBallPos = CurrRawBallPos;
 
-	const bool bHardCut = !bRigInitialized || DirOut.bRequestHardCut || bExtremeTeleport;
+	// PT P8a: changing camera is an instant cut (owner decision), and so is the half-time change of ends, whatever the ball
+	// did: End-to-End and the Pro camera turn round with the team, never with a live 180-degree swing.
+	const bool bViewChanged = bRigInitialized && LastViewMode != static_cast<uint8>(ViewMode);
+	const auto* MatchMode = W ? W->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
+	const int32 MatchHalf = MatchMode && MatchMode->IsMatch() ? MatchMode->GetMatchHalf() : 0;
+	const bool bHalfChanged = bRigInitialized && MatchHalf != LastMatchHalf;
+	LastMatchHalf = MatchHalf;
+	// End-to-End attacks up the screen for the human's (home) team in a match, so it flips only at half-time, never on a
+	// turnover or when a spectated hurler changes side.
+	const double EndToEndAttackSign = MatchMode && MatchMode->IsMatch() ? MatchMode->AttackEnd(true) : AttackSign;
+
+	const bool bHardCut = !bRigInitialized || DirOut.bRequestHardCut || bExtremeTeleport || bViewChanged || bHalfChanged;
 	bRigCut |= bHardCut;
+	// A closeness change frames this frame with the old preset and glides to the new one from its end; a cut takes it at once.
+	if (bHardCut)
+	{
+		PrevPreset = nullptr;
+	}
+	const FHurlCameraClosenessPreset& FramePreset = PrevPreset ? *PrevPreset : Preset;
+	// Be a Pro's Phase 7 bands are Normal's; the other presets scale them.
+	const double ProDistScale = static_cast<double>(FramePreset.DistanceCm) / static_cast<double>(T.BeAProDistanceCm);
 
 	// Detect active-player switch (Phase 1.2.6: blend over 0.4-0.6 s with spring, never in one frame).
 	// Note: during [T - Dt, T] we step using PrevRawPlayerPos (the player active BEFORE T), and latch the switch
@@ -583,7 +1551,6 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 	if (!bRigInitialized || LastViewMode != static_cast<uint8>(ViewMode))
 	{
 		LastViewMode = static_cast<uint8>(ViewMode);
-		ViewModeBlendRemaining = bHardCut ? 0.f : T.ViewModeBlendSec;
 		bProHeadingValid = false;
 		bProAimRateValid = false;
 	}
@@ -604,7 +1571,26 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 	const bool bIsLiveShot = (DirOut.Mode == EMatchCameraMode::Shot)
 		|| (Ball && (Ball->GetState() == ESliotarState::Shot || Ball->HasRecentNetContact()));
 
-	// Helper: solves desired camera position, look target, and FOV for a given substep state.
+	FHurlRigFrame Frame{T, ViewMode, bBeAPro, Aspect, AttackSign, ModeWp, ModeWb, bHardCut, EndToEndAttackSign,
+		bIsPuckOutSetup, bPuckOutInFlight, bIsLiveShot, DirOut.bHoldGoalMouth, DirOut.AttackEndSign};
+	// Latched at the frame-end timestamp like every discrete event: this frame frames the receiver of the pass that was in
+	// the air at its start, interpolated across the frame like the active player.
+	const AHurlingPlayer* ReceiverNow = nullptr;
+	if (!bBeAPro && BallState && DirOut.bBallAirborne && !bPuckOutInFlight && !bIsLiveShot)
+	{
+		ReceiverNow = BallState->GetIntendedTarget();
+		if (ReceiverNow == ActivePlayer)
+		{
+			ReceiverNow = nullptr;
+		}
+	}
+	const AHurlingPlayer* FrameReceiver = bHardCut ? ReceiverNow : PrevFrameReceiver.Get();
+	const FVector ReceiverEndPos = FrameReceiver ? FrameReceiver->GetVisualFocusLocation() : FVector::ZeroVector;
+	const FVector ReceiverStartPos = bHardCut ? ReceiverEndPos : PrevReceiverPos;
+	Frame.bFrameReceiver = FrameReceiver != nullptr;
+	FVector SolveReceiverPos = ReceiverEndPos;
+
+	// Helper: solves desired camera position, look target, and FOV for a given substep state with the selected camera's evaluator.
 	// Be a Pro also reports the heading it wants (the follow cam swings to it at a bounded orbit rate between solves).
 	double SolvedProHeadingYaw = 0.0;
 	// Be a Pro: how far the last solve let the pro go on the vertical too (0 = the lens still holds his height).
@@ -616,618 +1602,49 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 		float SubLandingWeight,
 		const FVector& SubFocus,
 		float SubBallPriority,
-		float SubZoomNorm,
+		const FHurlCameraClosenessPreset& SubPreset,
 		FVector& OutDesiredCamPos,
 		FVector& OutDesiredLookTarget,
 		float& OutDesiredFovDeg,
 		bool& OutHitClampFallback)
 	{
-		OutHitClampFallback = false;
-		const double UltrawideScale = (Aspect > T.UltrawideAspectThreshold)
-			? FMath::Clamp(1.778 / static_cast<double>(Aspect), static_cast<double>(T.UltrawideMinDistanceScale), 1.0)
-			: 1.0;
-
-		const double ZoomNormClamped = FMath::Clamp(static_cast<double>(SubZoomNorm), -1.0, 1.0);
-		const double ZoomDistScale = (ZoomNormClamped < 0.0)
-			? FMath::Lerp(1.0, static_cast<double>(T.CameraZoomDistanceScaleMin), -ZoomNormClamped)
-			: FMath::Lerp(1.0, static_cast<double>(T.CameraZoomDistanceScaleMax), ZoomNormClamped);
-		const double ZoomHeightScale = FMath::Lerp(1.0, ZoomDistScale, static_cast<double>(T.CameraZoomHeightScaleInfluence));
-		const float ZoomFovOffsetDeg = (SubZoomNorm < 0.f)
-			? FMath::Lerp(0.f, T.CameraZoomFovOffsetMinDeg, FMath::Clamp(-SubZoomNorm, 0.f, 1.f))
-			: FMath::Lerp(0.f, T.CameraZoomFovOffsetMaxDeg, FMath::Clamp(SubZoomNorm, 0.f, 1.f));
-
-		const double Prio = FMath::Clamp(static_cast<double>(SubBallPriority), 0.0, 1.0);
-		const FVector BlendedLanding = FMath::Lerp(SubFocus, SubLandingPos, static_cast<double>(SubLandingWeight));
-		const double PlayerHalfH = static_cast<double>(bBeAPro ? T.BeAProPlayerFramingHalfHeightCm : T.PlayerFramingHalfHeightCm);
-		const double BallPad = static_cast<double>(bBeAPro ? T.BeAProBallFramingPaddingCm : T.BallFramingPaddingCm);
-
-		const double Wp = ModeWp;
-		const double Wb = ModeWb;
-		const double Wl = static_cast<double>(SubLandingWeight);
-		FVector CenterAll = (SubPlayerPos * Wp + SubBallPos * Wb + SubLandingPos * Wl) / FMath::Max(Wp + Wb + Wl, 0.01);
-		if (bIsPuckOutSetup)
-		{
-			// Frame keeper + outfield receiving wave cleanly during puck-out setup.
-			CenterAll.X = FMath::Clamp(CenterAll.X + AttackSign * static_cast<double>(T.PuckOutSetupLeadCm), -GoalLine + 500.0, GoalLine - 500.0);
-		}
-		FVector CenterBall = (SubBallPos * Wb + SubLandingPos * Wl) / FMath::Max(Wb + Wl, 0.01);
-		if (bPuckOutInFlight)
-		{
-			// Cap planar downfield lead ahead of the airborne puck-out and preserve minimum setup lead
-			// while EffectiveLandingWeight ramps up so the camera never dips backward on release.
-			const FVector Delta2D(CenterBall.X - SubBallPos.X, CenterBall.Y - SubBallPos.Y, 0.0);
-			const FVector Capped2D = Delta2D.GetClampedToMaxSize(static_cast<double>(T.PuckOutFlightLeadCapCm));
-			const double MinLeadX = AttackSign * static_cast<double>(T.PuckOutSetupLeadCm);
-			const double LeadX = (Capped2D.X * AttackSign < static_cast<double>(T.PuckOutSetupLeadCm))
-				? MinLeadX
-				: Capped2D.X;
-			CenterBall.X = SubBallPos.X + LeadX;
-			CenterBall.Y = SubBallPos.Y + Capped2D.Y;
-		}
-		double PostApproach = 0.0;
-		double ShotEnd = AttackSign;
-		if (bIsLiveShot && !DirOut.bHoldGoalMouth)
-		{
-			ShotEnd = !FMath::IsNearlyZero(DirOut.AttackEndSign) ? FMath::Sign(DirOut.AttackEndSign) : AttackSign;
-			PostApproach = 1.0 - FMath::SmoothStep(
-				static_cast<double>(T.ShotPostApproachFullDistCm),
-				static_cast<double>(T.ShotPostApproachStartDistCm),
-				FMath::Max(0.0, GoalLine - ShotEnd * SubBallPos.X));
-			const FVector PostMid(ShotEnd * GoalLine, 0.0, PostHeight * 0.45);
-			CenterBall = FMath::Lerp(CenterBall, PostMid, PostApproach * static_cast<double>(T.ShotPostFocusBlend));
-		}
-
-		// Continuous C-infinity framing fit points: smoothly blends the active player point onto CenterBall as Prio -> 1 (zero step cliffs!).
-		// Be a Pro first squeezes the pro's box to his centre, then lets him go.
-		double FitCompress = Prio, FitDrop = Prio;
-		if (bBeAPro)
-		{
-			SplitProBallPriority(Prio, static_cast<double>(T.BeAProBallPriorityCompressShare), FitCompress, FitDrop);
-		}
-		const FVector FitPlayerPos = FMath::Lerp(SubPlayerPos, CenterBall, FitDrop);
-		const double FitPlayerHalfH = PlayerHalfH * (1.0 - FitCompress);
-		const double FitPlayerPad = (bBeAPro ? static_cast<double>(T.BeAProPlayerFramingPadCm) : 55.0) * (1.0 - FitCompress) + 10.0;
-
-		TArray<FFramingFitPoint, TInlineAllocator<10>> ActiveFitPts;
-		ActiveFitPts.Add({FitPlayerPos + FVector(0.0, 0.0, FitPlayerHalfH), FitPlayerPad});
-		ActiveFitPts.Add({FitPlayerPos - FVector(0.0, 0.0, FitPlayerHalfH), FitPlayerPad});
-		ActiveFitPts.Add({SubBallPos, BallPad});
-		if (SubLandingWeight > 0.02f && !bPuckOutInFlight)
-		{
-			ActiveFitPts.Add({BlendedLanding, BallPad * static_cast<double>(SubLandingWeight)});
-		}
-		if (PostApproach > 0.01)
-		{
-			ActiveFitPts.Add({FMath::Lerp(SubBallPos, FVector(ShotEnd * GoalLine, -PostOffset, 0.0), PostApproach), 35.0});
-			ActiveFitPts.Add({FMath::Lerp(SubBallPos, FVector(ShotEnd * GoalLine,  PostOffset, 0.0), PostApproach), 35.0});
-			ActiveFitPts.Add({FMath::Lerp(SubBallPos, FVector(ShotEnd * GoalLine, -PostOffset, PostHeight), PostApproach), 35.0});
-			ActiveFitPts.Add({FMath::Lerp(SubBallPos, FVector(ShotEnd * GoalLine,  PostOffset, PostHeight), PostApproach), 35.0});
-		}
-
-		TArray<FFramingFitPoint, TInlineAllocator<8>> BallOnlyPts;
-		BallOnlyPts.Add({SubBallPos, BallPad});
-		if (SubLandingWeight > 0.02f && !bPuckOutInFlight)
-		{
-			BallOnlyPts.Add({BlendedLanding, BallPad * static_cast<double>(SubLandingWeight)});
-		}
-		if (PostApproach > 0.01)
-		{
-			BallOnlyPts.Add({FMath::Lerp(SubBallPos, FVector(ShotEnd * GoalLine, -PostOffset, 0.0), PostApproach), 35.0});
-			BallOnlyPts.Add({FMath::Lerp(SubBallPos, FVector(ShotEnd * GoalLine,  PostOffset, 0.0), PostApproach), 35.0});
-			BallOnlyPts.Add({FMath::Lerp(SubBallPos, FVector(ShotEnd * GoalLine, -PostOffset, PostHeight), PostApproach), 35.0});
-			BallOnlyPts.Add({FMath::Lerp(SubBallPos, FVector(ShotEnd * GoalLine,  PostOffset, PostHeight), PostApproach), 35.0});
-		}
-
-		const FVector EffectiveCenter = FMath::Lerp(CenterAll, CenterBall, Prio);
-		const FVector EffectiveFocus = FMath::Lerp(SubFocus, CenterBall, FitDrop);
-
-		const float SafeTargetInner = T.SafeFrameTargetInnerFrac;
-		const float MinFov = T.GlobalMinFovDeg;
-		const float MaxFov = T.GlobalMaxFovDeg;
-
+		FHurlRigSolve S;
+		S.PlayerPos = SubPlayerPos;
+		S.BallPos = SubBallPos;
+		S.LandingPos = SubLandingPos;
+		S.LandingWeight = SubLandingWeight;
+		S.Focus = SubFocus;
+		S.BallPriority = SubBallPriority;
+		S.Preset = &SubPreset;
+		S.ReceiverPos = SolveReceiverPos;
+		PrepareRigSolve(Frame, S);
+		FHurlRigPose Pose;
 		if (ViewMode == EHurlingCameraView::Broadcast)
 		{
-			// 1.4 Broadcast: side-on from stand, elevation 12-18 m, 35-50 m from touchline (at Normal zoom), tracks along touchline, FOV 30-40 deg.
-			const double MinTouch = (ZoomNormClamped < 0.0)
-				? FMath::Lerp(static_cast<double>(T.BroadcastMinTouchlineDistCm), static_cast<double>(T.CameraZoomBroadcastDistMinCm), -ZoomNormClamped)
-				: static_cast<double>(T.BroadcastMinTouchlineDistCm);
-			const double MaxTouch = static_cast<double>(T.BroadcastMaxTouchlineDistCm);
-			const double MinElev = static_cast<double>(T.BroadcastMinElevationCm);
-			const double MaxElev = static_cast<double>(T.BroadcastMaxElevationCm);
-			const float ModeBroadcastDefaultFov = FMath::Clamp(T.BroadcastDefaultFovDeg + ZoomFovOffsetDeg, MinFov, T.BroadcastMaxFovDeg);
-			const float ModeBroadcastMinFov = FMath::Min(T.BroadcastMinFovDeg, ModeBroadcastDefaultFov);
-
-			double BaseTouch = FMath::Clamp(
-				(static_cast<double>(T.BroadcastDefaultTouchlineDistCm) * ZoomDistScale
-					+ static_cast<double>(T.BroadcastSprintDistanceAddCm) * static_cast<double>(SprintBlend)
-					+ static_cast<double>(T.BroadcastWideBiasDistanceAddCm) * static_cast<double>(WideFramingBlend)) * UltrawideScale,
-				MinTouch, MaxTouch);
-			double BaseElev = FMath::Clamp(static_cast<double>(T.BroadcastDefaultElevationCm) * ZoomHeightScale, MinElev, MaxElev);
-
-			FVector LookPt = FMath::Lerp(EffectiveFocus, EffectiveCenter, 0.65);
-			const double HighBallMidZ = Prio > 0.55 ? CenterBall.Z : (0.5 * (SubPlayerPos.Z + SubBallPos.Z));
-			LookPt.Z = FMath::Clamp(FMath::Max(LookPt.Z, HighBallMidZ), 85.0, 950.0);
-			const double RailX = FMath::Clamp(LookPt.X, -static_cast<double>(T.BroadcastRailMaxXCm), static_cast<double>(T.BroadcastRailMaxXCm));
-
-			FVector CandPos(RailX, Touchline + BaseTouch, BaseElev);
-			CandPos.Z = FMath::Clamp(ComputeNearTerraceClearZ(FVector(LookPt.X, FMath::Max(SubPlayerPos.Y, SubBallPos.Y), 0.0), CandPos, T), MinElev, MaxElev);
-			FRotator CandRot = (LookPt - CandPos).Rotation();
-			CandRot.Pitch = FMath::Clamp(CandRot.Pitch, static_cast<double>(T.BroadcastMinPitchDeg), static_cast<double>(T.BroadcastMaxPitchDeg));
-			CandRot.Roll = 0.0;
-
-			float ReqFov = ModeBroadcastDefaultFov;
-			EvaluateFramingRequiredFov(CandPos, CandRot, Aspect, SafeTargetInner, ActiveFitPts, ReqFov);
-
-			float SolvedFov = FMath::Max(ModeBroadcastDefaultFov, ReqFov);
-			if (SolvedFov > T.BroadcastMaxFovDeg)
-			{
-				const double PullAlpha = FMath::Clamp(
-					(static_cast<double>(SolvedFov - T.BroadcastMaxFovDeg)) / 14.0, 0.0, 1.0);
-				const double WideTouch = FMath::Lerp(BaseTouch, MaxTouch, PullAlpha);
-				const double WideElev = FMath::Lerp(BaseElev, MaxElev, PullAlpha);
-				CandPos = FVector(RailX, Touchline + WideTouch, WideElev);
-				CandPos.Z = FMath::Clamp(ComputeNearTerraceClearZ(FVector(LookPt.X, FMath::Max(SubPlayerPos.Y, SubBallPos.Y), 0.0), CandPos, T), MinElev, MaxElev);
-				const FVector MidFit = FMath::Lerp((SubPlayerPos + SubBallPos) * 0.5, CenterBall, Prio);
-				LookPt = FMath::Lerp(LookPt, FVector(MidFit.X, MidFit.Y, FMath::Clamp(MidFit.Z, 90.0, 950.0)), PullAlpha * 0.80);
-				CandPos.X = FMath::Clamp(LookPt.X, -static_cast<double>(T.BroadcastRailMaxXCm), static_cast<double>(T.BroadcastRailMaxXCm));
-				CandRot = (LookPt - CandPos).Rotation();
-				CandRot.Pitch = FMath::Clamp(CandRot.Pitch, static_cast<double>(T.BroadcastMinPitchDeg), static_cast<double>(T.BroadcastMaxPitchDeg));
-				CandRot.Roll = 0.0;
-				EvaluateFramingRequiredFov(CandPos, CandRot, Aspect, SafeTargetInner, ActiveFitPts, ReqFov);
-				SolvedFov = FMath::Max(ModeBroadcastDefaultFov, ReqFov);
-			}
-
-			if (SolvedFov > MaxFov)
-			{
-				OutHitClampFallback = true;
-				CandPos = FVector(FMath::Clamp(CenterBall.X, -static_cast<double>(T.BroadcastRailMaxXCm), static_cast<double>(T.BroadcastRailMaxXCm)), Touchline + MaxTouch, MaxElev);
-				const FVector BallLook(CenterBall.X, CenterBall.Y, FMath::Clamp(CenterBall.Z, 90.0, 950.0));
-				LookPt = FMath::Lerp(LookPt, BallLook, Prio);
-				CandPos.X = FMath::Clamp(LookPt.X, -static_cast<double>(T.BroadcastRailMaxXCm), static_cast<double>(T.BroadcastRailMaxXCm));
-				CandRot = (LookPt - CandPos).Rotation();
-				CandRot.Pitch = FMath::Clamp(CandRot.Pitch, static_cast<double>(T.BroadcastMinPitchDeg), static_cast<double>(T.BroadcastMaxPitchDeg));
-				CandRot.Roll = 0.0;
-				EvaluateFramingRequiredFov(CandPos, CandRot, Aspect, SafeTargetInner, BallOnlyPts, ReqFov);
-				SolvedFov = FMath::Clamp(FMath::Max(ModeBroadcastDefaultFov, ReqFov), ModeBroadcastMinFov, MaxFov);
-			}
-			else
-			{
-				SolvedFov = FMath::Clamp(SolvedFov, ModeBroadcastMinFov, MaxFov);
-			}
-
-			OutDesiredCamPos = CandPos;
-			OutDesiredLookTarget = LookPt;
-			OutDesiredFovDeg = SolvedFov;
+			EvaluateBroadcast(Frame, S, Pose);
 		}
 		else if (ViewMode == EHurlingCameraView::EndToEnd)
 		{
-			// 1.4 End-to-End: behind attacking direction, using landing-point lead on long strikes!
-			const double MaxBehind = static_cast<double>(T.EndToEndMaxBehindCm);
-			const double BaseBehind = FMath::Clamp(
-				(static_cast<double>(T.EndToEndTightBehindCm) * ZoomDistScale
-					+ static_cast<double>(T.EndToEndSprintDistanceAddCm) * static_cast<double>(SprintBlend)
-					+ static_cast<double>(T.EndToEndWideBiasDistanceAddCm) * static_cast<double>(WideFramingBlend)) * UltrawideScale,
-				static_cast<double>(T.EndToEndTightBehindCm) * static_cast<double>(T.CameraZoomDistanceScaleMin) * 0.75,
-				MaxBehind);
-			const double MaxHeight = static_cast<double>(T.EndToEndMaxHeightCm);
-			const double BaseHeight = FMath::Clamp(
-				static_cast<double>(T.EndToEndTightHeightCm) * ZoomHeightScale,
-				static_cast<double>(T.MinCameraHeightCm),
-				MaxHeight);
-			const float ModeEndTightFov = FMath::Clamp(T.EndToEndTightFovDeg + ZoomFovOffsetDeg, MinFov, MaxFov - 4.f);
-
-			double RearAlongAttack = FMath::Min(FitPlayerPos.X * AttackSign, SubBallPos.X * AttackSign);
-			if (SubLandingWeight > 0.05f)
-			{
-				RearAlongAttack = FMath::Min(RearAlongAttack, BlendedLanding.X * AttackSign);
-			}
-			const double FrontAlongAttack = FMath::Max(
-				FMath::Max(FitPlayerPos.X * AttackSign, SubBallPos.X * AttackSign),
-				BlendedLanding.X * AttackSign);
-			const double DepthSpan = FMath::Max(0.0, FrontAlongAttack - RearAlongAttack);
-			const double LateralSpan = FMath::Max(
-				FMath::Abs(FitPlayerPos.Y - SubBallPos.Y),
-				SubLandingWeight > 0.05f ? FMath::Abs(FitPlayerPos.Y - BlendedLanding.Y) : 0.0);
-
-			const double OwnGoalDist = FMath::Max(0.0, FitPlayerPos.X * AttackSign + GoalLine);
-			const double NearOwnGoal = 1.0 - FMath::SmoothStep(
-				static_cast<double>(T.EndToEndNearOwnGoalFullCm),
-				static_cast<double>(T.EndToEndNearOwnGoalStartCm),
-				OwnGoalDist);
-			const double ForwardLead = FMath::Lerp(
-				static_cast<double>(T.EndToEndForwardLookLeadCm) * FMath::Min(1.0, ZoomDistScale),
-				static_cast<double>(T.EndToEndNearOwnGoalLookLeadCm),
-				NearOwnGoal)
-				* (1.0 - 0.6 * static_cast<double>(WideFramingBlend))
-				* (1.0 - static_cast<double>(SubLandingWeight))
-				* (1.0 - Prio);
-			FVector BaseLook = EffectiveFocus + FVector(AttackSign * ForwardLead, 0.0, FMath::Lerp(90.0, 40.0, NearOwnGoal));
-			if (SubLandingWeight > 0.01f)
-			{
-				const FVector StrikeFocus = FMath::Lerp(EffectiveCenter, SubLandingPos, static_cast<double>(T.EndToEndLandingLeadFraction));
-				BaseLook = FMath::Lerp(BaseLook, StrikeFocus, static_cast<double>(SubLandingWeight));
-			}
-			if (PostApproach > 0.01)
-			{
-				BaseLook = FMath::Lerp(BaseLook, FVector(ShotEnd * GoalLine, 0.0, PostHeight * 0.45), PostApproach * 0.45);
-			}
-			BaseLook.Z = FMath::Clamp(BaseLook.Z, FMath::Lerp(110.0, 70.0, NearOwnGoal), 920.0);
-
-			const double SpanExpand = FMath::Clamp(
-				FMath::Max((DepthSpan - 1200.0) / 3800.0, (LateralSpan - 900.0) / 2800.0), 0.0, 1.0);
-			// On forward strikes, favour elevation rise & FOV over sudden backward X-axis retreat
-			// so End-to-End never reverses backward while the player is running upfield.
-			const double BehindExpandScale = FMath::Lerp(0.55, 0.22, static_cast<double>(SubLandingWeight));
-			double Behind = FMath::Lerp(BaseBehind, MaxBehind, SpanExpand * BehindExpandScale);
-			double Height = FMath::Lerp(BaseHeight, MaxHeight, SpanExpand * 0.85);
-
-			const double MinCamXAlongAttack = -(GoalLine + static_cast<double>(T.EndToEndMaxBehindGoalCm));
-			double CamXAlongAttack = FMath::Max(MinCamXAlongAttack, RearAlongAttack - Behind);
-			double CamY = BaseLook.Y * static_cast<double>(T.EndToEndLateralFollowScale);
-
-			FVector CandPos(AttackSign * CamXAlongAttack, CamY, Height);
-			CandPos.Z = FMath::Clamp(
-				ComputeCrossbarClearZ(FVector(SubPlayerPos.X, SubPlayerPos.Y, 0.0), CandPos, AttackSign, T),
-				static_cast<double>(T.MinCameraHeightCm), MaxHeight);
-
-			FRotator CandRot = (BaseLook - CandPos).Rotation();
-			CandRot.Pitch = FMath::Clamp(CandRot.Pitch, static_cast<double>(T.EndToEndMinPitchDeg), static_cast<double>(T.EndToEndMaxPitchDeg));
-			CandRot.Roll = 0.0;
-
-			float ReqFov = ModeEndTightFov;
-			bool bAllInFront = EvaluateFramingRequiredFov(CandPos, CandRot, Aspect, SafeTargetInner, ActiveFitPts, ReqFov);
-
-			const float EndPullTriggerFov = FMath::Min(FMath::Max(T.EndToEndTightFovDeg, ModeEndTightFov) + 4.f, MaxFov - 2.f);
-			const double SpreadPullGate = FMath::SmoothStep(350.0, 1400.0, FMath::Max(DepthSpan, LateralSpan));
-			if (!bAllInFront || (ReqFov > EndPullTriggerFov && SpreadPullGate > 0.001))
-			{
-				const double ExtraPull = !bAllInFront
-					? 1.0
-					: FMath::Clamp(static_cast<double>(ReqFov - EndPullTriggerFov) / 22.0, 0.0, 1.0) * SpreadPullGate;
-				Behind = FMath::Lerp(Behind, MaxBehind, ExtraPull);
-				Height = FMath::Lerp(Height, MaxHeight, ExtraPull);
-				CamXAlongAttack = FMath::Max(MinCamXAlongAttack, RearAlongAttack - Behind);
-				const FVector MidFit = FMath::Lerp((SubPlayerPos + SubBallPos) * 0.5, CenterBall, Prio);
-				const double PullLookForwardX = FMath::Max(MidFit.X * AttackSign, RearAlongAttack + 600.0 * (1.0 - NearOwnGoal)) * AttackSign;
-				const double PullLookZ = FMath::Clamp(MidFit.Z + 80.0 * (1.0 - NearOwnGoal), FMath::Lerp(130.0, 65.0, NearOwnGoal), 920.0);
-				BaseLook = FMath::Lerp(BaseLook, FVector(PullLookForwardX, MidFit.Y, PullLookZ), ExtraPull * 0.55 * (1.0 - 0.65 * NearOwnGoal));
-				CamY = BaseLook.Y * static_cast<double>(T.EndToEndLateralFollowScale);
-				CandPos = FVector(AttackSign * CamXAlongAttack, CamY, Height);
-				CandPos.Z = FMath::Clamp(
-					ComputeCrossbarClearZ(FVector(SubPlayerPos.X, SubPlayerPos.Y, 0.0), CandPos, AttackSign, T),
-					static_cast<double>(T.MinCameraHeightCm), MaxHeight);
-				CandRot = (BaseLook - CandPos).Rotation();
-				CandRot.Pitch = FMath::Clamp(CandRot.Pitch, static_cast<double>(T.EndToEndMinPitchDeg), static_cast<double>(T.EndToEndMaxPitchDeg));
-				CandRot.Roll = 0.0;
-				bAllInFront = EvaluateFramingRequiredFov(CandPos, CandRot, Aspect, SafeTargetInner, ActiveFitPts, ReqFov);
-			}
-
-			float SolvedFov = FMath::Max(ModeEndTightFov, ReqFov);
-			if (!bAllInFront || SolvedFov > MaxFov)
-			{
-				OutHitClampFallback = true;
-				const double BallRear = FMath::Min(SubBallPos.X * AttackSign, BlendedLanding.X * AttackSign);
-				const double BallCamX = FMath::Max(MinCamXAlongAttack, BallRear - FMath::Min(MaxBehind, BaseBehind * 1.4));
-				const FVector BallCandPos(AttackSign * BallCamX, CenterBall.Y * static_cast<double>(T.EndToEndLateralFollowScale), FMath::Lerp(BaseHeight, MaxHeight, 0.55));
-				const FVector BallLook(CenterBall.X, CenterBall.Y, FMath::Clamp(CenterBall.Z, 130.0, 920.0));
-				CandPos = FMath::Lerp(CandPos, BallCandPos, Prio);
-				BaseLook = FMath::Lerp(BaseLook, BallLook, Prio);
-				CandRot = (BaseLook - CandPos).Rotation();
-				CandRot.Pitch = FMath::Clamp(CandRot.Pitch, static_cast<double>(T.EndToEndMinPitchDeg), static_cast<double>(T.EndToEndMaxPitchDeg));
-				CandRot.Roll = 0.0;
-				EvaluateFramingRequiredFov(CandPos, CandRot, Aspect, SafeTargetInner, BallOnlyPts, ReqFov);
-				SolvedFov = FMath::Clamp(FMath::Max(ModeEndTightFov, ReqFov), MinFov, MaxFov);
-			}
-			else
-			{
-				SolvedFov = FMath::Clamp(SolvedFov, MinFov, MaxFov);
-			}
-
-			OutDesiredCamPos = CandPos;
-			OutDesiredLookTarget = BaseLook;
-			OutDesiredFovDeg = SolvedFov;
+			EvaluateEndToEnd(Frame, S, Pose);
 		}
 		else if (bBeAPro)
 		{
-			// Phase 7 Be a Pro: a hybrid behind-and-above follow cam on the fixed hurler (4-6 m up, 7-10 m back). It sits behind
-			// him on the line toward the weighted focus (pro 1.5 : ball 1.0), blended with the attacking direction when the play
-			// is on top of him, so the sliotar stays in view; pitch and yaw centre the pro and the play.
-			const double MinDist = static_cast<double>(T.BeAProMinDistanceCm);
-			const double MaxDist = FMath::Lerp(static_cast<double>(T.BeAProMaxDistanceCm), static_cast<double>(T.BeAProWideMaxDistanceCm),
-				static_cast<double>(ProWideAlpha));
-			const double MinHeight = static_cast<double>(T.BeAProMinHeightCm);
-			const double MaxHeight = static_cast<double>(T.BeAProMaxHeightCm);
-			const double BaseDist = FMath::Clamp(static_cast<double>(T.BeAProDistanceCm) * ZoomDistScale, MinDist, MaxDist);
-			const double BaseHeight = FMath::Clamp(static_cast<double>(T.BeAProHeightCm) * ZoomHeightScale, MinHeight, MaxHeight);
-			const float ModeProFov = FMath::Clamp(T.BeAProFovDeg + ZoomFovOffsetDeg, MinFov, MaxFov);
-
-			const FVector ToFocus(EffectiveFocus.X - SubPlayerPos.X, EffectiveFocus.Y - SubPlayerPos.Y, 0.0);
-			const double HeadingAlpha = FMath::SmoothStep(
-				static_cast<double>(T.BeAProHeadingFocusMinCm), static_cast<double>(T.BeAProHeadingFocusFullCm), ToFocus.Size())
-				* static_cast<double>(T.BeAProHeadingFocusBlend);
-			const double AttackYaw = AttackSign >= 0.0 ? 0.0 : 180.0;
-			const double FocusYaw = ToFocus.IsNearlyZero() ? AttackYaw : static_cast<double>(ToFocus.Rotation().Yaw);
-			SolvedProHeadingYaw = FMath::UnwindDegrees(AttackYaw + FMath::FindDeltaAngleDegrees(AttackYaw, FocusYaw) * HeadingAlpha);
-			// The camera orbits round the pro to a new heading instead of cutting across him when the play swaps sides.
-			const double HeadingYaw = (bHardCut || !bProHeadingValid) ? SolvedProHeadingYaw : ProHeadingYawDeg;
-			const FRotator HeadingRot(0.0, HeadingYaw, 0.0);
-			const FVector Fwd = HeadingRot.Vector();
-
-			// The play end: the sliotar itself on the ground; in flight it follows the live sliotar and its landing, so a rising
-			// strike never runs off the top.
-			const FVector AimPlayFree = FMath::Lerp(SubBallPos, CenterBall, static_cast<double>(ProFlightAimAlpha));
-			// Points to centre: the pro (his framing box scaled by BoxScale, or left out) and the play.
-			const FVector AimPlay = FMath::Lerp(AimPlayFree, CenterBall, FitDrop);
-			const auto BuildAimPts = [&](double BoxScale, bool bWithPro, TArray<FFramingFitPoint, TInlineAllocator<4>>& OutPts)
-			{
-				OutPts.Reset();
-				if (bWithPro)
-				{
-					const double AimPlayerHalfH = PlayerHalfH * BoxScale;
-					const double AimPlayerPad = static_cast<double>(T.BeAProPlayerFramingPadCm) * BoxScale + 10.0;
-					OutPts.Add({SubPlayerPos + FVector(0.0, 0.0, AimPlayerHalfH), AimPlayerPad});
-					OutPts.Add({SubPlayerPos - FVector(0.0, 0.0, AimPlayerHalfH), AimPlayerPad});
-				}
-				OutPts.Add({AimPlay, BallPad});
-				// The sliotar itself is always framed (the dead-banded play end trails it), and in flight it gets lead room for
-				// its climb or fall.
-				const double LeadPad = FMath::Abs(SmoothedBallVel.Z) * static_cast<double>(T.BeAProFlightLeadSec);
-				OutPts.Add({SubBallPos, BallPad + LeadPad * static_cast<double>(ProFlightAimAlpha)});
-			};
-			TArray<FFramingFitPoint, TInlineAllocator<4>> AimPtsWithPro;
-			TArray<FFramingFitPoint, TInlineAllocator<4>> AimPtsProCentre;
-			TArray<FFramingFitPoint, TInlineAllocator<4>> AimPtsPlay;
-			BuildAimPts(1.0, true, AimPtsWithPro);
-			BuildAimPts(0.0, true, AimPtsProCentre);
-			BuildAimPts(0.0, false, AimPtsPlay);
-
-			const auto PlaceFollow = [&](double Dist, double Height) -> FVector
-			{
-				FVector Pos = FVector(SubPlayerPos.X, SubPlayerPos.Y, 0.0) - Fwd * Dist;
-				Pos.Z = Height;
-				return Pos;
-			};
-			// Yaw and pitch from Origin that centre the angular extents of Pts, measured about the direction to them (so a lens
-			// still swinging round to a new heading keeps looking at the play).
-			const auto CentreFrom = [&](const FVector& Origin, const TArray<FFramingFitPoint, TInlineAllocator<4>>& Pts, FRotator& OutRot) -> bool
-			{
-				FVector Mean = FVector::ZeroVector;
-				for (const FFramingFitPoint& Pt : Pts)
-				{
-					Mean += Pt.Position;
-				}
-				const FVector ToMean = (Mean / FMath::Max(Pts.Num(), 1) - Origin).GetSafeNormal2D();
-				const double BaseYaw = ToMean.IsNearlyZero() ? HeadingYaw : static_cast<double>(ToMean.Rotation().Yaw);
-				const FRotator BaseRot(0.0, BaseYaw, 0.0);
-				const FVector BaseFwd = BaseRot.Vector();
-				const FVector BaseRight = FRotationMatrix(BaseRot).GetScaledAxis(EAxis::Y);
-				double MinYaw = TNumericLimits<double>::Max(), MaxYaw = TNumericLimits<double>::Lowest();
-				double MinPitch = TNumericLimits<double>::Max(), MaxPitch = TNumericLimits<double>::Lowest();
-				bool bFront = true;
-				for (const FFramingFitPoint& Pt : Pts)
-				{
-					const FVector D = Pt.Position - Origin;
-					const double Depth = FVector::DotProduct(D, BaseFwd);
-					if (Depth < static_cast<double>(T.BeAProMinFitDepthCm))
-					{
-						bFront = false;
-						continue;
-					}
-					const double Lateral = FVector::DotProduct(D, BaseRight);
-					const double Ground = FMath::Sqrt(Depth * Depth + Lateral * Lateral);
-					MinYaw = FMath::Min(MinYaw, FMath::RadiansToDegrees(FMath::Atan2(Lateral - Pt.PaddingCm, Depth)));
-					MaxYaw = FMath::Max(MaxYaw, FMath::RadiansToDegrees(FMath::Atan2(Lateral + Pt.PaddingCm, Depth)));
-					MinPitch = FMath::Min(MinPitch, FMath::RadiansToDegrees(FMath::Atan2(D.Z - Pt.PaddingCm, Ground)));
-					MaxPitch = FMath::Max(MaxPitch, FMath::RadiansToDegrees(FMath::Atan2(D.Z + Pt.PaddingCm, Ground)));
-				}
-				const double YawOffset = MinYaw <= MaxYaw ? 0.5 * (MinYaw + MaxYaw) : 0.0;
-				const double Pitch = MinPitch <= MaxPitch ? 0.5 * (MinPitch + MaxPitch) : static_cast<double>(T.BeAProMinPitchDeg);
-				OutRot = FRotator(FMath::Clamp(Pitch, static_cast<double>(T.BeAProMinPitchDeg), static_cast<double>(T.BeAProMaxPitchDeg)),
-					FMath::UnwindDegrees(BaseYaw + YawOffset), 0.0);
-				return bFront;
-			};
-
-			// The pull is judged with the pro in: while the ball has priority the camera still backs off to bring him back.
-			FVector CandPos = PlaceFollow(BaseDist, BaseHeight);
-			FRotator CandRot;
-			bool bFront = CentreFrom(CandPos, AimPtsWithPro, CandRot);
-			float ReqFov = ModeProFov;
-			bFront &= EvaluateFramingRequiredFov(CandPos, CandRot, Aspect, T.BeAProSafeFrameTargetInnerFrac, AimPtsWithPro, ReqFov);
-			// Wider play pulls the camera back and down inside its 7-10 m / 4-6 m band before the lens widens further; wide play
-			// (the pair outgrowing the live lens) takes the whole pull.
-			const double Pull = !bFront ? 1.0
-				: FMath::Max(FMath::Clamp(static_cast<double>(ReqFov - ModeProFov) / static_cast<double>(T.BeAProPullFovSpanDeg), 0.0, 1.0),
-					static_cast<double>(ProWideAlpha));
-			CandPos = PlaceFollow(FMath::Lerp(BaseDist, MaxDist, Pull), FMath::Lerp(BaseHeight, MinHeight, Pull));
-
-			// Aim from the live lens, which trails the desired pose in height and pull, so the frame it actually shows is
-			// centred. Ball priority blends the aim angles (the pro's box, then his centre, then the play alone), never the
-			// points, which are tens of metres apart.
-			const FVector AimOrigin = bHardCut ? CandPos : CurrentCamPos;
-			FRotator ProRot, ProCentreRot, PlayRot;
-			CentreFrom(AimOrigin, AimPtsWithPro, ProRot);
-			CentreFrom(AimOrigin, AimPtsProCentre, ProCentreRot);
-			CentreFrom(AimOrigin, AimPtsPlay, PlayRot);
-			const auto BlendRot = [](const FRotator& A, const FRotator& B, double Alpha)
-			{
-				return FRotator(FMath::Lerp(A.Pitch, B.Pitch, Alpha),
-					FMath::UnwindDegrees(A.Yaw + FMath::FindDeltaAngleDegrees(A.Yaw, B.Yaw) * Alpha), 0.0);
-			};
-			const FRotator KeepRot = BlendRot(ProRot, ProCentreRot, FitCompress);
-			CandRot = BlendRot(KeepRot, PlayRot, FitDrop);
-			// Play too wide for the lens turns the yaw to it, but the pitch keeps the pro's height in (centred with the play on
-			// the turned lens) as long as they fit the frame on the vertical: he only drops off the top or bottom when they
-			// truly cannot share it.
-			TArray<FFramingFitPoint, TInlineAllocator<4>> KeepPts;
-			BuildAimPts(1.0 - FitCompress, true, KeepPts);
-			double KeepPitch = KeepRot.Pitch, KeepSpan = 180.0;
-			if (!CentrePitchAtYaw(AimOrigin, CandRot.Yaw, KeepPts, static_cast<double>(T.BeAProMinFitDepthCm), KeepPitch, KeepSpan))
-			{
-				KeepSpan = 180.0;
-			}
-			KeepPitch = FMath::Clamp(KeepPitch, static_cast<double>(T.BeAProMinPitchDeg), static_cast<double>(T.BeAProMaxPitchDeg));
-			const double UsableV = UsableVerticalAngleDeg(MaxFov, Aspect, static_cast<double>(T.SafeFrameHardInnerFrac) - 0.02);
-			const double PitchDrop = FitDrop * FMath::SmoothStep(UsableV - static_cast<double>(T.BeAProVerticalKeepMarginDeg), UsableV, KeepSpan);
-			CandRot.Pitch = FMath::Lerp(FMath::Lerp(static_cast<double>(KeepRot.Pitch), KeepPitch, FitDrop), static_cast<double>(PlayRot.Pitch), PitchDrop);
-			SolvedProPitchDrop = PitchDrop;
-			// The pro never leaves the screen: the turn to the play stops where he would cross its edge and the lens opens
-			// fully; play still outside the frame gets the off-screen arrow (the Phase 1.3 fallback).
-			const double KeepTurnDeg = KeepPointOnScreen(AimOrigin, CandRot, SubPlayerPos, MaxFov, Aspect, static_cast<double>(T.BeAProProScreenKeepFrac));
-			CandRot.Pitch = FMath::Clamp(static_cast<double>(CandRot.Pitch), static_cast<double>(T.BeAProMinPitchDeg), static_cast<double>(T.BeAProMaxPitchDeg));
-			// The look target only carries the aim direction: hold it a steady depth past the pro so the flying ball or a new
-			// landing spot never drags it along the ray faster than its spring can follow.
-			const double LookDepth = FVector::Dist2D(SubPlayerPos, AimOrigin) + static_cast<double>(T.BeAProLookDepthPastProCm);
-			const FVector CandLook = AimOrigin + CandRot.Vector() * LookDepth;
-			TArray<FFramingFitPoint, TInlineAllocator<12>> ProFovPts(ActiveFitPts);
-			if (FitDrop > 0.01)
-			{
-				const double KeepHalfH = PlayerHalfH * (1.0 - FitCompress);
-				const double KeepPad = static_cast<double>(T.BeAProPlayerFramingPadCm) * (1.0 - FitCompress) + 10.0;
-				ProFovPts.Add(ProVerticalStandIn({SubPlayerPos + FVector(0.0, 0.0, KeepHalfH), KeepPad}, PitchDrop));
-				ProFovPts.Add(ProVerticalStandIn({SubPlayerPos - FVector(0.0, 0.0, KeepHalfH), KeepPad}, PitchDrop));
-			}
-			const bool bAllInFront = EvaluateFramingRequiredFov(AimOrigin, CandRot, Aspect, T.BeAProSafeFrameTargetInnerFrac, ProFovPts, ReqFov);
-			float SolvedFov = FMath::Max(ModeProFov, ReqFov);
-			if (!bAllInFront || SolvedFov > MaxFov)
-			{
-				OutHitClampFallback = true;
-				EvaluateFramingRequiredFov(AimOrigin, CandRot, Aspect, T.BeAProSafeFrameTargetInnerFrac, BallOnlyPts, ReqFov);
-				SolvedFov = FMath::Clamp(FMath::Max(ModeProFov, ReqFov), MinFov, MaxFov);
-			}
-			else
-			{
-				SolvedFov = FMath::Clamp(SolvedFov, MinFov, MaxFov);
-			}
-			SolvedFov = FMath::Lerp(SolvedFov, MaxFov, static_cast<float>(FMath::SmoothStep(0.0, static_cast<double>(T.BeAProProScreenKeepFovRampDeg), KeepTurnDeg)));
-
-			OutDesiredCamPos = CandPos;
-			OutDesiredLookTarget = CandLook;
-			OutDesiredFovDeg = SolvedFov;
+			EvaluateBeAPro(Frame, S, Pose);
+			SolvedProHeadingYaw = Pose.ProHeadingYaw;
+			SolvedProPitchDrop = Pose.ProPitchDrop;
 		}
 		else
 		{
-			// 1.4 Pro Angled (Default "northwest" angled view): keep diagonal angle & openness, >= 9% player height!
-			const double PuckOutAngleBlend = (bIsPuckOutSetup || bPuckOutInFlight) ? 1.0 : 0.0;
-			const double EffectiveYawOffsetDeg = FMath::Lerp(
-				static_cast<double>(T.ProAngledYawOffsetDeg),
-				static_cast<double>(T.ProAngledPuckOutYawOffsetDeg),
-				PuckOutAngleBlend);
-			const double YawOffsetRad = FMath::DegreesToRadians(EffectiveYawOffsetDeg);
-			const FVector DiagDir2D(-AttackSign * FMath::Sin(YawOffsetRad), FMath::Cos(YawOffsetRad), 0.0);
-
-			const double MaxDist = static_cast<double>(T.ProAngledMaxDistanceCm);
-			const double BaseDist = FMath::Clamp(
-				(static_cast<double>(T.ProAngledTightDistanceCm) * ZoomDistScale
-					+ static_cast<double>(T.ProAngledSprintDistanceAddCm) * static_cast<double>(SprintBlend)
-					+ static_cast<double>(T.ProAngledWideBiasDistanceAddCm) * static_cast<double>(WideFramingBlend)) * UltrawideScale,
-				static_cast<double>(T.ProAngledTightDistanceCm) * static_cast<double>(T.CameraZoomDistanceScaleMin) * 0.75,
-				MaxDist);
-			const double MaxHeight = static_cast<double>(T.ProAngledMaxHeightCm);
-			const double BaseHeight = FMath::Clamp(
-				static_cast<double>(T.ProAngledTightHeightCm) * ZoomHeightScale,
-				static_cast<double>(T.MinCameraHeightCm),
-				MaxHeight);
-			const float ModeProTightFov = FMath::Clamp(T.ProAngledTightFovDeg + ZoomFovOffsetDeg, MinFov, MaxFov - 6.f);
-
-			// Center LookPt symmetrically between ActivePlayer and Ball on ground/loose play,
-			// while preserving landing-zone & goal-post lead on airborne strikes and puck-outs!
-			const FVector PairMid = FMath::Lerp((SubPlayerPos + SubBallPos) * 0.5, CenterBall, Prio);
-			const double PairSpread = FVector::Dist(SubPlayerPos, SubBallPos);
-			const double SymAlpha = FMath::SmoothStep(
-				static_cast<double>(T.ProAngledSymSpreadStartCm),
-				static_cast<double>(T.ProAngledSymSpreadFullCm),
-				PairSpread)
-				* (1.0 - 0.35 * static_cast<double>(SubLandingWeight))
-				* (1.0 - Prio);
-			const double CenterWeight = bIsPuckOutSetup ? 0.90 : FMath::Lerp(0.55, 0.92, Prio);
-			FVector LookPt = FMath::Lerp(FMath::Lerp(EffectiveFocus, EffectiveCenter, CenterWeight), PairMid, SymAlpha);
-			const double LoftMidZ = (SubBallPos.Z > SubPlayerPos.Z + 120.0)
-				? (0.72 * SubBallPos.Z + 0.28 * SubPlayerPos.Z)
-				: (0.50 * (SubPlayerPos.Z + SubBallPos.Z));
-			const double HighBallMidZ = FMath::Lerp(LoftMidZ, CenterBall.Z, Prio);
-			LookPt.Z = FMath::Clamp(FMath::Max(LookPt.Z, HighBallMidZ), static_cast<double>(T.LookTargetMinZCm), static_cast<double>(T.LookTargetMaxZCm));
-
-			auto MakeProPos = [&](const FVector& FocusCenter, double DistCm, double HeightCm) -> FVector
-			{
-				FVector Pos(
-					FMath::Clamp(FocusCenter.X + DiagDir2D.X * DistCm, -static_cast<double>(T.ProAngledMaxXCm), static_cast<double>(T.ProAngledMaxXCm)),
-					FocusCenter.Y + DiagDir2D.Y * DistCm,
-					HeightCm);
-				const FVector RefGround(FocusCenter.X, FMath::Max(SubPlayerPos.Y, SubBallPos.Y), 0.0);
-				Pos.Z = FMath::Clamp(ComputeNearTerraceClearZ(RefGround, Pos, T), static_cast<double>(T.MinCameraHeightCm), MaxHeight);
-				return Pos;
-			};
-
-			FVector CandPos = MakeProPos(LookPt, BaseDist, BaseHeight);
-			FRotator CandRot = (LookPt - CandPos).Rotation();
-			CandRot.Pitch = FMath::Clamp(CandRot.Pitch, static_cast<double>(T.ProAngledMinPitchDeg), static_cast<double>(T.ProAngledMaxPitchDeg));
-			CandRot.Roll = 0.0;
-
-			float ReqFov = ModeProTightFov;
-			bool bAllInFront = EvaluateFramingRequiredFov(CandPos, CandRot, Aspect, SafeTargetInner, ActiveFitPts, ReqFov);
-
-			const float ProPullTriggerFov = FMath::Clamp(T.ProAngledPullTriggerFovDeg + ZoomFovOffsetDeg * 0.5f, ModeProTightFov, MaxFov - 4.f);
-			if (!bAllInFront || ReqFov > ProPullTriggerFov)
-			{
-				const double TanTrigger = FMath::Tan(FMath::DegreesToRadians(0.5 * static_cast<double>(ProPullTriggerFov)));
-				const double TanReq = FMath::Tan(FMath::DegreesToRadians(0.5 * FMath::Clamp(static_cast<double>(ReqFov), 10.0, 140.0)));
-				const double Ratio = !bAllInFront ? 2.5 : FMath::Max(1.0, TanReq / FMath::Max(TanTrigger, 0.05));
-
-				const double PullFactor = FMath::Pow(Ratio, 0.85);
-				const double WideDist = FMath::Clamp(BaseDist * PullFactor, BaseDist, MaxDist);
-				const double PullFrac = (MaxDist > BaseDist) ? (WideDist - BaseDist) / (MaxDist - BaseDist) : 0.0;
-				const double WideHeight = FMath::Lerp(BaseHeight, MaxHeight, FMath::Clamp(PullFrac * 1.15, 0.0, 1.0));
-
-				const FVector MidFit = FMath::Lerp((SubPlayerPos + SubBallPos) * 0.5, CenterBall, Prio);
-				const double PullLookZ = FMath::Clamp(FMath::Max(LookPt.Z, MidFit.Z), static_cast<double>(T.LookTargetMinZCm), static_cast<double>(T.LookTargetMaxZCm));
-				LookPt = FMath::Lerp(LookPt, FVector(MidFit.X, MidFit.Y, PullLookZ), FMath::Clamp(PullFrac, 0.0, 1.0));
-				CandPos = MakeProPos(LookPt, WideDist, WideHeight);
-				CandRot = (LookPt - CandPos).Rotation();
-				CandRot.Pitch = FMath::Clamp(CandRot.Pitch, static_cast<double>(T.ProAngledMinPitchDeg), static_cast<double>(T.ProAngledMaxPitchDeg));
-				CandRot.Roll = 0.0;
-				bAllInFront = EvaluateFramingRequiredFov(CandPos, CandRot, Aspect, SafeTargetInner, ActiveFitPts, ReqFov);
-			}
-
-			float SolvedFov = FMath::Max(ModeProTightFov, ReqFov);
-			if (!bAllInFront || SolvedFov > MaxFov)
-			{
-				const FVector ClampPos = MakeProPos(LookPt, MaxDist, MaxHeight);
-				FRotator ClampRot = (LookPt - ClampPos).Rotation();
-				ClampRot.Pitch = FMath::Clamp(ClampRot.Pitch, static_cast<double>(T.ProAngledMinPitchDeg), static_cast<double>(T.ProAngledMaxPitchDeg));
-				ClampRot.Roll = 0.0;
-				bAllInFront = EvaluateFramingRequiredFov(ClampPos, ClampRot, Aspect, SafeTargetInner, ActiveFitPts, ReqFov);
-				if (bAllInFront && ReqFov <= MaxFov)
-				{
-					CandPos = ClampPos;
-					SolvedFov = FMath::Clamp(FMath::Max(ModeProTightFov, ReqFov), MinFov, MaxFov);
-				}
-				else
-				{
-					OutHitClampFallback = true;
-					const FVector BallLook(CenterBall.X, CenterBall.Y, FMath::Clamp(CenterBall.Z, 85.0, 950.0));
-					const FVector BallPosCam = MakeProPos(BallLook, FMath::Min(MaxDist, BaseDist * 1.45), FMath::Lerp(BaseHeight, MaxHeight, 0.45));
-					CandPos = FMath::Lerp(ClampPos, BallPosCam, Prio);
-					LookPt = FMath::Lerp(LookPt, BallLook, Prio);
-					CandRot = (LookPt - CandPos).Rotation();
-					CandRot.Pitch = FMath::Clamp(CandRot.Pitch, static_cast<double>(T.ProAngledMinPitchDeg), static_cast<double>(T.ProAngledMaxPitchDeg));
-					CandRot.Roll = 0.0;
-					EvaluateFramingRequiredFov(CandPos, CandRot, Aspect, SafeTargetInner, BallOnlyPts, ReqFov);
-					SolvedFov = FMath::Clamp(FMath::Max(ModeProTightFov, ReqFov), MinFov, MaxFov);
-				}
-			}
-			else
-			{
-				SolvedFov = FMath::Clamp(SolvedFov, MinFov, MaxFov);
-			}
-
-			OutDesiredCamPos = CandPos;
-			OutDesiredLookTarget = LookPt;
-			OutDesiredFovDeg = SolvedFov;
+			EvaluateProAngled(Frame, S, Pose);
 		}
+		OutDesiredCamPos = Pose.CamPos;
+		OutDesiredLookTarget = Pose.LookTarget;
+		OutDesiredFovDeg = Pose.FovDeg;
+		OutHitClampFallback = Pose.bHitClampFallback;
 	};
 
 	// 3. Hard-cut initialization (frame 0 or stoppage reset) vs sub-stepped smooth update (30 / 60 / 144 fps invariant!).
-	const double PrevYawDeg = CurrentYawDeg;
+	const double PrevYawDeg = FMath::UnwindDegrees(CurrentYawDeg + ClosenessOffsetYawDeg);
 	if (bHardCut)
 	{
 		SmoothedPlayerPos = CurrRawPlayerPos;
@@ -1251,8 +1668,21 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 		WideFramingBlend = WideFramingGate.bActive ? 1.f : 0.f;
 		BallPriorityAlpha = bPuckOutInFlight && !bBeAPro ? 1.f : 0.f;
 		ShotFlightTrackAlpha = 0.f;
-		SmoothedZoomNorm = TargetZoomNorm;
 		TargetSwitchBlendRemaining = 0.f;
+		ClosenessOffsetPos = FVector::ZeroVector;
+		ClosenessOffsetPosVel = FVector::ZeroVector;
+		ClosenessOffsetYawDeg = 0.0;
+		ClosenessOffsetYawVel = 0.0;
+		ClosenessOffsetPitchDeg = 0.0;
+		ClosenessOffsetPitchVel = 0.0;
+		ClosenessOffsetFovDeg = 0.f;
+		ClosenessOffsetFovVel = 0.f;
+		StrikeHeldFovDeg = 0.f;
+		StrikeHoldRemainingSec = 0.f;
+		bStrikeFovHeld = false;
+		bStrikeFovReleasing = false;
+		StrikeLeadAlpha = 0.f;
+		StrikeLeadHoldRemainingSec = 0.f;
 		CurrentOcclusionOffset = FVector::ZeroVector;
 		CurrentOcclusionVel = FVector::ZeroVector;
 
@@ -1264,14 +1694,14 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 		ProFlightAimAlpha = DirOut.bBallAirborne ? 1.f : 0.f;
 
 		FVector InitCamPos, InitLook;
-		float InitFov = T.ProAngledTightFovDeg;
+		float InitFov = Preset.FovDeg;
 		bool bInitFallback = false;
-		SolveDesiredPose(SmoothedPlayerPos, SmoothedBallPos, SmoothedLandingPos, EffectiveLandingWeight, DeadZonedFocus, BallPriorityAlpha, SmoothedZoomNorm,
+		SolveDesiredPose(SmoothedPlayerPos, SmoothedBallPos, SmoothedLandingPos, EffectiveLandingWeight, DeadZonedFocus, BallPriorityAlpha, Preset,
 			InitCamPos, InitLook, InitFov, bInitFallback);
 		if (bInitFallback)
 		{
 			BallPriorityAlpha = 1.f;
-			SolveDesiredPose(SmoothedPlayerPos, SmoothedBallPos, SmoothedLandingPos, EffectiveLandingWeight, DeadZonedFocus, 1.f, SmoothedZoomNorm,
+			SolveDesiredPose(SmoothedPlayerPos, SmoothedBallPos, SmoothedLandingPos, EffectiveLandingWeight, DeadZonedFocus, 1.f, Preset,
 				InitCamPos, InitLook, InitFov, bInitFallback);
 		}
 		const FVector InitOcc = bBeAPro ? ComputeWorldOcclusionOffset(SmoothedPlayerPos, InitCamPos, true)
@@ -1362,15 +1792,12 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 			const FVector StepRawBallPos = FMath::Lerp(PrevRawBallPos, FrameEndBallPos, AlphaStep);
 			const FVector StepRawBallVel = FMath::Lerp(PrevRawBallVel, FrameEndBallVel, AlphaStep);
 			const FVector StepRawLandingPos = FMath::Lerp(PrevRawLandingPos, FrameEndLandingPos, AlphaStep);
+			SolveReceiverPos = FMath::Lerp(ReceiverStartPos, ReceiverEndPos, AlphaStep);
 
 			// 3A. Smooth visual root + 0.4-0.6 s target-switch spring (1.2.2 & 1.2.6)
 			if (TargetSwitchBlendRemaining > 0.f)
 			{
 				TargetSwitchBlendRemaining = FMath::Max(0.f, TargetSwitchBlendRemaining - SubDtF);
-			}
-			if (ViewModeBlendRemaining > 0.f)
-			{
-				ViewModeBlendRemaining = FMath::Max(0.f, ViewModeBlendRemaining - SubDtF);
 			}
 			const double SwitchBlendAlpha = FMath::SmoothStep(0.0, 0.25, static_cast<double>(TargetSwitchBlendRemaining));
 			const double PlayerPosHL = FMath::Lerp(
@@ -1463,7 +1890,21 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 				SmoothedLookAheadDir * LookAheadMag, static_cast<double>(T.VelocityFilterHalfLifeSec), SubDt);
 
 			// 3E. Weighted focus center + 4% central dead zone (1.2.7)
-			const double Wp = ModeWp;
+			// PT P8a: when a long strike is taken by a team-mate (Broadcast and End-to-End), the follow's glide from the striker to
+			// the receiver hands its pull on the focus to the sliotar, so the camera stays with the catch instead of being dragged
+			// back up the field by the glide. (In flight the striker stays framed: the Phase 7 framing contract.)
+			const bool bLeadsLongStrikes = ViewMode == EHurlingCameraView::Broadcast || ViewMode == EHurlingCameraView::EndToEnd;
+			if (bLeadsLongStrikes && bPrevBallAirborne && DirOut.bIsLongStrike)
+			{
+				StrikeLeadHoldRemainingSec = T.StrikeLeadHoldAfterFlightSec;
+			}
+			else
+			{
+				StrikeLeadHoldRemainingSec = FMath::Max(0.f, StrikeLeadHoldRemainingSec - SubDtF);
+			}
+			const bool bStrikeLead = bLeadsLongStrikes && StrikeLeadHoldRemainingSec > 0.f && !bPrevBallAirborne && TargetSwitchBlendRemaining > 0.f;
+			UMatchCameraDirector::StepExpDecayFloat(StrikeLeadAlpha, bStrikeLead ? 1.f : 0.f, T.StrikeLeadHalfLifeSec, SubDtF);
+			const double Wp = ModeWp * (1.0 - static_cast<double>(StrikeLeadAlpha * T.StrikeLeadPlayerFade));
 			const double Wb = ModeWb;
 			const double Wl = static_cast<double>(EffectiveLandingWeight)
 				* (1.0 + ((bPrevBallAirborne && DirOut.bIsLongStrike) ? static_cast<double>(T.LongStrikeLandingBias) : 0.0));
@@ -1478,7 +1919,7 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 
 			double DeadZoneDrive = 1.0;
 			double EdgeUrgencySub = 0.0;
-			if (bFocusInFront && ViewModeBlendRemaining <= 0.f)
+			if (bFocusInFront)
 			{
 				const double HalfDeadW = static_cast<double>(T.DeadZoneWidthFrac) * 0.5;
 				const double HalfDeadH = static_cast<double>(T.DeadZoneHeightFrac) * 0.5;
@@ -1527,14 +1968,13 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 				UMatchCameraDirector::StepExpDecayFloat(ProFlightAimAlpha, bPrevBallAirborne ? 1.f : 0.f, T.BeAProFlightAimHalfLifeSec, SubDtF);
 			}
 
-			// 3F. Smooth user zoom depth blend + analytic framing solver (1.3 & 1.4) + live pose ball-priority check
-			UMatchCameraDirector::StepExpDecayFloat(SmoothedZoomNorm, TargetZoomNorm, T.CameraZoomBlendHalfLifeSec, SubDtF);
+			// 3F. Analytic framing solver for the camera's closeness preset (1.3 & 1.4) + live pose ball-priority check
 			FVector DesiredCamPos, DesiredLookTarget;
 			float DesiredFov = CurrentFovDeg;
 			bool bHitFallback = false;
 			const FVector SolveCamPos = CurrentCamPos;
 			SolveDesiredPose(SmoothedPlayerPos, SmoothedBallPos, SmoothedLandingPos, EffectiveLandingWeight, DeadZonedFocus,
-				BallPriorityAlpha, SmoothedZoomNorm, DesiredCamPos, DesiredLookTarget, DesiredFov, bHitFallback);
+				BallPriorityAlpha, FramePreset, DesiredCamPos, DesiredLookTarget, DesiredFov, bHitFallback);
 			if (bBeAPro)
 			{
 				if (!bProHeadingValid)
@@ -1680,10 +2120,6 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 				static_cast<double>(T.PositionHalfLifeSec),
 				static_cast<double>(bPuckOutInFlight ? T.LongBallFlightPositionHalfLifeSec : T.ShotFlightPositionHalfLifeSec),
 				static_cast<double>(ShotFlightTrackAlpha));
-			if (ViewModeBlendRemaining > 0.f)
-			{
-				ActivePosHL = FMath::Min(ActivePosHL, static_cast<double>(T.ViewModeSwitchHalfLifeSec));
-			}
 			const double FlightAimHL = static_cast<double>(bBeAPro ? T.BeAProFlightLookHalfLifeSec : T.LongBallFlightAimHalfLifeSec);
 			const double ActiveLookHL = FMath::Lerp(
 				static_cast<double>(bBeAPro ? T.BeAProLookHalfLifeSec : T.LookTargetHalfLifeSec),
@@ -1733,22 +2169,7 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 					.GetClampedToMaxSize(static_cast<double>(T.VelocityFeedforwardMaxCm));
 			}
 			FVector FeedforwardCamPos = FinalDesiredCamPos + FeedforwardOffset;
-			if (ViewMode == EHurlingCameraView::Broadcast)
-			{
-				FeedforwardCamPos.X = FMath::Clamp(FeedforwardCamPos.X, -static_cast<double>(T.BroadcastRailMaxXCm), static_cast<double>(T.BroadcastRailMaxXCm));
-			}
-			else if (ViewMode == EHurlingCameraView::ProAngled)
-			{
-				FeedforwardCamPos.X = FMath::Clamp(FeedforwardCamPos.X, -static_cast<double>(T.ProAngledMaxXCm), static_cast<double>(T.ProAngledMaxXCm));
-			}
-			else if (ViewMode == EHurlingCameraView::EndToEnd)
-			{
-				const double MinCamXAlongAttack = -(GoalLine + static_cast<double>(T.EndToEndMaxBehindGoalCm));
-				if (FeedforwardCamPos.X * AttackSign < MinCamXAlongAttack)
-				{
-					FeedforwardCamPos.X = AttackSign * MinCamXAlongAttack;
-				}
-			}
+			ClampViewFeedforward(Frame, FramePreset, FeedforwardCamPos);
 
 			const double HeightHL = FMath::Max(ActivePosHL, static_cast<double>(T.HeightPullbackHalfLifeSec));
 			const double AxisHL_X = bBeAPro ? ActivePosHL
@@ -1765,7 +2186,8 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 			const double ModeMaxAccel = bBeAPro
 				? FMath::Lerp(static_cast<double>(T.BeAProMaxCameraAccelCmS2), static_cast<double>(T.BeAProWideMaxCameraAccelCmS2), ProSwingAccelAlpha)
 				: static_cast<double>(T.MaxCameraAccelCmS2);
-			const double ModeTurnAccel = static_cast<double>(bBeAPro ? T.BeAProTurnaroundAccelCmS2 : T.TurnaroundAccelCmS2);
+			const double ModeTurnAccel = static_cast<double>(bBeAPro ? T.BeAProTurnaroundAccelCmS2
+				: (ViewMode == EHurlingCameraView::EndToEnd ? T.EndToEndTurnaroundAccelCmS2 : T.TurnaroundAccelCmS2));
 			const double ModeMaxSpeed = static_cast<double>(bBeAPro ? T.BeAProMaxCameraSpeedCmS : T.MaxCameraSpeedCmS);
 
 			// Separate planar pitch tracking (snappy) from calm vertical elevation/stand pullback,
@@ -1825,8 +2247,8 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 				const FVector Arm(CurrentCamPos.X - SmoothedPlayerPos.X, CurrentCamPos.Y - SmoothedPlayerPos.Y, 0.0);
 				const double Radius = Arm.Size();
 				const double BandMax = FMath::Lerp(static_cast<double>(T.BeAProMaxDistanceCm), static_cast<double>(T.BeAProWideMaxDistanceCm),
-					static_cast<double>(ProWideAlpha));
-				const double Excess = Radius - BandMax - static_cast<double>(T.BeAProBandLeashSlackCm);
+					static_cast<double>(ProWideAlpha)) * ProDistScale;
+				const double Excess = Radius - BandMax - static_cast<double>(T.BeAProBandLeashSlackCm) * ProDistScale;
 				if (Excess > 0.0)
 				{
 					const FVector Correction = -(Arm / Radius) * (Excess
@@ -1849,33 +2271,9 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 			// second look-target spring stacking its lag on a rising strike.
 			const FRotator AimRot = bBeAPro ? (DesiredLookTarget - SolveCamPos).Rotation() : (SmoothedLookTarget - CurrentCamPos).Rotation();
 			double TargetYawDeg = FMath::UnwindDegrees(static_cast<double>(AimRot.Yaw));
-			double MinPitch = static_cast<double>(T.ProAngledMinPitchDeg);
-			double MaxPitch = static_cast<double>(T.ProAngledMaxPitchDeg);
-			if (ViewMode == EHurlingCameraView::Broadcast)
-			{
-				MinPitch = static_cast<double>(T.BroadcastMinPitchDeg);
-				MaxPitch = static_cast<double>(T.BroadcastMaxPitchDeg);
-				// Keep Broadcast deterministically anchored near side-on (-90 deg) across midfield play,
-				// only allowing wider pan when play nears the endlines beyond the rail clamp or requires ball-priority tracking.
-				const double EndlinePanNeed = FMath::SmoothStep(
-					static_cast<double>(T.BroadcastRailMaxXCm) - 1400.0,
-					static_cast<double>(T.BroadcastRailMaxXCm),
-					FMath::Abs(SmoothedLookTarget.X));
-				const double FreePanAlpha = FMath::Clamp(FMath::Max(EndlinePanNeed, static_cast<double>(BallPriorityAlpha) * 0.75), 0.0, 1.0);
-				const double DeltaFromSide = FMath::FindDeltaAngleDegrees(BroadcastYaw, TargetYawDeg);
-				const double SideLockedYaw = FMath::UnwindDegrees(BroadcastYaw + FMath::Clamp(DeltaFromSide * 0.35, -8.0, 8.0));
-				TargetYawDeg = FMath::UnwindDegrees(SideLockedYaw + FMath::FindDeltaAngleDegrees(SideLockedYaw, TargetYawDeg) * FreePanAlpha);
-			}
-			else if (ViewMode == EHurlingCameraView::EndToEnd)
-			{
-				MinPitch = static_cast<double>(T.EndToEndMinPitchDeg);
-				MaxPitch = static_cast<double>(T.EndToEndMaxPitchDeg);
-			}
-			else if (bBeAPro)
-			{
-				MinPitch = static_cast<double>(T.BeAProMinPitchDeg);
-				MaxPitch = static_cast<double>(T.BeAProMaxPitchDeg);
-			}
+			double MinPitch = 0.0;
+			double MaxPitch = 0.0;
+			ResolveViewAim(Frame, FramePreset, TargetYawDeg, MinPitch, MaxPitch);
 			const double TargetPitchDeg = FMath::Clamp(static_cast<double>(AimRot.Pitch), MinPitch, MaxPitch);
 
 			// Be a Pro: the lens turns at the eased rate of its own solved aim yaw (the pro's run, the orbit round him and the
@@ -1961,11 +2359,92 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 				DesiredFov = FMath::Clamp(FMath::Max(DesiredFov, LiveReqFov), T.GlobalMinFovDeg, T.GlobalMaxFovDeg);
 			}
 
-			const float FovHL = (DesiredFov >= CurrentFovDeg) ? T.FovZoomOutHalfLifeSec : T.FovZoomInHalfLifeSec;
+			// PT P8a: no zoom pumping on long strikes (Broadcast and End-to-End). While the sliotar is in the air the lens may
+			// widen but never narrows; once it is down the lens holds briefly, then returns to the preset on a quick spring.
+			if (ViewMode == EHurlingCameraView::Broadcast || ViewMode == EHurlingCameraView::EndToEnd)
+			{
+				if (bPrevBallAirborne && DirOut.bIsLongStrike)
+				{
+					StrikeHeldFovDeg = FMath::Max(StrikeHeldFovDeg, DesiredFov);
+					StrikeHoldRemainingSec = T.StrikeFovHoldAfterFlightSec;
+					bStrikeFovHeld = true;
+					bStrikeFovReleasing = false;
+				}
+				else if (bStrikeFovHeld)
+				{
+					StrikeHoldRemainingSec -= SubDtF;
+					if (StrikeHoldRemainingSec <= 0.f)
+					{
+						bStrikeFovHeld = false;
+						bStrikeFovReleasing = true;
+						StrikeHeldFovDeg = 0.f;
+						StrikeHoldRemainingSec = T.StrikeFovReleaseMaxSec;
+					}
+				}
+				else if (bStrikeFovReleasing)
+				{
+					// The quick return lasts until the lens is back at the preset (or the window closes), so a frame where the
+					// play asks for a little more lens does not drop it to the slow everyday zoom-in.
+					StrikeHoldRemainingSec -= SubDtF;
+					if (StrikeHoldRemainingSec <= 0.f || CurrentFovDeg <= Preset.FovDeg + T.StrikeFovReleaseDoneDeg)
+					{
+						bStrikeFovReleasing = false;
+					}
+				}
+				if (bStrikeFovHeld)
+				{
+					DesiredFov = FMath::Max(DesiredFov, StrikeHeldFovDeg);
+				}
+			}
+			const bool bStrikeRelease = bStrikeFovReleasing && DesiredFov < CurrentFovDeg;
+			const float FovHL = (DesiredFov >= CurrentFovDeg) ? T.FovZoomOutHalfLifeSec
+				: (bStrikeRelease ? T.StrikeFovReleaseHalfLifeSec : T.FovZoomInHalfLifeSec);
 			UMatchCameraDirector::StepBoundedSpringFloat(
 				CurrentFovDeg, CurrentFovVel, DesiredFov,
-				FovHL, T.MaxZoomOutRateDegPerSec, T.MaxZoomInRateDegPerSec, SubDtF);
+				FovHL, T.MaxZoomOutRateDegPerSec, bStrikeRelease ? T.StrikeFovReleaseRateDegPerSec : T.MaxZoomInRateDegPerSec, SubDtF);
 			CurrentFovDeg = FMath::Clamp(CurrentFovDeg, T.GlobalMinFovDeg, T.GlobalMaxFovDeg);
+
+			// 3I. Closeness glide: the shown lens's offset from the rig springs back to zero.
+			// A critically damped spring from rest is halfway after 1.678 / omega; the springs take omega = ln 2 / HL.
+			constexpr double CritDampedHalfwayOmegaT = 1.6783;
+			const double GlideHL = static_cast<double>(T.ClosenessBlendHalfLifeSec) * UE_LN2 / CritDampedHalfwayOmegaT;
+			UMatchCameraDirector::StepCriticallyDampedVector(ClosenessOffsetPos, ClosenessOffsetPosVel, FVector::ZeroVector, GlideHL, SubDt);
+			UMatchCameraDirector::StepCriticallyDampedAngleDeg(ClosenessOffsetYawDeg, ClosenessOffsetYawVel, 0.0, GlideHL, SubDt);
+			UMatchCameraDirector::StepCriticallyDampedAngleDeg(ClosenessOffsetPitchDeg, ClosenessOffsetPitchVel, 0.0, GlideHL, SubDt);
+			UMatchCameraDirector::StepCriticallyDampedFloat(ClosenessOffsetFovDeg, ClosenessOffsetFovVel, 0.f, static_cast<float>(GlideHL), SubDtF);
+		}
+
+		// PT P8a: a closeness change, latched at the frame-end timestamp like every discrete event (so 30 / 60 / 144 fps glide
+		// alike). The rig moves to the new preset's pose relative to where it is (its springs and lag carry on as they were),
+		// and the shown lens keeps an offset back to the old look that springs to zero, halfway in ClosenessBlendHalfLifeSec: crisp,
+		// never a one-frame pop.
+		if (PrevPreset)
+		{
+			FVector OldPos, OldLook, NewPos, NewLook;
+			float OldFov = CurrentFovDeg;
+			float NewFov = CurrentFovDeg;
+			bool bUnusedFallback = false;
+			SolveDesiredPose(SmoothedPlayerPos, SmoothedBallPos, SmoothedLandingPos, EffectiveLandingWeight, DeadZonedFocus,
+				BallPriorityAlpha, *PrevPreset, OldPos, OldLook, OldFov, bUnusedFallback);
+			SolveDesiredPose(SmoothedPlayerPos, SmoothedBallPos, SmoothedLandingPos, EffectiveLandingWeight, DeadZonedFocus,
+				BallPriorityAlpha, Preset, NewPos, NewLook, NewFov, bUnusedFallback);
+			const FVector DeltaPos = NewPos - OldPos;
+			const FRotator OldAim = (OldLook - OldPos).Rotation();
+			const FRotator NewAim = (NewLook - NewPos).Rotation();
+			const double DeltaYaw = FMath::FindDeltaAngleDegrees(static_cast<double>(OldAim.Yaw), static_cast<double>(NewAim.Yaw));
+			const double DeltaPitch = static_cast<double>(NewAim.Pitch - OldAim.Pitch);
+			const float ShiftedFov = FMath::Clamp(CurrentFovDeg + (NewFov - OldFov), T.GlobalMinFovDeg, T.GlobalMaxFovDeg);
+			const float DeltaFov = ShiftedFov - CurrentFovDeg;
+			CurrentCamPos += DeltaPos;
+			PreFilteredCamPos += DeltaPos;
+			SmoothedLookTarget += NewLook - OldLook;
+			CurrentYawDeg = FMath::UnwindDegrees(CurrentYawDeg + DeltaYaw);
+			CurrentPitchDeg += DeltaPitch;
+			CurrentFovDeg = ShiftedFov;
+			ClosenessOffsetPos -= DeltaPos;
+			ClosenessOffsetYawDeg -= DeltaYaw;
+			ClosenessOffsetPitchDeg -= DeltaPitch;
+			ClosenessOffsetFovDeg -= DeltaFov;
 		}
 
 		// Latch discrete transitions AT timestamp T so next frame's [T, T + Dt] starts cleanly at T on all frame rates!
@@ -1990,11 +2469,14 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 		PrevTargetLandingWeight = TargetLandingWeight;
 		bPrevBallAirborne = DirOut.bBallAirborne;
 	}
+	PrevFrameReceiver = ReceiverNow;
+	PrevReceiverPos = ReceiverNow ? ReceiverNow->GetVisualFocusLocation() : FVector::ZeroVector;
 
 	// 4. Write final POV (strictly zero roll, FOV in [28..55] deg) and keep player camera component FOV synchronized.
-	OutPOV.Location = CurrentCamPos;
-	OutPOV.Rotation = FRotator(static_cast<float>(CurrentPitchDeg), static_cast<float>(CurrentYawDeg), 0.f);
-	OutPOV.FOV = FMath::Clamp(CurrentFovDeg, T.GlobalMinFovDeg, T.GlobalMaxFovDeg);
+	const double ShownYawDeg = FMath::UnwindDegrees(CurrentYawDeg + ClosenessOffsetYawDeg);
+	OutPOV.Location = CurrentCamPos + ClosenessOffsetPos;
+	OutPOV.Rotation = FRotator(static_cast<float>(CurrentPitchDeg + ClosenessOffsetPitchDeg), static_cast<float>(ShownYawDeg), 0.f);
+	OutPOV.FOV = FMath::Clamp(CurrentFovDeg + ClosenessOffsetFovDeg, T.GlobalMinFovDeg, T.GlobalMaxFovDeg);
 	if (ActivePlayer)
 	{
 		if (UCameraComponent* PlayerCam = ActivePlayer->FindComponentByClass<UCameraComponent>())
@@ -2043,7 +2525,7 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 	}
 
 	const float YawSpeedDegS = (!bHardCut && Dt > KINDA_SMALL_NUMBER)
-		? static_cast<float>(FMath::Abs(FMath::FindDeltaAngleDegrees(PrevYawDeg, CurrentYawDeg)) / static_cast<double>(Dt))
+		? static_cast<float>(FMath::Abs(FMath::FindDeltaAngleDegrees(PrevYawDeg, ShownYawDeg)) / static_cast<double>(Dt))
 		: 0.f;
 	PeakYawSpeedDegS = FMath::Max(PeakYawSpeedDegS, YawSpeedDegS);
 

@@ -68,6 +68,24 @@ namespace
 	}
 }
 
+FVector2D AHurlingHUD::WorldDirectionOnScreen(const FVector& WorldDirection, double CameraYawDeg)
+{
+	// Screen up is the lens's forward on the ground, screen right its right.
+	const FVector Up = FRotator(0.0, CameraYawDeg, 0.0).Vector();
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Up);
+	return FVector2D(FVector::DotProduct(WorldDirection, Right), -FVector::DotProduct(WorldDirection, Up));
+}
+
+const TCHAR* AHurlingHUD::AimPrompt(double Attack, double CameraYawDeg)
+{
+	const FVector2D Goal = WorldDirectionOnScreen(FVector(Attack, 0.0, 0.0), CameraYawDeg);
+	if (FMath::Abs(Goal.Y) > FMath::Abs(Goal.X))
+	{
+		return Goal.Y < 0.0 ? TEXT("Aim upfield") : TEXT("Aim downfield");
+	}
+	return Goal.X > 0.0 ? TEXT("Aim right") : TEXT("Aim left");
+}
+
 AHurlingHUD::AHurlingHUD()
 {
 	static ConstructorHelpers::FObjectFinder<UFont> Roboto(TEXT("/Engine/EngineFonts/Roboto.Roboto"));
@@ -88,7 +106,11 @@ void AHurlingHUD::DrawHUD()
 	}
 
 	const auto* PracticeController = Cast<AHurlingPracticeController>(Controller);
-	const bool bUpfield = PracticeController && PracticeController->GetCameraView() == EHurlingCameraView::EndToEnd;
+	// The wind arrow and the Shot Lab prompt follow the camera's actual yaw (any camera, either half).
+	FVector ViewEye;
+	FRotator ViewAngle;
+	Controller->GetPlayerViewPoint(ViewEye, ViewAngle);
+	const double ViewYawDeg = ViewAngle.Yaw;
 	const float Width = Canvas->ClipX;
 	const float Height = Canvas->ClipY;
 	const float S = FMath::Clamp(Width / 1600.f, 0.65f, 2.2f);
@@ -253,11 +275,12 @@ void AHurlingHUD::DrawHUD()
 
 				const float ZoomRowY = Y + 276.f * S;
 				Box(X + 18 * S, ZoomRowY - 5 * S, ModalW - 36 * S, 34 * S, FLinearColor(0.11f, 0.24f, 0.28f, 0.88f));
-				DrawLabel(TEXT("Zoom Depth"), White, X + 30 * S, ZoomRowY + 2 * S, 13, true);
-				DrawLabel(FString::Printf(TEXT("<  %s  >"), PracticeController->GetCameraZoomName()),
+				DrawLabel(TEXT("Closeness"), White, X + 30 * S, ZoomRowY + 2 * S, 13, true);
+				DrawLabel(FString::Printf(TEXT("<  %s  >"), *PracticeController->GetCameraClosenessName()),
 					Gold, X + 206 * S, ZoomRowY + 2 * S, 13, true);
-				const int32 ZoomIdx = static_cast<int32>(PracticeController->GetCameraZoomLevel());
-				constexpr int32 ZoomSteps = static_cast<int32>(EHurlingCameraZoom::Count);
+				// One pip per preset of the selected camera, closest on the left.
+				const int32 ZoomIdx = PracticeController->GetCameraCloseness();
+				const int32 ZoomSteps = PracticeController->GetCameraClosenessCount();
 				for (int32 Pip = 0; Pip < ZoomSteps; ++Pip)
 				{
 					const float PipX = X + (358.f + 16.f * Pip) * S;
@@ -316,7 +339,7 @@ void AHurlingHUD::DrawHUD()
 			const float GuideY = Y + (Mode->IsSetup() ? 408.f : 488.f) * S;
 			Box(X + 22 * S, GuideY - 6 * S, ModalW - 44 * S, 1.5f * S, FLinearColor(1.f, 1.f, 1.f, 0.14f));
 			DrawLabel(TEXT("CONTROLLER"), Gold, X + 26 * S, GuideY + 4 * S, 10, true);
-			DrawLabel(TEXT("LS Move   •   RT Sprint   •   Hold RB Solo on bas   •   D-pad Camera / Zoom"), White, X + 26 * S, GuideY + 26 * S, 11);
+			DrawLabel(TEXT("LS Move   •   RT Sprint   •   Hold RB Solo on bas   •   D-pad L/R Camera   •   U/D Closeness"), White, X + 26 * S, GuideY + 26 * S, 11);
 			DrawLabel(TEXT("A Pass   •   LB + A Lob   •   Hold Y Through ball   •   B Point   •   LB + B Goal"), Quiet, X + 26 * S, GuideY + 48 * S, 11);
 			DrawLabel(TEXT("Off the ball:  X Tackle / Scoop / Jump catch   •   B Shoulder   •   Hold LT Jockey   •   Hold LB Guard"), Quiet, X + 26 * S, GuideY + 70 * S, 11);
 			DrawLabel(Options.bBeAPro ? TEXT("Be a Pro:  A off the ball Call for pass   •   You stay on your hurler   •   B then A Feint")
@@ -360,7 +383,7 @@ void AHurlingHUD::DrawHUD()
 	const double Attack = Player->AttackEnd();
 	const auto DrawWindArrow = [&](float CX, float CY)
 	{
-		const FVector2D WindOnScreen = bUpfield ? FVector2D(Attack * Wind.Y, -Attack * Wind.X) : FVector2D(Wind.X, Wind.Y);
+		const FVector2D WindOnScreen = WorldDirectionOnScreen(FVector(Wind.X, Wind.Y, 0.0), ViewYawDeg);
 		const FVector2D Arrow = WindOnScreen.GetSafeNormal() * (7.5f * S);
 		const FVector2D Wing(-Arrow.Y * .48f, Arrow.X * .48f);
 		const FVector2D Tip = FVector2D(CX, CY) + Arrow;
@@ -443,7 +466,7 @@ void AHurlingHUD::DrawHUD()
 			Box(CamX, Margin, CamW, 24 * S, FLinearColor(0.03f, 0.045f, 0.055f, 0.68f));
 			DrawLabel(FString::Printf(TEXT("%s  •  %s  •  D-PAD"),
 				*FString(PracticeController->GetCameraViewName()).ToUpper(),
-				*FString(PracticeController->GetCameraZoomName()).ToUpper()),
+				*PracticeController->GetCameraClosenessName().ToUpper()),
 				Quiet, CamX + CamW * 0.5f, Margin + 4 * S, 9, true, true);
 			if (Mode->IsBeAPro())
 			{
@@ -518,7 +541,7 @@ void AHurlingHUD::DrawHUD()
 		if (Shot.Number == 0)
 		{
 			DrawLabel(TEXT("SHOT LAB"), Gold, ShotX + 14 * S, Margin + 10 * S, 10, true);
-			DrawLabel(bUpfield ? TEXT("Aim upfield") : TEXT("Aim right"), White, ShotX + 14 * S, Margin + 34 * S, 15, true);
+			DrawLabel(AimPrompt(Attack, ViewYawDeg), White, ShotX + 14 * S, Margin + 34 * S, 15, true);
 			DrawLabel(TEXT("B Point   •   LB+B Goal"), Quiet, ShotX + 14 * S, Margin + 74 * S, 10);
 		}
 		else

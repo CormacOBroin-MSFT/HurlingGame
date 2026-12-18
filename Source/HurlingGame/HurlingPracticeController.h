@@ -1,16 +1,13 @@
 #pragma once
 
 #include "GameFramework/PlayerController.h"
+#include "HurlCameraUserSettings.h"
 #include "HurlPassingTuning.h"
 #include "HurlingMatch.h"
 #include "HurlingPracticeController.generated.h"
 
 class AHurlingPlayer;
 class UHurlInputRecorder;
-
-/** BeAPro (Phase 7) joins the D-pad cycle only in a Be a Pro match, where it is the default. */
-enum class EHurlingCameraView : uint8 { ProAngled, Broadcast, EndToEnd, BeAPro, Count };
-enum class EHurlingCameraZoom : uint8 { VeryClose, Close, Normal, Wide, VeryWide, Count };
 
 UCLASS()
 class AHurlingPracticeController final : public APlayerController
@@ -27,14 +24,25 @@ public:
 	void CompleteReception(AHurlingPlayer& Receiver);
 	void ClearReception();
 	EHurlingCameraView GetCameraView() const { return CameraView; }
+	/** Selects a camera without saving it (mode changes, tests). */
 	void SetCameraView(EHurlingCameraView NewView);
+	/** The player picked a camera (console): selected, and saved as the mode's camera when it is in the mode's cycle. */
+	void SelectCameraView(EHurlingCameraView NewView);
+	/** Selects the mode's saved camera (Broadcast in team play, Pro in Be a Pro until one is chosen). */
+	void ApplySavedCamera(bool bBeAPro);
 	const TCHAR* GetCameraViewName() const;
-	/** Views in the D-pad cycle: the Be a Pro follow cam is added only while a Be a Pro match is on. */
+	static const TCHAR* GetCameraViewName(EHurlingCameraView View);
+	/** Cameras in the D-pad cycle: Broadcast, End-to-End, Pro Angled; in a Be a Pro match the Pro camera joins before Pro Angled. */
 	int32 GetCameraViewCycleCount() const;
-	EHurlingCameraZoom GetCameraZoomLevel() const { return CameraZoomLevel; }
-	void SetCameraZoomLevel(EHurlingCameraZoom NewZoom);
-	void AdjustCameraZoom(int32 Direction);
-	const TCHAR* GetCameraZoomName() const;
+	/** PT P8a closeness: each camera's preset (0 = closest .. GetCameraClosenessCount() - 1 = widest), saved per camera. */
+	int32 GetCameraCloseness() const { return GetCameraCloseness(CameraView); }
+	int32 GetCameraCloseness(EHurlingCameraView View) const;
+	int32 GetCameraClosenessCount() const;
+	void SetCameraCloseness(EHurlingCameraView View, int32 Preset);
+	/** D-pad Up (-1, closer) / Down (+1, wider) on the selected camera. */
+	void AdjustCameraCloseness(int32 Direction);
+	FString GetCameraClosenessName() const { return GetCameraClosenessName(CameraView); }
+	FString GetCameraClosenessName(EHurlingCameraView View) const;
 	/** Through-ball assist (user setting: Y in the pause menu or hurl.Pass.Assist). */
 	EHurlPassAssist GetPassAssist() const { return PassAssist; }
 	void SetPassAssist(EHurlPassAssist NewAssist);
@@ -43,8 +51,6 @@ public:
 	/** Tackle context icon above the rival X would challenge (user setting: X in the pause menu or hurl.Tackle.Icon). */
 	bool IsTackleIconEnabled() const;
 	void SetTackleIconEnabled(bool bEnabled) { bTackleIcon = bEnabled; }
-	/** Normalized zoom depth in [-1..+1]: -1 = Very Close, 0 = Normal (1.0x), +1 = Very Wide. */
-	float GetCameraZoomNormalized() const;
 	FVector ScreenToField(const FVector2D& Input, double AttackEnd) const;
 	/** Be a Pro: the camera yaw the left stick is read against (latched while it is held through a camera swing). */
 	double GetProStickYawDeg() const { return ProStickYawDeg; }
@@ -102,8 +108,7 @@ private:
 	bool bSimulationSpectator = false;
 	TWeakObjectPtr<AHurlingPlayer> SpectatedHurler;
 	EDrillCommand Command = EDrillCommand::None;
-	EHurlingCameraView CameraView = EHurlingCameraView::ProAngled;
-	EHurlingCameraZoom CameraZoomLevel = EHurlingCameraZoom::Normal;
+	EHurlingCameraView CameraView = EHurlingCameraView::Broadcast;
 	EHurlPassAssist PassAssist = EHurlPassAssist::Assisted;
 	HurlingMatch::ESetupRow SetupRow = HurlingMatch::ESetupRow::Home;
 	TWeakObjectPtr<AHurlingPlayer> IntendedReceiver;

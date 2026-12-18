@@ -8,6 +8,7 @@
 #include "HurlAnimMetrics.h"
 #include "HurlBeAProTuning.h"
 #include "HurlCameraTuning.h"
+#include "HurlCameraUserSettings.h"
 #include "HurlInputRecorder.h"
 #include "HurlPlayerCameraManager.h"
 #include "HurlingGame.h"
@@ -22,9 +23,38 @@ namespace
 	constexpr double GuardHoldTime = .22;
 	constexpr double SwitchStickDeadZone = .32;
 
+	/** Console camera names: broadcast | endtoend | proangled | pro (the Pro slot: the Be a Pro follow cam until P8b). */
+	bool ParseHurlCameraToken(const FString& Token, EHurlingCameraView& OutView)
+	{
+		if (Token.Equals(TEXT("broadcast"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("bc"), ESearchCase::IgnoreCase))
+		{
+			OutView = EHurlingCameraView::Broadcast;
+		}
+		else if (Token.Equals(TEXT("endtoend"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("end-to-end"), ESearchCase::IgnoreCase)
+			|| Token.Equals(TEXT("e2e"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("upfield"), ESearchCase::IgnoreCase))
+		{
+			OutView = EHurlingCameraView::EndToEnd;
+		}
+		else if (Token.Equals(TEXT("proangled"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("angled"), ESearchCase::IgnoreCase)
+			|| Token.Equals(TEXT("northwest"), ESearchCase::IgnoreCase))
+		{
+			OutView = EHurlingCameraView::ProAngled;
+		}
+		else if (Token.Equals(TEXT("pro"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("beapro"), ESearchCase::IgnoreCase)
+			|| Token.Equals(TEXT("be-a-pro"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("follow"), ESearchCase::IgnoreCase))
+		{
+			OutView = EHurlingCameraView::BeAPro;
+		}
+		else
+		{
+			return false;
+		}
+		return true;
+	}
+
 	FAutoConsoleCommandWithWorldAndArgs CmdCameraView(
 		TEXT("hurl.Camera.View"),
-		TEXT("Select match camera view: pro | broadcast | endtoend | beapro"),
+		TEXT("Select the match camera: broadcast | endtoend | proangled | pro (no argument prints it). The choice is saved."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			auto* PC = World ? World->GetFirstPlayerController<AHurlingPracticeController>() : nullptr;
@@ -32,48 +62,23 @@ namespace
 			{
 				return;
 			}
-			if (Args.IsEmpty())
+			EHurlingCameraView View = PC->GetCameraView();
+			if (!Args.IsEmpty())
 			{
-				UE_LOG(LogHurlingGame, Display, TEXT("hurl.Camera.View = %s"), PC->GetCameraViewName());
-				return;
+				if (!ParseHurlCameraToken(Args[0].TrimStartAndEnd(), View))
+				{
+					UE_LOG(LogHurlingGame, Warning, TEXT("hurl.Camera.View: unknown camera '%s'. Use broadcast | endtoend | proangled | pro."), *Args[0]);
+					return;
+				}
+				PC->SelectCameraView(View);
 			}
-			const FString Token = Args[0].TrimStartAndEnd();
-			if (Token.Equals(TEXT("pro"), ESearchCase::IgnoreCase)
-				|| Token.Equals(TEXT("proangled"), ESearchCase::IgnoreCase)
-				|| Token.Equals(TEXT("northwest"), ESearchCase::IgnoreCase)
-				|| Token.Equals(TEXT("0")))
-			{
-				PC->SetCameraView(EHurlingCameraView::ProAngled);
-			}
-			else if (Token.Equals(TEXT("broadcast"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("1")))
-			{
-				PC->SetCameraView(EHurlingCameraView::Broadcast);
-			}
-			else if (Token.Equals(TEXT("endtoend"), ESearchCase::IgnoreCase)
-				|| Token.Equals(TEXT("end-to-end"), ESearchCase::IgnoreCase)
-				|| Token.Equals(TEXT("upfield"), ESearchCase::IgnoreCase)
-				|| Token.Equals(TEXT("2")))
-			{
-				PC->SetCameraView(EHurlingCameraView::EndToEnd);
-			}
-			else if (Token.Equals(TEXT("beapro"), ESearchCase::IgnoreCase)
-				|| Token.Equals(TEXT("be-a-pro"), ESearchCase::IgnoreCase)
-				|| Token.Equals(TEXT("follow"), ESearchCase::IgnoreCase)
-				|| Token.Equals(TEXT("3")))
-			{
-				PC->SetCameraView(EHurlingCameraView::BeAPro);
-			}
-			else
-			{
-				UE_LOG(LogHurlingGame, Warning, TEXT("hurl.Camera.View: unknown view '%s'. Use pro | broadcast | endtoend | beapro."), *Token);
-				return;
-			}
-			UE_LOG(LogHurlingGame, Display, TEXT("hurl.Camera.View -> %s"), PC->GetCameraViewName());
+			UE_LOG(LogHurlingGame, Display, TEXT("hurl.Camera.View = %s (%s)"), PC->GetCameraViewName(), *PC->GetCameraClosenessName());
 		}));
 
-	FAutoConsoleCommandWithWorldAndArgs CmdCameraZoom(
-		TEXT("hurl.Camera.Zoom"),
-		TEXT("Adjust match camera zoom/depth: veryclose | close | normal | wide | verywide | in | out | 0..4"),
+	FAutoConsoleCommandWithWorldAndArgs CmdCameraCloseness(
+		TEXT("hurl.Camera.Closeness"),
+		TEXT("Camera closeness preset: hurl.Camera.Closeness <broadcast | endtoend | proangled | pro> <0-4> (0 = closest, 4 = widest; ")
+		TEXT("out-of-range values clamp). With only a camera it prints that camera's preset; with no argument, every camera's. Saved."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			auto* PC = World ? World->GetFirstPlayerController<AHurlingPracticeController>() : nullptr;
@@ -81,48 +86,41 @@ namespace
 			{
 				return;
 			}
+			const auto Print = [PC](EHurlingCameraView View)
+			{
+				UE_LOG(LogHurlingGame, Display, TEXT("hurl.Camera.Closeness %s = %d (%s)"), AHurlingPracticeController::GetCameraViewName(View),
+					PC->GetCameraCloseness(View), *PC->GetCameraClosenessName(View));
+			};
 			if (Args.IsEmpty())
 			{
-				UE_LOG(LogHurlingGame, Display, TEXT("hurl.Camera.Zoom = %s (level=%d, norm=%.2f)"),
-					PC->GetCameraZoomName(), static_cast<int32>(PC->GetCameraZoomLevel()), PC->GetCameraZoomNormalized());
+				for (const EHurlingCameraView View : UHurlCameraUserSettings::GetCycle(true))
+				{
+					Print(View);
+				}
 				return;
 			}
-			const FString Token = Args[0].TrimStartAndEnd();
-			if (Token.Equals(TEXT("veryclose"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("very-close"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("0")))
+			EHurlingCameraView View;
+			if (!ParseHurlCameraToken(Args[0].TrimStartAndEnd(), View))
 			{
-				PC->SetCameraZoomLevel(EHurlingCameraZoom::VeryClose);
-			}
-			else if (Token.Equals(TEXT("close"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("1")))
-			{
-				PC->SetCameraZoomLevel(EHurlingCameraZoom::Close);
-			}
-			else if (Token.Equals(TEXT("normal"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("default"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("2")))
-			{
-				PC->SetCameraZoomLevel(EHurlingCameraZoom::Normal);
-			}
-			else if (Token.Equals(TEXT("wide"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("3")))
-			{
-				PC->SetCameraZoomLevel(EHurlingCameraZoom::Wide);
-			}
-			else if (Token.Equals(TEXT("verywide"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("very-wide"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("4")))
-			{
-				PC->SetCameraZoomLevel(EHurlingCameraZoom::VeryWide);
-			}
-			else if (Token.Equals(TEXT("in"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("-")))
-			{
-				PC->AdjustCameraZoom(-1);
-			}
-			else if (Token.Equals(TEXT("out"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("+")))
-			{
-				PC->AdjustCameraZoom(1);
-			}
-			else
-			{
-				UE_LOG(LogHurlingGame, Warning, TEXT("hurl.Camera.Zoom: unknown depth '%s'. Use veryclose | close | normal | wide | verywide | in | out | 0..4."), *Token);
+				UE_LOG(LogHurlingGame, Warning, TEXT("hurl.Camera.Closeness: unknown camera '%s'. Use broadcast | endtoend | proangled | pro."), *Args[0]);
 				return;
 			}
-			UE_LOG(LogHurlingGame, Display, TEXT("hurl.Camera.Zoom -> %s (norm=%.2f)"),
-				PC->GetCameraZoomName(), PC->GetCameraZoomNormalized());
+			if (Args.Num() > 1)
+			{
+				const FString Value = Args[1].TrimStartAndEnd();
+				if (!Value.IsNumeric())
+				{
+					UE_LOG(LogHurlingGame, Warning, TEXT("hurl.Camera.Closeness: '%s' is not a preset number (0-%d)."), *Value, PC->GetCameraClosenessCount() - 1);
+					return;
+				}
+				const int32 Requested = FCString::Atoi(*Value);
+				PC->SetCameraCloseness(View, Requested);
+				if (PC->GetCameraCloseness(View) != Requested)
+				{
+					UE_LOG(LogHurlingGame, Warning, TEXT("hurl.Camera.Closeness: %d is out of range; clamped to %d."), Requested, PC->GetCameraCloseness(View));
+				}
+			}
+			Print(View);
 		}));
 
 	FAutoConsoleCommandWithWorldAndArgs CmdTackleIcon(
@@ -243,6 +241,8 @@ AHurlingPracticeController::AHurlingPracticeController()
 void AHurlingPracticeController::BeginPlay()
 {
 	Super::BeginPlay();
+	// Drills and team play open on the saved team-play camera; a Be a Pro match applies its own when it starts.
+	ApplySavedCamera(false);
 	if (InputRecorder)
 	{
 		InputRecorder->OnPlaybackStarted.AddUObject(this, &AHurlingPracticeController::HandleTapePlaybackStarted);
@@ -421,11 +421,28 @@ void AHurlingPracticeController::SetCameraView(EHurlingCameraView NewView)
 	CameraView = static_cast<EHurlingCameraView>(Clamped);
 }
 
+void AHurlingPracticeController::SelectCameraView(EHurlingCameraView NewView)
+{
+	SetCameraView(NewView);
+	const auto* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
+	const bool bBeAPro = Mode && Mode->IsBeAPro();
+	if (UHurlCameraUserSettings::IsInCycle(CameraView, bBeAPro))
+	{
+		UHurlCameraUserSettings& Settings = UHurlCameraUserSettings::Get();
+		Settings.SetCamera(bBeAPro, CameraView);
+		Settings.Save();
+	}
+}
+
+void AHurlingPracticeController::ApplySavedCamera(bool bBeAPro)
+{
+	SetCameraView(UHurlCameraUserSettings::Get().GetCamera(bBeAPro));
+}
+
 int32 AHurlingPracticeController::GetCameraViewCycleCount() const
 {
 	const auto* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
-	constexpr int32 Count = static_cast<int32>(EHurlingCameraView::Count);
-	return Mode && Mode->IsBeAPro() ? Count : static_cast<int32>(EHurlingCameraView::BeAPro);
+	return UHurlCameraUserSettings::GetCycle(Mode && Mode->IsBeAPro()).Num();
 }
 
 void AHurlingPracticeController::CycleCameraView(int32 Direction)
@@ -435,45 +452,42 @@ void AHurlingPracticeController::CycleCameraView(int32 Direction)
 		Mode->AdjustMatchOption(SetupRow, Direction);
 		return;
 	}
-	const int32 Cycle = GetCameraViewCycleCount();
-	const int32 Current = static_cast<int32>(CameraView);
-	// Leaving Be a Pro with its camera selected, the cycle carries on from the end of the team-play views.
-	const int32 Next = Current >= Cycle ? (Direction > 0 ? 0 : Cycle - 1) : (Current + Direction + Cycle) % Cycle;
-	CameraView = static_cast<EHurlingCameraView>(Next);
+	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
+	const bool bBeAPro = Mode && Mode->IsBeAPro();
+	const auto Cycle = UHurlCameraUserSettings::GetCycle(bBeAPro);
+	const int32 Current = Cycle.Find(CameraView);
+	// A camera outside the cycle (the Pro camera after leaving Be a Pro) carries on from either end.
+	const int32 Next = Current == INDEX_NONE ? (Direction > 0 ? 0 : Cycle.Num() - 1)
+		: (Current + Direction % Cycle.Num() + Cycle.Num()) % Cycle.Num();
+	// The camera manager cuts straight to the new camera (no blend), and the choice is saved for this mode.
+	SelectCameraView(Cycle[Next]);
 }
 
-void AHurlingPracticeController::SetCameraZoomLevel(EHurlingCameraZoom NewZoom)
+int32 AHurlingPracticeController::GetCameraCloseness(EHurlingCameraView View) const
 {
-	constexpr int32 Count = static_cast<int32>(EHurlingCameraZoom::Count);
-	const int32 Clamped = FMath::Clamp(static_cast<int32>(NewZoom), 0, Count - 1);
-	CameraZoomLevel = static_cast<EHurlingCameraZoom>(Clamped);
+	return UHurlCameraUserSettings::Get().GetPreset(View);
 }
 
-void AHurlingPracticeController::AdjustCameraZoom(int32 Direction)
+int32 AHurlingPracticeController::GetCameraClosenessCount() const
 {
-	constexpr int32 Count = static_cast<int32>(EHurlingCameraZoom::Count);
-	const int32 Clamped = FMath::Clamp(static_cast<int32>(CameraZoomLevel) + Direction, 0, Count - 1);
-	CameraZoomLevel = static_cast<EHurlingCameraZoom>(Clamped);
+	return UHurlCameraUserSettings::PresetCount;
 }
 
-const TCHAR* AHurlingPracticeController::GetCameraZoomName() const
+void AHurlingPracticeController::SetCameraCloseness(EHurlingCameraView View, int32 Preset)
 {
-	switch (CameraZoomLevel)
-	{
-	case EHurlingCameraZoom::VeryClose: return TEXT("Very Close");
-	case EHurlingCameraZoom::Close:     return TEXT("Close");
-	case EHurlingCameraZoom::Wide:      return TEXT("Wide");
-	case EHurlingCameraZoom::VeryWide:  return TEXT("Very Wide");
-	case EHurlingCameraZoom::Normal:
-	default:                            return TEXT("Normal");
-	}
+	UHurlCameraUserSettings& Settings = UHurlCameraUserSettings::Get();
+	Settings.SetPreset(View, Preset);
+	Settings.Save();
 }
 
-float AHurlingPracticeController::GetCameraZoomNormalized() const
+void AHurlingPracticeController::AdjustCameraCloseness(int32 Direction)
 {
-	constexpr float Mid = static_cast<float>(static_cast<int32>(EHurlingCameraZoom::Normal));
-	const float MaxHalfSpan = FMath::Max(1.f, Mid);
-	return FMath::Clamp((static_cast<float>(static_cast<int32>(CameraZoomLevel)) - Mid) / MaxHalfSpan, -1.f, 1.f);
+	SetCameraCloseness(CameraView, GetCameraCloseness() + Direction);
+}
+
+FString AHurlingPracticeController::GetCameraClosenessName(EHurlingCameraView View) const
+{
+	return UHurlCameraTuning::GetDefault().GetClosenessPreset(View, GetCameraCloseness(View)).Name;
 }
 
 void AHurlingPracticeController::SetPassAssist(EHurlPassAssist NewAssist)
@@ -515,7 +529,7 @@ void AHurlingPracticeController::MoveSetupRow(int32 Direction)
 	}
 	if (IsPaused() || (Mode && Mode->IsMatch()))
 	{
-		AdjustCameraZoom(Direction);
+		AdjustCameraCloseness(Direction);
 	}
 }
 
@@ -528,7 +542,7 @@ void AHurlingPracticeController::QueueDefend()
 	}
 	else if (IsPaused() || (Mode && Mode->IsMatch()))
 	{
-		AdjustCameraZoom(-1);
+		AdjustCameraCloseness(-1);
 	}
 	else
 	{
@@ -702,11 +716,16 @@ void AHurlingPracticeController::PressStickTackle()
 
 const TCHAR* AHurlingPracticeController::GetCameraViewName() const
 {
-	switch (CameraView)
+	return GetCameraViewName(CameraView);
+}
+
+const TCHAR* AHurlingPracticeController::GetCameraViewName(EHurlingCameraView View)
+{
+	switch (View)
 	{
 	case EHurlingCameraView::Broadcast: return TEXT("Broadcast");
 	case EHurlingCameraView::EndToEnd:  return TEXT("End-to-End");
-	case EHurlingCameraView::BeAPro:    return TEXT("Be a Pro");
+	case EHurlingCameraView::BeAPro:    return TEXT("Pro");
 	case EHurlingCameraView::ProAngled:
 	default:                            return TEXT("Pro Angled");
 	}
@@ -719,8 +738,9 @@ FVector AHurlingPracticeController::ScreenToField(const FVector2D& Input, double
 	if (CameraView == EHurlingCameraView::BeAPro)
 	{
 		// The follow cam turns with the play, so the stick is relative to where it looks (up = away from the camera),
-		// read against the yaw latched when it was pushed so a camera swing does not bend the run.
-		const FVector Look = bProStickFrameValid ? FRotator(0.0, ProStickYawDeg, 0.0).Vector()
+		// read against the yaw latched when it was pushed so a camera swing does not bend the run. A released stick reads the
+		// camera as it is (PT P8a: also straight after a cut, before the next tick re-latches).
+		const FVector Look = bProStickFrameValid && bProStickHeld ? FRotator(0.0, ProStickYawDeg, 0.0).Vector()
 			: PlayerCameraManager ? PlayerCameraManager->GetCameraCacheView().Rotation.Vector().GetSafeNormal2D()
 			: FVector::ZeroVector;
 		Up = Look.IsNearlyZero() ? FVector(AttackEnd, 0, 0) : Look;
