@@ -8,10 +8,10 @@
 #include "HAL/IConsoleManager.h"
 #include "HurlingCameraOptics.h"
 #include "HurlingGame.h"
+#include "HurlingGameState.h"
 #include "HurlingLookSettings.h"
 #include "HurlingPlayer.h"
 #include "HurlingPractice.h"
-#include "HurlingPracticeMode.h"
 #include "HurlingSliotar.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -391,14 +391,14 @@ void AHurlBroadcastCamera::Tick(float DeltaSeconds)
 	{
 		return;
 	}
-	const AHurlingPracticeMode* Mode = WorldObj->GetAuthGameMode<AHurlingPracticeMode>();
-	if (!Mode || !Mode->GetSliotar())
+	const AHurlingGameState* MatchState = WorldObj->GetGameState<AHurlingGameState>();
+	if (!MatchState || !MatchState->GetSliotar())
 	{
 		return;
 	}
 
 	FHurlBroadcastCameraInput Input;
-	const AHurlingSliotar* Ball = Mode->GetSliotar();
+	const AHurlingSliotar* Ball = MatchState->GetSliotar();
 	Input.BallLocation = Ball->GetActorLocation();
 	Input.BallVelocity = Ball->GetFlightVelocity();
 	if (const AHurlingPlayer* Carrier = Ball->GetCarrier(); IsValid(Carrier))
@@ -728,9 +728,9 @@ bool FHurlPhase78PresentationTest::RunTest(const FString&)
 			// Locate or spawn a temporary sliotar so RecordFrame can exercise the full 12.0 s ring buffer.
 			AHurlingSliotar* Ball = nullptr;
 			bool bSpawnedTempBall = false;
-			if (const AHurlingPracticeMode* Mode = GameWorld->GetAuthGameMode<AHurlingPracticeMode>())
+			if (const AHurlingGameState* MatchState = GameWorld->GetGameState<AHurlingGameState>())
 			{
-				Ball = Mode->GetSliotar();
+				Ball = MatchState->GetSliotar();
 			}
 			if (!IsValid(Ball))
 			{

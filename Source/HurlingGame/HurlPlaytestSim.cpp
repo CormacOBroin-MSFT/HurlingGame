@@ -7,6 +7,7 @@
 #include "HAL/PlatformMisc.h"
 #include "HurlPlayerCameraManager.h"
 #include "HurlingGame.h"
+#include "HurlingGameState.h"
 #include "HurlingPlayer.h"
 #include "HurlingPracticeController.h"
 #include "HurlingPracticeMode.h"
@@ -287,8 +288,8 @@ void UHurlPlaytestSim::CaptureCamera(const AHurlPlayerCameraManager& Camera, con
 	{
 		return;
 	}
-	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
-	const auto* Ball = Mode ? Mode->GetSliotar() : nullptr;
+	const auto* State = GetWorld()->GetGameState<AHurlingGameState>();
+	const auto* Ball = State ? State->GetSliotar() : nullptr;
 	if (!Ball)
 	{
 		return;
@@ -309,7 +310,7 @@ void UHurlPlaytestSim::CaptureCamera(const AHurlPlayerCameraManager& Camera, con
 	CameraBuffer.Appendf(
 		TEXT("%d,%d,%d,%.6f,%.8f,%d,%d,%s,%d,%.4f,%.4f,%.4f,%.5f,%.5f,%.5f,%.5f,%.6f,%.6f,%.6f,%d,%.6f,%.6f,%d,%d,%d,%d,%d\n"),
 		Match, Options.Seed + (Match - 1), ++Frame, MatchElapsed, DeltaSeconds,
-		!bReplay && !Mode->IsPlayStopped() && Mode->GetReadySetPiece() == HurlingMatch::ERestart::None,
+		!bReplay && !State->IsPlayStopped() && State->GetReadySetPiece() == HurlingMatch::ERestart::None,
 		bReplay, View, Camera.bGameCameraCutThisFrame || Camera.DidRigCut(),
 		POV.Location.X, POV.Location.Y, POV.Location.Z, POV.Rotation.Pitch, POV.Rotation.Yaw, POV.Rotation.Roll, POV.FOV, Aspect,
 		BallUV.X, BallUV.Y, bBallProjected, PlayerUV.X, PlayerUV.Y, bPlayerProjected,

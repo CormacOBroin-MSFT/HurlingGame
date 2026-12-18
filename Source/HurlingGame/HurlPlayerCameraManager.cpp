@@ -14,6 +14,7 @@
 #include "HurlPlaytestSim.h"
 #include "HurlingCameraOptics.h"
 #include "HurlingGame.h"
+#include "HurlingGameState.h"
 #include "HurlingLookSettings.h"
 #include "HurlingPlayer.h"
 #include "HurlingPractice.h"
@@ -366,11 +367,11 @@ void AHurlPlayerCameraManager::UpdateCamera(float DeltaTime)
 	if (UWorld* W = GetWorld())
 	{
 		// Record live match replay sample AFTER movement, animation, and post-physics have completed (Phase 1.2.1 & 1.5).
-		if (const auto* Mode = W->GetAuthGameMode<AHurlingPracticeMode>(); Mode && Mode->IsMatch())
+		if (const auto* State = W->GetGameState<AHurlingGameState>(); State && State->IsMatch())
 		{
 			if (auto* Replay = W->GetSubsystem<UHurlingReplaySubsystem>(); Replay && !Replay->IsPlayingReplay())
 			{
-				Replay->RecordFrame(DeltaTime, Mode->GetSliotar(), Mode->GetMatchTeam(true), Mode->GetMatchTeam(false));
+				Replay->RecordFrame(DeltaTime, State->GetSliotar(), State->GetTeam(true), State->GetTeam(false));
 			}
 		}
 		if (auto* Sim = W->GetSubsystem<UHurlPlaytestSim>())
@@ -606,14 +607,14 @@ FVector AHurlPlayerCameraManager::ComputeWorldOcclusionOffset(const FVector& Foc
 	{
 		Query.AddIgnoredActor(Active);
 	}
-	if (const auto* Mode = W->GetAuthGameMode<AHurlingPracticeMode>())
+	if (const auto* State = W->GetGameState<AHurlingGameState>())
 	{
-		if (const AHurlingSliotar* Ball = Mode->GetSliotar())
+		if (const AHurlingSliotar* Ball = State->GetSliotar())
 		{
 			Query.AddIgnoredActor(Ball);
 		}
-		for (const AHurlingPlayer* P : Mode->GetMatchTeam(true)) { if (IsValid(P)) { Query.AddIgnoredActor(P); } }
-		for (const AHurlingPlayer* P : Mode->GetMatchTeam(false)) { if (IsValid(P)) { Query.AddIgnoredActor(P); } }
+		for (const AHurlingPlayer* P : State->GetTeam(true)) { if (IsValid(P)) { Query.AddIgnoredActor(P); } }
+		for (const AHurlingPlayer* P : State->GetTeam(false)) { if (IsValid(P)) { Query.AddIgnoredActor(P); } }
 	}
 
 	const FVector RayStart = FocusPos + FVector(0.0, 0.0, 120.0);
@@ -1464,13 +1465,13 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 	// PT P8a: changing camera is an instant cut (owner decision), and so is the half-time change of ends, whatever the ball
 	// did: End-to-End and the Pro camera turn round with the team, never with a live 180-degree swing.
 	const bool bViewChanged = bRigInitialized && LastViewMode != static_cast<uint8>(ViewMode);
-	const auto* MatchMode = W ? W->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
-	const int32 MatchHalf = MatchMode && MatchMode->IsMatch() ? MatchMode->GetMatchHalf() : 0;
+	const auto* MatchState = W ? W->GetGameState<AHurlingGameState>() : nullptr;
+	const int32 MatchHalf = MatchState && MatchState->IsMatch() ? MatchState->GetMatchHalf() : 0;
 	const bool bHalfChanged = bRigInitialized && MatchHalf != LastMatchHalf;
 	LastMatchHalf = MatchHalf;
 	// End-to-End attacks up the screen for the human's (home) team in a match, so it flips only at half-time, never on a
 	// turnover or when a spectated hurler changes side.
-	const double EndToEndAttackSign = MatchMode && MatchMode->IsMatch() ? MatchMode->AttackEnd(true) : AttackSign;
+	const double EndToEndAttackSign = MatchState && MatchState->IsMatch() ? MatchState->AttackEnd(true) : AttackSign;
 
 	// PT P8b: in the Pro camera a switch to a hurler far from the last one (team play) is a clean cut, detected from the raw
 	// jump before anything blends; nearer switches keep the Phase 1.2.6 blend, as on every other camera.

@@ -6,9 +6,9 @@
 #include "HAL/IConsoleManager.h"
 #include "HurlCameraTuning.h"
 #include "HurlingGame.h"
+#include "HurlingGameState.h"
 #include "HurlingPlayer.h"
 #include "HurlingPractice.h"
-#include "HurlingPracticeMode.h"
 #include "HurlingSliotar.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -608,9 +608,9 @@ void UMatchCameraDirector::HandleWhistle(HurlingMatch::ERestart RestartType, FVe
 
 	if (const UWorld* W = GetWorld())
 	{
-		if (const auto* Mode = W->GetAuthGameMode<AHurlingPracticeMode>())
+		if (const auto* State = W->GetGameState<AHurlingGameState>())
 		{
-			LastAttackEndSign = Mode->AttackEnd(bHomeRestarts);
+			LastAttackEndSign = State->AttackEnd(bHomeRestarts);
 		}
 	}
 
@@ -709,9 +709,9 @@ FMatchCameraDirectorOutput UMatchCameraDirector::Evaluate(float DeltaSeconds)
 	// Auto-bind to the active match sliotar if not yet bound.
 	if (!BoundState.IsValid() && W)
 	{
-		if (const auto* Mode = W->GetAuthGameMode<AHurlingPracticeMode>(); Mode && Mode->GetSliotar())
+		if (const auto* State = W->GetGameState<AHurlingGameState>(); State && State->GetSliotar())
 		{
-			BindToSliotar(Mode->GetSliotar());
+			BindToSliotar(State->GetSliotar());
 		}
 		else
 		{
@@ -772,8 +772,8 @@ FMatchCameraDirectorOutput UMatchCameraDirector::Evaluate(float DeltaSeconds)
 			Params.GravityZ = W ? static_cast<double>(W->GetGravityZ()) : -980.0;
 			Params.QuadraticDragCm = FSliotarPredictor::DefaultQuadraticDragCm;
 			Params.LinearDamping = 0.015;
-			const auto* Mode = W ? W->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
-			const double WindTime = Mode ? Mode->GetBallWindTime() : InternalTimeSec;
+			const auto* MatchState = W ? W->GetGameState<AHurlingGameState>() : nullptr;
+			const double WindTime = MatchState ? MatchState->GetBallWindTime() : InternalTimeSec;
 			Params.WindAcceleration = HurlingPractice::WindAccelerationAt(WindTime);
 			FallbackAirbornePrediction = FSliotarPredictor::Simulate(RawBallPos, RawBallVel, InternalTimeSec, Params);
 			ActiveFlightStartInternalSec = InternalTimeSec;
