@@ -757,12 +757,13 @@ bool FHurlPhase78PresentationTest::RunTest(const FString&)
 					Replay->GetBufferedFrameCount(), BufferedSec),
 					Replay->GetBufferedFrameCount() >= 360 && BufferedSec >= 11.9 && BufferedSec <= 12.15);
 
-				// Verify 3 replay angles parse & produce distinct vantages
+				// Verify the 4 replay angles parse (PT P8c: + striker) & the 3 fixed ones produce distinct vantages
 				EHurlReplayCamAngle ParsedAngle = EHurlReplayCamAngle::Broadcast;
-				TestTrue(TEXT("ParseReplayCameraAngle parses broadcast/low/behindgoal"),
+				TestTrue(TEXT("ParseReplayCameraAngle parses broadcast/low/behindgoal/striker"),
 					UHurlingReplaySubsystem::ParseReplayCameraAngle(TEXT("broadcast"), ParsedAngle) && ParsedAngle == EHurlReplayCamAngle::Broadcast
 					&& UHurlingReplaySubsystem::ParseReplayCameraAngle(TEXT("low"), ParsedAngle) && ParsedAngle == EHurlReplayCamAngle::LowTracking
-					&& UHurlingReplaySubsystem::ParseReplayCameraAngle(TEXT("behindgoal"), ParsedAngle) && ParsedAngle == EHurlReplayCamAngle::BehindGoal);
+					&& UHurlingReplaySubsystem::ParseReplayCameraAngle(TEXT("behindgoal"), ParsedAngle) && ParsedAngle == EHurlReplayCamAngle::BehindGoal
+					&& UHurlingReplaySubsystem::ParseReplayCameraAngle(TEXT("striker"), ParsedAngle) && ParsedAngle == EHurlReplayCamAngle::StrikerView);
 
 				const FVector SampleBall(6900.0, 120.0, 180.0);
 				const FVector SampleStriker(5600.0, -180.0, 95.0);
@@ -779,7 +780,7 @@ bool FHurlPhase78PresentationTest::RunTest(const FString&)
 					&& FVector::Dist(PosBroadcast, PosLow) > 1200.0
 					&& FVector::Dist(PosLow, PosBehind) > 600.0);
 
-				// Verify angle cycling across 3 consecutive replays
+				// Verify the fallback cycle (no recorded strike: StrikerView is never in it) across 3 consecutive replays
 				Replay->ClearReplayCameraOverride();
 				TSet<uint8> SeenAngles;
 				for (int32 ReplayIdx = 0; ReplayIdx < 3; ++ReplayIdx)
@@ -789,7 +790,17 @@ bool FHurlPhase78PresentationTest::RunTest(const FString&)
 					SeenAngles.Add(static_cast<uint8>(Replay->GetActiveReplayCameraAngle()));
 					Replay->SkipReplay();
 				}
-				TestEqual(TEXT("Consecutive replays cycle cleanly across all 3 camera angles"), SeenAngles.Num(), 3);
+				TestEqual(TEXT("Consecutive replays without a scorer cycle cleanly across the 3 fallback angles"), SeenAngles.Num(), 3);
+				TestFalse(TEXT("The fallback cycle never uses Striker's View"),
+					SeenAngles.Contains(static_cast<uint8>(EHurlReplayCamAngle::StrikerView)));
+
+				// The manual cycle (CycleReplayCameraAngle) visits all 4 angles, Striker's View included.
+				TSet<uint8> ManualAngles;
+				for (int32 Step = 0; Step < static_cast<int32>(EHurlReplayCamAngle::Count); ++Step)
+				{
+					ManualAngles.Add(static_cast<uint8>(Replay->CycleReplayCameraAngle()));
+				}
+				TestEqual(TEXT("CycleReplayCameraAngle visits all 4 replay angles"), ManualAngles.Num(), 4);
 
 				// Verify Section 8.0.3 central-60% subject framing check & 150 cm lens occlusion clearance
 				const FVector TestCamPos(0.0, 1500.0, 300.0);

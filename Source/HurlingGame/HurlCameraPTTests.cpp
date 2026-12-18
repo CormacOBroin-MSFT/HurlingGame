@@ -1745,6 +1745,8 @@ bool FHurlPTCameraBehaviorsTest::RunTest(const FString&)
 	}
 
 	// 5. Replay shot selection (1.5): fixed 60 Hz timestamps, >= 2.0 s per shot, cuts ONLY on strike/catch moments!
+	//    PT P8c: this score has no recorded strike (the sliotar is only placed, no launcher), so it keeps the legacy plan;
+	//    a score with one opens on Striker's View (HurlingGame.PT.Replay.StrikerView.*).
 	{
 		const bool bPrevAllow = Replay->GetAllowInAutomation();
 		Replay->SetAllowInAutomation(true);
@@ -1788,6 +1790,10 @@ bool FHurlPTCameraBehaviorsTest::RunTest(const FString&)
 		{
 			const float Dur = Seg.EndPlaybackSec - Seg.StartPlaybackSec;
 			TestTrue(FString::Printf(TEXT("Replay shot duration %.2f s >= 2.0 s"), Dur), Dur >= 2.0f - 1e-3f);
+		}
+		for (const FReplayShotSegment& Seg : Plan)
+		{
+			TestTrue(TEXT("A score without a recorded strike never uses Striker's View"), Seg.Angle != EHurlReplayCamAngle::StrikerView);
 		}
 		if (Plan.Num() == 2)
 		{

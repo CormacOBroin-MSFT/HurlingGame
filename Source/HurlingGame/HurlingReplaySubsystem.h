@@ -19,7 +19,42 @@ enum class EHurlReplayCamAngle : uint8
 	Broadcast   UMETA(DisplayName = "Broadcast"),
 	LowTracking UMETA(DisplayName = "Low Tracking"),
 	BehindGoal  UMETA(DisplayName = "Behind Goal"),
+	/** PT P8c: from behind the scorer, facing the goal, so the whole parabola shows. Needs the recorded strike. */
+	StrikerView UMETA(DisplayName = "Striker's View"),
 	Count       UMETA(Hidden)
+};
+
+/** PT P8c: what a score replay knows about its scorer's strike, read from the recording (all times are recording timestamps). */
+struct FReplayStrikerShot
+{
+	bool bValid = false;
+	TWeakObjectPtr<AHurlingPlayer> Scorer;
+	double ContactTimestamp = 0.0;
+	double CrossingTimestamp = 0.0;
+	FVector ContactScorerPos = FVector::ZeroVector;
+	/** Horizontal unit direction of the launch. */
+	FVector LaunchDir = FVector::ForwardVector;
+	/** -1 = lens over the scorer's left shoulder (default), +1 = right. */
+	double ShoulderSign = -1.0;
+	bool bWeakSideStrike = false;
+	bool bFlippedForOcclusion = false;
+	/** Closest any recorded capsule came to the planned lens path (cm). */
+	double MinPlannedClearanceCm = 0.0;
+	FVector PostTarget = FVector::ZeroVector;
+};
+
+/** PT P8c: the striker's-eye lens, solved over the whole recording at replay start and sampled at render time. */
+struct FReplayStrikerTrack
+{
+	double StartTimestamp = 0.0;
+	double SampleInterval = 1.0 / 60.0;
+	TArray<FVector> CamPos;
+	TArray<double> YawDeg;
+	TArray<double> PitchDeg;
+	TArray<double> FovDeg;
+
+	bool IsValid() const { return CamPos.Num() >= 2; }
+	void Reset() { CamPos.Reset(); YawDeg.Reset(); PitchDeg.Reset(); FovDeg.Reset(); }
 };
 
 /** Discrete match moments at which replay shot cuts are permitted (Phase 1.5: strike/catch; Phase 6: tackles). */
@@ -66,6 +101,8 @@ struct FReplayFrame
 // interpolates (lerp pos / slerp rot) at render time, drives replay cameras with the unified UHurlCameraTuning
 // spring/half-life framework, enforces central-60% subject framing & 150 cm capsule occlusion clearance,
 // and cuts shots (>= 2.0 s each) only on strike/catch moments across Broadcast / LowTracking / BehindGoal.
+// PT P8c: a score with a recorded strike opens on StrikerView (behind the scorer, facing the goal), solved over the whole
+// recording at replay start; BehindGoal may follow at the crossing.
 UCLASS()
 class UHurlingReplaySubsystem final : public UWorldSubsystem
 {
@@ -88,8 +125,29 @@ public:
 	/** Explicitly marks a strike or catch moment in the replay timeline for shot-cut planning. */
 	void NotifyReplayEvent(EHurlReplayEventType EventType);
 
+	/**
+	 * Starts a score replay now. When the recording holds the scorer's strike (launcher and contact), the replay is the
+	 * striker's-eye span [contact - StrikerViewLeadSec, crossing + StrikerViewTailSec] at the StrikerView speed and opens on
+	 * StrikerView; otherwise (loose, rebound or deflected scores) it is the legacy span and angle cycle. ReplayDuration and
+	 * TimeScale apply to the legacy path only.
+	 */
 	void TriggerScoreReplay(bool bGoal, double ScoringEnd, const FVector& FocusPoint,
 		float ReplayDuration = -1.f, float TimeScale = -1.f);
+
+	/** PT P8c: the match's score hook. Waits StrikerViewTailSec after the crossing (so the tail is recorded), then starts. */
+	void QueueScoreReplay(bool bGoal, double ScoringEnd, const FVector& FocusPoint);
+	/** Live tick while a queued score replay waits; starts it once the tail is recorded (or after the real-time guard). */
+	void TickPendingScoreReplay(float RealDeltaSeconds);
+	void CancelPendingScoreReplay();
+	bool HasPendingScoreReplay() const { return PendingScore.IsSet(); }
+
+	/** PT P8c: the active replay's strike analysis (bValid false when the replay has no striker's view). */
+	const FReplayStrikerShot& GetStrikerShot() const { return StrikerShot; }
+	double GetReplayStartTimestamp() const { return ReplayStartTimestamp; }
+	double GetReplayEndTimestamp() const { return ReplayEndTimestamp; }
+	float GetReplayTotalDuration() const { return ReplayTotalDuration; }
+	/** Recording timestamp shown at the current playback position. */
+	double GetReplaySampleTimestamp() const;
 
 	/**
 	 * Phase 6: replays the moments before a whistled tackle in slow motion (UHurlTackleTuning::TackleReplayTimeScale),
@@ -169,6 +227,20 @@ private:
 	const FReplayFrame& FrameAtLogicalIndex(int32 LogicalIndex) const;
 	void PushRingFrame(const FReplayFrame& Frame);
 	void BuildShotPlan(float TimeScale);
+	void StartReplay(bool bGoal, double ScoringEnd, const FVector& FocusPoint, float ReplayDuration, float TimeScale,
+		TOptional<double> CrossingHint, bool bAllowStrikerView);
+	bool AnalyzeStrikerShot(bool bGoal, double ScoringEnd, TOptional<double> CrossingHint, FReplayStrikerShot& Out) const;
+	void BuildStrikerShotPlan();
+	void BuildStrikerTrack();
+	void ChooseStrikerShoulder(double StartT, double EndT);
+	double PlannedLensClearance(double ShoulderSign, double StartT, double EndT) const;
+	FVector StrikerLensRawPosition(double ShoulderSign, double T) const;
+	bool SampleStrikerTrack(double SampleTime, FVector& OutPos, FRotator& OutRot, float& OutFov) const;
+	int32 FindFrameIndexAtOrBefore(double Timestamp) const;
+	FVector SampleRecordedBall(double Timestamp) const;
+	bool SampleRecordedPlayer(const AHurlingPlayer* Player, double Timestamp, FVector& OutLocation) const;
+	void GatherRecordedOccluders(double Timestamp, TArray<FVector>& OutOccluders) const;
+	void ApplyReplayCameraPose(float DeltaSeconds);
 	void CaptureLiveState();
 	void RestoreLiveState(APlayerController* PreferredPC);
 	void EnsureReplayCamera();
@@ -217,6 +289,8 @@ private:
 	double ReplayScoringEnd = 1.0;
 	double CameraSideSign = -1.0;
 	EHurlReplayCamAngle ActiveCameraAngle = EHurlReplayCamAngle::LowTracking;
+	/** The angle a locked replay uses (ActiveCameraAngle follows the shot plan, which may degrade a locked StrikerView). */
+	EHurlReplayCamAngle LockedCameraAngle = EHurlReplayCamAngle::LowTracking;
 	int32 NextCycleAngleIndex = 0;
 	bool bCameraAngleLocked = false;
 	FVector ReplayFocusPoint = FVector::ZeroVector;
@@ -253,4 +327,16 @@ private:
 	float ReplayElapsed = 0.f;
 	float ReplayTotalDuration = 4.6f;
 	float ReplayActiveTimeScale = 0.45f;
+
+	struct FPendingScoreReplay
+	{
+		bool bGoal = false;
+		double ScoringEnd = 1.0;
+		FVector FocusPoint = FVector::ZeroVector;
+		double CrossingTimestamp = 0.0;
+		float WaitedSec = 0.f;
+	};
+	TOptional<FPendingScoreReplay> PendingScore;
+	FReplayStrikerShot StrikerShot;
+	FReplayStrikerTrack StrikerTrack;
 };

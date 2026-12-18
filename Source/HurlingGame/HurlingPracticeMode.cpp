@@ -288,6 +288,10 @@ void AHurlingPracticeMode::ResetDrill(AHurlingPracticeController& Controller, bo
 	{
 		return;
 	}
+	if (auto* Replay = GetWorld()->GetSubsystem<UHurlingReplaySubsystem>())
+	{
+		Replay->CancelPendingScoreReplay();
+	}
 	if (IsMatch())
 	{
 		if (!bDefending)
@@ -397,9 +401,10 @@ void AHurlingPracticeMode::OnScore(bool bGoal, double ScoringEnd)
 			bGoal ? TEXT("GOAL!") : TEXT("POINT!"), Club.Name, Score.Goals, Score.Points);
 		ScoreBannerColor = Club.Jersey;
 		ScoreBannerRemaining = 3.2f;
+		// PT P8c: the replay starts StrikerViewTailSec after the crossing (TickMatch), once the tail is recorded.
 		if (auto* Replay = GetWorld()->GetSubsystem<UHurlingReplaySubsystem>())
 		{
-			Replay->TriggerScoreReplay(bGoal, ScoringEnd,
+			Replay->QueueScoreReplay(bGoal, ScoringEnd,
 				FVector(ScoringEnd * HurlingPractice::GoalLine, 0.0, bGoal ? 130.0 : 420.0));
 		}
 	}

@@ -1141,6 +1141,137 @@ public:
 	float ReplayBehindGoalFovEndDeg = 39.f;
 
 	// =========================================================================
+	// PT P8c — Striker's-eye replay (a score's opening shot, from behind the scorer facing the goal)
+	// =========================================================================
+	/** Recorded history shown before the scorer's contact (seconds). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "0.3", ClampMax = "2.0"))
+	float StrikerViewLeadSec = 0.8f;
+
+	/** Recorded history shown after the goal-line crossing; the score replay starts this long after the crossing (seconds). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "0.0", ClampMax = "1.5"))
+	float StrikerViewTailSec = 0.5f;
+
+	/** Real-time guard: a queued score replay starts this long after the tail even if the tail was not recorded (seconds). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float StrikerViewPendingGraceSec = 0.25f;
+
+	/** Playback speed of a striker's-eye score replay (1 = real time); one constant per replay. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "0.2", ClampMax = "1.0"))
+	float StrikerViewTimeScale = 0.8f;
+
+	/** A short score (13 m goal) is slowed so its replay lasts at least this long (seconds). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "2.0", ClampMax = "6.0"))
+	float StrikerViewMinPlaybackSec = 2.4f;
+
+	/** A long score (90 m point) is sped up, at most to StrikerViewMaxTimeScale, so its replay lasts at most this long (seconds). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "3.0", ClampMax = "12.0"))
+	float StrikerViewMaxPlaybackSec = 6.5f;
+
+	/** Fastest playback speed a long score may be sped up to. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "0.5", ClampMax = "1.5"))
+	float StrikerViewMaxTimeScale = 1.0f;
+
+	/** Lens distance behind the scorer along the launch direction (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "250.0", ClampMax = "700.0"))
+	float StrikerViewDistanceCm = 420.f;
+
+	/** Lens height above the pitch (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "150.0", ClampMax = "300.0"))
+	float StrikerViewHeightCm = 210.f;
+
+	/** Lens offset over the scorer's shoulder, square to the launch direction (cm). Left by default, away from the swing. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "0.0", ClampMax = "200.0"))
+	float StrikerViewShoulderOffsetCm = 70.f;
+
+	/** The launch direction is the ball's horizontal travel over this long after contact (seconds). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "0.03", ClampMax = "0.5"))
+	float StrikerViewLaunchDirSampleSec = 0.12f;
+
+	/** A flight that turns more than this between recorded samples was deflected (post, hurley, parry): no striker's view (deg). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "5.0", ClampMax = "90.0"))
+	float StrikerViewDeflectionTurnDeg = 30.f;
+
+	/** Below this horizontal speed a recorded step has no reliable direction for the deflection check (cm/s). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "50.0", ClampMax = "2000.0"))
+	float StrikerViewDeflectionMinSpeedCmS = 400.f;
+
+	/** A Strike_WeakSide_Run clip this long either side of contact puts the lens on the right shoulder (seconds). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "0.1", ClampMax = "1.5"))
+	float StrikerViewWeakSideWindowSec = 0.6f;
+
+	/** Before contact the lens dollies behind the scorer's run; it eases to a stop over this long and is planted from contact (seconds). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "0.1", ClampMax = "1.5"))
+	float StrikerViewDollyEaseSec = 0.45f;
+
+	/** Centred (zero-lag) smoothing of the dolly path (Gaussian sigma, seconds of recording). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "0.02", ClampMax = "0.5"))
+	float StrikerViewPathSmoothingSec = 0.12f;
+
+	/** Centred (zero-lag) smoothing of the lens tilt and pan through the launch, apex and posts (Gaussian sigma, seconds). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "0.04", ClampMax = "0.5"))
+	float StrikerViewAimSmoothingSec = 0.14f;
+
+	/** Centred smoothing of the lens FOV (Gaussian sigma, seconds); the required FOV is widened over 2.5 sigma first. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "0.04", ClampMax = "0.6"))
+	float StrikerViewFovSmoothingSec = 0.18f;
+
+	/** Share of the aim taken by the posts (0 = the ball, 1 = the posts) through the run-up and flight. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "0.0", ClampMax = "0.6"))
+	float StrikerViewGoalBias = 0.15f;
+
+	/** Share of the aim taken by the posts at the crossing and through the tail. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "0.0", ClampMax = "0.9"))
+	float StrikerViewEndPostsBias = 0.45f;
+
+	/** The aim blends from StrikerViewGoalBias to StrikerViewEndPostsBias over this long before the crossing (seconds). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "0.2", ClampMax = "3.0"))
+	float StrikerViewPostsBlendSec = 1.0f;
+
+	/** Goal target: the middle of the goal mouth, below the crossbar (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "30.0", ClampMax = "240.0"))
+	float StrikerViewGoalTargetHeightCm = 125.f;
+
+	/** Point target: above the crossbar, up the posts (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "260.0", ClampMax = "1300.0"))
+	float StrikerViewPointTargetHeightCm = 600.f;
+
+	/** Base lens FOV at the start of the shot (horizontal degrees). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "30.0", ClampMax = "55.0"))
+	float StrikerViewFovStartDeg = 50.f;
+
+	/** Base lens FOV at the crossing: it narrows slowly into the posts over StrikerViewPostsBlendSec (horizontal degrees). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "30.0", ClampMax = "55.0"))
+	float StrikerViewFovEndDeg = 44.f;
+
+	/** Narrowest lens (horizontal degrees). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "30.0", ClampMax = "55.0"))
+	float StrikerViewMinFovDeg = 40.f;
+
+	/** Widest lens (horizontal degrees; never above GlobalMaxFovDeg). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "30.0", ClampMax = "55.0"))
+	float StrikerViewMaxFovDeg = 55.f;
+
+	/** The lens widens so the ball, the scorer at contact and the posts at the end sit inside this share of the half-frame. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "0.4", ClampMax = "0.85"))
+	float StrikerViewFramingNdc = 0.78f;
+
+	/** The scorer is kept framed from the start of the shot until this long after contact (seconds). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float StrikerViewScorerFrameSec = 0.25f;
+
+	/** The posts are kept framed over this long at the end of the shot (seconds). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "0.0", ClampMax = "2.0"))
+	float StrikerViewPostsFrameSec = 0.6f;
+
+	/** Lowest lens tilt (degrees). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "-60.0", ClampMax = "0.0"))
+	float StrikerViewMinPitchDeg = -35.f;
+
+	/** Highest lens tilt through the apex (degrees; the other replay angles stop at +25). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "10.0", ClampMax = "60.0"))
+	float StrikerViewMaxPitchDeg = 40.f;
+
+	// =========================================================================
 	// Dead Ball Cine Rig Parameters (cm / mm / seconds)
 	// =========================================================================
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DeadBall")

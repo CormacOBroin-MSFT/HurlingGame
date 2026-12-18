@@ -759,6 +759,7 @@ void AHurlingPracticeMode::TickMatch(float DeltaSeconds)
 	}
 	if (auto* Replay = GetWorld()->GetSubsystem<UHurlingReplaySubsystem>())
 	{
+		Replay->TickPendingScoreReplay(DeltaSeconds);
 		if (Replay->IsPlayingReplay())
 		{
 			Replay->TickReplay(DeltaSeconds, Controller);
