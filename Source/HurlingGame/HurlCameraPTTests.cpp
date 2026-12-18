@@ -56,6 +56,13 @@ namespace
 {
 	constexpr int32 TestFrameRates[] = {30, 60, 144};
 	constexpr double LiveScenarioDurationSec = 10.2;
+	/** PT P8b: the Pro camera faces the attacking goal, swinging at most this far (deg, plus spring slack), with the pro in the
+	 *  lower part of the frame (his centre's median at least this far down it) and his preset's height and distance (the
+	 *  distance's median within this share of it). */
+	constexpr double CamTestProSwingMaxDeg = 35.75;
+	constexpr double CamTestProMedianScreenYMin = 0.6;
+	constexpr double CamTestProPresetDistanceTolFrac = 0.15;
+	constexpr double CamTestProPresetHeightTolCm = 50.0;
 	/** Phase 7 spec: the Be a Pro follow cam sits 4-6 m up and 7-10 m behind the pro (cm). */
 	constexpr double CamTestProMinHeightCm = 400.0;
 	constexpr double CamTestProMaxHeightCm = 600.0;
@@ -401,9 +408,15 @@ namespace
 		EPTCameraModeUnderTest Mode,
 		int32 FixedFps,
 		TArray<FHurlCameraTelemetrySample>& OutSamples,
-		int32 ClosenessPreset = INDEX_NONE)
+		int32 ClosenessPreset = INDEX_NONE,
+		TArray<uint8>* OutBallArrow = nullptr,
+		double* OutAttackSign = nullptr)
 	{
 		OutSamples.Reset();
+		if (OutBallArrow)
+		{
+			OutBallArrow->Reset();
+		}
 		UWorld* W = FindPTGameWorld();
 		if (!Test.TestNotNull(TEXT("Active game world available"), W))
 		{
@@ -564,6 +577,14 @@ namespace
 				FeetPos, HurlingPractice::CapsuleHalfHeight * 2.0, POV.Location, POV.Rotation, POV.FOV, Aspect);
 
 			OutSamples.Add(Sample);
+			if (OutBallArrow)
+			{
+				OutBallArrow->Add(CamMgr->IsBallOffScreen() ? 1 : 0);
+			}
+		}
+		if (OutAttackSign)
+		{
+			*OutAttackSign = PlayerA->AttackEnd() < 0.0 ? -1.0 : 1.0;
 		}
 
 		// Leave clean camera state
@@ -759,10 +780,14 @@ namespace
 	 * Phase 7: the Be a Pro camera must be a follow cam on the fixed hurler, 4-6 m up and 7-10 m behind him (cm).
 	 * Height holds on every frame; the distance is the follow spring's, so it is held on the median and reported in full.
 	 */
-	void CheckBeAProFollowGeometry(FAutomationTestBase& Test, const TArray<FHurlCameraTelemetrySample>& Samples, int32 Fps, const TCHAR* Tag)
+	void CheckBeAProFollowGeometry(FAutomationTestBase& Test, const TArray<FHurlCameraTelemetrySample>& Samples, int32 Fps, const TCHAR* Tag,
+		double AttackSign, int32 ClosenessPreset = INDEX_NONE)
 	{
 		TArray<double> Heights;
 		TArray<double> Distances;
+		TArray<double> ProScreenY;
+		double WorstYawOff = 0.0;
+		const double AttackYaw = AttackSign >= 0.0 ? 0.0 : 180.0;
 		for (const FHurlCameraTelemetrySample& S : Samples)
 		{
 			if (S.bCut)
@@ -772,6 +797,32 @@ namespace
 			const FVector Pro = EvaluateLiveScenario(S.TimeSec).PlayerAPos;
 			Heights.Add(S.Location.Z);
 			Distances.Add(FVector::Dist2D(S.Location, Pro));
+			ProScreenY.Add(S.PlayerUV.Y);
+			WorstYawOff = FMath::Max(WorstYawOff, FMath::Abs(FMath::FindDeltaAngleDegrees(AttackYaw, static_cast<double>(S.Rotation.Yaw))));
+		}
+		ProScreenY.Sort();
+		const double MedianProY = ProScreenY.Num() ? ProScreenY[ProScreenY.Num() / 2] : 0.0;
+		// PT P8b: the FIFA-style Pro camera faces the attacking goal (no orbit) with the pro in the lower part of the frame.
+		Test.AddInfo(FString::Printf(TEXT("[PT.Camera.%s.BeAPro @ %dfps] yaw at most %.1f deg off the attack; the pro's centre at median %.3f of the screen height"),
+			Tag, Fps, WorstYawOff, MedianProY));
+		Test.TestTrue(FString::Printf(TEXT("BeAPro @ %dfps: the lens faces the attacking goal, swinging at most %.0f deg (worst %.1f)"), Fps, CamTestProSwingMaxDeg, WorstYawOff),
+			WorstYawOff <= CamTestProSwingMaxDeg);
+		Test.TestTrue(FString::Printf(TEXT("BeAPro @ %dfps: the pro sits in the lower part of the frame (median %.3f >= %.2f)"), Fps, MedianProY, CamTestProMedianScreenYMin),
+			MedianProY >= CamTestProMedianScreenYMin);
+		if (ClosenessPreset != INDEX_NONE && Heights.Num() > 0)
+		{
+			Heights.Sort();
+			Distances.Sort();
+			const FHurlCameraClosenessPreset& P = UHurlCameraTuning::GetDefault().GetClosenessPreset(ResolveViewEnum(EPTCameraModeUnderTest::BeAPro), ClosenessPreset);
+			const double MedianDistance = Distances[Distances.Num() / 2];
+			Test.AddInfo(FString::Printf(TEXT("[PT.Camera.%s.BeAPro preset %d @ %dfps] height %.2f..%.2f m | distance median %.2f m (preset %.2f m / %.2f m)"),
+				Tag, ClosenessPreset, Fps, Heights[0] / 100.0, Heights.Last() / 100.0, MedianDistance / 100.0, P.HeightCm / 100.0, P.DistanceCm / 100.0));
+			Test.TestTrue(FString::Printf(TEXT("BeAPro preset %d @ %dfps: height %.2f..%.2f m at the preset's %.2f m"), ClosenessPreset, Fps, Heights[0] / 100.0,
+				Heights.Last() / 100.0, P.HeightCm / 100.0),
+				FMath::Abs(Heights[0] - P.HeightCm) <= CamTestProPresetHeightTolCm && FMath::Abs(Heights.Last() - P.HeightCm) <= CamTestProPresetHeightTolCm);
+			Test.TestTrue(FString::Printf(TEXT("BeAPro preset %d @ %dfps: median distance %.2f m at the preset's %.2f m"), ClosenessPreset, Fps, MedianDistance / 100.0,
+				P.DistanceCm / 100.0), FMath::Abs(MedianDistance - P.DistanceCm) <= P.DistanceCm * CamTestProPresetDistanceTolFrac);
+			return;
 		}
 		if (!Test.TestTrue(TEXT("Be a Pro scenario produced non-cut frames"), Heights.Num() > 0))
 		{
@@ -798,13 +849,14 @@ namespace
 		for (int32 Idx = 0; Idx < 3; ++Idx)
 		{
 			const int32 Fps = TestFrameRates[Idx];
-			if (!RunLiveScenarioAtFps(Test, Mode, Fps, Runs[Idx], ClosenessPreset))
+			double Attack = 1.0;
+			if (!RunLiveScenarioAtFps(Test, Mode, Fps, Runs[Idx], ClosenessPreset, nullptr, &Attack))
 			{
 				return false;
 			}
 			if (Mode == EPTCameraModeUnderTest::BeAPro)
 			{
-				CheckBeAProFollowGeometry(Test, Runs[Idx], Fps, TEXT("Jitter"));
+				CheckBeAProFollowGeometry(Test, Runs[Idx], Fps, TEXT("Jitter"), Attack, ClosenessPreset);
 			}
 			const FHurlCameraMetricsReport R = Evaluate(Runs[Idx], false);
 			Test.AddInfo(FString::Printf(TEXT("[PT.Camera.Jitter.%s @ %dfps] %s"), ModeLabel(Mode), Fps, *R.ToSummaryString()));
@@ -854,11 +906,14 @@ namespace
 		for (int32 Fps : TestFrameRates)
 		{
 			TArray<FHurlCameraTelemetrySample> Samples;
-			if (!RunLiveScenarioAtFps(Test, Mode, Fps, Samples, ClosenessPreset))
+			TArray<uint8> BallArrow;
+			double Attack = 1.0;
+			if (!RunLiveScenarioAtFps(Test, Mode, Fps, Samples, ClosenessPreset, &BallArrow, &Attack))
 			{
 				return false;
 			}
 			const FHurlCameraMetricsReport R = Evaluate(Samples, false);
+			const bool bPro = Mode == EPTCameraModeUnderTest::BeAPro;
 			Test.AddInfo(FString::Printf(TEXT("[PT.Camera.Framing.%s @ %dfps] %s"), ModeLabel(Mode), Fps, *R.ToSummaryString()));
 			if (Fps == 60 && (R.BallSafeFramePct < TargetBallSafeFramePct || R.PlayerSafeFramePct < TargetPlayerSafeFramePct))
 			{
@@ -877,9 +932,32 @@ namespace
 				}
 			}
 
-			Test.TestTrue(
-				FString::Printf(TEXT("%s @ %dfps: Ball inside inner-85%% safe frame %.2f%% >= %.1f%%"), ModeLabel(Mode), Fps, R.BallSafeFramePct, TargetBallSafeFramePct),
-				R.InPlayNonCutSamples > 0 && R.BallSafeFramePct >= TargetBallSafeFramePct);
+			if (bPro)
+			{
+				// PT P8b: FIFA's Pro camera is not built to keep the ball in shot: it is framed (on screen) or the BALL arrow
+				// points to it, every frame (the 99 % in-frame bar is the far cameras').
+				int32 Live = 0, FramedOrArrowed = 0;
+				for (int32 I = 0; I < Samples.Num(); ++I)
+				{
+					const FHurlCameraTelemetrySample& Sm = Samples[I];
+					if (Sm.bCut)
+					{
+						continue;
+					}
+					++Live;
+					const bool bOnScreen = Sm.bBallInFront && Sm.BallUV.X >= 0.0 && Sm.BallUV.X <= 1.0 && Sm.BallUV.Y >= 0.0 && Sm.BallUV.Y <= 1.0;
+					FramedOrArrowed += bOnScreen || (BallArrow.IsValidIndex(I) && BallArrow[I]) ? 1 : 0;
+				}
+				Test.AddInfo(FString::Printf(TEXT("[PT.Camera.Framing.%s @ %dfps] ball framed or arrowed %d / %d frames"), ModeLabel(Mode), Fps, FramedOrArrowed, Live));
+				Test.TestTrue(FString::Printf(TEXT("%s @ %dfps: Ball framed or arrowed %d / %d frames (100%%)"), ModeLabel(Mode), Fps, FramedOrArrowed, Live),
+					Live > 0 && FramedOrArrowed == Live);
+			}
+			else
+			{
+				Test.TestTrue(
+					FString::Printf(TEXT("%s @ %dfps: Ball inside inner-85%% safe frame %.2f%% >= %.1f%%"), ModeLabel(Mode), Fps, R.BallSafeFramePct, TargetBallSafeFramePct),
+					R.InPlayNonCutSamples > 0 && R.BallSafeFramePct >= TargetBallSafeFramePct);
+			}
 			Test.TestTrue(
 				FString::Printf(TEXT("%s @ %dfps: Active player inside inner-85%% safe frame %.2f%% >= %.1f%%"), ModeLabel(Mode), Fps, R.PlayerSafeFramePct, TargetPlayerSafeFramePct),
 				R.InPlayNonCutSamples > 0 && R.PlayerSafeFramePct >= TargetPlayerSafeFramePct);
@@ -887,7 +965,11 @@ namespace
 				FString::Printf(TEXT("%s @ %dfps: FOV [%.1f..%.1f] stays within [%.0f..55] deg"), ModeLabel(Mode), Fps, R.MinFovDeg, R.MaxFovDeg, GlobalMinFov),
 				R.MinFovDeg >= GlobalMinFov - 0.1f && R.MaxFovDeg <= 55.1f);
 
-			if (ClosenessPreset != INDEX_NONE)
+			if (bPro)
+			{
+				CheckBeAProFollowGeometry(Test, Samples, Fps, TEXT("Framing"), Attack, ClosenessPreset);
+			}
+			else if (ClosenessPreset != INDEX_NONE)
 			{
 				// PT P8a preset runs: the Phase 1 framing bars above; the preset's geometry is checked at the centre spot.
 			}
@@ -896,10 +978,6 @@ namespace
 				Test.TestTrue(
 					FString::Printf(TEXT("ProAngled @ %dfps: Mean player screen height %.1f%% >= 9.0%%"), Fps, R.MeanPlayerScreenHeightFrac * 100.f),
 					R.MeanPlayerScreenHeightFrac >= TargetProAngledPlayerHeightFrac);
-			}
-			else if (Mode == EPTCameraModeUnderTest::BeAPro)
-			{
-				CheckBeAProFollowGeometry(Test, Samples, Fps, TEXT("Framing"));
 			}
 			else if (Mode == EPTCameraModeUnderTest::Broadcast)
 			{
@@ -1159,8 +1237,8 @@ namespace
 	constexpr double ProCrossSettleSec = 0.3;
 	/** The off-screen arrow must be up whenever the sliotar is off screen (allowing its one-frame latch). */
 	constexpr double ProCrossArrowMinPct = 99.0;
-	/** The pro stays on screen throughout (the play too wide for the lens goes to the arrow, never him). */
-	constexpr double ProCrossProOnScreenMinPct = 99.5;
+	/** The pro stays on screen throughout (PT P8b: 100 %; the play the lens does not show goes to the arrow, never him). */
+	constexpr double ProCrossProOnScreenMinPct = 100.0;
 
 	struct FProCrossState
 	{
@@ -1454,9 +1532,10 @@ bool FHurlPTCameraFramingBeAProCrossingTest::RunTest(const FString&)
 				}
 			}
 		}
-		const double HeldMinPct = FMath::Min(FMath::Min(HeldCarryPct, HeldCaughtPct), FMath::Min(HeldSetupPct, HeldLandedPct));
-		TestTrue(FString::Printf(TEXT("BeAProCrossing @ %dfps: ball held or at rest inside inner-85%% safe frame (worst window %.2f%%) >= %.1f%%"), Fps, HeldMinPct, TargetBallSafeFramePct),
-			HeldMinPct >= TargetBallSafeFramePct);
+		// PT P8b: the Pro camera faces up the pitch, so a ball held behind the pro is off screen by design: the bar is the
+		// sliotar framed or arrowed on every frame (the held-ball windows above are reported only).
+		TestTrue(FString::Printf(TEXT("BeAProCrossing @ %dfps: the sliotar is framed or arrowed every frame (arrow up on %.1f%% of off-screen frames)"), Fps, ArrowPct),
+			ArrowPct >= 100.0);
 		TestTrue(FString::Printf(TEXT("BeAProCrossing @ %dfps: pro on screen %.2f%% >= %.1f%%"), Fps, ProOnScreenPct, ProCrossProOnScreenMinPct),
 			ProOnScreenPct >= ProCrossProOnScreenMinPct);
 		TestTrue(FString::Printf(TEXT("BeAProCrossing @ %dfps: off-screen ball arrow up %.1f%% >= %.1f%%"), Fps, ArrowPct, ProCrossArrowMinPct),
@@ -1922,7 +2001,7 @@ bool FHurlPTCameraZoomDepthTest::RunTest(const FString&)
 // ============================================================================================================
 namespace
 {
-	/** The cameras P8a gives five closeness presets (Pro is the Be a Pro follow cam until P8b). */
+	/** The cameras with five closeness presets (Pro: the PT P8b FIFA-style camera). */
 	const EHurlingCameraView P8aCameras[] = {EHurlingCameraView::Broadcast, EHurlingCameraView::EndToEnd,
 		EHurlingCameraView::ProAngled, EHurlingCameraView::BeAPro};
 	constexpr int32 P8aPresetCount = 5;
@@ -1942,13 +2021,14 @@ namespace
 
 	/**
 	 * Measured player screen height (fraction of the screen height) at the centre spot, settled, 16:9, presets 0..4 (closest
-	 * first): HurlingGame.PT.Camera.Closeness.* on the P8a build. Broadcast, End-to-End, Pro Angled, Pro.
+	 * first): HurlingGame.PT.Camera.Closeness.* on the P8a build (the Pro row re-measured on the PT P8b Pro camera, which
+	 * keeps P8a's presets). Broadcast, End-to-End, Pro Angled, Pro.
 	 */
 	const double P8aMeasuredScreenHeight[4][P8aPresetCount] = {
 		{0.1305, 0.0980, 0.0760, 0.0568, 0.0426},
 		{0.2049, 0.1540, 0.1096, 0.0795, 0.0583},
 		{0.3050, 0.2465, 0.1791, 0.1285, 0.0948},
-		{0.5749, 0.4491, 0.3654, 0.2810, 0.2115},
+		{0.5776, 0.4516, 0.3676, 0.2829, 0.2132},
 	};
 
 	const TCHAR* P8aCameraLabel(EHurlingCameraView View)
@@ -2393,6 +2473,22 @@ bool FHurlPTCameraPresetsFramingProAngledTest::RunTest(const FString&)
 	return RunP8aPresetTest(*this, EPTCameraModeUnderTest::ProAngled, false);
 }
 
+// PT P8b: the Pro camera's presets 0 / 2 / 4 on the Phase 1 scenario: its smoothness bars, and its framing bars (the pro in
+// the 85 % frame, the sliotar framed or arrowed, the lens facing the attacking goal, the preset's height and distance).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraPresetsJitterProTest, "HurlingGame.PT.Camera.Presets.Jitter.Pro",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FHurlPTCameraPresetsJitterProTest::RunTest(const FString&)
+{
+	return RunP8aPresetTest(*this, EPTCameraModeUnderTest::BeAPro, true);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraPresetsFramingProTest, "HurlingGame.PT.Camera.Presets.Framing.Pro",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FHurlPTCameraPresetsFramingProTest::RunTest(const FString&)
+{
+	return RunP8aPresetTest(*this, EPTCameraModeUnderTest::BeAPro, false);
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlPTCameraStadiumClearanceTest, "HurlingGame.PT.Camera.StadiumClearance",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FHurlPTCameraStadiumClearanceTest::RunTest(const FString&)
@@ -2442,7 +2538,8 @@ bool FHurlPTCameraStadiumClearanceTest::RunTest(const FString&)
 	constexpr int32 FramesPerCase = 30;
 	const EHurlingCameraView SavedView = Rig.PC->GetCameraView();
 	int32 Poses = 0;
-	for (const EHurlingCameraView View : {EHurlingCameraView::Broadcast, EHurlingCameraView::EndToEnd, EHurlingCameraView::ProAngled})
+	// PT P8b: and the Pro camera, which must also never sit in a goal (behind the line between the posts).
+	for (const EHurlingCameraView View : {EHurlingCameraView::Broadcast, EHurlingCameraView::EndToEnd, EHurlingCameraView::ProAngled, EHurlingCameraView::BeAPro})
 	{
 		const int32 SavedPreset = P8aGetCloseness(*Rig.PC, View);
 		for (int32 Preset = 0; Preset < P8aPresetCount; ++Preset)
@@ -2462,7 +2559,11 @@ bool FHurlPTCameraStadiumClearanceTest::RunTest(const FString&)
 					Rig.PC->UpdateCameraManager(Dt);
 					const FVector Cam = Rig.CamMgr->GetCameraCacheView().Location;
 					MaxLensX = FMath::Max(MaxLensX, FMath::Abs(Cam.X));
-					const FString Why = P8aStadiumViolation(Stadium, Cam, Case.Player - FVector(0.0, 0.0, CapsuleHalfHeight));
+					FString Why = P8aStadiumViolation(Stadium, Cam, Case.Player - FVector(0.0, 0.0, CapsuleHalfHeight));
+					if (Why.IsEmpty() && View == EHurlingCameraView::BeAPro && FMath::Abs(Cam.X) > GoalLine && FMath::Abs(Cam.Y) <= PostOffset)
+					{
+						Why = TEXT("Pro lens inside the goal");
+					}
 					++Poses;
 					if (!Why.IsEmpty())
 					{

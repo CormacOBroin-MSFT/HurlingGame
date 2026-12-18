@@ -1776,7 +1776,7 @@ namespace
 			FVector View;
 			FRotator Angle;
 			PC->GetPlayerViewPoint(View, Angle);
-			// PT P8a: Broadcast is the team-play default and the D-pad cycles Broadcast, End-to-End, Pro Angled.
+			// PT P8a / P8b: Broadcast is the team-play default and the D-pad cycles Broadcast, End-to-End, Pro, Pro Angled.
 			if (!bCheckedDefault)
 			{
 				Test.TestTrue(FString::Printf(TEXT("Default camera view is Broadcast, side-on (yaw %.1f)"), Angle.Yaw),
@@ -1814,11 +1814,20 @@ namespace
 					return false;
 				}
 				Test.TestTrue(TEXT("The long controller strike clears the crossbar"), Ball->GetLastShot().Result == EResult::Point);
+				// PT P8b: the Pro camera sits between End-to-End and Pro Angled in team play too.
 				TapInput(*PC, EKeys::Gamepad_DPad_Left);
-				CheckAt = Now + 1.15;
+				CheckAt = Now + .3;
 				break;
 			case 4:
-				Test.TestTrue(TEXT("D-pad Left wraps from Pro Angled to End-to-End"), PC->GetCameraView() == EHurlingCameraView::EndToEnd);
+				if (!bSawProCamera)
+				{
+					Test.TestTrue(TEXT("D-pad Left from Pro Angled selects the Pro camera"), PC->GetCameraView() == EHurlingCameraView::BeAPro);
+					bSawProCamera = true;
+					TapInput(*PC, EKeys::Gamepad_DPad_Left);
+					CheckAt = Now + 1.15;
+					return false;
+				}
+				Test.TestTrue(TEXT("D-pad Left again selects End-to-End"), PC->GetCameraView() == EHurlingCameraView::EndToEnd);
 				if (!Test.TestTrue(TEXT("Stage the behind-play view on the defensive 20"),
 					Player->ResetAt(FTransform(FVector(-GoalLine + 2000, -600, CapsuleHalfHeight + 2.0)))))
 				{
@@ -1965,6 +1974,7 @@ namespace
 		double CheckAt = 0.0;
 		double BroadcastPitch = 0.0;
 		float BroadcastFov = 0.f;
+		bool bSawProCamera = false;
 		int32 Phase = 0;
 		bool bCheckedDefault = false;
 		int32 FlightSamples = 0, BallMisses = 0, PostSamples = 0, PostMisses = 0;

@@ -400,9 +400,10 @@ namespace HurlP8aRoster
 		/** Every D-pad press is a cut straight to the next camera's own pose, round the mode's cycle and back. */
 		void CheckCycle(AHurlingPracticeController& PC, AHurlPlayerCameraManager& CamMgr, bool bBeAPro)
 		{
-			const TArray<EHurlingCameraView> Expected = bBeAPro
-				? TArray<EHurlingCameraView>{EHurlingCameraView::Broadcast, EHurlingCameraView::EndToEnd, EHurlingCameraView::BeAPro, EHurlingCameraView::ProAngled}
-				: TArray<EHurlingCameraView>{EHurlingCameraView::Broadcast, EHurlingCameraView::EndToEnd, EHurlingCameraView::ProAngled};
+			// PT P8b: the Pro camera is in the cycle in team play too.
+			(void)bBeAPro;
+			const TArray<EHurlingCameraView> Expected{EHurlingCameraView::Broadcast, EHurlingCameraView::EndToEnd, EHurlingCameraView::BeAPro,
+				EHurlingCameraView::ProAngled};
 			int32 Index = Expected.Find(PC.GetCameraView());
 			if (!Test.TestTrue(TEXT("The opening camera is in the mode's cycle"), Index != INDEX_NONE))
 			{
@@ -448,7 +449,7 @@ namespace HurlP8aRoster
 				UHurlCameraUserSettings::SetStorageOverride(SettingsFile());
 				const UHurlCameraUserSettings& S = UHurlCameraUserSettings::Get();
 				Test.TestTrue(TEXT("Corrupt team-play camera (9) falls back to Broadcast"), S.GetCamera(false) == EHurlingCameraView::Broadcast);
-				Test.TestTrue(TEXT("Corrupt Be a Pro camera (-4) clamps into its cycle (Pro Angled)"), S.GetCamera(true) == EHurlingCameraView::ProAngled);
+				Test.TestTrue(TEXT("Corrupt Be a Pro camera (-4, not a camera) falls back to the Pro camera"), S.GetCamera(true) == EHurlingCameraView::BeAPro);
 				Test.TestEqual(TEXT("Broadcast closeness 42 clamps to the widest (4)"), S.GetPreset(EHurlingCameraView::Broadcast), 4);
 				Test.TestEqual(TEXT("End-to-End closeness -3 clamps to the closest (0)"), S.GetPreset(EHurlingCameraView::EndToEnd), 0);
 				Test.TestEqual(TEXT("Pro Angled closeness 'abc' keeps the default (2)"), S.GetPreset(EHurlingCameraView::ProAngled), 2);
@@ -578,8 +579,9 @@ namespace HurlP8aRoster
 	private:
 		TArray<EHurlingCameraView> Cameras() const
 		{
+			// PT P8b: the Pro camera in team play too (it follows the controlled hurler).
 			return bBeAPro ? TArray<EHurlingCameraView>{EHurlingCameraView::BeAPro, EHurlingCameraView::Broadcast, EHurlingCameraView::EndToEnd, EHurlingCameraView::ProAngled}
-				: TArray<EHurlingCameraView>{EHurlingCameraView::Broadcast, EHurlingCameraView::EndToEnd, EHurlingCameraView::ProAngled};
+				: TArray<EHurlingCameraView>{EHurlingCameraView::Broadcast, EHurlingCameraView::EndToEnd, EHurlingCameraView::BeAPro, EHurlingCameraView::ProAngled};
 		}
 
 		void Judge(AHurlingPracticeController& PC)

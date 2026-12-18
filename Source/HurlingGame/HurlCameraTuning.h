@@ -679,170 +679,230 @@ public:
 
 
 	// =========================================================================
-	// Phase 7 — Mode: Be a Pro (hybrid behind-and-above follow cam on the fixed hurler)
+	// PT P8b — Mode: Pro (FIFA-style Be a Pro camera behind the controlled hurler, facing the opposition goal)
 	// =========================================================================
-	/** PT P8a closeness presets for the Pro slot (the Phase 7 follow cam until P8b): distance behind and height above the
-	 *  pro, FOV and pitch band. The Phase 7 bands below are for Normal (BeAProDistanceCm / BeAProHeightCm) and scale with
-	 *  the preset's distance and height. */
+	/** Closeness presets: distance behind and height above the pro, FOV and pitch band (Normal is BeAProDistanceCm /
+	 *  BeAProHeightCm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro")
 	TArray<FHurlCameraClosenessPreset> ProPresets;
 
-	/** Camera height above the pitch at Normal (cm; spec 4-6 m). */
+	/** Normal preset's height above the pitch (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "300.0", ClampMax = "800.0"))
 	float BeAProHeightCm = 500.f;
 
-	/** Height band the zoom depth and the framing pull may use (cm; spec 4-6 m). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "200.0", ClampMax = "800.0"))
-	float BeAProMinHeightCm = 400.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "300.0", ClampMax = "1000.0"))
-	float BeAProMaxHeightCm = 600.f;
-
-	/** Planar distance behind the pro at Normal zoom (cm; spec 7-10 m). */
+	/** Normal preset's planar distance behind the pro (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "500.0", ClampMax = "1400.0"))
 	float BeAProDistanceCm = 850.f;
 
-	/** Distance band the zoom depth and the framing pull may use (cm; spec 7-10 m). The far end sits 0.4 m inside 10 m, so
-	 *  the follow and orbit springs' overshoot on a sprint or a swing stays in the band. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "400.0", ClampMax = "1400.0"))
-	float BeAProMinDistanceCm = 700.f;
+	/** Swing: the lens faces the attacking goal and turns at most this far toward the play (deg). No orbit. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "60.0"))
+	float ProSwingMaxDeg = 35.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "500.0", ClampMax = "1600.0"))
-	float BeAProMaxDistanceCm = 960.f;
-
-	/** Framing solver weight of the pro (spec 1.5; the other modes use ActivePlayerWeight 1.0). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "3.0"))
-	float BeAProPlayerWeight = 1.5f;
-
-	/** Framing solver weight of the sliotar (spec 1.0), so the ball stays visible. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "3.0"))
-	float BeAProBallWeight = 1.0f;
-
-	/** Each degree of extra FOV the framing needs beyond the preset's FOV pulls the camera back and down, fully over this span (degrees). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "1.0", ClampMax = "30.0"))
-	float BeAProPullFovSpanDeg = 9.f;
-
-	/** Inner screen fraction the Be a Pro solver aims for (the 85% hard safe frame leaves room for spring lag). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.55", ClampMax = "0.84"))
-	float BeAProSafeFrameTargetInnerFrac = 0.72f;
-
-	/** Heading: the camera sits behind the pro on the line toward the weighted focus once it is this far away (cm)... */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "2000.0"))
-	float BeAProHeadingFocusMinCm = 60.f;
-
-	/** ...fully at this distance (the focus is 0.4 of the way to the ball: a ball 1.5 m off starts the swing, 4 m off
-	 *  completes it, so the sliotar is never left between the lens and the pro); closer in (the ball in his hand) it looks
-	 *  up the pitch toward the attacking goal (cm). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "10.0", ClampMax = "4000.0"))
-	float BeAProHeadingFocusFullCm = 160.f;
-
-	/** Hybrid blend of the heading toward the focus (1) against the attacking direction (0). */
+	/** Share of the sliotar's bearing from the pro (relative to the attacking direction) the swing follows. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float BeAProHeadingFocusBlend = 0.85f;
+	float ProSwingBallWeight = 0.6f;
 
-	/** The camera orbits round the pro to a new heading: half-life (s), top orbit rate (deg/s) and its acceleration
-	 *  (deg/s^2), so a ball played past him swings the view round instead of cutting the lens across him. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.02", ClampMax = "2.0"))
-	float BeAProHeadingHalfLifeSec = 0.25f;
+	/** The ball's bearing drives the swing once it is this far from the pro, fully at Full (cm): a ball in his hand or at
+	 *  his feet never jitters the view. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "3000.0"))
+	float ProSwingBallMinCm = 300.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "10.0", ClampMax = "6000.0"))
+	float ProSwingBallFullCm = 1500.f;
+
+	/** A ball behind the pro (bearing this far off the attacking direction, Start..End deg) fades out of the swing, so the
+	 *  view never flips side to side as it crosses behind him; the arrow and radar carry it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "30.0", ClampMax = "180.0"))
+	float ProSwingBehindStartDeg = 100.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "30.0", ClampMax = "180.0"))
+	float ProSwingBehindEndDeg = 160.f;
+
+	/** On the wings the view leans in toward the opposition goal mouth: this share of its bearing, fading in between Start
+	 *  and Full off the centre line (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float ProGoalBiasWeight = 0.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "4250.0"))
+	float ProGoalBiasStartYCm = 1200.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "1.0", ClampMax = "4250.0"))
+	float ProGoalBiasFullYCm = 3200.f;
+
+	/** Swing "Speed": the heading spring reaches halfway to a new swing in this time (s), at most this fast (deg/s) and with
+	 *  this acceleration (deg/s^2). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.05", ClampMax = "2.0"))
+	float ProSwingHalfLifeSec = 0.45f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "5.0", ClampMax = "240.0"))
+	float ProSwingMaxRateDegS = 45.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "10.0", ClampMax = "3000.0"))
+	float ProSwingAccelDegS2 = 400.f;
+
+	/** The lens's own rotation spring (s) and its yaw rate cap (deg/s), the cap the Pro camera never turns faster than
+	 *  outside ball focus. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.01", ClampMax = "0.5"))
+	float ProAimHalfLifeSec = 0.06f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "10.0", ClampMax = "240.0"))
+	float ProMaxYawRateDegS = 55.f;
+
+	/** The lens's tilt spring (s), rate (deg/s) and acceleration (deg/s^2): quicker than the turn, so a sprint at the lens
+	 *  never runs the pro off the bottom of the frame. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.01", ClampMax = "0.5"))
+	float ProTiltHalfLifeSec = 0.035f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "10.0", ClampMax = "360.0"))
-	float BeAProMaxOrbitDegPerSec = 90.f;
+	float ProMaxTiltRateDegS = 120.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "30.0", ClampMax = "2000.0"))
-	float BeAProOrbitAccelDegS2 = 360.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "100.0", ClampMax = "6000.0"))
+	float ProTiltAccelDegS2 = 1500.f;
 
-	/** "Wide" play: the pro and the ball need more than the widest lens from where the camera is (the pair FOV runs from
-	 *  max + Start to max + Full deg), or the orbit is far behind its heading (OrbitLag Start..Full deg). While it is wide
-	 *  the camera uses its headroom: a faster orbit, the full 10 m pull and a faster follow. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "-20.0", ClampMax = "10.0"))
-	float BeAProWidePairFovStartMarginDeg = -6.f;
+	/** Ball focus (R3 held, Pro camera only): the view swings toward the sliotar's bearing, capped this far off the
+	 *  attacking direction (deg). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "120.0"))
+	float ProBallFocusMaxDeg = 70.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "-10.0", ClampMax = "30.0"))
-	float BeAProWidePairFovFullMarginDeg = 4.f;
+	/** Ball focus follows the sliotar's bearing once it is this far from the pro, fully at ProSwingBallMinCm (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "3000.0"))
+	float ProBallFocusMinCm = 150.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "180.0"))
-	float BeAProWideOrbitLagStartDeg = 25.f;
+	/** Focus blend in / out: time to halfway (s); out is the return on release (about 0.4 s to settle). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.02", ClampMax = "1.0"))
+	float ProBallFocusInHalfLifeSec = 0.10f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "1.0", ClampMax = "180.0"))
-	float BeAProWideOrbitLagFullDeg = 70.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.02", ClampMax = "1.0"))
+	float ProBallFocusOutHalfLifeSec = 0.10f;
 
-	/** Half-life the wide state eases in and out with (s), so the headroom never steps. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.01", ClampMax = "1.0"))
-	float BeAProWideHalfLifeSec = 0.12f;
-
-	/** Orbit half-life, rate and acceleration while wide (s, deg/s, deg/s^2). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.02", ClampMax = "2.0"))
-	float BeAProWideHeadingHalfLifeSec = 0.10f;
+	/** While focusing, the heading and lens use these instead: time to halfway (s), rate (deg/s), acceleration (deg/s^2). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.02", ClampMax = "1.0"))
+	float ProBallFocusSwingHalfLifeSec = 0.10f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "10.0", ClampMax = "720.0"))
-	float BeAProWideOrbitDegPerSec = 200.f;
+	float ProBallFocusMaxRateDegS = 240.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "30.0", ClampMax = "5000.0"))
-	float BeAProWideOrbitAccelDegS2 = 1200.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "10.0", ClampMax = "6000.0"))
+	float ProBallFocusAccelDegS2 = 2400.f;
 
-	/** Follow acceleration cap while wide (cm/s^2 per axis): the swing round the pro at the wide orbit rate. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "500.0", ClampMax = "20000.0"))
-	float BeAProWideMaxCameraAccelCmS2 = 6000.f;
+	/** Tilt: the pro's centre sits this far down the screen (0 top .. 1 bottom; 0.67 = a third up from the bottom), and his
+	 *  feet never lower than FeetMax. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.5", ClampMax = "0.85"))
+	float ProScreenY = 0.67f;
 
-	/** The wide acceleration cap also holds while the camera still moves this fast relative to the pro (cm/s, Start..Full),
-	 *  so a fast swing can always brake where it should end instead of overshooting past the 10 m band. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "5000.0"))
-	float BeAProWideAccelRelSpeedStartCmS = 500.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.6", ClampMax = "1.0"))
+	float ProFeetMaxScreenY = 0.96f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "1.0", ClampMax = "8000.0"))
-	float BeAProWideAccelRelSpeedFullCmS = 1200.f;
+	/** A sliotar high in front of the pro tilts the lens up to keep it this far below the top of the screen (within the
+	 *  feet cap). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "0.4"))
+	float ProBallTopScreenY = 0.08f;
 
-	/** Pull-back distance while wide (cm; the spec's 10 m edge). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "500.0", ClampMax = "1600.0"))
-	float BeAProWideMaxDistanceCm = 1000.f;
+	/** ...fading out as the sliotar leaves the lens sideways, from this fraction of the half-width to its edge. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float ProBallTiltEdgeFrac = 0.8f;
 
-	/** Half-life (s) of the soft leash that takes the lens back inside its max distance from the pro when the
-	 *  follow springs trail a fast swing or a sprint. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.01", ClampMax = "1.0"))
-	float BeAProBandLeashHalfLifeSec = 0.08f;
+	/** The lens turns off the heading only as far as keeps the pro inside this fraction of the half-width. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.3", ClampMax = "0.95"))
+	float ProKeepOnScreenFrac = 0.7f;
 
-	/** The leash only takes hold this far past the max distance (cm), so ordinary follow lag never feels it. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "300.0"))
-	float BeAProBandLeashSlackCm = 50.f;
+	/** The pro's own long strike: for up to RelaxSec while it is in the air the framing relaxes (feet up to FeetScreenY,
+	 *  the lens FovAddDeg wider, tilted up), blending in and out with BlendHalfLifeSec, so the arc is visible. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "5.0"))
+	float ProStrikeRelaxSec = 2.0f;
 
-	/** Cap on the orbit's tangential feed-forward lead (cm): a full lead at the wide orbit rate overshoots when it stops. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.6", ClampMax = "1.0"))
+	float ProStrikeRelaxFeetScreenY = 0.92f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "15.0"))
+	float ProStrikeRelaxFovAddDeg = 5.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.02", ClampMax = "1.0"))
+	float ProStrikeRelaxBlendHalfLifeSec = 0.20f;
+
+	/** A strike counts as the pro's own long strike once its predicted carry is at least this (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "15000.0"))
+	float ProStrikeRelaxMinCarryCm = 3500.f;
+
+	/** Tracking back: the pro running toward the lens pushes it back by his closing speed times this (s), and the follow's
+	 *  target keeps him at least MinDistanceFrac of the preset's distance in front of it. A last-resort leash takes the lens
+	 *  back if he still gets inside LeashDistanceFrac of it (at this half-life, s). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "1.5"))
+	float ProBackpedalLeadSec = 0.35f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.3", ClampMax = "1.0"))
+	float ProMinDistanceFrac = 0.8f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.2", ClampMax = "1.0"))
+	float ProLeashDistanceFrac = 0.6f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.01", ClampMax = "0.5"))
+	float ProMinDistanceHalfLifeSec = 0.08f;
+
+	/** Own goal: the lens never goes more than MaxBehindGoalCm behind a goal line (0: never; anything behind the line looks
+	 *  through the net's side at play in front of the mouth, and the ball-stop net is 6.25 m back) and, in front of the goal
+	 *  mouth (the posts plus GoalMouthMarginCm, feathered over GoalMouthFeatherCm), stays GoalMouthClearCm in field of the
+	 *  line. It pulls in toward the pro to stay there, lowering with the distance (never below MinPullInHeightCm); closer
+	 *  than MinPullInDistCm it steps out sideways, toward the touchline on his side (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "500.0"))
+	float ProMaxBehindGoalCm = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "500.0"))
+	float ProGoalMouthClearCm = 50.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "500.0"))
+	float ProGoalMouthMarginCm = 150.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "1.0", ClampMax = "800.0"))
+	float ProGoalMouthFeatherCm = 200.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "50.0", ClampMax = "800.0"))
+	float ProMinPullInDistCm = 250.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "150.0", ClampMax = "800.0"))
+	float ProMinPullInHeightCm = 300.f;
+
+	/** The aim ignores the pro's bearing (and a sliotar's tilt) closer to the lens than this on the ground (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "10.0", ClampMax = "300.0"))
+	float ProMinAimDepthCm = 62.5f;
+
+	/** The lens stays within this of a touchline (cm; the near terrace front is 14 m out). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "1400.0"))
+	float ProMaxBeyondTouchlineCm = 600.f;
+
+	/** Team play: a switch to a hurler further than this from the last one is a hard cut; closer ones blend (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "10000.0"))
+	float ProSwitchCutDistanceCm = 2500.f;
+
+	/** The BALL edge arrow is up once the sliotar is within this fraction of the screen's edge or beyond it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "0.2"))
+	float ProBallArrowEdgeFrac = 0.02f;
+
+	/** Arrival ring for a pass to the controlled hurler from off screen: the catch point at this height on the sliotar's
+	 *  predicted flight (cm), drawn shrinking from Max to Min radius (cm) as the catch nears; a ball this low has bounced. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "50.0", ClampMax = "250.0"))
+	float ProArrivalCatchHeightCm = 140.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "10.0", ClampMax = "500.0"))
+	float ProArrivalRingMinRadiusCm = 60.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "10.0", ClampMax = "1000.0"))
+	float ProArrivalRingMaxRadiusCm = 260.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "100.0"))
+	float ProArrivalBounceZCm = 15.f;
+
+	/** Cap on the swing's tangential feed-forward lead (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "2000.0"))
 	float BeAProOrbitFeedForwardMaxCm = 250.f;
 
-	/** Follow speed cap in Be a Pro (cm/s): a sprinting pro plus the orbit's swing round him. */
+	/** Follow speed cap (cm/s). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "500.0", ClampMax = "8000.0"))
 	float BeAProMaxCameraSpeedCmS = 4000.f;
 
-	/** Look-ahead scale in Be a Pro (0: the heading must not chase the pro's own running direction). */
+	/** Look-ahead scale (0: the view never chases the pro's own running direction). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float BeAProLookAheadScale = 0.f;
-
-	/** Dead band on the focus offset from the pro: it moves only once it is off by more than Min + Frac x offset (cm). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "300.0"))
-	float BeAProFocusDeadBandMinCm = 35.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "0.2"))
-	float BeAProFocusDeadBandFrac = 0.035f;
-
-	/** Feather over which the dead band releases (cm). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "1.0", ClampMax = "400.0"))
-	float BeAProFocusFeatherCm = 60.f;
-
-	/** Half-life the focus offset follows the play with (seconds), and while the sliotar is in the air. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.02", ClampMax = "1.0"))
-	float BeAProFocusHalfLifeSec = 0.20f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.01", ClampMax = "0.5"))
-	float BeAProFocusFlightHalfLifeSec = 0.07f;
-
-	/** Half-life of the switch between aiming at the held play and at the sliotar in flight (seconds). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.01", ClampMax = "0.5"))
-	float BeAProFlightAimHalfLifeSec = 0.06f;
-
-	/** Lead room round a sliotar in flight: its vertical speed times this (seconds) pads its aim point, so the rotation
-	 *  spring's lag behind a steep strike stays inside the frame. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "0.5"))
-	float BeAProFlightLeadSec = 0.22f;
 
 	/** Planar follow spring half-life (seconds) and its pre-filter scale. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.02", ClampMax = "0.6"))
@@ -863,6 +923,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "500.0", ClampMax = "12000.0"))
 	float BeAProMaxCameraAccelCmS2 = 3000.f;
 
+	/** ...rising to CatchUpAccel while the lens moves this fast relative to the pro (Start..Full, cm/s), so a sprint cut back
+	 *  at the lens can always be braked for (cm/s^2). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "500.0", ClampMax = "20000.0"))
+	float ProCatchUpAccelCmS2 = 6000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "5000.0"))
+	float ProCatchUpRelSpeedStartCmS = 500.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "1.0", ClampMax = "8000.0"))
+	float ProCatchUpRelSpeedFullCmS = 1200.f;
+
 	/** Acceleration bound while an axis passes through zero speed, so 30 fps frames never jump across +-5 cm/s (cm/s^2). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "50.0", ClampMax = "300.0"))
 	float BeAProTurnaroundAccelCmS2 = 280.f;
@@ -874,67 +945,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "10.0", ClampMax = "250.0"))
 	float BeAProTurnaroundBandOuterCmS = 40.f;
 
-	/** Look-target and rotation half-lives (seconds). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.03", ClampMax = "0.8"))
-	float BeAProLookHalfLifeSec = 0.12f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.03", ClampMax = "0.8"))
-	float BeAProRotationHalfLifeSec = 0.12f;
-
-	/** Look-target and rotation half-life while the sliotar is in the air (seconds): a rising strike must not outrun the aim. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.01", ClampMax = "0.3"))
-	float BeAProFlightLookHalfLifeSec = 0.045f;
-
-	/** Share of ball priority that only squeezes the pro's framing box down to his centre; the rest lets him leave the
-	 *  frame for the play. Keeps him in shot under a high ball the full box cannot share the lens with. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.1", ClampMax = "0.9"))
-	float BeAProBallPriorityCompressShare = 0.5f;
-
-	/** Yaw rate bound while the heading swings round the pro to keep the ball in view (deg/s). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "20.0", ClampMax = "240.0"))
-	float BeAProMaxYawSpeedDegPerSec = 110.f;
-
-	/** Half-life of the eased rate of the solved aim the lens is turned at ahead of its springs (seconds): short enough to
-	 *  keep up with a pass across the frame, long enough to strip frame-to-frame noise from the rate. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.01", ClampMax = "0.5"))
-	float BeAProAimRateHalfLifeSec = 0.07f;
-
-	/** Share of the solved aim yaw's rate fed forward (1 cancels the springs' ramp lag; 0 leaves the springs alone). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float BeAProAimRateFeedForwardGain = 1.0f;
-
-	/** Play too wide for the lens turns the yaw to it, but the pitch keeps the pro's height in while he and the play fit the
-	 *  85% frame on the vertical at the widest lens; he is let go over this last margin of it (deg). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.5", ClampMax = "15.0"))
-	float BeAProVerticalKeepMarginDeg = 3.f;
-
-	/** The pro never leaves the screen: the turn toward play too wide for the lens stops with him this fraction of the way
-	 *  from the centre to the edge of the widest lens (0.85 is the safe frame, 1 the screen edge). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.5", ClampMax = "1.0"))
-	float BeAProProScreenKeepFrac = 0.9f;
-
-	/** ...and the lens opens to its widest over this much of that hold (deg), so the play gets every bit of room. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.1", ClampMax = "30.0"))
-	float BeAProProScreenKeepFovRampDeg = 3.f;
-
-
-	/** The look target (a direction carrier) sits this far beyond the pro along the heading (cm). */
+	/** The look target (a direction carrier) sits this far beyond the pro along the aim (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "100.0", ClampMax = "3000.0"))
 	float BeAProLookDepthPastProCm = 400.f;
 
-	/** Framing points closer than this to the lens plane cannot be centred (cm). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "20.0", ClampMax = "600.0"))
-	float BeAProMinFitDepthCm = 150.f;
-
-	/** Vertical half-extent and padding kept around the pro's centre (cm). He is 7-10 m away, so the far rigs' 132 cm
-	 *  half-height would spend most of the lens on him and leave no room for a high ball. */
+	/** Vertical half-extent and padding kept round the pro's centre by the shared framing solve (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "20.0", ClampMax = "200.0"))
 	float BeAProPlayerFramingHalfHeightCm = 70.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "150.0"))
 	float BeAProPlayerFramingPadCm = 25.f;
 
-	/** Padding kept round the sliotar (cm); the far rigs' 180 cm is several degrees this close. */
+	/** Padding kept round the sliotar by the shared framing solve (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|BeAPro", meta = (ClampMin = "0.0", ClampMax = "300.0"))
 	float BeAProBallFramingPaddingCm = 70.f;
 
