@@ -1455,6 +1455,8 @@ namespace
 				if (Ball->GetState() == ESliotarState::Shot || Now - PhaseAt > 2.0)
 				{
 					const double Gap = FVector::Dist(Ball->GetShotOrigin(), Player->GetHurleyBasWorld());
+					UE_LOG(LogTemp, Display, TEXT("[PT4] RunningStrikeContact: launch %.2f m/s from %.0f cm, %.1f cm from the posed bas"),
+						Ball->GetLastShot().SpeedMetresPerSecond, Ball->GetShotOrigin().Z, Gap);
 					Test.TestTrue(FString::Printf(TEXT("A running strike launches from the posed hurley sweet spot (gap %.1f cm)"), Gap),
 						Ball->GetState() == ESliotarState::Shot && Gap < 22.0);
 					const FVector Lead = VisualBody->GetSocketLocation(TEXT("foot_l"));

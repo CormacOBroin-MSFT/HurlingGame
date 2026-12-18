@@ -41,7 +41,8 @@ function Start-Sim([string] $RunName, [int] $RunMatches, [int] $RunSeed) {
         '/Game/Ashfield/Maps/TestPitch?QuickMatch',
         '-game', '-NullRHI', '-Unattended', '-NoSound', '-NoSplash', '-NoGamepad',
         '-Deterministic', '-UseFixedTimeStep', '-FPS=60',
-        # Carry and release use evaluated sockets, so worker completion order can change gameplay.
+        # The strike release no longer reads bones (RF1), but the carried ball, tackle spills, the pop-up start and the
+        # camera still read evaluated sockets: with parallel animation the camera telemetry drifts between identical runs.
         '-dpcvars=p.Chaos.Solver.Deterministic=1,a.ParallelAnimEvaluation=0,a.ParallelAnimUpdate=0,a.ParallelAnimInterpolation=0,tick.AllowAsyncComponentTicks=0',
         '-HurlSimQuit', "-HurlSimName=$RunName",
         "-ExecCmds=`"hurl.Sim.Run $RunMatches $duration $RunSeed`"",

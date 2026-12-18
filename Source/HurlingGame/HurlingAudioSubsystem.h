@@ -207,6 +207,9 @@ private:
 	bool bAssetsLoaded = false;
 	bool bProceduralReady = false;
 
+	/** Pitch variation draws from its own per-world stream so audio never consumes the global FMath RNG. */
+	mutable FRandomStream PitchRng;
+
 	double LastNearMissAt = -10.0;
 	double LastHookAt = -10.0;
 	double LastHandPassAt = -10.0;

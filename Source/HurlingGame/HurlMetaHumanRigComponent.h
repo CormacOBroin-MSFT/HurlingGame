@@ -12,6 +12,7 @@ class UMaterialInterface;
 class USkeletalMeshComponent;
 class USkeletalMeshComponentBudgeted;
 class UStaticMeshComponent;
+enum class EHurlerClip : uint8;
 
 /**
  * Runtime MetaHuman UE5 rig component for AHurlingPlayer (Plan Sections 2.2-2.4).
@@ -59,6 +60,14 @@ public:
 	bool GetHurleyGripRSocketTransform(FTransform& OutTransform) const;
 	bool GetHurleyBasSocketTransform(FTransform& OutTransform) const;
 	bool GetHurleyGripLSocketTransform(FTransform& OutTransform) const;
+
+	/**
+	 * The strike's contact point for Clip in MetaHumanBody component space (scaled by the component transform): the bas of
+	 * this player's hurley, or the carry hand for a hand pass (per hand-pass skill overlay when one is playing). Measured
+	 * from the retargeted pose at release at 60 Hz, so the release never reads evaluated bones. False for clips without a
+	 * contact. Hurley-strike overlays are not modelled: those strikes use the clip's contact.
+	 */
+	bool GetStrikeContactLocal(EHurlerClip Clip, FName OverlaySkill, FVector& OutLocal) const;
 
 	/** Applies LOD, post-process AnimBP disablement, tick interval, and Animation Budget significance. */
 	void ApplyBudgetState(

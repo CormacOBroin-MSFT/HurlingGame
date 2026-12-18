@@ -283,6 +283,7 @@ bool UHurlingAudioSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 void UHurlingAudioSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
+	PitchRng.Initialize(static_cast<int32>(GetTypeHash(InWorld.GetFName())));
 	LoadAudioAssets();
 	EnsureProceduralAssetsReady();
 }
@@ -458,7 +459,7 @@ void UHurlingAudioSubsystem::PlayOneShot2D(USoundBase* Sound, float Volume, floa
 	{
 		return;
 	}
-	const float Pitch = PitchMax > PitchMin ? FMath::FRandRange(PitchMin, PitchMax) : PitchMin;
+	const float Pitch = PitchMax > PitchMin ? PitchRng.FRandRange(PitchMin, PitchMax) : PitchMin;
 	UGameplayStatics::PlaySound2D(WorldObj, Sound, Volume, Pitch);
 }
 
@@ -473,7 +474,7 @@ void UHurlingAudioSubsystem::PlayOneShotAt(USoundBase* Sound, const FVector& At,
 	{
 		return;
 	}
-	const float Pitch = PitchMax > PitchMin ? FMath::FRandRange(PitchMin, PitchMax) : PitchMin;
+	const float Pitch = PitchMax > PitchMin ? PitchRng.FRandRange(PitchMin, PitchMax) : PitchMin;
 	UGameplayStatics::PlaySoundAtLocation(WorldObj, Sound, At, Volume, Pitch);
 }
 

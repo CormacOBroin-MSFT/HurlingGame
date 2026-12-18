@@ -359,6 +359,8 @@ namespace
 				if (Ball.GetLastShot().Number > ShotsBefore || Mode->IsPlayStopped() || Now - At > 1.0)
 				{
 					const double Contact = Now - At;
+					UE_LOG(LogTemp, Display, TEXT("[PT3] SoloStrikeOffHurley: input to bas contact %.3f s, launch %.2f m/s from %.0f cm"),
+						Contact, Ball.GetLastShot().SpeedMetresPerSecond, Ball.GetShotOrigin().Z);
 					Test.TestTrue(TEXT("B pops the sliotar up and strikes it off the hurley without a catch or a free"),
 						Ball.GetLastShot().Number == ShotsBefore + 1 && Ball.GetLauncher() == Player
 						&& bSawPopUp && !bSawCatch && !Mode->IsPlayStopped());
