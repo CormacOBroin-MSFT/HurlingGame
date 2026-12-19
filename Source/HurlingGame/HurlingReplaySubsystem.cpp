@@ -141,6 +141,8 @@ namespace
 		Out.CarryAlpha = FMath::Lerp(A.CarryAlpha, B.CarryAlpha, Alpha);
 		Out.GuardAlpha = FMath::Lerp(A.GuardAlpha, B.GuardAlpha, Alpha);
 		Out.bKeeper = Alpha < 0.5f ? A.bKeeper : B.bKeeper;
+		Out.bKeeperGoalStance = Alpha < 0.5f ? A.bKeeperGoalStance : B.bKeeperGoalStance;
+		Out.KeeperStanceAlpha = FMath::Lerp(A.KeeperStanceAlpha, B.KeeperStanceAlpha, Alpha);
 		if (A.Action == B.Action)
 		{
 			Out.Action = A.Action;

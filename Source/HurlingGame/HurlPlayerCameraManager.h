@@ -67,6 +67,9 @@ public:
 	/** Returns the spawned dead-ball cine camera rig (creates lazily if needed). */
 	AHurlDeadBallCameraRig* GetOrCreateDeadBallRig();
 
+	/** fix-visual-qa-1 V5: one of the dead-ball rig's cine cameras owns the view (not the user's camera). */
+	bool IsDeadBallRigViewing() const;
+
 	/** Peak yaw speed (deg/s) recorded since last ResetCameraRig(). */
 	float GetPeakYawSpeedDegS() const { return PeakYawSpeedDegS; }
 
@@ -131,6 +134,9 @@ private:
 	void EvaluateEndToEnd(const FHurlRigFrame& Frame, const FHurlRigSolve& S, FHurlRigPose& Out) const;
 	void EvaluateBeAPro(const FHurlRigFrame& Frame, const FHurlRigSolve& S, FHurlRigPose& Out) const;
 	void EvaluateProAngled(const FHurlRigFrame& Frame, const FHurlRigSolve& S, FHurlRigPose& Out) const;
+	/** fix-visual-qa-1 V2: Pro Angled at S's preset with the controlled hurler kept at least FloorHeight of the screen tall;
+	 *  returns how tall the pose shows him (0 when he is out of the shot). */
+	double SolveProAngledPreset(const FHurlRigFrame& Frame, const FHurlRigSolve& S, double FloorHeight, FHurlRigPose& Out) const;
 	/** Per-camera rules on the follow springs: the feed-forward target's rail clamp, and the aim's pitch band and yaw lock. */
 	void ClampViewFeedforward(const FHurlRigFrame& Frame, const FHurlCameraClosenessPreset& Preset, FVector& InOutCamPos) const;
 	void ResolveViewAim(const FHurlRigFrame& Frame, const FHurlCameraClosenessPreset& Preset, double& InOutYawDeg,
@@ -143,7 +149,8 @@ private:
 	void ResetArrivalRing();
 	/** Smooth pull-in offset from DesiredCamPos to clear world geometry between it and FocusPos; bStaticOnly ignores every
 	 *  moving actor (officials, crew), for the close Pro camera. */
-	FVector ComputeWorldOcclusionOffset(const FVector& FocusPos, const FVector& DesiredCamPos, bool bStaticOnly = false) const;
+	/** bIgnoreGoalFrames: the goal frames and nets (their ball collision) are no obstacle; the caller clears them analytically. */
+	FVector ComputeWorldOcclusionOffset(const FVector& FocusPos, const FVector& DesiredCamPos, bool bStaticOnly = false, bool bIgnoreGoalFrames = false) const;
 
 	// Once-per-UpdateCamera guard prevents double-ticking if a PendingViewTarget blend ever visits two hurlers.
 	bool bEvaluatedRigThisUpdate = false;
@@ -179,6 +186,9 @@ private:
 	float StrikeLeadHoldRemainingSec = 0.f;
 	/** PT P8a: the pass receiver framed from the next frame on (latched at the frame end), and where he was then. */
 	TWeakObjectPtr<const AHurlingPlayer> PrevFrameReceiver;
+	/** fix-visual-qa-1 V2: the controlled hurler was off the ball at the last frame end; the Pro Angled hold's weight. */
+	bool bPrevHurlerOffTheBall = false;
+	double ProAngledHoldWeight = 0.0;
 	FVector PrevReceiverPos = FVector::ZeroVector;
 	TWeakObjectPtr<const AHurlingPlayer> LastActivePlayer;
 	float TargetSwitchBlendRemaining = 0.f;

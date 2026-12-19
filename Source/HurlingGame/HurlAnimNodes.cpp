@@ -441,7 +441,7 @@ void FAnimNode_HurlPostProcess::Evaluate_AnyThread(FPoseContext& Output)
 	// ---------------------------------------------------------------------------------------------------------------
 	// Stage A: Keepers (retargeted UE5 clips directly until Phase 6) + UE5 Action & Directional Skill Overlays
 	// ---------------------------------------------------------------------------------------------------------------
-	if (Input.bKeeper && CachedSnapshot.UE5KeeperIdleSeq)
+	if (Input.bKeeperGoalStance && CachedSnapshot.UE5KeeperIdleSeq)
 	{
 		FPoseContext KeeperPose(Output);
 		if (SampleCompatibleLoop(CachedSnapshot.UE5KeeperIdleSeq, Input.IdlePhase, KeeperPose))
@@ -571,11 +571,13 @@ void FAnimNode_HurlPostProcess::Evaluate_AnyThread(FPoseContext& Output)
 		}
 	}
 	const float ActionBusy = FMath::Max(Input.ActionWeight, Input.SkillOverlayWeight);
-	const bool bSoloCarryActive = !Input.bKeeper && Input.HurleyCarryState == EHurleyCarry::Solo && Input.ActionLower < 0.5f;
+	const bool bSoloCarryActive = !Input.bKeeperGoalStance && Input.HurleyCarryState == EHurleyCarry::Solo && Input.ActionLower < 0.5f;
+	// fix-visual-qa-1 V6: the keeper's goal stance fades the carry layer out (and back in when he takes the ball).
+	const float StanceOff = 1.f - FMath::Clamp(Input.KeeperStanceAlpha, 0.f, 1.f);
 	const float CarryLayerAlpha = bSoloCarryActive
 		? 1.f
-		: ((!Input.bKeeper && ActionBusy < 0.85f)
-			? SmoothStep01(FMath::Clamp((0.85f - ActionBusy) / 0.35f, 0.f, 1.f))
+		: (ActionBusy < 0.85f
+			? SmoothStep01(FMath::Clamp((0.85f - ActionBusy) / 0.35f, 0.f, 1.f)) * StanceOff
 			: 0.f);
 	const float WDefendPre = CarryStateWeights[static_cast<int32>(EHurleyCarry::DefendHook)] * CarryLayerAlpha;
 	if (WDefendPre > 1e-3f && Pelvis.GetInt() != INDEX_NONE)
@@ -885,7 +887,7 @@ void FAnimNode_HurlPostProcess::Evaluate_AnyThread(FPoseContext& Output)
 		}
 	}
 
-	const bool bAllowFootLock = !Input.bKeeper
+	const bool bAllowFootLock = Input.KeeperStanceAlpha < 0.999f
 		&& !bFullLowerOverlay
 		&& Input.ActionLower < 0.5f
 		&& Input.SkillOverlayLower < 0.5f
@@ -1031,7 +1033,7 @@ void FAnimNode_HurlPostProcess::Evaluate_AnyThread(FPoseContext& Output)
 
 			if (Channel.LockAlpha > 1e-4f)
 			{
-				const float BlendAlpha = SmoothStep01(Channel.LockAlpha);
+				const float BlendAlpha = SmoothStep01(Channel.LockAlpha) * StanceOff;
 				if (Channel.bLocked)
 				{
 					const double TargetZ = FMath::Max(Channel.LockedAnkleWorldZ, MinGroundAnkleZ);
@@ -1081,7 +1083,7 @@ void FAnimNode_HurlPostProcess::Evaluate_AnyThread(FPoseContext& Output)
 		{
 			const FVector DesiredRenderedWorld(Channel.LockedWorldXY.X, Channel.LockedWorldXY.Y, Channel.LockedAnkleWorldZ);
 			const FVector DriverTargetCS = CompToWorld.InverseTransformPosition(DesiredRenderedWorld) - EffectiveOffsetCS;
-			const float BlendAlpha = SmoothStep01(Channel.LockAlpha);
+			const float BlendAlpha = SmoothStep01(Channel.LockAlpha) * StanceOff;
 			if (SolveTwoBoneIKClamped(CSPose, Thigh, Calf, Foot, DriverTargetCS, FVector::YAxisVector, BlendAlpha, 0.985, true))
 			{
 				SyncIKFootToFK(CSPose, Foot, IKFoot);
@@ -1270,7 +1272,7 @@ void FAnimNode_HurlPostProcess::GatherDebugData(FNodeDebugData& DebugData)
 {
 	FString DebugLine = DebugData.GetNodeName(this);
 	DebugLine += FString::Printf(TEXT(" (LockL=%.2f LockR=%.2f Keeper=%d)"),
-		LeftFootLock.LockAlpha, RightFootLock.LockAlpha, CachedSnapshot.Input.bKeeper ? 1 : 0);
+		LeftFootLock.LockAlpha, RightFootLock.LockAlpha, CachedSnapshot.Input.bKeeperGoalStance ? 1 : 0);
 	DebugData.AddDebugItem(DebugLine);
 	Source.GatherDebugData(DebugData);
 }
@@ -1391,7 +1393,7 @@ void FAnimNode_HurlMetaHumanFootPin::Update_AnyThread(const FAnimationUpdateCont
 					const FHurlerPoseInput& DriverIn = DriverAnim->GetInput();
 					CachedGroundZ = static_cast<double>(DriverIn.GroundZ);
 					CachedSpeed = DriverIn.Speed;
-					bCachedEnabled = !DriverIn.bKeeper && DriverIn.FloorSlopeDeg <= 25.f;
+					bCachedEnabled = !DriverIn.bKeeperGoalStance && DriverIn.FloorSlopeDeg <= 25.f;
 					CachedStrikeGuideAlpha = (DriverIn.ActionWeight > 0.35f
 						&& (DriverIn.Action == EHurlerClip::StrikePointStand
 							|| DriverIn.Action == EHurlerClip::StrikePointRun
@@ -1411,11 +1413,11 @@ void FAnimNode_HurlMetaHumanFootPin::Update_AnyThread(const FAnimationUpdateCont
 					const float ReleaseT = (DriverIn.Action != EHurlerClip::None) ? HurlerMotion::EventTime(DriverIn.Action, TEXT("lead_release"), -1.f) : -1.f;
 					bCachedInStrikePlantWindow = (DriverIn.ActionLower > 0.9f && PlantT >= 0.f && ReleaseT > PlantT
 						&& DriverIn.ActionTime >= PlantT && DriverIn.ActionTime <= ReleaseT);
-					const bool bWantTwoHandIK = !DriverIn.bKeeper && DriverIn.ActionWeight < 0.35f
+					const bool bWantTwoHandIK = !DriverIn.bKeeperGoalStance && DriverIn.ActionWeight < 0.35f
 						&& (DriverIn.HurleyCarryState == EHurleyCarry::TwoHandReady
 							|| DriverIn.HurleyCarryState == EHurleyCarry::DefendHook);
 					CachedLeftHandGripIKAlpha = bWantTwoHandIK ? 1.f : 0.f;
-					bCachedSoloCarry = !DriverIn.bKeeper && DriverIn.ActionLower < 0.5f
+					bCachedSoloCarry = !DriverIn.bKeeperGoalStance && DriverIn.ActionLower < 0.5f
 						&& DriverIn.HurleyCarryState == EHurleyCarry::Solo;
 					CachedSoloGaitPhase = DriverIn.GaitPhase;
 					if (const USkeletalMeshSocket* GripSock = SkelComp->GetSocketByName(TEXT("HurleyGrip_R")))

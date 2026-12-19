@@ -31,6 +31,8 @@ namespace
 	constexpr double RefereeFaceBallSpeed = 80.0;
 	constexpr double RefereeFaceTravelSpeed = 220.0;
 	constexpr float RefereeLookWeightTarget = .85f;
+	// fix-visual-qa-1 V4: the referee's cloth sheen (the hurlers' jerseys use 0.14).
+	constexpr float RefereeClothFuzz = .06f;
 	// Hurling gear on the Ashfield hurler mesh that a referee does not carry.
 	const TCHAR* const RefereeHiddenSlots[] = {
 		TEXT("Hurley"), TEXT("HurleyGrip"), TEXT("HurleyBand"), TEXT("Helmet"), TEXT("HelmetTrim"), TEXT("Cage"), TEXT("Numbers")};
@@ -234,6 +236,12 @@ void AHurlingSidelineCast::DressReferee(USkeletalMeshComponent& Body)
 		Dynamic->SetVectorParameterValue(TEXT("TrimColor"), FLinearColor::FromSRGBColor(Trim));
 		Dynamic->SetVectorParameterValue(TEXT("ShortsColor"), KitLinear);
 		Dynamic->SetVectorParameterValue(TEXT("SocksColor"), KitLinear);
+		if (Slot == TEXT("Jersey") || Slot == TEXT("Shorts") || Slot == TEXT("Socks") || Slot.StartsWith(TEXT("JerseyTrim")))
+		{
+			// The cloth masters' sheen colour is a light grey whatever the base colour, and their default ClothFuzz (~0.75) turns
+			// a black kit grey: keep it lower than the hurlers' (0.14) so the referee reads black.
+			Dynamic->SetScalarParameterValue(TEXT("ClothFuzz"), RefereeClothFuzz);
+		}
 		DynamicMaterials.Add(Dynamic);
 	}
 	for (const TCHAR* Slot : RefereeHiddenSlots)

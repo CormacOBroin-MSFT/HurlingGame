@@ -16,6 +16,7 @@
 #include "HurlingGame.h"
 #include "HurlingGameState.h"
 #include "HurlingLookSettings.h"
+#include "HurlingPitch.h"
 #include "HurlingPlayer.h"
 #include "HurlingPractice.h"
 #include "HurlingPracticeController.h"
@@ -277,6 +278,97 @@ namespace
 		const double Alpha = FMath::SmoothStep(ClearNet, ClearNet + static_cast<double>(T.EndToEndBehindGoalHeightRampCm), PresetHeightCm);
 		return FMath::Lerp(static_cast<double>(T.EndToEndMaxBehindGoalCm), static_cast<double>(T.EndToEndHighBehindGoalCm), Alpha);
 	}
+
+	// fix-visual-qa-1 V3: moves a Pro Angled lens the least it can so that it is outside both goals' posts and nets and its
+	// sightline to Target passes ProAngledGoalFrameClearCm clear of every upright and crossbar (analytical: the goal frames
+	// are a camera obstacle only through their ball collision, which this view ignores). A few passes settle the corrections.
+	FVector ClearProAngledGoalFrames(FVector Lens, const FVector& Target, const UHurlCameraTuning& T)
+	{
+		using namespace HurlingPractice;
+		const double Clear = static_cast<double>(T.ProAngledGoalFrameClearCm);
+		if (Clear <= 0.0)
+		{
+			return Lens;
+		}
+		const double RoofZ = CrossbarHeight + CrossbarThickness;
+		const double BarZ = CrossbarHeight + CrossbarThickness * 0.5;
+		constexpr int32 Passes = 4;
+		for (int32 Pass = 0; Pass < Passes; ++Pass)
+		{
+			bool bMoved = false;
+			for (const double End : {-1.0, 1.0})
+			{
+				const double GoalX = End * GoalLine;
+				// In the net (or at its mouth): over the roof.
+				const double Along = Lens.X * End;
+				if (Along > GoalLine - PostHalfThickness - Clear && Along < GoalLine + static_cast<double>(T.ProAngledGoalNetDepthCm) + Clear
+					&& FMath::Abs(Lens.Y) < PostOffset + PostHalfThickness + Clear && Lens.Z < RoofZ + Clear)
+				{
+					Lens.Z = RoofZ + Clear;
+					bMoved = true;
+				}
+				const struct { FVector A, B; bool bUpright; } Parts[] = {
+					{FVector(GoalX, -PostOffset, 0.0), FVector(GoalX, -PostOffset, PostHeight), true},
+					{FVector(GoalX, PostOffset, 0.0), FVector(GoalX, PostOffset, PostHeight), true},
+					{FVector(GoalX, -PostOffset, BarZ), FVector(GoalX, PostOffset, BarZ), false},
+				};
+				for (const auto& Part : Parts)
+				{
+					// The lens itself beside an upright: out sideways.
+					if (Part.bUpright && FMath::Abs(Lens.X - GoalX) < PostHalfThickness + Clear
+						&& FMath::Abs(Lens.Y - Part.A.Y) < PostHalfThickness + Clear && Lens.Z < PostHeight + Clear)
+					{
+						const double Side = FMath::Abs(Lens.Y) >= PostOffset ? FMath::Sign(Part.A.Y) : -FMath::Sign(Part.A.Y);
+						Lens.Y = Part.A.Y + Side * (PostHalfThickness + Clear);
+						bMoved = true;
+					}
+					// The sightline past it: the lens moves away from the part, by the shortfall scaled up by how close to the
+					// hurler the sightline passes it (a lens move shifts the sightline there by 1 - s of it).
+					FVector OnSight, OnPart;
+					FMath::SegmentDistToSegmentSafe(Lens, Target, Part.A, Part.B, OnSight, OnPart);
+					FVector Away = OnSight - OnPart;
+					if (Part.bUpright)
+					{
+						Away.Z = 0.0;
+					}
+					else
+					{
+						Away.Y = 0.0;
+					}
+					const double Dist = Away.Size();
+					const double Need = (Part.bUpright ? PostHalfThickness : CrossbarThickness * 0.5) + Clear;
+					if (Dist >= Need)
+					{
+						continue;
+					}
+					// Past the crossbar the lens only ever rises (never toward the ground or under the bar).
+					const bool bAwayValid = Away.Normalize();
+					if (!Part.bUpright)
+					{
+						const double Rise = bAwayValid && Away.Z > 0.0 ? Need - Dist : Need + Dist;
+						const double SightLen = FMath::Max(FVector::Dist(Lens, Target), 1.0);
+						const double Lever = FMath::Max(1.0 - FVector::Dist(Lens, OnSight) / SightLen, 0.05);
+						Lens.Z += FMath::Min(Rise / Lever + 1.0, 600.0);
+						bMoved = true;
+						continue;
+					}
+					if (!bAwayValid)
+					{
+						Away = FVector(0.0, FMath::Sign(Part.A.Y), 0.0);
+					}
+					const double SightLen = FMath::Max(FVector::Dist(Lens, Target), 1.0);
+					const double Lever = FMath::Max(1.0 - FVector::Dist(Lens, OnSight) / SightLen, 0.05);
+					Lens += Away * FMath::Min((Need - Dist) / Lever + 1.0, 600.0);
+					bMoved = true;
+				}
+			}
+			if (!bMoved)
+			{
+				break;
+			}
+		}
+		return Lens;
+	}
 }
 
 /** Per-frame context every camera evaluator shares. */
@@ -299,6 +391,9 @@ struct FHurlRigFrame
 	double DirAttackEndSign = 1.0;
 	/** PT P8a: a pass in the air to a team-mate frames its receiver too (every camera but Be a Pro). */
 	bool bFrameReceiver = false;
+	/** fix-visual-qa-1 V2: how far the Pro Angled closeness hold is in (0..1): eased in while the controlled hurler is off
+	 *  the ball (latched at the frame start, like every discrete event), out while he is on it. */
+	double ProHoldWeight = 0.0;
 };
 
 /** One solve's inputs (the smoothed play at a substep) and the framing quantities derived from them. */
@@ -344,6 +439,8 @@ struct FHurlRigPose
 	float FovDeg = 0.f;
 	bool bHitClampFallback = false;
 	double ProHeadingYaw = 0.0;
+	/** fix-visual-qa-1 V2: the widest the live framing guard may open the lens (0: no cap). */
+	float MaxFovDeg = 0.f;
 };
 
 AHurlPlayerCameraManager::AHurlPlayerCameraManager()
@@ -404,6 +501,11 @@ AHurlDeadBallCameraRig* AHurlPlayerCameraManager::GetOrCreateDeadBallRig()
 		}
 	}
 	return DeadBallRig.Get();
+}
+
+bool AHurlPlayerCameraManager::IsDeadBallRigViewing() const
+{
+	return IsValid(DeadBallRig) && DeadBallRig->IsActiveDeadBallCamera(GetViewTarget());
 }
 
 void AHurlPlayerCameraManager::ResetCameraRig()
@@ -593,7 +695,7 @@ void AHurlPlayerCameraManager::UpdateViewTarget(FTViewTarget& OutVT, float Delta
 	}
 }
 
-FVector AHurlPlayerCameraManager::ComputeWorldOcclusionOffset(const FVector& FocusPos, const FVector& DesiredCamPos, bool bStaticOnly) const
+FVector AHurlPlayerCameraManager::ComputeWorldOcclusionOffset(const FVector& FocusPos, const FVector& DesiredCamPos, bool bStaticOnly, bool bIgnoreGoalFrames) const
 {
 	UWorld* W = GetWorld();
 	if (!W)
@@ -615,6 +717,18 @@ FVector AHurlPlayerCameraManager::ComputeWorldOcclusionOffset(const FVector& Foc
 		}
 		for (const AHurlingPlayer* P : State->GetTeam(true)) { if (IsValid(P)) { Query.AddIgnoredActor(P); } }
 		for (const AHurlingPlayer* P : State->GetTeam(false)) { if (IsValid(P)) { Query.AddIgnoredActor(P); } }
+		if (const AHurlingPitch* Pitch = bIgnoreGoalFrames ? State->GetPitch() : nullptr)
+		{
+			TInlineComponentArray<UPrimitiveComponent*> Parts(Pitch);
+			for (const UPrimitiveComponent* Part : Parts)
+			{
+				if (Part->ComponentHasTag(HurlingPractice::GoalNetTag) || Part->ComponentHasTag(HurlingPractice::PostTag)
+					|| Part->ComponentHasTag(HurlingPractice::BackstopTag))
+				{
+					Query.AddIgnoredComponent(Part);
+				}
+			}
+		}
 	}
 
 	const FVector RayStart = FocusPos + FVector(0.0, 0.0, 120.0);
@@ -1119,8 +1233,43 @@ void AHurlPlayerCameraManager::EvaluateBeAPro(const FHurlRigFrame& Frame, const 
 	Out.bHitClampFallback = false;
 }
 
-// Pro Angled: the diagonal "northwest" view (Phase 1.4).
+// Pro Angled: the diagonal "northwest" view (Phase 1.4). fix-visual-qa-1 V2: the closeness presets keep their order and
+// spacing in the same play. The widest preset frames the play as it always has; each closer one may widen to keep the
+// sliotar only while it still shows the controlled hurler ProAngledHoldStepRatio times as tall as the next wider preset
+// does here (and Very Close ProAngledHoldSpanRatio times Very Wide); a sliotar that no longer fits gets the BALL arrow.
 void AHurlPlayerCameraManager::EvaluateProAngled(const FHurlRigFrame& Frame, const FHurlRigSolve& S, FHurlRigPose& Out) const
+{
+	const UHurlCameraTuning& T = Frame.T;
+	const TArray<FHurlCameraClosenessPreset>& Presets = T.ProAngledPresets;
+	const int32 Index = Presets.IndexOfByPredicate([&S](const FHurlCameraClosenessPreset& P) { return &P == S.Preset; });
+	double Floor = 0.0;
+	const double HoldWeight = FMath::Clamp(Frame.ProHoldWeight, 0.0, 1.0);
+	if (HoldWeight > 0.0 && Index != INDEX_NONE && Index < Presets.Num() - 1 && T.ProAngledHoldStepRatio > 0.f)
+	{
+		FHurlRigSolve Wider = S;
+		double Next = 0.0;
+		double Widest = 0.0;
+		const auto FloorFor = [&](int32 Preset)
+		{
+			return FMath::Max(static_cast<double>(T.ProAngledHoldStepRatio) * Next,
+				Preset == 0 ? static_cast<double>(T.ProAngledHoldSpanRatio) * Widest : 0.0);
+		};
+		for (int32 Preset = Presets.Num() - 1; Preset > Index; --Preset)
+		{
+			Wider.Preset = &Presets[Preset];
+			FHurlRigPose WiderPose;
+			Next = SolveProAngledPreset(Frame, Wider, Preset == Presets.Num() - 1 ? 0.0 : FloorFor(Preset), WiderPose);
+			if (Preset == Presets.Num() - 1)
+			{
+				Widest = Next;
+			}
+		}
+		Floor = FloorFor(Index);
+	}
+	SolveProAngledPreset(Frame, S, Floor, Out);
+}
+
+double AHurlPlayerCameraManager::SolveProAngledPreset(const FHurlRigFrame& Frame, const FHurlRigSolve& S, double FloorHeight, FHurlRigPose& Out) const
 {
 	using namespace HurlingPractice;
 	const UHurlCameraTuning& T = Frame.T;
@@ -1262,9 +1411,134 @@ void AHurlPlayerCameraManager::EvaluateProAngled(const FHurlRigFrame& Frame, con
 		SolvedFov = FMath::Clamp(SolvedFov, MinFov, MaxFov);
 	}
 
+	// fix-visual-qa-1 V2: the closeness holds off the ball (see EvaluateProAngled). Past the floor the pose eases back toward
+	// the preset's own shot of the hurler (the same lens, centred on him), and a sliotar left out gets the BALL edge arrow.
+	const FVector Feet = SubPlayerPos - FVector(0.0, 0.0, CapsuleHalfHeight);
+	// How tall a pose shows him, faded out over the last FrameFadeUV of the screen to its edge (0 out of the shot: a lens past
+	// him toward the ball has him behind it), so the presets' floors follow him continuously off the edge of a wider shot.
+	constexpr double FrameFadeUV = 0.1;
+	constexpr double SafeEdgeUV = 0.1;
+	const auto ProjectHurler = [&](const FVector& Pos, const FVector& Look, float Fov, FRotator& OutRot, FVector2D& OutUV)
+	{
+		OutRot = (Look - Pos).Rotation();
+		OutRot.Pitch = FMath::Clamp(OutRot.Pitch, MinPitch, MaxPitch);
+		OutRot.Roll = 0.0;
+		return ProjectWorldToNormalizedScreen(SubPlayerPos, Pos, OutRot, Fov, Aspect, OutUV);
+	};
+	const auto ShownHeight = [&](const FVector& Pos, const FVector& Look, float Fov)
+	{
+		FRotator Rot;
+		FVector2D UV;
+		if (!ProjectHurler(Pos, Look, Fov, Rot, UV))
+		{
+			return 0.0;
+		}
+		const double Inside = FMath::Min(FMath::Min(UV.X, 1.0 - UV.X), FMath::Min(UV.Y, 1.0 - UV.Y));
+		return FMath::SmoothStep(0.0, FrameFadeUV, Inside)
+			* static_cast<double>(HurlCameraMetrics::ComputePlayerScreenHeightFrac(Feet, CapsuleHalfHeight * 2.0, Pos, Rot, Fov, Aspect));
+	};
+	if (FloorHeight > 0.0)
+	{
+		const FVector OwnLook(SubPlayerPos.X, SubPlayerPos.Y,
+			FMath::Clamp(SubPlayerPos.Z, static_cast<double>(T.LookTargetMinZCm), static_cast<double>(T.LookTargetMaxZCm)));
+		const FVector OwnPos = MakeProPos(OwnLook, BaseDist, BaseHeight);
+		// How far a blend toward the framed pose keeps the hold: his height over the floor (log) and his clearance of the
+		// safe-frame edge, whichever is shorter (>= 0 holds). Continuous in the play, so the held pose moves smoothly and the
+		// same at any frame rate.
+		const auto Margin = [&](double Alpha)
+		{
+			const FVector Pos = FMath::Lerp(OwnPos, CandPos, Alpha);
+			const FVector Look = FMath::Lerp(OwnLook, LookPt, Alpha);
+			const float Fov = FMath::Lerp(ModeProTightFov, SolvedFov, static_cast<float>(Alpha));
+			FRotator Rot;
+			FVector2D UV;
+			if (!ProjectHurler(Pos, Look, Fov, Rot, UV))
+			{
+				return -1.0;
+			}
+			const double EdgeClear = (FMath::Min(FMath::Min(UV.X, 1.0 - UV.X), FMath::Min(UV.Y, 1.0 - UV.Y)) - SafeEdgeUV) * 4.0;
+			const double HeightClear = FMath::Loge(FMath::Max(ShownHeight(Pos, Look, Fov), 1e-5) / FloorHeight);
+			return FMath::Min(EdgeClear, HeightClear);
+		};
+		double Lo = 1.0;
+		const double MarginAtFramed = Margin(1.0);
+		if (MarginAtFramed < 0.0)
+		{
+			// Illinois regula falsi from the own shot (0, held) to the framed pose (1, not held): the blend where the margin
+			// reaches 0, approached from the held side.
+			double A = 0.0;
+			double B = 1.0;
+			double MA = Margin(0.0);
+			double MB = MarginAtFramed;
+			Lo = 0.0;
+			if (MA > 0.0)
+			{
+				constexpr int32 Iterations = 12;
+				int32 Side = 0;
+				for (int32 Step = 0; Step < Iterations; ++Step)
+				{
+					const double X = FMath::Clamp(A + MA * (B - A) / FMath::Max(MA - MB, 1e-9), A, B);
+					const double MX = Margin(X);
+					if (MX >= 0.0)
+					{
+						A = X;
+						MA = MX;
+						if (Side == -1)
+						{
+							MB *= 0.5;
+						}
+						Side = -1;
+					}
+					else
+					{
+						B = X;
+						MB = MX;
+						if (Side == 1)
+						{
+							MA *= 0.5;
+						}
+						Side = 1;
+					}
+				}
+				Lo = A;
+			}
+		}		// The live framing guard may open the lens only as far as keeps him above the floor (the held pose's lens).
+		const FVector HeldPos = FMath::Lerp(OwnPos, CandPos, Lo);
+		const FVector HeldLook = FMath::Lerp(OwnLook, LookPt, Lo);
+		const float HeldFov = FMath::Lerp(ModeProTightFov, SolvedFov, static_cast<float>(Lo));
+		const double Kept = ShownHeight(HeldPos, HeldLook, HeldFov);
+		const double HalfTan = FMath::Tan(FMath::DegreesToRadians(0.5 * static_cast<double>(HeldFov))) * FMath::Max(Kept / FloorHeight, 1.0);
+		Out.MaxFovDeg = static_cast<float>(FMath::RadiansToDegrees(2.0 * FMath::Atan(HalfTan)));
+		// The hold eases in and out with its weight: the pose blends from the framed one (weight 0) to the held one.
+		const double Blend = FMath::Lerp(1.0, Lo, FMath::Clamp(Frame.ProHoldWeight, 0.0, 1.0));
+		CandPos = FMath::Lerp(OwnPos, CandPos, Blend);
+		LookPt = FMath::Lerp(OwnLook, LookPt, Blend);
+		SolvedFov = FMath::Lerp(ModeProTightFov, SolvedFov, static_cast<float>(Blend));
+	}
+	const double Shown = ShownHeight(CandPos, LookPt, SolvedFov);
+
+	// fix-visual-qa-1 V3: no upright or crossbar between the lens and the controlled hurler, and the lens out of the posts
+	// and nets; the minimum height and the terrace and end-stand clearance hold on either side of it (it only lifts the
+	// lens over the bar, and steps it sideways past an upright).
+	const FVector ClearRef(LookPt.X, FMath::Max(SubPlayerPos.Y, SubBallPos.Y), 0.0);
+	const auto KeepAboveStadium = [&](FVector& Pos)
+	{
+		Pos.Z = FMath::Max(Pos.Z, static_cast<double>(T.MinCameraHeightCm));
+		Pos.Z = FMath::Max(Pos.Z, ComputeNearTerraceClearZ(ClearRef, Pos, T));
+		Pos.Z = ComputeEndStandClearZ(ClearRef, Pos, T);
+	};
+	FVector Cleared = ClearProAngledGoalFrames(CandPos, SubPlayerPos, T);
+	if (!Cleared.Equals(CandPos, 0.01))
+	{
+		KeepAboveStadium(Cleared);
+		Cleared = ClearProAngledGoalFrames(Cleared, SubPlayerPos, T);
+	}
+	CandPos = Cleared;
+
 	OutDesiredCamPos = CandPos;
 	OutDesiredLookTarget = LookPt;
 	OutDesiredFovDeg = SolvedFov;
+	return Shown;
 }
 
 // The follow springs' per-camera rails: Broadcast and Pro Angled travel inside their X clamps, End-to-End never goes further
@@ -1528,6 +1802,27 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 
 	FHurlRigFrame Frame{T, ViewMode, bBeAPro, Aspect, AttackSign, ModeWp, ModeWb, bHardCut, EndToEndAttackSign,
 		bIsPuckOutSetup, bPuckOutInFlight, bIsLiveShot, DirOut.bHoldGoalMouth, DirOut.AttackEndSign};
+	// fix-visual-qa-1 V2: the controlled hurler is off the ball when it is not his, not coming to him and not one he just
+	// played (his own strike in the air, or his loose ball while it is near him or freshly loose). Latched at the frame-end
+	// timestamp like every discrete event: this frame eases the Pro Angled hold toward the state at its start.
+	bool bOffTheBallNow = ActivePlayer && BallState && BallState->GetOwnerPlayer() != ActivePlayer
+		&& BallState->GetIntendedTarget() != ActivePlayer;
+	if (bOffTheBallNow && BallState->GetLastTouchPlayer() == ActivePlayer)
+	{
+		const ESliotarAuthState AuthState = BallState->GetBallState();
+		const bool bLoose = AuthState == ESliotarAuthState::Loose || AuthState == ESliotarAuthState::Contested;
+		const bool bNear = FVector::Dist2D(CurrRawBallPos, CurrRawPlayerPos) <= static_cast<double>(T.ProAngledOwnBallRangeCm);
+		const bool bFresh = W && W->GetTimeSeconds() - BallState->GetLastStateChangeTime() <= static_cast<double>(T.ProAngledOwnLooseGraceSec);
+		bOffTheBallNow = bLoose && !bNear && !bFresh;
+	}
+	const bool bFrameOffTheBall = bHardCut ? bOffTheBallNow : bPrevHurlerOffTheBall;
+	if (bHardCut)
+	{
+		ProAngledHoldWeight = bFrameOffTheBall ? 1.0 : 0.0;
+	}
+	Frame.ProHoldWeight = ProAngledHoldWeight * (1.0 - FMath::SmoothStep(static_cast<double>(T.ProAngledHoldExtremeStartCm),
+		static_cast<double>(FMath::Max(T.ProAngledHoldExtremeFullCm, T.ProAngledHoldExtremeStartCm + 1.f)),
+		FVector::Dist2D(bHardCut ? CurrRawPlayerPos : SmoothedPlayerPos, bHardCut ? CurrRawBallPos : SmoothedBallPos)));
 	// Latched at the frame-end timestamp like every discrete event: this frame frames the receiver of the pass that was in
 	// the air at its start, interpolated across the frame like the active player.
 	const AHurlingPlayer* ReceiverNow = nullptr;
@@ -1548,6 +1843,7 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 	// Helper: solves desired camera position, look target, and FOV for a given substep state with the selected camera's evaluator.
 	// The Pro camera also reports the heading it wants (its swing spring carries the lens there between solves).
 	double SolvedProHeadingYaw = 0.0;
+	float SolvedMaxFov = 0.f;
 	const auto SolveDesiredPose = [&](
 		const FVector& SubPlayerPos,
 		const FVector& SubBallPos,
@@ -1593,6 +1889,7 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 		OutDesiredLookTarget = Pose.LookTarget;
 		OutDesiredFovDeg = Pose.FovDeg;
 		OutHitClampFallback = Pose.bHitClampFallback;
+		SolvedMaxFov = Pose.MaxFovDeg;
 	};
 
 	// 3. Hard-cut initialization (frame 0 or stoppage reset) vs sub-stepped smooth update (30 / 60 / 144 fps invariant!).
@@ -1659,7 +1956,7 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 				InitCamPos, InitLook, InitFov, bInitFallback);
 		}
 		const FVector InitOcc = bBeAPro ? ComputeWorldOcclusionOffset(SmoothedPlayerPos, InitCamPos, true)
-			: ComputeWorldOcclusionOffset(InitLook, InitCamPos);
+			: ComputeWorldOcclusionOffset(InitLook, InitCamPos, false, ViewMode == EHurlingCameraView::ProAngled);
 		if (bBeAPro)
 		{
 			ProHeadingYawDeg = SolvedProHeadingYaw;
@@ -1727,7 +2024,7 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 		// Be a Pro clears static geometry between the pro and the lens; the far rigs clear it between the look target and the lens.
 		const FVector TargetWorldOcc = bBeAPro
 			? ComputeWorldOcclusionOffset(SmoothedPlayerPos, CurrentCamPos - CurrentOcclusionOffset, true)
-			: ComputeWorldOcclusionOffset(SmoothedLookTarget, CurrentCamPos - CurrentOcclusionOffset);
+			: ComputeWorldOcclusionOffset(SmoothedLookTarget, CurrentCamPos - CurrentOcclusionOffset, false, ViewMode == EHurlingCameraView::ProAngled);
 
 		const double MaxSubDt = FMath::Max(static_cast<double>(T.MaxSubstepSec), 1e-4);
 		const int32 Substeps = FMath::Max(1, FMath::CeilToInt(static_cast<double>(Dt) / MaxSubDt));
@@ -1938,6 +2235,15 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 			}
 
 			// 3F. Analytic framing solver for the camera's closeness preset (1.3 & 1.4) + live pose ball-priority check
+			// fix-visual-qa-1 V2: the Pro Angled hold eases linearly in time (the same at any frame rate).
+			ProAngledHoldWeight = FMath::Clamp(ProAngledHoldWeight + (bFrameOffTheBall ? SubDt : -SubDt)
+				/ FMath::Max(static_cast<double>(T.ProAngledHoldBlendSec), 1e-3), 0.0, 1.0);
+			// Phase 1.3: past ProAngledHoldExtremeStartCm of separation the hold hands over to the extreme-separation fallback
+			// (the sliotar framed, the hurler's arrow), continuously in the smoothed separation.
+			const double ProExtreme = FMath::SmoothStep(static_cast<double>(T.ProAngledHoldExtremeStartCm),
+				static_cast<double>(FMath::Max(T.ProAngledHoldExtremeFullCm, T.ProAngledHoldExtremeStartCm + 1.f)), FVector::Dist2D(SmoothedPlayerPos, SmoothedBallPos));
+			const double ProHoldNow = ProAngledHoldWeight * (1.0 - ProExtreme);
+			Frame.ProHoldWeight = ProHoldNow;
 			FVector DesiredCamPos, DesiredLookTarget;
 			float DesiredFov = CurrentFovDeg;
 			bool bHitFallback = false;
@@ -2003,6 +2309,12 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 					const float EdgePrio = static_cast<float>((1.0 - FMath::SmoothStep(0.055, static_cast<double>(T.LiveBallEdgePriorityMarginFrac), MinBallEdge))
 						* AtMaxFovBlend);
 					TargetBallPrio = FMath::Max(TargetBallPrio, EdgePrio);
+				}
+				if (ViewMode == EHurlingCameraView::ProAngled)
+				{
+					// fix-visual-qa-1 V2: off the ball Pro Angled keeps the hurler and points the BALL arrow at a sliotar it
+					// cannot show (the extreme-separation fallback aside).
+					TargetBallPrio *= static_cast<float>(1.0 - ProHoldNow);
 				}
 			}
 			const double StationaryFactor = 1.0 - FMath::SmoothStep(
@@ -2265,6 +2577,20 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 				}
 				float LiveReqFov = DesiredFov;
 				EvaluateFramingRequiredFov(CurrentCamPos, LiveRot, Aspect, static_cast<double>(T.SafeFrameHardInnerFrac) - 0.16, LiveGuardPts, LiveReqFov);
+				if (SolvedMaxFov > 0.f)
+				{
+					// fix-visual-qa-1 V2: Pro Angled keeps its closeness: the guard opens the lens for the sliotar only up to the
+					// hold's limit (beyond it the BALL arrow takes over), but always as far as keeps the hurler himself in frame.
+					const double HalfH = static_cast<double>(T.PlayerFramingHalfHeightCm);
+					const FFramingFitPoint HurlerPts[] = {
+						{StepRawPlayerPos + FVector(0.0, 0.0, HalfH), 50.0},
+						{StepRawPlayerPos - FVector(0.0, 0.0, HalfH), 50.0},
+					};
+					float HurlerReqFov = DesiredFov;
+					EvaluateFramingRequiredFov(CurrentCamPos, LiveRot, Aspect, static_cast<double>(T.SafeFrameHardInnerFrac) - 0.16, HurlerPts, HurlerReqFov);
+					const float HeldReqFov = FMath::Max(HurlerReqFov, FMath::Min(LiveReqFov, FMath::Max(SolvedMaxFov, DesiredFov)));
+					LiveReqFov = FMath::Lerp(LiveReqFov, HeldReqFov, static_cast<float>(ProHoldNow));
+				}
 				DesiredFov = FMath::Clamp(FMath::Max(DesiredFov, LiveReqFov), T.GlobalMinFovDeg, T.GlobalMaxFovDeg);
 			}
 
@@ -2393,6 +2719,7 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 		bPrevBallAirborne = DirOut.bBallAirborne;
 	}
 	PrevFrameReceiver = ReceiverNow;
+	bPrevHurlerOffTheBall = bOffTheBallNow;
 	PrevReceiverPos = ReceiverNow ? ReceiverNow->GetVisualFocusLocation() : FVector::ZeroVector;
 	// PT P8b: R3 ball focus is read by the next frame's substeps (latched at this frame-end timestamp).
 	bBallFocusLatched = bBeAPro && bBallFocusInput;
@@ -2428,9 +2755,10 @@ void AHurlPlayerCameraManager::EvaluateUnifiedMatchRig(float DeltaTime, FMinimal
 		}
 		return ScreenDir;
 	};
-	// PT P8b Pro camera: the sliotar off screen (or at its very edge) gets the BALL edge arrow with its distance.
+	// PT P8b Pro camera (and Pro Angled, whose closeness holds off the ball): the sliotar off screen (or at its very edge) gets
+	// the BALL edge arrow with its distance.
 	const double ArrowEdge = static_cast<double>(T.ProBallArrowEdgeFrac);
-	bBallOffScreen = bBeAPro && (!bBallInFront || BallUV.X < ArrowEdge || BallUV.X > 1.0 - ArrowEdge || BallUV.Y < ArrowEdge || BallUV.Y > 1.0 - ArrowEdge);
+	bBallOffScreen = (bBeAPro || ViewMode == EHurlingCameraView::ProAngled) && (!bBallInFront || BallUV.X < ArrowEdge || BallUV.X > 1.0 - ArrowEdge || BallUV.Y < ArrowEdge || BallUV.Y > 1.0 - ArrowEdge);
 	BallOffScreenDistanceCm = 0.0;
 	if (bBallOffScreen)
 	{

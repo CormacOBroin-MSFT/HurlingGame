@@ -291,7 +291,7 @@ struct FHurlerAnimProxy : public FAnimInstanceProxy
 	// so ball_carry_l stays locked cleanly while feet, pelvis, cuts, stops, and starts come from real 120 Hz mocap.
 	bool BuildMatchedLocomotion(FPoseContext& Out)
 	{
-		if (!Input.MatchedActiveSeq || Input.bKeeper)
+		if (!Input.MatchedActiveSeq || Input.bKeeperGoalStance)
 		{
 			return false;
 		}
@@ -413,7 +413,7 @@ struct FHurlerAnimProxy : public FAnimInstanceProxy
 
 	void BuildGuardSet(FPoseContext& Out, bool bCarry)
 	{
-		const EHurlerClip Idle = Input.bKeeper ? EHurlerClip::KeeperSet
+		const EHurlerClip Idle = Input.bKeeperGoalStance ? EHurlerClip::KeeperSet
 			: bCarry ? EHurlerClip::GuardIdleCarry : EHurlerClip::GuardIdle;
 		SampleLoop(Idle, Input.IdlePhase, Out);
 		const float Move = FMath::Clamp(Input.Speed / HurlerAnim::GuardSpeed, 0.f, 1.f);
@@ -560,7 +560,7 @@ struct FHurlerAnimProxy : public FAnimInstanceProxy
 		const float BusyAlpha = FMath::Max(
 			FMath::Max(Input.CarryAlpha, Input.GuardAlpha),
 			FMath::Max(Input.ActionWeight, Input.SkillOverlayWeight));
-		const float OffBallAlpha = (!Input.bKeeper && !Input.bDisableOffBallCarry && BusyAlpha < 0.25f
+		const float OffBallAlpha = (!Input.bKeeperGoalStance && !Input.bDisableOffBallCarry && BusyAlpha < 0.25f
 			&& UpperArmR.GetInt() != INDEX_NONE && LowerArmR.GetInt() != INDEX_NONE
 			&& HandR.GetInt() != INDEX_NONE && HurleyGripR.GetInt() != INDEX_NONE && HurleyBasR.GetInt() != INDEX_NONE)
 			? Ease(1.f - BusyAlpha / 0.25f)
@@ -1296,12 +1296,13 @@ void UHurlerAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 		TargetFacingQuat = FQuat::Identity;
 	}
 
-	const bool bKeeperOnPoseSearch = Input.bKeeper
-		&& (FindPopulatedDatabaseByName(AllLoadedDatabases, TEXT("PSD_Hurling_Keeper")) != nullptr);
+	const bool bKeeperDatabaseLoaded = FindPopulatedDatabaseByName(AllLoadedDatabases, TEXT("PSD_Hurling_Keeper")) != nullptr;
+	const bool bKeeperOnPoseSearch = Input.bKeeperGoalStance && bKeeperDatabaseLoaded;
 	const bool bSlopeAllowsFootPlacement = Input.FloorSlopeDeg <= 25.f;
-	FootPlacementAlpha = (bSlopeAllowsFootPlacement && (!Input.bKeeper || bKeeperOnPoseSearch)
-		&& Input.ActionLower < 0.5f && Input.SkillOverlayLower < 0.5f)
-		? 1.f : 0.f;
+	// fix-visual-qa-1 V6: the legacy keeper base has no foot placement; it fades with the goal stance's blend.
+	FootPlacementAlpha = (bSlopeAllowsFootPlacement && Input.ActionLower < 0.5f && Input.SkillOverlayLower < 0.5f)
+		? (bKeeperDatabaseLoaded ? 1.f : 1.f - FMath::Clamp(Input.KeeperStanceAlpha, 0.f, 1.f))
+		: 0.f;
 
 	UpdateInputPredictedTrajectory(ClampedDt);
 
@@ -1358,7 +1359,7 @@ void UHurlerAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 		? ResolveUE5ActionSequence(Input.Action) : nullptr;
 	PendingEvalSnapshot.UE5SkillSeq = (Input.SkillOverlaySeq != nullptr && Input.SkillOverlayWeight > 0.01f)
 		? ResolveUE5SkillSequence(Input.SkillOverlaySeq) : nullptr;
-	const bool bUseLegacyKeeperBase = Input.bKeeper && !bKeeperOnPoseSearch;
+	const bool bUseLegacyKeeperBase = Input.bKeeperGoalStance && !bKeeperOnPoseSearch;
 	PendingEvalSnapshot.UE5KeeperIdleSeq = bUseLegacyKeeperBase ? ResolveUE5ActionSequence(EHurlerClip::KeeperSet) : nullptr;
 	PendingEvalSnapshot.UE5KeeperGuardFwdSeq = bUseLegacyKeeperBase ? ResolveUE5ActionSequence(EHurlerClip::GuardFwd) : nullptr;
 	PendingEvalSnapshot.UE5KeeperGuardBackSeq = bUseLegacyKeeperBase ? ResolveUE5ActionSequence(EHurlerClip::GuardBack) : nullptr;
@@ -1429,7 +1430,7 @@ void UHurlerAnimInstance::OnMotionMatchingUpdate(const FAnimUpdateContext& Conte
 
 	EPoseSearchInterruptMode InterruptMode = EPoseSearchInterruptMode::DoNotInterrupt;
 
-	if (EvalSnapshot.Input.bKeeper)
+	if (EvalSnapshot.Input.bKeeperGoalStance)
 	{
 		if (UPoseSearchDatabase* KeeperDB = FindPopulatedDatabaseByName(AllLoadedDatabases, TEXT("PSD_Hurling_Keeper")))
 		{
@@ -1490,6 +1491,19 @@ void UHurlerAnimInstance::OnMotionMatchingUpdate(const FAnimUpdateContext& Conte
 	if (Selected.IsEmpty())
 	{
 		AppendBucket(AllLoadedDatabases);
+	}
+
+	// fix-visual-qa-1 V6: entering or leaving the keeper's goal stance (he takes the ball, a puck-out) switches databases at
+	// once rather than finishing the crouch loop, and keeps doing so while his other layers (a guard) settle after it.
+	if (EvalSnapshot.Input.bKeeperGoalStance != bLastSearchedKeeperGoalStance)
+	{
+		bLastSearchedKeeperGoalStance = EvalSnapshot.Input.bKeeperGoalStance;
+		KeeperStanceChangeAge = 0.f;
+	}
+	if (KeeperStanceChangeAge < KeeperStanceInterruptSec)
+	{
+		InterruptMode = EPoseSearchInterruptMode::InterruptOnDatabaseChange;
+		KeeperStanceChangeAge += FMath::Max(EvalSnapshot.DeltaSeconds, 0.f);
 	}
 
 	if (!Selected.IsEmpty())

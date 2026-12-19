@@ -7,6 +7,9 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "Fonts/SlateFontInfo.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Rendering/SlateRenderer.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "HurlAnimMetrics.h"
@@ -108,6 +111,339 @@ FString AHurlingHUD::BallArrowLabel(double DistanceCm)
 	return FString::Printf(TEXT("BALL • %d m"), FMath::RoundToInt(DistanceCm / 100.0));
 }
 
+namespace
+{
+	// fix-visual-qa-1 V1: HUD layout metrics at UI scale 1 (1600 x 900).
+	constexpr float HudMargin = 24.f;
+	constexpr float PillPadX = 12.f;
+	constexpr float PillPadY = 4.f;
+	constexpr float PillMinH = 24.f;
+	constexpr float SkipMinH = 26.f;
+	constexpr float StackGap = 4.f;
+	constexpr float BannerPadX = 18.f;
+	constexpr float BannerPadTop = 6.f;
+	constexpr float BannerBarSpace = 9.f;
+	constexpr float BannerMinH = 34.f;
+	constexpr float BannerGap = 12.f;
+	constexpr float ScorebugW = 206.f;
+	constexpr float ScorebugH = 83.f;
+	constexpr float ModalBaseW = 580.f;
+	constexpr float ModalPadX = 26.f;
+	constexpr float ModalPadBottom = 24.f;
+	constexpr float GuideLinePitch = 22.f;
+	constexpr float PauseModalH = 638.f;
+	constexpr float PauseGuideTop = 514.f;
+	constexpr float SetupModalH = 558.f;
+	constexpr float SetupGuideTop = 434.f;
+	constexpr float RatingModalH = 420.f;
+	constexpr float RatingTop = 231.f;
+	constexpr float RatingBoxInsetX = 18.f;
+	constexpr float RatingTextInsetX = 12.f;
+	constexpr float RatingBoxMinH = 108.f;
+	constexpr float RatingFirstDetail = 41.f;
+	constexpr float RatingPadBottom = 8.f;
+	constexpr float RatingFooterGap = 21.f;
+	constexpr float RatingFooterToBottom = 60.f;
+
+	FBox2D MakeRect(float X, float Y, float W, float H)
+	{
+		return FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H));
+	}
+
+	/** A text rect of Size centred in Backdrop. */
+	FBox2D CentreText(const FBox2D& Backdrop, const FVector2D& Size)
+	{
+		const FVector2D Centre = Backdrop.GetCenter();
+		return FBox2D(Centre - Size * 0.5, Centre + Size * 0.5);
+	}
+
+	bool Overlaps(const FBox2D& A, const FBox2D& B)
+	{
+		return A.bIsValid && B.bIsValid && A.Min.X < B.Max.X && A.Max.X > B.Min.X && A.Min.Y < B.Max.Y && A.Max.Y > B.Min.Y;
+	}
+
+	/** Lines of text stacked from Top at X, one rect per line (the HUD wraps its text at separators and words before
+	 *  measuring). Every size is drawn at TextScale; a line still wider than MaxW (an unbreakable string) is scaled down to
+	 *  fit, its own scale in OutScales. Returns the bottom of the last line. */
+	float StackLines(const TArray<FVector2D>& Sizes, int32 FirstLine, int32 LastLine, float X, float Top, float MaxW, float MinPitch,
+		float TextScale, TArray<FBox2D>& OutRects, TArray<int32>& OutSource, TArray<float>& OutScales)
+	{
+		float Y = Top;
+		float Bottom = Top;
+		bool bFirst = true;
+		for (int32 Line = FirstLine; Line <= LastLine && Line < Sizes.Num(); ++Line)
+		{
+			const FVector2D Size(FMath::Max(Sizes[Line].X, 1.0) * TextScale, FMath::Max(Sizes[Line].Y, 1.0) * TextScale);
+			const float Fit = FMath::Min(1.f, FMath::Max(MaxW, 1.f) / static_cast<float>(Size.X));
+			if (!bFirst)
+			{
+				Y = FMath::Max(Y + MinPitch, Bottom + 2.f * TextScale);
+			}
+			bFirst = false;
+			OutRects.Add(MakeRect(X, Y, static_cast<float>(Size.X) * Fit, static_cast<float>(Size.Y) * Fit));
+			OutSource.Add(Line);
+			OutScales.Add(TextScale * Fit);
+			Bottom = Y + static_cast<float>(Size.Y) * Fit;
+		}
+		return Bottom;
+	}
+
+	/** Centres a W x H card in the viewport, kept inside Safe. */
+	FBox2D CentreCard(const FVector2D& Viewport, const FBox2D& Safe, float W, float H)
+	{
+		const float X = FMath::Clamp((static_cast<float>(Viewport.X) - W) * 0.5f, static_cast<float>(Safe.Min.X), FMath::Max(static_cast<float>(Safe.Min.X), static_cast<float>(Safe.Max.X) - W));
+		const float Y = FMath::Clamp((static_cast<float>(Viewport.Y) - H) * 0.5f, static_cast<float>(Safe.Min.Y), FMath::Max(static_cast<float>(Safe.Min.Y), static_cast<float>(Safe.Max.Y) - H));
+		return MakeRect(X, Y, W, H);
+	}
+
+	/** A modal laid out at UI scale S times ContentScale; if its content is taller than the safe zone, the whole card (its
+	 *  offsets and its text) shrinks by the shortfall so everything stays inside. */
+	template <typename LayoutFn>
+	auto FitModalToSafeZone(const FBox2D& Safe, LayoutFn&& Layout)
+	{
+		auto Out = Layout(1.f);
+		const float SafeH = static_cast<float>(Safe.GetSize().Y);
+		if (Out.ContentHeight > SafeH)
+		{
+			Out = Layout(FMath::Max(0.05f, SafeH / Out.ContentHeight * 0.995f));
+		}
+		return Out;
+	}
+
+	/** The controller-guide modal (Setup or Pause): widened to its widest guide line, unbreakable lines scaled to fit. */
+	FHurlPauseModalLayout LayoutGuideModal(const FVector2D& Viewport, float BaseH, float GuideTop, const TArray<FVector2D>& Sizes)
+	{
+		const float S = AHurlingHUD::ComputeUIScale(Viewport);
+		const FBox2D Safe = AHurlingHUD::ComputeSafeZone(Viewport);
+		const float SafeW = static_cast<float>(Safe.GetSize().X);
+		float Widest = 0.f;
+		for (const FVector2D& Size : Sizes)
+		{
+			Widest = FMath::Max(Widest, static_cast<float>(Size.X));
+		}
+		return FitModalToSafeZone(Safe, [&](float K)
+		{
+			const float MS = S * K;
+			const float W = FMath::Min(FMath::Max(ModalBaseW * MS, Widest * K + 2.f * ModalPadX * MS), SafeW);
+			FHurlPauseModalLayout Out;
+			Out.ContentScale = K;
+			// Laid out from a card top of 0, then moved with the centred card.
+			const float Bottom = StackLines(Sizes, 0, Sizes.Num() - 1, ModalPadX * MS, GuideTop * MS, W - 2.f * ModalPadX * MS,
+				GuideLinePitch * MS, K, Out.GuideLineRects, Out.GuideLineSource, Out.GuideLineScale);
+			Out.ContentHeight = FMath::Max(BaseH * MS, Bottom + ModalPadBottom * MS);
+			Out.ModalRect = CentreCard(Viewport, Safe, W, FMath::Min(Out.ContentHeight, static_cast<float>(Safe.GetSize().Y)));
+			for (FBox2D& Rect : Out.GuideLineRects)
+			{
+				Rect = Rect.ShiftBy(Out.ModalRect.Min);
+			}
+			return Out;
+		});
+	}
+
+	/** Text of Size drawn centred in Backdrop, scaled down (OutScale) if it is wider than the backdrop less PadX each side. */
+	FBox2D FitTextIn(const FBox2D& Backdrop, const FVector2D& Size, float PadX, float& OutScale)
+	{
+		const double InnerW = FMath::Max(Backdrop.GetSize().X - 2.0 * PadX, 1.0);
+		const double InnerH = FMath::Max(Backdrop.GetSize().Y, 1.0);
+		OutScale = static_cast<float>(FMath::Min(1.0, FMath::Min(InnerW / FMath::Max(Size.X, 1.0), InnerH / FMath::Max(Size.Y, 1.0))));
+		return CentreText(Backdrop, Size * OutScale);
+	}
+}
+
+float AHurlingHUD::ComputeUIScale(const FVector2D& ViewportSize)
+{
+	// Height-bound on screens wider than 16:9, so an ultrawide HUD is no taller than a 16:9 one of the same height. A small
+	// window scales down with it (the modals also shrink to the safe zone).
+	const float ByWidth = static_cast<float>(ViewportSize.X) / 1600.f;
+	const float ByHeight = static_cast<float>(ViewportSize.Y) / 900.f;
+	return FMath::Clamp(FMath::Min(ByWidth, ByHeight), 0.35f, 2.2f);
+}
+
+FBox2D AHurlingHUD::ComputeSafeZone(const FVector2D& ViewportSize)
+{
+	const float Margin = FMath::Min(HudMargin * ComputeUIScale(ViewportSize), 0.25f * static_cast<float>(FMath::Min(ViewportSize.X, ViewportSize.Y)));
+	return FBox2D(FVector2D(Margin, Margin), ViewportSize - FVector2D(Margin, Margin));
+}
+
+FHurlTopRightOverlayLayout AHurlingHUD::ComputeTopRightOverlayLayout(const FVector2D& ViewportSize, const FVector2D& CameraBadgeTextSize,
+	bool bBeAPro, const FVector2D& BeAProPillTextSize, bool bInReplay, const FVector2D& ReplayBannerTextSize, const FVector2D& SkipPillTextSize)
+{
+	const float S = ComputeUIScale(ViewportSize);
+	const FBox2D Safe = ComputeSafeZone(ViewportSize);
+	const float SafeW = static_cast<float>(Safe.GetSize().X);
+	FHurlTopRightOverlayLayout Out;
+
+	// One right-aligned column, as wide as its widest text (at most half the safe zone; wider text is scaled to fit): the
+	// camera badge, the Be a Pro pill, the skip pill.
+	float ColumnW = static_cast<float>(CameraBadgeTextSize.X);
+	ColumnW = FMath::Max(ColumnW, bBeAPro ? static_cast<float>(BeAProPillTextSize.X) : 0.f);
+	ColumnW = FMath::Max(ColumnW, bInReplay ? static_cast<float>(SkipPillTextSize.X) : 0.f);
+	ColumnW = FMath::Min(ColumnW + 2.f * PillPadX * S, 0.5f * SafeW);
+	const float ColumnX = static_cast<float>(Safe.Max.X) - ColumnW;
+	float Y = static_cast<float>(Safe.Min.Y);
+	const auto Pill = [&](const FVector2D& TextSize, float MinH, FBox2D& OutRect, FBox2D& OutText, float& OutScale)
+	{
+		const float H = FMath::Max(MinH * S, static_cast<float>(TextSize.Y) + 2.f * PillPadY * S);
+		OutRect = MakeRect(ColumnX, Y, ColumnW, H);
+		OutText = FitTextIn(OutRect, TextSize, PillPadX * S * 0.5f, OutScale);
+		Y += H + StackGap * S;
+	};
+	Pill(CameraBadgeTextSize, PillMinH, Out.CameraBadgeRect, Out.CameraBadgeTextRect, Out.CameraBadgeTextScale);
+	if (bBeAPro)
+	{
+		Pill(BeAProPillTextSize, PillMinH, Out.BeAProPillRect, Out.BeAProPillTextRect, Out.BeAProPillTextScale);
+	}
+	if (!bInReplay)
+	{
+		return Out;
+	}
+	Pill(SkipPillTextSize, SkipMinH, Out.SkipPillRect, Out.SkipPillTextRect, Out.SkipPillTextScale);
+
+	// The replay banner: its measured text plus padding (at most the safe zone's width, wider text scaled to fit), centred
+	// at the top, clear of the scorebug and the column (between them if it fits, else below both).
+	const float BannerW = FMath::Min(static_cast<float>(ReplayBannerTextSize.X) + 2.f * BannerPadX * S, SafeW);
+	const float BannerH = FMath::Max(BannerMinH * S, static_cast<float>(ReplayBannerTextSize.Y) + (BannerPadTop + BannerBarSpace) * S);
+	const FBox2D Scorebug = MakeRect(static_cast<float>(Safe.Min.X), static_cast<float>(Safe.Min.Y), ScorebugW * S, ScorebugH * S);
+	const FBox2D Column(FVector2D(ColumnX, Safe.Min.Y), FVector2D(Safe.Max.X, Y));
+	const float GapL = static_cast<float>(Scorebug.Max.X) + BannerGap * S;
+	const float GapR = ColumnX - BannerGap * S;
+	float BannerX = (static_cast<float>(ViewportSize.X) - BannerW) * 0.5f;
+	float BannerY = static_cast<float>(Safe.Min.Y);
+	if (BannerW <= GapR - GapL)
+	{
+		BannerX = FMath::Clamp(BannerX, GapL, GapR - BannerW);
+	}
+	else
+	{
+		BannerX = FMath::Clamp(BannerX, static_cast<float>(Safe.Min.X), static_cast<float>(Safe.Max.X) - BannerW);
+		const FBox2D Trial = MakeRect(BannerX, BannerY, BannerW, BannerH);
+		float Below = BannerY;
+		for (const FBox2D& Avoid : {Scorebug, Column})
+		{
+			if (Overlaps(Trial, Avoid))
+			{
+				Below = FMath::Max(Below, static_cast<float>(Avoid.Max.Y) + BannerGap * S);
+			}
+		}
+		BannerY = FMath::Min(Below, static_cast<float>(Safe.Max.Y) - BannerH);
+	}
+	Out.ReplayBannerRect = MakeRect(BannerX, BannerY, BannerW, BannerH);
+	// The text sits above the progress bar.
+	const FBox2D TextArea = MakeRect(BannerX, BannerY, BannerW, BannerH - BannerBarSpace * S);
+	Out.ReplayBannerTextRect = FitTextIn(TextArea, ReplayBannerTextSize, BannerPadX * S * 0.5f, Out.ReplayBannerTextScale);
+	return Out;
+}
+
+FHurlPauseModalLayout AHurlingHUD::ComputePauseModalLayout(const FVector2D& ViewportSize, bool bBeAPro, const TArray<FVector2D>& GuideLineTextSizes)
+{
+	// Team play and Be a Pro share the card; only their last guide line differs, and it comes in measured.
+	(void)bBeAPro;
+	return LayoutGuideModal(ViewportSize, PauseModalH, PauseGuideTop, GuideLineTextSizes);
+}
+
+FHurlFullTimeRatingLayout AHurlingHUD::ComputeFullTimeRatingLayout(const FVector2D& ViewportSize, const TArray<FVector2D>& RatingLineTextSizes)
+{
+	const float S = ComputeUIScale(ViewportSize);
+	const FBox2D Safe = ComputeSafeZone(ViewportSize);
+	const float SafeW = static_cast<float>(Safe.GetSize().X);
+	float Widest = 0.f;
+	for (const FVector2D& Size : RatingLineTextSizes)
+	{
+		Widest = FMath::Max(Widest, static_cast<float>(Size.X));
+	}
+	return FitModalToSafeZone(Safe, [&](float K)
+	{
+		const float MS = S * K;
+		const float Inset = (RatingBoxInsetX + RatingTextInsetX) * MS;
+		const float W = FMath::Min(FMath::Max(ModalBaseW * MS, Widest * K + 2.f * Inset), SafeW);
+		FHurlFullTimeRatingLayout Out;
+		Out.ContentScale = K;
+		// From a card top of 0: the title row, then the detail lines from RatingFirstDetail down.
+		const float BoxTop = RatingTop * MS;
+		const float TextTop = BoxTop + 7.f * MS;
+		const float MaxLineW = W - 2.f * Inset;
+		float Bottom = TextTop;
+		if (!RatingLineTextSizes.IsEmpty())
+		{
+			Bottom = StackLines(RatingLineTextSizes, 0, 0, Inset, TextTop, MaxLineW, GuideLinePitch * MS, K,
+				Out.RatingLineRects, Out.RatingLineSource, Out.RatingLineScale);
+			Bottom = StackLines(RatingLineTextSizes, 1, RatingLineTextSizes.Num() - 1, Inset,
+				FMath::Max(BoxTop + RatingFirstDetail * MS, Bottom + 4.f * MS), MaxLineW, GuideLinePitch * MS, K,
+				Out.RatingLineRects, Out.RatingLineSource, Out.RatingLineScale);
+		}
+		const float BoxH = FMath::Max(RatingBoxMinH * MS, Bottom + RatingPadBottom * MS - BoxTop);
+		Out.FooterOffset = BoxTop + BoxH + RatingFooterGap * MS;
+		Out.ContentHeight = FMath::Max(RatingModalH * MS, Out.FooterOffset + RatingFooterToBottom * MS);
+		Out.ModalRect = CentreCard(ViewportSize, Safe, W, FMath::Min(Out.ContentHeight, static_cast<float>(Safe.GetSize().Y)));
+		Out.RatingCardRect = MakeRect(static_cast<float>(Out.ModalRect.Min.X) + RatingBoxInsetX * MS, static_cast<float>(Out.ModalRect.Min.Y) + BoxTop,
+			W - 2.f * RatingBoxInsetX * MS, BoxH);
+		for (FBox2D& Rect : Out.RatingLineRects)
+		{
+			Rect = Rect.ShiftBy(Out.ModalRect.Min);
+		}
+		return Out;
+	});
+}
+TArray<FString> AHurlingHUD::WrapHudText(const FString& Line, float MaxW, TFunctionRef<float(const FString&)> MeasureWidth)
+{
+	// Tokens joined by the "   •   " separator; a segment wider than MaxW on its own breaks into words. A single word wider
+	// than MaxW stays whole (the layout draws that line scaled to fit).
+	const FString Separator(TEXT("   •   "));
+	TArray<FString> Segments;
+	Line.ParseIntoArray(Segments, *Separator, true);
+	TArray<TPair<FString, FString>> Tokens;
+	for (const FString& Segment : Segments)
+	{
+		if (MeasureWidth(Segment) <= MaxW)
+		{
+			Tokens.Emplace(Segment, Separator);
+			continue;
+		}
+		TArray<FString> Words;
+		Segment.ParseIntoArrayWS(Words);
+		for (int32 Word = 0; Word < Words.Num(); ++Word)
+		{
+			Tokens.Emplace(Words[Word], Word == 0 ? Separator : FString(TEXT(" ")));
+		}
+	}
+	TArray<FString> Lines;
+	FString Current;
+	for (const TPair<FString, FString>& Token : Tokens)
+	{
+		const FString Joined = Current.IsEmpty() ? Token.Key : Current + Token.Value + Token.Key;
+		if (!Current.IsEmpty() && MeasureWidth(Joined) > MaxW)
+		{
+			Lines.Add(Current);
+			Current = Token.Key;
+		}
+		else
+		{
+			Current = Joined;
+		}
+	}
+	if (!Current.IsEmpty())
+	{
+		Lines.Add(Current);
+	}
+	return Lines;
+}
+FHurlPauseModalLayout AHurlingHUD::ComputeSetupModalLayout(const FVector2D& ViewportSize, const TArray<FVector2D>& GuideLineTextSizes)
+{
+	return LayoutGuideModal(ViewportSize, SetupModalH, SetupGuideTop, GuideLineTextSizes);
+}
+
+FString AHurlingHUD::ResolveCameraBadgeText(const AHurlingPracticeController& Controller)
+{
+	// The dead-ball rig's cine cameras are not the user's camera: the badge says so rather than naming it.
+	const auto* CamMgr = Cast<AHurlPlayerCameraManager>(Controller.PlayerCameraManager);
+	if (CamMgr && CamMgr->IsDeadBallRigViewing())
+	{
+		return TEXT("SET PIECE");
+	}
+	return FString::Printf(TEXT("%s  •  %s  •  D-PAD"), *FString(Controller.GetCameraViewName()).ToUpper(),
+		*Controller.GetCameraClosenessName().ToUpper());
+}
+
 AHurlingHUD::AHurlingHUD()
 {
 	static ConstructorHelpers::FObjectFinder<UFont> Roboto(TEXT("/Engine/EngineFonts/Roboto.Roboto"));
@@ -135,17 +471,31 @@ void AHurlingHUD::DrawHUD()
 	const double ViewYawDeg = ViewAngle.Yaw;
 	const float Width = Canvas->ClipX;
 	const float Height = Canvas->ClipY;
-	const float S = FMath::Clamp(Width / 1600.f, 0.65f, 2.2f);
+	const float S = ComputeUIScale(FVector2D(Width, Height));
 	const float Margin = 24.f * S;
 
 	UFont* ActiveFont = BroadcastFont ? BroadcastFont.Get() : GEngine->GetMediumFont();
-	const auto DrawLabel = [&](const FString& Value, const FLinearColor& Colour, float X, float Y, int32 PtSize,
-		bool bBold = false, bool bCenterX = false, bool bShadow = true)
+	const auto FontFor = [&](int32 PtSize, bool bBold)
 	{
 		const int32 ScaledPt = FMath::Clamp(FMath::RoundToInt(PtSize * S), 8, 64);
-		FSlateFontInfo FontInfo(ActiveFont, ScaledPt, bBold ? FName(TEXT("Bold")) : FName(TEXT("Regular")));
-		FCanvasTextItem Item(FVector2D(X, Y), FText::FromString(Value), FontInfo, Colour);
+		return FSlateFontInfo(ActiveFont, ScaledPt, bBold ? FName(TEXT("Bold")) : FName(TEXT("Regular")));
+	};
+	// fix-visual-qa-1 V1: the drawn extent of a label (the layout is sized from it, never from fixed widths).
+	const auto Measure = [&](const FString& Value, int32 PtSize, bool bBold = false) -> FVector2D
+	{
+		const FSlateFontInfo FontInfo = FontFor(PtSize, bBold);
+		if (FSlateApplication::IsInitialized() && FSlateApplication::Get().GetRenderer())
+		{
+			return FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Value, FontInfo);
+		}
+		return FVector2D(Value.Len() * FontInfo.Size * 0.62, FontInfo.Size * 1.35);
+	};
+	const auto DrawLabel = [&](const FString& Value, const FLinearColor& Colour, float X, float Y, int32 PtSize,
+		bool bBold = false, bool bCenterX = false, bool bShadow = true, float TextScale = 1.f)
+	{
+		FCanvasTextItem Item(FVector2D(X, Y), FText::FromString(Value), FontFor(PtSize, bBold), Colour);
 		Item.bCentreX = bCenterX;
+		Item.Scale = FVector2D(TextScale, TextScale);
 		if (bShadow)
 		{
 			Item.EnableShadow(FLinearColor(0.f, 0.f, 0.f, 0.55f), FVector2D(1.f, 1.5f));
@@ -236,6 +586,36 @@ void AHurlingHUD::DrawHUD()
 	const auto* ReplaySub = GetWorld()->GetSubsystem<UHurlingReplaySubsystem>();
 	const bool bInReplay = ReplaySub && ReplaySub->IsPlayingReplay();
 
+	// fix-visual-qa-1 V1: the top bar (camera badge, Be a Pro pill, replay banner and skip pill) laid out from measured text.
+	struct FTopBar
+	{
+		FHurlTopRightOverlayLayout Layout;
+		FString CameraText;
+		FString ProText;
+		FString BannerText;
+		FString SkipText;
+	};
+	const auto MakeTopBar = [&]()
+	{
+		FTopBar Bar;
+		Bar.CameraText = PracticeController ? ResolveCameraBadgeText(*PracticeController) : FString();
+		const bool bPro = MatchState && MatchState->IsBeAPro();
+		if (bPro)
+		{
+			const int32 ProShirt = MatchState->GetMatchOptions().ProShirt;
+			Bar.ProText = FString::Printf(TEXT("BE A PRO  •  #%d %s  •  RATING %.1f"), ProShirt,
+				UHurlBeAProTuning::GetPositionTag(ProShirt), (Human ? Human->GetProRating() : 0.f));
+		}
+		if (bInReplay)
+		{
+			Bar.BannerText = ReplaySub->GetReplayBannerText();
+			Bar.SkipText = TEXT("A   SKIP REPLAY");
+		}
+		Bar.Layout = ComputeTopRightOverlayLayout(FVector2D(Width, Height), Measure(Bar.CameraText, 9, true), bPro,
+			Measure(Bar.ProText, 9, true), bInReplay, Measure(Bar.BannerText, 13, true), Measure(Bar.SkipText, 10, true));
+		return Bar;
+	};
+
 	// ---- Match Setup, Pause, and Full-Time overlays (with clean controller-only reference) ----
 	if (MatchState && PracticeController && (MatchState->IsSetup() || Controller->IsPaused() || bFullTime))
 	{
@@ -246,16 +626,128 @@ void AHurlingHUD::DrawHUD()
 		const FString ModeValue = Options.bBeAPro
 			? FString::Printf(TEXT("Pro  #%d %s"), Options.ProShirt, UHurlBeAProTuning::GetPositionName(Options.ProShirt))
 			: FString(TEXT("Team play"));
-		const float ModalW = 580.f * S;
-		const float ModalH = (MatchState->IsSetup() ? 558.f : bShowControls ? 638.f : bProSummary ? 420.f : 332.f) * S;
-		const float X = (Width - ModalW) * 0.5f;
-		const float Y = (Height - ModalH) * 0.5f;
+		// fix-visual-qa-1 V1: the card is sized from its measured lines (the guide, or the Be a Pro rating), wrapping at the
+		// separators, then at words, whatever still does not fit inside the safe zone; a card taller than the safe zone
+		// shrinks as a whole (ContentScale), and a single word wider than the card is drawn scaled to fit.
+		const FVector2D Viewport(Width, Height);
+		const FString Separator(TEXT("   •   "));
+		const auto Wrap = [&](const FString& Line, int32 PtSize, bool bBold, float MaxW, TArray<FString>& OutLines)
+		{
+			OutLines.Append(WrapHudText(Line, MaxW, [&](const FString& Text) { return static_cast<float>(Measure(Text, PtSize, bBold).X); }));
+		};		const TCHAR* GuideText[] = {
+			TEXT("LS Move   •   RT Sprint   •   Hold RB Solo on bas   •   D-pad L/R Camera   •   U/D Closeness"),
+			TEXT("A Pass   •   LB + A Lob   •   Hold Y Through ball   •   B Point   •   LB + B Goal"),
+			TEXT("Off the ball:  X Tackle / Scoop / Jump catch   •   B Shoulder   •   Hold LT Jockey   •   Hold LB Guard"),
+			Options.bBeAPro ? TEXT("Be a Pro:  A off the ball Call for pass   •   Hold R3 Ball focus   •   B then A Feint")
+				: TEXT("Tap LB Switch nearest   •   R3 + RS + Tap LB Pick teammate (Pro camera: hold R3 Ball focus)   •   B then A Feint"),
+		};
+		constexpr int32 GuidePt = 11;
+		TArray<FString> GuideLines;
+		TArray<int32> GuideLineOrigin;
+		FHurlPauseModalLayout Guide;
+		const auto LayoutGuide = [&](const TArray<FVector2D>& Sizes)
+		{
+			return MatchState->IsSetup() ? ComputeSetupModalLayout(Viewport, Sizes) : ComputePauseModalLayout(Viewport, Options.bBeAPro, Sizes);
+		};
+		if (bShowControls)
+		{
+			// Size the card from the whole lines, wrap them to its inner width (at the card's scale), then lay out what is drawn.
+			TArray<FVector2D> Sizes;
+			for (const TCHAR* Line : GuideText)
+			{
+				Sizes.Add(Measure(Line, GuidePt));
+			}
+			const FHurlPauseModalLayout Sized = LayoutGuide(Sizes);
+			const float InnerW = (static_cast<float>(Sized.ModalRect.GetSize().X) - 52.f * S * Sized.ContentScale) / Sized.ContentScale;
+			Sizes.Reset();
+			for (int32 Line = 0; Line < UE_ARRAY_COUNT(GuideText); ++Line)
+			{
+				const int32 First = GuideLines.Num();
+				Wrap(GuideText[Line], GuidePt, false, InnerW, GuideLines);
+				for (int32 Wrapped = First; Wrapped < GuideLines.Num(); ++Wrapped)
+				{
+					GuideLineOrigin.Add(Line);
+				}
+			}
+			for (const FString& Line : GuideLines)
+			{
+				Sizes.Add(Measure(Line, GuidePt));
+			}
+			Guide = LayoutGuide(Sizes);
+		}
+
+		const FHurlProStats& ProStats = HumanProStats;
+		const FHurlProRatingBreakdown Rating = UHurlBeAProTuning::GetDefault().ComputeRatingBreakdown(ProStats);
+		const FString RatingTitle = FString::Printf(TEXT("YOUR RATING   %.1f"), Rating.Rating);
+		const FString RatingTag = FString::Printf(TEXT("#%d %s"), Options.ProShirt, UHurlBeAProTuning::GetPositionName(Options.ProShirt));
+		const float RatingTagGap = 24.f * S;
+		const FVector2D RatingTitleSize = Measure(RatingTitle, 18, true);
+		const FVector2D RatingTagSize = Measure(RatingTag, 11, true);
+		const FString RatingText[] = {
+			FString::Printf(TEXT("Touches %d   •   Passes %d / %d   •   Scores %d-%02d (%d shots)"),
+				ProStats.Touches, ProStats.PassesCompleted, ProStats.PassesAttempted, ProStats.Goals, ProStats.Points, ProStats.Shots),
+			FString::Printf(TEXT("Tackles won %d / %d   •   Frees conceded %d   •   In position %d%%   •   Calls answered %d / %d"),
+				ProStats.TacklesWon, ProStats.TacklesAttempted, ProStats.FoulsConceded,
+				FMath::RoundToInt(ProStats.InPositionFraction() * 100.f), ProStats.CallsAnswered, ProStats.CallsMade),
+			FString::Printf(TEXT("Involvement %+.1f   •   Passing %+.1f   •   Scoring %+.1f   •   Defending %+.1f   •   Positioning %+.1f"),
+				Rating.Touches + Rating.Involvement, Rating.Passing, Rating.Scoring, Rating.Defending + Rating.Discipline, Rating.Positioning),
+		};
+		const int32 RatingPt[] = {11, 11, 10};
+		const FLinearColor RatingInk[] = {White, White, Quiet};
+		TArray<FString> RatingLines;
+		TArray<int32> RatingLineStyle;
+		FHurlFullTimeRatingLayout RatingLayout;
+		if (bProSummary)
+		{
+			TArray<FVector2D> Sizes = {FVector2D(RatingTitleSize.X + RatingTagGap + RatingTagSize.X, FMath::Max(RatingTitleSize.Y, RatingTagSize.Y))};
+			for (int32 Line = 0; Line < UE_ARRAY_COUNT(RatingText); ++Line)
+			{
+				Sizes.Add(Measure(RatingText[Line], RatingPt[Line]));
+			}
+			const FHurlFullTimeRatingLayout Sized = ComputeFullTimeRatingLayout(Viewport, Sizes);
+			const float InnerW = (static_cast<float>(Sized.RatingCardRect.GetSize().X) - 24.f * S * Sized.ContentScale) / Sized.ContentScale;
+			Sizes.SetNum(1);
+			for (int32 Line = 0; Line < UE_ARRAY_COUNT(RatingText); ++Line)
+			{
+				const int32 First = RatingLines.Num();
+				Wrap(RatingText[Line], RatingPt[Line], false, InnerW, RatingLines);
+				for (int32 Wrapped = First; Wrapped < RatingLines.Num(); ++Wrapped)
+				{
+					RatingLineStyle.Add(Line);
+					Sizes.Add(Measure(RatingLines[Wrapped], RatingPt[Line]));
+				}
+			}
+			RatingLayout = ComputeFullTimeRatingLayout(Viewport, Sizes);
+		}
+
+		const FBox2D ModalRect = bShowControls ? Guide.ModalRect : bProSummary ? RatingLayout.ModalRect
+			: [&] { const FBox2D Safe = ComputeSafeZone(Viewport); const float W = 580.f * S; const float H = 332.f * S;
+				const FVector2D Min((Width - W) * 0.5f, FMath::Max(static_cast<float>(Safe.Min.Y), (Height - H) * 0.5f));
+				return FBox2D(Min, Min + FVector2D(W, H)); }();
+		// Everything on the card is laid out at the UI scale times the card's ContentScale (K) and drawn at K.
+		const float K = bShowControls ? Guide.ContentScale : bProSummary ? RatingLayout.ContentScale : 1.f;
+		const float MS = S * K;
+		const auto DrawScaled = [&](const FString& Value, const FLinearColor& Colour, float LabelX, float LabelY, int32 PtSize, bool bBold, float Scale)
+		{
+			FCanvasTextItem Item(FVector2D(LabelX, LabelY), FText::FromString(Value), FontFor(PtSize, bBold), Colour);
+			Item.Scale = FVector2D(Scale, Scale);
+			Item.EnableShadow(FLinearColor(0.f, 0.f, 0.f, 0.55f), FVector2D(1.f, 1.5f));
+			Canvas->DrawItem(Item);
+		};
+		const auto ML = [&](const FString& Value, const FLinearColor& Colour, float LabelX, float LabelY, int32 PtSize, bool bBold = false)
+		{
+			DrawScaled(Value, Colour, LabelX, LabelY, PtSize, bBold, K);
+		};
+		const float ModalW = static_cast<float>(ModalRect.GetSize().X);
+		const float ModalH = static_cast<float>(ModalRect.GetSize().Y);
+		const float X = static_cast<float>(ModalRect.Min.X);
+		const float Y = static_cast<float>(ModalRect.Min.Y);
 		Box(0, 0, Width, Height, FLinearColor(0.01f, 0.018f, 0.024f, 0.62f));
 		Card(X, Y, ModalW, ModalH, Mint);
-		DrawLabel(TEXT("ASHFIELD PARK   •   15-A-SIDE HURLING"), Gold, X + 26 * S, Y + 18 * S, 11, true);
+		ML(TEXT("ASHFIELD PARK   •   15-A-SIDE HURLING"), Gold, X + 26 * MS, Y + 18 * MS, 11, true);
 		if (MatchState->IsSetup())
 		{
-			DrawLabel(TEXT("MATCH SETUP"), White, X + 26 * S, Y + 42 * S, 22, true);
+			ML(TEXT("MATCH SETUP"), White, X + 26 * MS, Y + 42 * MS, 22, true);
 			const TCHAR* Rows[] = {TEXT("Your club"), TEXT("Opposition"), TEXT("Half length"), TEXT("Difficulty"), TEXT("Mode")};
 			const FString Values[] = {Options.Club(true).Name, Options.Club(false).Name,
 				FString::Printf(TEXT("%d min"), HalfLengths[Options.HalfLength] / 60),
@@ -264,118 +756,134 @@ void AHurlingHUD::DrawHUD()
 			for (int32 Index = 0; Index < UE_ARRAY_COUNT(Rows); ++Index)
 			{
 				const bool bSelected = Index == static_cast<int32>(PracticeController->GetSetupRow());
-				const float RowY = Y + (94 + 40 * Index) * S;
+				const float RowY = Y + (94 + 40 * Index) * MS;
 				if (bSelected)
 				{
-					Box(X + 18 * S, RowY - 5 * S, ModalW - 36 * S, 34 * S, FLinearColor(0.11f, 0.24f, 0.28f, 0.88f));
+					Box(X + 18 * MS, RowY - 5 * MS, ModalW - 36 * MS, 34 * MS, FLinearColor(0.11f, 0.24f, 0.28f, 0.88f));
 				}
-				DrawLabel(Rows[Index], bSelected ? White : Quiet, X + 30 * S, RowY + 2 * S, 13, bSelected);
-				DrawLabel(Values[Index], White, X + 306 * S, RowY + 2 * S, 13, true);
+				ML(Rows[Index], bSelected ? White : Quiet, X + 30 * MS, RowY + 2 * MS, 13, bSelected);
+				ML(Values[Index], White, X + 306 * MS, RowY + 2 * MS, 13, true);
 				if (Index < 2)
 				{
 					const FClub& Club = Options.Club(Index == 0);
-					Box(X + 264 * S, RowY + 3 * S, 24 * S, 18 * S, FLinearColor::FromSRGBColor(Club.Jersey));
-					Box(X + 264 * S, RowY + 17 * S, 24 * S, 4 * S, FLinearColor::FromSRGBColor(Club.Trim));
+					Box(X + 264 * MS, RowY + 3 * MS, 24 * MS, 18 * MS, FLinearColor::FromSRGBColor(Club.Jersey));
+					Box(X + 264 * MS, RowY + 17 * MS, 24 * MS, 4 * MS, FLinearColor::FromSRGBColor(Club.Trim));
 				}
 			}
-			DrawLabel(TEXT("D-pad Up/Down  Select     Left/Right  Change"), Quiet, X + 26 * S, Y + 304 * S, 11);
-			DrawLabel(TEXT("A  Start match     Menu  Training drills"), Mint, X + 26 * S, Y + 330 * S, 12, true);
+			ML(TEXT("D-pad Up/Down  Select     Left/Right  Change"), Quiet, X + 26 * MS, Y + 304 * MS, 11);
+			ML(TEXT("A  Start match     Menu  Training drills"), Mint, X + 26 * MS, Y + 330 * MS, 12, true);
 		}
 		else
 		{
 			const TCHAR* Headline = bFullTime ? *MatchState->GetMatchMessage() : TEXT("MATCH PAUSED");
-			DrawLabel(Headline, White, X + 26 * S, Y + 42 * S, 20, true);
+			ML(Headline, White, X + 26 * MS, Y + 42 * MS, 20, true);
 			for (bool bHome : {true, false})
 			{
 				const FClub& Club = Options.Club(bHome);
 				const FScore& Score = MatchState->GetScore(bHome);
-				const float RowY = Y + (bHome ? 104 : 174) * S;
-				Box(X + 26 * S, RowY, 10 * S, 46 * S, FLinearColor::FromSRGBColor(Club.Jersey));
-				DrawLabel(FString::Printf(TEXT("%s   %d-%02d"), Club.Name, Score.Goals, Score.Points),
-					White, X + 48 * S, RowY, 20, true);
-				DrawLabel(FString::Printf(TEXT("%d total points  •  %d shots"), Score.Total(), Score.Attempts),
-					Quiet, X + 48 * S, RowY + 28 * S, 11);
+				const float RowY = Y + (bHome ? 104 : 174) * MS;
+				Box(X + 26 * MS, RowY, 10 * MS, 46 * MS, FLinearColor::FromSRGBColor(Club.Jersey));
+				ML(FString::Printf(TEXT("%s   %d-%02d"), Club.Name, Score.Goals, Score.Points),
+					White, X + 48 * MS, RowY, 20, true);
+				ML(FString::Printf(TEXT("%d total points  •  %d shots"), Score.Total(), Score.Attempts),
+					Quiet, X + 48 * MS, RowY + 28 * MS, 11);
 			}
 			if (Controller->IsPaused() && !bFullTime)
 			{
-				const float CamRowY = Y + 236.f * S;
-				Box(X + 18 * S, CamRowY - 5 * S, ModalW - 36 * S, 34 * S, FLinearColor(0.11f, 0.24f, 0.28f, 0.88f));
-				DrawLabel(TEXT("Camera"), White, X + 30 * S, CamRowY + 2 * S, 13, true);
-				DrawLabel(FString::Printf(TEXT("<  %s  >"), PracticeController->GetCameraViewName()),
-					Gold, X + 206 * S, CamRowY + 2 * S, 13, true);
-				DrawLabel(TEXT("D-pad L/R"), Quiet, X + 458 * S, CamRowY + 4 * S, 11, true);
+				const float CamRowY = Y + 236.f * MS;
+				Box(X + 18 * MS, CamRowY - 5 * MS, ModalW - 36 * MS, 34 * MS, FLinearColor(0.11f, 0.24f, 0.28f, 0.88f));
+				ML(TEXT("Camera"), White, X + 30 * MS, CamRowY + 2 * MS, 13, true);
+				ML(FString::Printf(TEXT("<  %s  >"), PracticeController->GetCameraViewName()),
+					Gold, X + 206 * MS, CamRowY + 2 * MS, 13, true);
+				ML(TEXT("D-pad L/R"), Quiet, X + 458 * MS, CamRowY + 4 * MS, 11, true);
 
-				const float ZoomRowY = Y + 276.f * S;
-				Box(X + 18 * S, ZoomRowY - 5 * S, ModalW - 36 * S, 34 * S, FLinearColor(0.11f, 0.24f, 0.28f, 0.88f));
-				DrawLabel(TEXT("Closeness"), White, X + 30 * S, ZoomRowY + 2 * S, 13, true);
-				DrawLabel(FString::Printf(TEXT("<  %s  >"), *PracticeController->GetCameraClosenessName()),
-					Gold, X + 206 * S, ZoomRowY + 2 * S, 13, true);
+				const float ZoomRowY = Y + 276.f * MS;
+				Box(X + 18 * MS, ZoomRowY - 5 * MS, ModalW - 36 * MS, 34 * MS, FLinearColor(0.11f, 0.24f, 0.28f, 0.88f));
+				ML(TEXT("Closeness"), White, X + 30 * MS, ZoomRowY + 2 * MS, 13, true);
+				ML(FString::Printf(TEXT("<  %s  >"), *PracticeController->GetCameraClosenessName()),
+					Gold, X + 206 * MS, ZoomRowY + 2 * MS, 13, true);
 				// One pip per preset of the selected camera, closest on the left.
 				const int32 ZoomIdx = PracticeController->GetCameraCloseness();
 				const int32 ZoomSteps = PracticeController->GetCameraClosenessCount();
 				for (int32 Pip = 0; Pip < ZoomSteps; ++Pip)
 				{
-					const float PipX = X + (358.f + 16.f * Pip) * S;
+					const float PipX = X + (358.f + 16.f * Pip) * MS;
 					const FLinearColor PipCol = (Pip == ZoomIdx) ? Gold
 						: (Pip < ZoomIdx ? Mint : FLinearColor(1.f, 1.f, 1.f, 0.20f));
-					Box(PipX, ZoomRowY + 7 * S, 11 * S, 10 * S, PipCol);
+					Box(PipX, ZoomRowY + 7 * MS, 11 * MS, 10 * MS, PipCol);
 				}
-				DrawLabel(TEXT("D-pad U/D"), Quiet, X + 458 * S, ZoomRowY + 4 * S, 11, true);
+				ML(TEXT("D-pad U/D"), Quiet, X + 458 * MS, ZoomRowY + 4 * MS, 11, true);
 
-				const float AssistRowY = Y + 316.f * S;
-				Box(X + 18 * S, AssistRowY - 5 * S, ModalW - 36 * S, 34 * S, FLinearColor(0.11f, 0.24f, 0.28f, 0.88f));
-				DrawLabel(TEXT("Through-ball Assist"), White, X + 30 * S, AssistRowY + 2 * S, 13, true);
-				DrawLabel(FString::Printf(TEXT("<  %s  >"), PracticeController->GetPassAssistName()),
-					Gold, X + 206 * S, AssistRowY + 2 * S, 13, true);
-				DrawLabel(TEXT("Y"), Quiet, X + 458 * S, AssistRowY + 4 * S, 11, true);
+				const float AssistRowY = Y + 316.f * MS;
+				Box(X + 18 * MS, AssistRowY - 5 * MS, ModalW - 36 * MS, 34 * MS, FLinearColor(0.11f, 0.24f, 0.28f, 0.88f));
+				ML(TEXT("Through-ball Assist"), White, X + 30 * MS, AssistRowY + 2 * MS, 13, true);
+				ML(FString::Printf(TEXT("<  %s  >"), PracticeController->GetPassAssistName()),
+					Gold, X + 206 * MS, AssistRowY + 2 * MS, 13, true);
+				ML(TEXT("Y"), Quiet, X + 458 * MS, AssistRowY + 4 * MS, 11, true);
 
-				const float IconRowY = Y + 356.f * S;
-				Box(X + 18 * S, IconRowY - 5 * S, ModalW - 36 * S, 34 * S, FLinearColor(0.11f, 0.24f, 0.28f, 0.88f));
-				DrawLabel(TEXT("Tackle Icon"), White, X + 30 * S, IconRowY + 2 * S, 13, true);
-				DrawLabel(FString::Printf(TEXT("<  %s  >"), PracticeController->IsTackleIconEnabled() ? TEXT("On") : TEXT("Off")),
-					Gold, X + 206 * S, IconRowY + 2 * S, 13, true);
-				DrawLabel(TEXT("X"), Quiet, X + 458 * S, IconRowY + 4 * S, 11, true);
+				const float IconRowY = Y + 356.f * MS;
+				Box(X + 18 * MS, IconRowY - 5 * MS, ModalW - 36 * MS, 34 * MS, FLinearColor(0.11f, 0.24f, 0.28f, 0.88f));
+				ML(TEXT("Tackle Icon"), White, X + 30 * MS, IconRowY + 2 * MS, 13, true);
+				ML(FString::Printf(TEXT("<  %s  >"), PracticeController->IsTackleIconEnabled() ? TEXT("On") : TEXT("Off")),
+					Gold, X + 206 * MS, IconRowY + 2 * MS, 13, true);
+				ML(TEXT("X"), Quiet, X + 458 * MS, IconRowY + 4 * MS, 11, true);
 
-				const float ModeRowY = Y + 396.f * S;
-				Box(X + 18 * S, ModeRowY - 5 * S, ModalW - 36 * S, 34 * S, FLinearColor(0.11f, 0.24f, 0.28f, 0.88f));
-				DrawLabel(TEXT("Mode"), White, X + 30 * S, ModeRowY + 2 * S, 13, true);
-				DrawLabel(ModeValue, Gold, X + 206 * S, ModeRowY + 2 * S, 13, true);
-				DrawLabel(TEXT("B Setup"), Quiet, X + 458 * S, ModeRowY + 4 * S, 11, true);
+				const float ModeRowY = Y + 396.f * MS;
+				Box(X + 18 * MS, ModeRowY - 5 * MS, ModalW - 36 * MS, 34 * MS, FLinearColor(0.11f, 0.24f, 0.28f, 0.88f));
+				ML(TEXT("Mode"), White, X + 30 * MS, ModeRowY + 2 * MS, 13, true);
+				ML(ModeValue, Gold, X + 206 * MS, ModeRowY + 2 * MS, 13, true);
+				ML(TEXT("B Setup"), Quiet, X + 458 * MS, ModeRowY + 4 * MS, 11, true);
 			}
 			if (bProSummary)
 			{
-				// Be a Pro at full time: the match rating and the involvement behind it.
-				const FHurlProStats& ProStats = HumanProStats;
-				const FHurlProRatingBreakdown Rating = UHurlBeAProTuning::GetDefault().ComputeRatingBreakdown(ProStats);
-				const float RateY = Y + 236.f * S;
-				Box(X + 18 * S, RateY - 5 * S, ModalW - 36 * S, 108 * S, FLinearColor(0.11f, 0.24f, 0.28f, 0.88f));
-				DrawLabel(FString::Printf(TEXT("YOUR RATING   %.1f"), Rating.Rating), Gold, X + 30 * S, RateY + 2 * S, 18, true);
-				DrawLabel(FString::Printf(TEXT("#%d %s"), Options.ProShirt, UHurlBeAProTuning::GetPositionName(Options.ProShirt)),
-					Quiet, X + 330 * S, RateY + 8 * S, 11, true);
-				DrawLabel(FString::Printf(TEXT("Touches %d   •   Passes %d / %d   •   Scores %d-%02d (%d shots)"),
-					ProStats.Touches, ProStats.PassesCompleted, ProStats.PassesAttempted, ProStats.Goals, ProStats.Points, ProStats.Shots),
-					White, X + 30 * S, RateY + 36 * S, 11);
-				DrawLabel(FString::Printf(TEXT("Tackles won %d / %d   •   Frees conceded %d   •   In position %d%%   •   Calls answered %d / %d"),
-					ProStats.TacklesWon, ProStats.TacklesAttempted, ProStats.FoulsConceded,
-					FMath::RoundToInt(ProStats.InPositionFraction() * 100.f), ProStats.CallsAnswered, ProStats.CallsMade),
-					White, X + 30 * S, RateY + 58 * S, 11);
-				DrawLabel(FString::Printf(TEXT("Involvement %+.1f   •   Passing %+.1f   •   Scoring %+.1f   •   Defending %+.1f   •   Positioning %+.1f"),
-					Rating.Touches + Rating.Involvement, Rating.Passing, Rating.Scoring, Rating.Defending + Rating.Discipline, Rating.Positioning),
-					Quiet, X + 30 * S, RateY + 80 * S, 10);
+				// Be a Pro at full time: the match rating and the involvement behind it, inside the card sized for them.
+				const FBox2D& RateBox = RatingLayout.RatingCardRect;
+				Box(RateBox.Min.X, RateBox.Min.Y, RateBox.GetSize().X, RateBox.GetSize().Y, FLinearColor(0.11f, 0.24f, 0.28f, 0.88f));
+				int32 LastSource = INDEX_NONE;
+				for (int32 Index = 0; Index < RatingLayout.RatingLineRects.Num(); ++Index)
+				{
+					const int32 Source = RatingLayout.RatingLineSource[Index];
+					if (Source == LastSource)
+					{
+						continue;
+					}
+					LastSource = Source;
+					const FBox2D& Rect = RatingLayout.RatingLineRects[Index];
+					if (Source == 0)
+					{
+						const float LineScale = RatingLayout.RatingLineScale[Index];
+						DrawScaled(RatingTitle, Gold, static_cast<float>(Rect.Min.X), static_cast<float>(Rect.Min.Y), 18, true, LineScale);
+						DrawScaled(RatingTag, Quiet, static_cast<float>(Rect.Min.X + (RatingTitleSize.X + RatingTagGap) * LineScale),
+							static_cast<float>(Rect.Max.Y - RatingTagSize.Y * LineScale) - 2.f * MS, 11, true, LineScale);
+					}
+					else if (RatingLines.IsValidIndex(Source - 1))
+					{
+						const int32 Style = RatingLineStyle[Source - 1];
+						DrawScaled(RatingLines[Source - 1], RatingInk[Style], static_cast<float>(Rect.Min.X), static_cast<float>(Rect.Min.Y),
+							RatingPt[Style], false, RatingLayout.RatingLineScale[Index]);
+					}
+				}
 			}
-			DrawLabel(bFullTime ? TEXT("A  Rematch     B  Team setup") : TEXT("A / Menu  Resume     View  Restart     B  Team setup"),
-				Mint, X + 26 * S, Y + (bFullTime ? (bProSummary ? 360.f : 272.f) : 446.f) * S, 12, true);
+			ML(bFullTime ? TEXT("A  Rematch     B  Team setup") : TEXT("A / Menu  Resume     View  Restart     B  Team setup"),
+				Mint, X + 26 * MS, bProSummary ? Y + RatingLayout.FooterOffset : Y + (bFullTime ? 272.f : 446.f) * MS, 12, true);
 		}
 		if (bShowControls)
 		{
-			const float GuideY = Y + (MatchState->IsSetup() ? 408.f : 488.f) * S;
-			Box(X + 22 * S, GuideY - 6 * S, ModalW - 44 * S, 1.5f * S, FLinearColor(1.f, 1.f, 1.f, 0.14f));
-			DrawLabel(TEXT("CONTROLLER"), Gold, X + 26 * S, GuideY + 4 * S, 10, true);
-			DrawLabel(TEXT("LS Move   •   RT Sprint   •   Hold RB Solo on bas   •   D-pad L/R Camera   •   U/D Closeness"), White, X + 26 * S, GuideY + 26 * S, 11);
-			DrawLabel(TEXT("A Pass   •   LB + A Lob   •   Hold Y Through ball   •   B Point   •   LB + B Goal"), Quiet, X + 26 * S, GuideY + 48 * S, 11);
-			DrawLabel(TEXT("Off the ball:  X Tackle / Scoop / Jump catch   •   B Shoulder   •   Hold LT Jockey   •   Hold LB Guard"), Quiet, X + 26 * S, GuideY + 70 * S, 11);
-			DrawLabel(Options.bBeAPro ? TEXT("Be a Pro:  A off the ball Call for pass   •   Hold R3 Ball focus   •   B then A Feint")
-				: TEXT("Tap LB Switch nearest   •   R3 + RS + Tap LB Pick teammate (Pro camera: hold R3 Ball focus)   •   B then A Feint"), Quiet, X + 26 * S, GuideY + 92 * S, 11);
+			const float GuideY = Y + (MatchState->IsSetup() ? 408.f : 488.f) * MS;
+			Box(X + 22 * MS, GuideY - 6 * MS, ModalW - 44 * MS, 1.5f * MS, FLinearColor(1.f, 1.f, 1.f, 0.14f));
+			ML(TEXT("CONTROLLER"), Gold, X + 26 * MS, GuideY + 4 * MS, 10, true);
+			int32 LastSource = INDEX_NONE;
+			for (int32 Index = 0; Index < Guide.GuideLineRects.Num(); ++Index)
+			{
+				const int32 Source = Guide.GuideLineSource[Index];
+				if (Source != LastSource && GuideLines.IsValidIndex(Source))
+				{
+					LastSource = Source;
+					DrawScaled(GuideLines[Source], GuideLineOrigin[Source] == 0 ? White : Quiet,
+						static_cast<float>(Guide.GuideLineRects[Index].Min.X), static_cast<float>(Guide.GuideLineRects[Index].Min.Y), GuidePt, false,
+						Guide.GuideLineScale[Index]);
+				}
+			}
 		}
 		return;
 	}
@@ -491,25 +999,23 @@ void AHurlingHUD::DrawHUD()
 			DrawWindArrow(Margin + 94 * S, WindY + 11 * S);
 		}
 
-		// Top-Right minimal camera & zoom badge (controller-only)
+		// Top-Right minimal camera & zoom badge (controller-only), sized and stacked from its measured text (V1).
 		if (PracticeController)
 		{
-			const float CamW = 264 * S;
-			const float CamX = Width - Margin - CamW;
-			Box(CamX, Margin, CamW, 24 * S, FLinearColor(0.03f, 0.045f, 0.055f, 0.68f));
-			DrawLabel(FString::Printf(TEXT("%s  •  %s  •  D-PAD"),
-				*FString(PracticeController->GetCameraViewName()).ToUpper(),
-				*PracticeController->GetCameraClosenessName().ToUpper()),
-				Quiet, CamX + CamW * 0.5f, Margin + 4 * S, 9, true, true);
+			const FTopBar Bar = MakeTopBar();
+			const auto Pill = [&](const FBox2D& Rect, const FBox2D& TextRect, const FString& Text, const FLinearColor& Ink, float Alpha, float TextScale)
+			{
+				Box(static_cast<float>(Rect.Min.X), static_cast<float>(Rect.Min.Y), static_cast<float>(Rect.GetSize().X),
+					static_cast<float>(Rect.GetSize().Y), FLinearColor(0.03f, 0.045f, 0.055f, Alpha));
+				DrawLabel(Text, Ink, static_cast<float>(TextRect.Min.X), static_cast<float>(TextRect.Min.Y), 9, true, false, true, TextScale);
+			};
+			Pill(Bar.Layout.CameraBadgeRect, Bar.Layout.CameraBadgeTextRect, Bar.CameraText, Quiet, 0.68f, Bar.Layout.CameraBadgeTextScale);
 			if (MatchState->IsBeAPro())
 			{
 				// Be a Pro: the live match rating under the camera badge.
-				const int32 ProShirt = MatchState->GetMatchOptions().ProShirt;
-				Box(CamX, Margin + 28 * S, CamW, 24 * S, FLinearColor(0.03f, 0.045f, 0.055f, 0.78f));
-				Box(CamX, Margin + 28 * S, 4 * S, 24 * S, Gold);
-				DrawLabel(FString::Printf(TEXT("BE A PRO  •  #%d %s  •  RATING %.1f"), ProShirt,
-					UHurlBeAProTuning::GetPositionTag(ProShirt), (Human ? Human->GetProRating() : 0.f)),
-					Gold, CamX + CamW * 0.5f, Margin + 32 * S, 9, true, true);
+				Pill(Bar.Layout.BeAProPillRect, Bar.Layout.BeAProPillTextRect, Bar.ProText, Gold, 0.78f, Bar.Layout.BeAProPillTextScale);
+				const FBox2D& ProRect = Bar.Layout.BeAProPillRect;
+				Box(static_cast<float>(ProRect.Min.X), static_cast<float>(ProRect.Min.Y), 4 * S, static_cast<float>(ProRect.GetSize().Y), Gold);
 			}
 		}
 	}
@@ -910,20 +1416,25 @@ void AHurlingHUD::DrawHUD()
 	// ---- Broadcast TV Score Stinger & Slow-Motion Replay Overlay ----
 	if (bInReplay)
 	{
-		const float PillW = 248.f * S;
-		const float PillH = 34.f * S;
-		const float PillX = (Width - PillW) * 0.5f;
-		const float PillY = Margin;
+		// The banner sized from its text at the top centre, the skip pill under the top-right stack (V1).
+		const FTopBar Bar = MakeTopBar();
+		const FBox2D& Pill = Bar.Layout.ReplayBannerRect;
+		const float PillX = static_cast<float>(Pill.Min.X);
+		const float PillY = static_cast<float>(Pill.Min.Y);
+		const float PillW = static_cast<float>(Pill.GetSize().X);
+		const float PillH = static_cast<float>(Pill.GetSize().Y);
 		Card(PillX, PillY, PillW, PillH, Gold);
-		DrawLabel(ReplaySub->GetReplayBannerText(), Gold, PillX + PillW * 0.5f, PillY + 7 * S, 13, true, true);
+		DrawLabel(Bar.BannerText, Gold, static_cast<float>(Bar.Layout.ReplayBannerTextRect.Min.X),
+			static_cast<float>(Bar.Layout.ReplayBannerTextRect.Min.Y), 13, true, false, true, Bar.Layout.ReplayBannerTextScale);
 		const float BarW = PillW - 16 * S;
 		Box(PillX + 8 * S, PillY + PillH - 5 * S, BarW, 3 * S, FLinearColor(1.f, 1.f, 1.f, 0.16f));
 		Box(PillX + 8 * S, PillY + PillH - 5 * S, BarW * ReplaySub->GetReplayProgress(), 3 * S, Gold);
 
-		const float SkipW = 166.f * S;
-		const float SkipH = 26.f * S;
-		Box(Width - Margin - SkipW, Margin + 32 * S, SkipW, SkipH, DarkGlass);
-		DrawLabel(TEXT("A   SKIP REPLAY"), White, Width - Margin - SkipW * 0.5f, Margin + 37 * S, 10, true, true);
+		const FBox2D& Skip = Bar.Layout.SkipPillRect;
+		Box(static_cast<float>(Skip.Min.X), static_cast<float>(Skip.Min.Y), static_cast<float>(Skip.GetSize().X),
+			static_cast<float>(Skip.GetSize().Y), DarkGlass);
+		DrawLabel(Bar.SkipText, White, static_cast<float>(Bar.Layout.SkipPillTextRect.Min.X),
+			static_cast<float>(Bar.Layout.SkipPillTextRect.Min.Y), 10, true, false, true, Bar.Layout.SkipPillTextScale);
 		return;
 	}
 	if (MatchState && MatchState->GetScoreBannerRemaining() > 0.f && !MatchState->GetScoreBannerText().IsEmpty())

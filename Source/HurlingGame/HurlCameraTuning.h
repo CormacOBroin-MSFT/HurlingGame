@@ -571,6 +571,47 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "5000.0", ClampMax = "11000.0"))
 	float ProAngledMaxXCm = 8800.f;
 
+	/** fix-visual-qa-1 V2: the closeness presets keep their order and spacing whatever the play (the owner's bars: each step
+	 *  >= 1.2x the controlled hurler's on-screen height, Very Close >= 2.5x Very Wide). The widest preset frames the play
+	 *  as before; each closer one may widen to keep the sliotar only while it shows the hurler at least HoldStepRatio times
+	 *  as tall as the next wider preset does in the same play (Very Close also HoldSpanRatio times Very Wide). A sliotar that
+	 *  then does not fit gets the BALL edge arrow. The ratios carry a margin over the bars; 0 turns the hold off. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "0.0", ClampMax = "2.0"))
+	float ProAngledHoldStepRatio = 1.24f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "0.0", ClampMax = "4.0"))
+	float ProAngledHoldSpanRatio = 2.58f;
+
+	/** The hold eases in and out over this long when the hurler goes off or comes back onto the ball (s). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "0.05", ClampMax = "3.0"))
+	float ProAngledHoldBlendSec = 0.5f;
+
+	/** A loose sliotar he played last stays "his" (no hold) while it is within this of him, or for OwnLooseGraceSec after
+	 *  it went loose (his own clearance landing and the scramble for it), cm and s. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "0.0", ClampMax = "6000.0"))
+	float ProAngledOwnBallRangeCm = 1500.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "0.0", ClampMax = "10.0"))
+	float ProAngledOwnLooseGraceSec = 2.0f;
+
+	/** Phase 1.3: the hold hands over to the extreme-separation fallback (the sliotar framed, the hurler's arrow) between
+	 *  these hurler-to-sliotar separations (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "1000.0", ClampMax = "20000.0"))
+	float ProAngledHoldExtremeStartCm = 6000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "1000.0", ClampMax = "20000.0"))
+	float ProAngledHoldExtremeFullCm = 8000.f;
+
+	/** fix-visual-qa-1 V3: the Pro Angled lens keeps its sightline to the controlled hurler this far clear of the goalposts and
+	 *  crossbar, and stays this far outside the posts and the net (the stadium meshes have no collision; the goal nets'
+	 *  ball collision is not a camera obstacle for this view, cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "0.0", ClampMax = "300.0"))
+	float ProAngledGoalFrameClearCm = 45.f;
+
+	/** The goal net's depth behind the goal line for the analytical clearance (cm; AHurlingPitch::BuildNets uses 2 m). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modes|ProAngled", meta = (ClampMin = "0.0", ClampMax = "600.0"))
+	float ProAngledGoalNetDepthCm = 214.f;
+
 
 	// =========================================================================
 	// 1.4 — Mode: Broadcast (side-on gantry beyond the near touchline; PT P8a closeness presets)

@@ -416,6 +416,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Keeper", meta = (ClampMin = "0.2", ClampMax = "0.35"))
 	float KeeperReactionFastSec = .20f;
 
+	/** fix-visual-qa-1 V6: after the keeper's last touch, charge or swing (a puck-out release, a hand pass) he stays out of
+	 *  his goal-stance crouch this long, so the follow-through and the first steps finish standing (s). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Keeper|Stance", meta = (ClampMin = "0.0", ClampMax = "3.0"))
+	float KeeperStanceResumeSec = .65f;
+
+	/** How long entering or leaving the goal stance blends the carry layer, foot lock and foot placement (s). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Keeper|Stance", meta = (ClampMin = "0.01", ClampMax = "1.0"))
+	float KeeperStanceBlendSec = .15f;
+
 	/** Body dimensions: stature, then shoulder half-width, one arm and a full-length dive as fractions of it. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Keeper|Body")
 	float KeeperHeightCm = 185.f;
