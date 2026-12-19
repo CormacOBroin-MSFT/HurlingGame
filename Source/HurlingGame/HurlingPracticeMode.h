@@ -76,13 +76,7 @@ public:
 	float GetMatchHalfLength() const { return MatchState->GetMatchHalfLength(); }
 	HurlingMatch::ERestart GetMatchRestart() const { return MatchState->GetRestart(); }
 	/** Test hook: takes a pending match restart now, as the match does after its delay, so play is live. */
-	void TakePendingMatchRestartForTest(AHurlingPracticeController& Controller)
-	{
-		if (IsMatch() && MatchState->GetRestart() != HurlingMatch::ERestart::None)
-		{
-			TakeMatchRestart(Controller);
-		}
-	}
+	void TakePendingMatchRestartForTest(AHurlingPracticeController& Controller);
 	/** Test hook: while frozen, the live match clock doesn't run down, so a long test can't reach half- or full-time. */
 	void SetMatchClockFrozenForTest(bool bFrozen) { bMatchClockFrozenForTest = bFrozen; }
 	bool IsMatchClockFrozenForTest() const { return bMatchClockFrozenForTest; }
@@ -182,10 +176,7 @@ private:
 	FHurlProState& ProLedger() const;
 	AHurlingPlayer* SpawnHurler(const FTransform& Transform, EHurlerRole InRole, int32 ShirtNumber);
 	void NotifyPlayer(const TCHAR* Cue) const;
-	bool SpawnMatchPlayers();
 	void DestroyOtherPlayers();
-	void ResetMatch(AHurlingPracticeController& Controller);
-	void PlaceMatchFormation(AHurlingPracticeController& Controller);
 	void TickMatch(float DeltaSeconds);
 	void GuideMatchSide(bool bHome, const FVector& Ball, AHurlingPlayer* Carrier, float DeltaSeconds);
 	/** The team shape slot for a hurler (the Phase 0 formation shifted with the ball); marks a free rival when given marks. */
@@ -197,11 +188,6 @@ private:
 	/** The nearest outfield hurler whose role reaches Position (the nearest overall if none does). */
 	AHurlingPlayer* NearestDisciplinedPlayer(bool bHome, const FVector& Position, const FVector& Ball, bool bAttacking,
 		const AHurlingPlayer* Carrier, const AHurlingPlayer* SkipA, const AHurlingPlayer* SkipB) const;
-	void QueueMatchRestart(HurlingMatch::ERestart Restart, const FVector& Place, bool bHome, FString Message, float Delay = 1.f);
-	void TakeMatchRestart(AHurlingPracticeController& Controller);
-	void PrepareSetPiece(const AHurlingPlayer& Taker, const FVector& Mark);
-	void AwardMatchFoul(const AHurlingPlayer& Offender, const FVector& At, const TCHAR* Reason, bool bAggressive = false);
-	void BeginMatchCarry(AHurlingPlayer* Carrier, EHurlPossessionStart Start);
 
 	UPROPERTY()
 	TObjectPtr<AHurlingSliotar> Sliotar;
@@ -237,13 +223,8 @@ private:
 	UPROPERTY()
 	TObjectPtr<UHurlPlayResolver> PlayResolver;
 
-	FVector2D SimThrowIn = FVector2D::ZeroVector;
-	float SetPieceTime = 0.f;
 	// A plain bool: not a UPROPERTY, not replicated, never saved. Only the strike overlay test sets it.
 	bool bMatchClockFrozenForTest = false;
 	FRandomStream MatchAIRng;
 	int32 MatchSeedValue = 120600;
-	TWeakObjectPtr<AHurlingPlayer> HomeChaser;
-	TWeakObjectPtr<AHurlingPlayer> AwayChaser;
-
 };

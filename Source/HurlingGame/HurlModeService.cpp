@@ -46,15 +46,19 @@ AHurlingPlayer* UHurlModeService::SpawnHurler(const FTransform& Transform, EHurl
 }
 
 FVector UHurlModeService::GetBallWindAcceleration() const { return GetMode().GetBallWindAcceleration(); }
+USoundBase* UHurlModeService::GetWhistleSound() const { return GetMode().WhistleSound; }
+void UHurlModeService::DestroyOtherPlayers() const { GetMode().DestroyOtherPlayers(); }
+int32 UHurlModeService::MatchSeed() const { return GetMode().MatchSeedValue; }
+void UHurlModeService::SetMatchSeed(int32 Seed) const { GetMode().MatchSeedValue = Seed; }
 
 void UHurlModeService::BeginMatchCarry(AHurlingPlayer* Carrier, EHurlPossessionStart Start) const
 {
-	GetMode().BeginMatchCarry(Carrier, Start);
+	MatchDirector->BeginMatchCarry(Carrier, Start);
 }
 
 void UHurlModeService::AwardMatchFoul(const AHurlingPlayer& Offender, const FVector& At, const TCHAR* Reason, bool bAggressive) const
 {
-	GetMode().AwardMatchFoul(Offender, At, Reason, bAggressive);
+	MatchDirector->AwardMatchFoul(Offender, At, Reason, bAggressive);
 }
 
 bool UHurlModeService::IsHearingProCall(const AHurlingPlayer& Passer, const AHurlingPlayer& Candidate) const

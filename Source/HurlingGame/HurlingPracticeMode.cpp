@@ -194,9 +194,9 @@ void AHurlingPracticeMode::SetDrill(AHurlingPracticeController& Controller, EPra
 	}
 	if (IsMatch())
 	{
-		if (SpawnMatchPlayers())
+		if (MatchDirector->SpawnMatchPlayers())
 		{
-			ResetMatch(Controller);
+			MatchDirector->ResetMatch(Controller);
 			if (Pitch)
 			{
 				Pitch->ShowPracticeMarkers(false, false);
@@ -242,7 +242,7 @@ void AHurlingPracticeMode::ResetDrill(AHurlingPracticeController& Controller, bo
 	{
 		if (!bDefending)
 		{
-			ResetMatch(Controller);
+			MatchDirector->ResetMatch(Controller);
 		}
 		return;
 	}
@@ -394,12 +394,45 @@ void AHurlingPracticeMode::SwitchSupport(AHurlingPracticeController& Controller,
 	}
 }
 
+void AHurlingPracticeMode::DestroyOtherPlayers()
+{
+	for (const auto* Squad : {&MatchState->HomeTeam, &MatchState->AwayTeam, &DrillDirector->Defenders})
+	{
+		for (AHurlingPlayer* Player : *Squad)
+		{
+			if (IsValid(Player) && Player != Captain)
+			{
+				Player->Destroy();
+			}
+		}
+	}
+	for (AHurlingPlayer* Player : {DrillDirector->Teammate.Get(), DrillDirector->Keeper.Get()})
+	{
+		if (IsValid(Player))
+		{
+			Player->Destroy();
+		}
+	}
+	MatchState->HomeTeam.Reset();
+	MatchState->AwayTeam.Reset();
+	DrillDirector->Defenders.Reset();
+	DrillDirector->Teammate = DrillDirector->Keeper = nullptr;
+}
+
 void AHurlingPracticeMode::NotifyPlayer(const TCHAR* Cue) const
 {
 	const APlayerController* Controller = GetWorld()->GetFirstPlayerController();
 	if (AHurlingPlayer* Player = Controller ? Cast<AHurlingPlayer>(Controller->GetPawn()) : nullptr)
 	{
 		Player->ShowCue(Cue);
+	}
+}
+
+void AHurlingPracticeMode::TakePendingMatchRestartForTest(AHurlingPracticeController& Controller)
+{
+	if (IsMatch() && MatchState->GetRestart() != HurlingMatch::ERestart::None)
+	{
+		MatchDirector->TakeMatchRestart(Controller);
 	}
 }
 

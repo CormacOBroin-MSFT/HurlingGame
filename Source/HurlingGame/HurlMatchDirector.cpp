@@ -1,5 +1,551 @@
 #include "HurlMatchDirector.h"
 
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
+#include "HurlerMotionTable.h"
+#include "HurlAITuning.h"
+#include "HurlBeAProTuning.h"
+#include "HurlCameraTuning.h"
+#include "HurlDeadBallCameraRig.h"
+#include "HurlDrillDirector.h"
+#include "HurlMatchRules.h"
+#include "HurlModeShared.h"
+#include "HurlPlayResolver.h"
+#include "HurlPlayerCameraManager.h"
+#include "HurlPlaytestSim.h"
+#include "HurlProDirector.h"
+#include "HurlingAudioSubsystem.h"
+#include "HurlingGame.h"
+#include "HurlingGameState.h"
+#include "HurlingPitch.h"
+#include "HurlingPlayer.h"
+#include "HurlingPracticeController.h"
+#include "HurlingReplaySubsystem.h"
+#include "HurlingSidelineCast.h"
+#include "HurlingSliotar.h"
+#include "HurlingStadiumLiveProps.h"
+#include "HurlingTurfShellActor.h"
+#include "Kismet/GameplayStatics.h"
+#include "MatchCameraDirector.h"
+#include "SliotarStateComponent.h"
+#include "Sound/SoundBase.h"
+
+namespace
+{
+	using namespace HurlingPractice;
+	using namespace HurlingMatch;
+
+	using HurlMatchRules::InsidePitch;
+	using HurlModeShared::AtMark;
+}
+
+void UHurlMatchDirector::RecordMatchShot(const AHurlingPlayer& Player)
+{
+	if (IsMatch() && !IsPlayStopped())
+	{
+		++(Player.IsHome() ? MatchState->HomeScore : MatchState->AwayScore).Attempts;
+	}
+}
+
+bool UHurlMatchDirector::StartSimMatch(float SimHalfSeconds, const FVector2D& ThrowInOffset, int32 Seed)
+{
+	auto* Controller = GetWorld()->GetFirstPlayerController<AHurlingPracticeController>();
+	if (!Controller || !Cast<AHurlPlayerCameraManager>(Controller->PlayerCameraManager)
+		|| !Sliotar || MatchState->HomeTeam.Num() != TeamSize || MatchState->AwayTeam.Num() != TeamSize)
+	{
+		return false;
+	}
+	if (!MatchState->PreSimHalfLength)
+	{
+		MatchState->PreSimHalfLength = MatchState->MatchHalfLength;
+		Controller->SetSimulationSpectator(true);
+	}
+	MatchState->MatchHalfLength = SimHalfSeconds;
+	SimThrowIn = ThrowInOffset;
+	SetMatchSeed(Seed);
+	MatchState->SimMatchStart = GetWorld()->GetTimeSeconds();
+	ResetMatch(*Controller);
+	return true;
+}
+
+void UHurlMatchDirector::StopSimMatch()
+{
+	if (MatchState->PreSimHalfLength)
+	{
+		MatchState->MatchHalfLength = *MatchState->PreSimHalfLength;
+		MatchState->PreSimHalfLength.Reset();
+		if (auto* Controller = GetWorld()->GetFirstPlayerController<AHurlingPracticeController>())
+		{
+			Controller->SetSimulationSpectator(false);
+		}
+	}
+}
+
+bool UHurlMatchDirector::SpawnMatchPlayers()
+{
+	if (MatchState->HomeTeam.Num() == TeamSize && MatchState->AwayTeam.Num() == TeamSize)
+	{
+		return true;
+	}
+	for (const bool bHome : {true, false})
+	{
+		auto& Team = bHome ? MatchState->HomeTeam : MatchState->AwayTeam;
+		const double Attack = bHome ? 1.0 : -1.0;
+		for (int32 Index = 0; Index < TeamSize; ++Index)
+		{
+			const EHurlerRole HurlerRole = Index == 0 ? (bHome ? EHurlerRole::HomeKeeper : EHurlerRole::Keeper)
+				: (bHome ? EHurlerRole::Support : EHurlerRole::Visitor);
+			AHurlingPlayer* Player = bHome && Index == 10 ? GetCaptain()
+				: SpawnHurler(AtMark(Formation(Index, Attack), Attack), HurlerRole, Index + 1);
+			if (!IsValid(Player))
+			{
+				UE_LOG(LogHurlingGame, Error, TEXT("Could not fill %s match shirt %d."), bHome ? TEXT("home") : TEXT("away"), Index + 1);
+				DestroyOtherPlayers();
+				return false;
+			}
+			Player->SetMatchClub(MatchState->MatchOptions.ClubIndex(bHome));
+			Team.Add(Player);
+		}
+	}
+	return true;
+}
+
+void UHurlMatchDirector::ResetMatch(AHurlingPracticeController& Controller)
+{
+	// The cleared score and the new throw-in stoppage are published together, once everything is in place.
+	FHurlPhaseBatch Transition(MatchState);
+	AIRng().Initialize(MatchSeed());
+	MatchState->ResetScores();
+	MatchState->MatchHalf = 1;
+	MatchState->MatchTimeLeft = MatchState->MatchHalfLength;
+	MatchState->Contest = {};
+	MatchState->RepResult = nullptr;
+	SetPieceTime = 0.f;
+	MatchState->PreviousCarryPosition = FVector::ZeroVector;
+	PlayResolver->ResetForMatch();
+	DrillDirector->ResetForMatch();
+	Sliotar->ClearHistory();
+	if (Sliotar->GetStateComponent())
+	{
+		Sliotar->GetStateComponent()->ResetState();
+	}
+	MatchState->ScoreBannerRemaining = 0.f;
+	if (Pitch)
+	{
+		if (Pitch->GetSidelineCast())
+		{
+			const FClub& HomeClub = MatchState->MatchOptions.Club(true);
+			const FClub& AwayClub = MatchState->MatchOptions.Club(false);
+			Pitch->GetSidelineCast()->SetClubColors(HomeClub.Jersey, HomeClub.Trim, AwayClub.Jersey, AwayClub.Trim);
+			Pitch->GetSidelineCast()->SetTrackedBall(Sliotar);
+			Pitch->GetSidelineCast()->ResetSignals();
+		}
+		if (Pitch->GetLiveProps())
+		{
+			const FClub& HomeClub = MatchState->MatchOptions.Club(true);
+			const FClub& AwayClub = MatchState->MatchOptions.Club(false);
+			Pitch->GetLiveProps()->UpdateScoreboard(
+				HomeClub.Name, HomeClub.Code, 0, 0, HomeClub.Jersey,
+				AwayClub.Name, AwayClub.Code, 0, 0, AwayClub.Jersey,
+				MatchState->MatchHalf, MatchState->MatchTimeLeft, MatchState->MatchHalfLength);
+		}
+		if (Pitch->GetTurfShells())
+		{
+			Pitch->GetTurfShells()->ClearTurfMarks();
+		}
+	}
+	for (bool bHome : {true, false})
+	{
+		for (AHurlingPlayer* Hurler : GetMatchTeam(bHome))
+		{
+			if (IsValid(Hurler))
+			{
+				Hurler->ResetKitWear();
+			}
+		}
+	}
+	if (auto* Replay = GetWorld()->GetSubsystem<UHurlingReplaySubsystem>())
+	{
+		Replay->ResetBuffer();
+	}
+	if (auto* Director = GetWorld()->GetSubsystem<UMatchCameraDirector>())
+	{
+		Director->ResetDirector(true);
+	}
+	if (auto* CamMgr = Cast<AHurlPlayerCameraManager>(Controller.PlayerCameraManager))
+	{
+		CamMgr->ResetCameraRig();
+	}
+	ProDirector->ResetState();
+	// Each mode opens on its saved camera: Broadcast in team play and the Pro camera in Be a Pro until one is chosen.
+	Controller.ApplySavedCamera(IsBeAPro());
+	PlaceMatchFormation(Controller);
+	const UHurlAITuning& InitAITuning = UHurlAITuning::GetDefault();
+	const FHurlAIDifficultyPreset& InitAIPreset = InitAITuning.GetPreset(MatchState->MatchOptions.Difficulty);
+	for (bool bHome : {true, false})
+	{
+		for (AHurlingPlayer* Hurler : GetMatchTeam(bHome))
+		{
+			if (IsValid(Hurler))
+			{
+				Hurler->ResetForNewMatch();
+				Hurler->SeedInitialScanCooldown(AIRng().FRandRange(0.15f, InitAIPreset.ScanIntervalMaxSec));
+			}
+		}
+	}
+	Sliotar->PlaceLoose(FVector(0, 0, BallRadius));
+	QueueMatchRestart(ERestart::ThrowIn, FVector::ZeroVector, true, TEXT("First half - win the throw-in"), 1.2f);
+}
+
+void UHurlMatchDirector::PlaceMatchFormation(AHurlingPracticeController& Controller)
+{
+	for (bool bHome : {true, false})
+	{
+		const double Attack = AttackEnd(bHome);
+		const auto& Team = GetMatchTeam(bHome);
+		for (int32 Index = 0; Index < Team.Num(); ++Index)
+		{
+			if (!Team[Index]->ResetAt(AtMark(Formation(Index, Attack), Attack)))
+			{
+				UE_LOG(LogHurlingGame, Warning, TEXT("Could not reset match player %d at the throw-in."), Index + 1);
+			}
+		}
+	}
+	Controller.ClearReception();
+	// Be a Pro keeps the human on his own hurler; team play starts on midfield (#8).
+	AHurlingPlayer* Start = IsBeAPro() && GetProHurler() ? GetProHurler() : MatchState->HomeTeam[7].Get();
+	Controller.SelectHurler(*Start, false);
+}
+
+void UHurlMatchDirector::QueueMatchRestart(ERestart Restart, const FVector& Place, bool bHome, FString Message, float Delay)
+{
+	FHurlPhaseBatch Transition(MatchState);
+	if (auto* Stats = UHurlPlaytestSim::ActiveStats(GetWorld()))
+	{
+		Stats->EndPass(Sliotar->GetActorLocation());
+		Stats->EndShot();
+		Stats->AbandonPossession();
+	}
+	MatchState->SetRestart(Restart);
+	MatchState->RestartTime = Delay;
+	MatchState->RestartAt = Place;
+	MatchState->ReadySetPiece = ERestart::None;
+	MatchState->SetPieceTaker.Reset();
+	MatchState->GroundSetPiece.Reset();
+	MatchState->PuckOutOrigin.Reset();
+	MatchState->bHomeRestarts = bHome;
+	MatchState->MatchMessage = MoveTemp(Message);
+	HomeChaser.Reset();
+	AwayChaser.Reset();
+	PlayResolver->ClearPlannedRun();
+	BeginMatchCarry(nullptr, EHurlPossessionStart::Caught);
+	if (Restart == ERestart::Free || Restart == ERestart::Penalty || Restart == ERestart::Halftime || Restart == ERestart::FullTime)
+	{
+		if (auto* Audio = GetWorld()->GetSubsystem<UHurlingAudioSubsystem>())
+		{
+			Audio->PlayWhistle(Restart == ERestart::FullTime, Restart == ERestart::Halftime || Restart == ERestart::Penalty);
+		}
+		else if (GetWhistleSound())
+		{
+			UGameplayStatics::PlaySound2D(&GetMode(), GetWhistleSound(), Restart == ERestart::FullTime ? .55f : .42f);
+		}
+	}
+	if (Sliotar && Sliotar->GetStateComponent())
+	{
+		Sliotar->GetStateComponent()->NotifyWhistle(Restart, Place, bHome);
+	}
+}
+
+void UHurlMatchDirector::TakeMatchRestart(AHurlingPracticeController& Controller)
+{
+	// Live is published only once the half, the clock and the set-piece taker are all in place.
+	FHurlPhaseBatch Transition(MatchState);
+	const ERestart Restart = MatchState->MatchRestart;
+	FVector Location = HurlMatchRules::RestartPlace(Restart, MatchState->RestartAt);
+	const bool bThrowIn = Restart == ERestart::ThrowIn || Restart == ERestart::Halftime;
+	if (bThrowIn && MatchState->PreSimHalfLength)
+	{
+		Location.X += SimThrowIn.X;
+		Location.Y += SimThrowIn.Y;
+	}
+	if (Restart == ERestart::Halftime)
+	{
+		MatchState->MatchHalf = 2;
+		MatchState->MatchTimeLeft = MatchState->MatchHalfLength;
+		PlaceMatchFormation(Controller);
+	}
+	Controller.ClearReception();
+	AHurlingPlayer* Taker = nullptr;
+	if (!bThrowIn)
+	{
+		Taker = Restart == ERestart::PuckOut ? GetMatchTeam(MatchState->bHomeRestarts)[0].Get() : PlayResolver->NearestMatchPlayer(MatchState->bHomeRestarts, Location);
+		const double Attack = AttackEnd(MatchState->bHomeRestarts);
+		const FVector Aim(Attack, Restart == ERestart::Sideline ? -.85 * FMath::Sign(Location.Y) : 0.0, 0);
+		FTransform Stance(Aim.Rotation(), FVector(Location.X, Location.Y, CapsuleHalfHeight + 2.0));
+		if (Taker && Restart != ERestart::PuckOut)
+		{
+			const auto* Anim = Cast<UHurlerAnimInstance>(Taker->GetMesh()->GetAnimInstance());
+			if (Anim && Anim->HasClip(EHurlerClip::StrikeGroundStand))
+			{
+				const FVector Contact = HurlerMotion::ContactPoint(EHurlerClip::StrikeGroundStand, FVector(-42, 58, BallRadius));
+				const FVector Offset = Stance.GetRotation().RotateVector(Taker->GetMesh()->GetRelativeTransform().TransformPosition(Contact));
+				Stance.AddToTranslation(-FVector(Offset.X, Offset.Y, 0));
+				MatchState->GroundSetPiece = FVector(Location.X, Location.Y, BallRadius);
+			}
+			else
+			{
+				UE_LOG(LogHurlingGame, Warning, TEXT("Ground stroke missing: using a strike from the hand for this restart."));
+			}
+		}
+		if (!Taker || !Taker->ResetAt(Stance))
+		{
+			UE_LOG(LogHurlingGame, Warning, TEXT("No available hurler for the match restart; dropping the ball at the mark."));
+			MatchState->GroundSetPiece.Reset();
+			Taker = nullptr;
+		}
+	}
+	MatchState->SetRestart(ERestart::None);
+	ProDirector->NoteStoppageWithPassInFlight();
+	Sliotar->PlaceLoose(FVector(Location.X, Location.Y, bThrowIn ? 195.0 : BallRadius));
+	if (Taker)
+	{
+		MatchState->ReadySetPiece = Restart;
+		MatchState->SetPieceTaker = Taker;
+		if (IsBeAPro() && MatchState->bHomeRestarts)
+		{
+			// Be a Pro: the pro takes his own set piece; an AI teammate's goes after a short beat (time to call for it).
+			const UHurlBeAProTuning& Pro = UHurlBeAProTuning::GetDefault();
+			SetPieceTime = Taker == GetProHurler() ? Pro.HumanTakerTimeoutSec : Pro.AITakerDelaySec;
+		}
+		else
+		{
+			SetPieceTime = MatchState->bHomeRestarts ? 6.f : .75f;
+		}
+		Sliotar->GiveTo(*Taker);
+		const UHurlAITuning& AITuning = UHurlAITuning::GetDefault();
+		Taker->BeginAIReception(EHurlReceptionKind::SetPiece, GetWorld()->GetTimeSeconds(), false, false, 0.f,
+			AITuning.GetPreset(MatchState->MatchOptions.Difficulty), AITuning);
+		PrepareSetPiece(*Taker, Location);
+		if (Sliotar->GetStateComponent())
+		{
+			Sliotar->GetStateComponent()->NotifyDeadBall(Restart, Location, MatchState->bHomeRestarts, Taker);
+		}
+	}
+	else if (Sliotar && Sliotar->GetStateComponent())
+	{
+		Sliotar->GetStateComponent()->NotifyDeadBall(Restart, Location, MatchState->bHomeRestarts, nullptr);
+	}
+	if (!bThrowIn)
+	{
+		// Team play hands the human the home taker (or the nearest hurler); Be a Pro never leaves the pro.
+		AHurlingPlayer* Next = IsBeAPro() ? GetProHurler() : MatchState->bHomeRestarts && Taker ? Taker : PlayResolver->NearestMatchPlayer(true, Location);
+		if (Next)
+		{
+			Controller.SelectHurler(*Next, true);
+		}
+		// Step 6: Hard-cut to dedicated dead-ball ACineCameraActor for Free, 65, Sideline, and Penalty restarts,
+		// and cleanly cut the live camera rig onto the keeper's puck-out setup at the stoppage restart.
+		// PT P8b: in Be a Pro the dead-ball camera is only for the pro's own set piece; anyone else's keeps the camera on him.
+		const bool bDeadBallCamera = !IsBeAPro() || (Taker && Taker == GetProHurler());
+		if (bDeadBallCamera && (Restart == ERestart::Free || Restart == ERestart::SixtyFive || Restart == ERestart::Sideline || Restart == ERestart::Penalty))
+		{
+			if (auto* CamMgr = Cast<AHurlPlayerCameraManager>(Controller.PlayerCameraManager))
+			{
+				if (AHurlDeadBallCameraRig* Rig = CamMgr->GetOrCreateDeadBallRig())
+				{
+					Rig->ActivateForRestart(&Controller, Restart, Taker, Location, AttackEnd(MatchState->bHomeRestarts));
+				}
+			}
+		}
+		else if (Restart == ERestart::PuckOut)
+		{
+			if (auto* CamMgr = Cast<AHurlPlayerCameraManager>(Controller.PlayerCameraManager))
+			{
+				CamMgr->ResetCameraRig();
+			}
+		}
+	}
+	NotifyPlayer(*MatchState->MatchMessage);
+}
+
+void UHurlMatchDirector::PrepareSetPiece(const AHurlingPlayer& Taker, const FVector& Mark)
+{
+	const double Attack = Taker.AttackEnd();
+	const double End = MatchState->ReadySetPiece == ERestart::PuckOut ? -Attack : Attack;
+	for (bool bHome : {true, false})
+	{
+		const auto& Team = GetMatchTeam(bHome);
+		for (int32 Index = 0; Index < Team.Num(); ++Index)
+		{
+			AHurlingPlayer* Other = Team[Index];
+			if (Other == &Taker)
+			{
+				continue;
+			}
+			const FVector At = Other->GetActorLocation();
+			FVector Target = At;
+			if (MatchState->ReadySetPiece == ERestart::PuckOut || MatchState->ReadySetPiece == ERestart::Penalty)
+			{
+				if (MatchState->ReadySetPiece == ERestart::Penalty && Other->IsKeeper() && bHome != Taker.IsHome())
+				{
+					Target = FVector(GoalLine * End, 0, At.Z);
+				}
+				else if (At.X * End > GoalLine - TwentyMetreLine - 150.0)
+				{
+					Target.X = End * (GoalLine - TwentyMetreLine - (MatchState->ReadySetPiece == ERestart::Penalty ? 1450.0 : 210.0)
+						- 82.0 * Index - 55.0 * int32(bHome));
+				}
+			}
+			else
+			{
+				const double Space = (MatchState->ReadySetPiece == ERestart::Sideline ? 1300.0 : 2000.0) + 60.0;
+				if (FVector::DistSquared2D(At, Mark) < FMath::Square(Space))
+				{
+					// Fan players into the pitch when a mark is close to a line rather than clamping them onto it.
+					const FVector Infield = Mark.SizeSquared2D() > 25.0 ? (-Mark).GetSafeNormal2D() : FVector::ForwardVector;
+					const double Angle = (Index - 7) * 7.0 + (bHome ? -4.0 : 4.0);
+					Target = InsidePitch(Mark + Infield.RotateAngleAxis(Angle, FVector::UpVector) * (Space + 80.0 * int32(bHome)));
+				}
+			}
+			if (!Target.Equals(At, 1.0) && !Other->ResetAt(AtMark(Target, Other->AttackEnd())))
+			{
+				UE_LOG(LogHurlingGame, Warning, TEXT("Could not move shirt %d out of the set-piece space."), Other->GetShirtNumber());
+			}
+		}
+	}
+}
+
+void UHurlMatchDirector::ReleaseMatchSetPiece(AHurlingPlayer& Player, const FVector& Origin)
+{
+	if (IsSetPieceTaker(Player))
+	{
+		const ERestart ReleasedRestart = MatchState->ReadySetPiece;
+		if (MatchState->ReadySetPiece == ERestart::PuckOut)
+		{
+			MatchState->PuckOutOrigin = Origin;
+		}
+		MatchState->ReadySetPiece = ERestart::None;
+		MatchState->SetPieceTaker.Reset();
+		MatchState->GroundSetPiece.Reset();
+
+		// Step 6: Blend smoothly (0.4-0.6 s) from dead-ball ACineCameraActor back to the broadcast rail camera.
+		// On a Penalty, hold the fixed goal-mouth setup frame slightly longer via the blend so the strike enters frame.
+		if (auto* Controller = GetWorld()->GetFirstPlayerController<AHurlingPracticeController>())
+		{
+			if (auto* CamMgr = Cast<AHurlPlayerCameraManager>(Controller->PlayerCameraManager))
+			{
+				if (AHurlDeadBallCameraRig* Rig = CamMgr->GetOrCreateDeadBallRig())
+				{
+					const UHurlCameraTuning& Tuning = UHurlCameraTuning::GetDefault();
+					const float BlendSec = ReleasedRestart == ERestart::Penalty
+						? Tuning.DeadBallPenaltyBlendBackSec
+						: Tuning.DeadBallBlendBackSec;
+					Rig->BlendBackToBroadcast(Controller, Controller->GetCameraHurler(), BlendSec);
+				}
+			}
+		}
+	}
+}
+
+void UHurlMatchDirector::AwardMatchFoul(const AHurlingPlayer& Offender, const FVector& At, const TCHAR* Reason, bool bAggressive)
+{
+	if (IsProHurler(Offender))
+	{
+		++ProLedger().Stats.FoulsConceded;
+	}
+	const HurlMatchRules::FFoulDecision Foul = HurlMatchRules::DecideFoulRestart(Offender.AttackEnd(), At, bAggressive);
+	QueueMatchRestart(Foul.Restart, Foul.Spot, !Offender.IsHome(),
+		FString::Printf(TEXT("%s - %s %s"), Reason, MatchState->MatchOptions.Club(!Offender.IsHome()).Name,
+			Foul.bPenalty ? TEXT("penalty") : TEXT("free")));
+}
+
+bool UHurlMatchDirector::CanCollectMatchBall(const AHurlingPlayer& Player) const
+{
+	if (!IsMatch())
+	{
+		return true;
+	}
+	const FVector Ball = Sliotar->GetActorLocation();
+	return FMath::Abs(Ball.X) < GoalLine && FMath::Abs(Ball.Y) < Touchline && CanPlayPuckOut(Player, Ball)
+		&& (Player.IsPlayerControlled() || Player.IsKeeper() || &Player == (Player.IsHome() ? HomeChaser.Get() : AwayChaser.Get())
+			|| FVector::DistSquared2D(Ball, Player.GetActorLocation()) < FMath::Square(52.0));
+}
+
+void UHurlMatchDirector::BeginMatchCarry(AHurlingPlayer* Carrier, EHurlPossessionStart Start)
+{
+	MatchState->LastMatchCarrier = Carrier;
+	MatchState->MatchCarry.Begin(Start, UHurlHandlingTuning::GetDefault().Rules);
+	if (Carrier)
+	{
+		MatchState->PreviousCarryPosition = Carrier->GetActorLocation();
+	}
+}
+
+void UHurlMatchDirector::ObserveMatchBall(const FVector& Previous, const FVector& Current)
+{
+	// A score and its restart are one transition: the score event, then the stoppage.
+	FHurlPhaseBatch Transition(MatchState);
+	if (IsPlayStopped() || GetReadySetPiece() != ERestart::None)
+	{
+		return;
+	}
+	const TOptional<FExit> Cross = CrossBoundary(Previous, Current);
+	if (!Cross)
+	{
+		return;
+	}
+	const AHurlingPlayer* Touch = Sliotar->GetLastTouch();
+	if (auto* Stats = UHurlPlaytestSim::ActiveStats(GetWorld()))
+	{
+		Stats->EndPass(Cross->At);
+	}
+	using HurlMatchRules::EBoundaryKind;
+	const HurlMatchRules::FBoundaryDecision Decision = HurlMatchRules::DecideBoundaryRestart(*Cross, AttackEnd(true),
+		Touch != nullptr, Touch && Touch->IsHome(), Sliotar->IsInPossession(), Sliotar->WasHandPassed());
+	const bool bAttackHome = Decision.bAttackHome;
+	if (Decision.Kind == EBoundaryKind::Goal || Decision.Kind == EBoundaryKind::Point)
+	{
+		const bool bGoal = Decision.Kind == EBoundaryKind::Goal;
+		MatchState->AddScore(bAttackHome, bGoal);
+		if (IsBeAPro() && bAttackHome && Sliotar->GetLauncher() && Sliotar->GetLauncher() == GetProHurler())
+		{
+			++(bGoal ? ProLedger().Stats.Goals : ProLedger().Stats.Points);
+			ProDirector->ClearPassPending();
+		}
+		Sliotar->AnnounceScore(bGoal, Cross->End);
+		QueueMatchRestart(Decision.Restart, Decision.Place, Decision.bHomeRestarts,
+			FString::Printf(TEXT("%s %s - %s puck-out"), MatchState->MatchOptions.Club(bAttackHome).Name,
+				bGoal ? TEXT("goal") : TEXT("point"), MatchState->MatchOptions.Club(!bAttackHome).Name), Decision.Delay);
+	}
+	else if (Decision.Kind == EBoundaryKind::Sideline)
+	{
+		QueueMatchRestart(Decision.Restart, Decision.Place, Decision.bHomeRestarts,
+			FString::Printf(TEXT("%s sideline cut"), MatchState->MatchOptions.Club(Decision.bHomeRestarts).Name), Decision.Delay);
+	}
+	else if (Decision.Kind == EBoundaryKind::SixtyFive)
+	{
+		QueueMatchRestart(Decision.Restart, Decision.Place, Decision.bHomeRestarts,
+			FString::Printf(TEXT("%s 65"), MatchState->MatchOptions.Club(bAttackHome).Name), Decision.Delay);
+	}
+	else
+	{
+		if (Sliotar && Sliotar->GetStateComponent())
+		{
+			Sliotar->GetStateComponent()->NotifyWide(Cross->End);
+		}
+		if (Decision.bNearMiss)
+		{
+			if (auto* Audio = GetWorld()->GetSubsystem<UHurlingAudioSubsystem>())
+			{
+				Audio->PlayNearMiss();
+			}
+		}
+		QueueMatchRestart(Decision.Restart, Decision.Place, Decision.bHomeRestarts,
+			Decision.Kind == EBoundaryKind::HandPassNoScore ? TEXT("No score from a hand pass")
+				: FString::Printf(TEXT("Wide - %s puck-out"), MatchState->MatchOptions.Club(!bAttackHome).Name), Decision.Delay);
+	}
+}
+
 void UHurlMatchDirector::TickActivity(float DeltaSeconds)
 {
 }

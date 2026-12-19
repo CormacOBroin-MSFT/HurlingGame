@@ -76,7 +76,11 @@ protected:
 	void NotifyPlayer(const TCHAR* Cue) const;
 	AHurlingPlayer* SpawnHurler(const FTransform& Transform, EHurlerRole InRole, int32 ShirtNumber) const;
 	FVector GetBallWindAcceleration() const;
-	// Match and Be a Pro calls the resolver makes, to the mode until those parts own them.
+	USoundBase* GetWhistleSound() const;
+	void DestroyOtherPlayers() const;
+	int32 MatchSeed() const;
+	void SetMatchSeed(int32 Seed) const;
+	// Match and Be a Pro calls the resolver makes.
 	void BeginMatchCarry(AHurlingPlayer* Carrier, EHurlPossessionStart Start) const;
 	void AwardMatchFoul(const AHurlingPlayer& Offender, const FVector& At, const TCHAR* Reason, bool bAggressive = false) const;
 	bool IsHearingProCall(const AHurlingPlayer& Passer, const AHurlingPlayer& Candidate) const;
