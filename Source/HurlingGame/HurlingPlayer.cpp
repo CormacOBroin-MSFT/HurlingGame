@@ -480,16 +480,16 @@ FVector AHurlingPlayer::CarryPosition() const
 		const double Alpha = (Age - Timing.Balance) / (Timing.Catch - Timing.Balance);
 		return FMath::Lerp(Bas, Hand, Ease(Alpha, 1.0)) + FVector(0, 0, 48.0 * Alpha * (1.0 - Alpha));
 	}
-	if (ScoopAge < .6f)
+	if (FieldingPart->ScoopAge < .6f)
 	{
-		const EHurlerClip Clip = bScoopRun ? EHurlerClip::ScoopGroundRun : EHurlerClip::ScoopGroundStand;
+		const EHurlerClip Clip = FieldingPart->bScoopRun ? EHurlerClip::ScoopGroundRun : EHurlerClip::ScoopGroundStand;
 		const float LiftAt = HurlerMotion::EventTime(Clip, TEXT("scoop"), 0.f);
 		const float CatchAt = HurlerMotion::EventTime(Clip, TEXT("catch"), 0.f);
-		if (LiftAt > 0.f && ScoopAge < CatchAt)
+		if (LiftAt > 0.f && FieldingPart->ScoopAge < CatchAt)
 		{
 			const FVector Bas = ResolveBasWorld();
-			return ScoopAge < LiftAt ? FMath::Lerp(ScoopOrigin, Bas, Ease(ScoopAge, LiftAt))
-				: FMath::Lerp(Bas, Hand, Ease(ScoopAge - LiftAt, CatchAt - LiftAt));
+			return FieldingPart->ScoopAge < LiftAt ? FMath::Lerp(FieldingPart->ScoopOrigin, Bas, Ease(FieldingPart->ScoopAge, LiftAt))
+				: FMath::Lerp(Bas, Hand, Ease(FieldingPart->ScoopAge - LiftAt, CatchAt - LiftAt));
 		}
 	}
 	return Hand;
@@ -821,13 +821,7 @@ void AHurlingPlayer::Concede()
 
 void AHurlingPlayer::GatherSliotar()
 {
-	const UHurlerAnimInstance* Anim = Cast<UHurlerAnimInstance>(GetMesh()->GetAnimInstance());
-	if (Anim && Anim->CanPlay(EHurlerClip::KeeperGather))
-	{
-		AnimDriverPart->ReactionClip = EHurlerClip::KeeperGather;
-		AnimDriverPart->ReactionAge = 0.f;
-		ScoopAge = 10.f;
-	}
+	FieldingPart->GatherSliotar();
 }
 
 void AHurlingPlayer::StartSkillOverlay(const FHurlingSkillEntry* Entry, float LowerWeight, bool bLoop,
@@ -843,102 +837,17 @@ void AHurlingPlayer::ClearSkillOverlay()
 
 bool AHurlingPlayer::IsHighBallOverhead(FVector* OutInterceptWorld) const
 {
-	if (!Sliotar || HasSliotar())
-	{
-		return false;
-	}
-	const ESliotarState BallState = Sliotar->GetState();
-	if (BallState != ESliotarState::Pass && BallState != ESliotarState::Loose && BallState != ESliotarState::Shot)
-	{
-		return false;
-	}
-	const FVector BallPos = Sliotar->GetActorLocation();
-	const FVector BallVel = Sliotar->GetFlightVelocity();
-	const FVector PlayerPos = GetActorLocation();
-	FVector InterceptWorld = BallPos;
-	float TimeToIntercept = 0.f;
-	const bool bPredicted = HurlingBallWarper::PredictBallIntercept(
-		BallPos, BallVel, static_cast<float>(GetWorld()->GetGravityZ()),
-		PlayerPos + FVector(0.0, 0.0, 120.0), 340.f, InterceptWorld, TimeToIntercept,
-		Planar(GetVelocity()), 0.04f, 0.48f);
-	if (bPredicted && InterceptWorld.Z > HurlingPractice::StandingCatchCeilingZ
-		&& InterceptWorld.Z <= HurlingPractice::HighFieldCeilingZ + 25.0)
-	{
-		if (OutInterceptWorld) { *OutInterceptWorld = InterceptWorld; }
-		return true;
-	}
-	if (BallPos.Z > HurlingPractice::StandingCatchCeilingZ - 12.0
-		&& BallPos.Z <= HurlingPractice::HighFieldCeilingZ + 20.0
-		&& FVector::DistSquared2D(BallPos, PlayerPos) <= FMath::Square(320.0))
-	{
-		if (OutInterceptWorld) { *OutInterceptWorld = BallPos; }
-		return true;
-	}
-	return false;
+	return FieldingPart->IsHighBallOverhead(OutInterceptWorld);
 }
 
 bool AHurlingPlayer::TryJumpCatch(const FVector& TargetWorld)
 {
-	if (HasSliotar() || IsHighFieldLeaping() || JumpCatchCooldown > 0.f || RecoveryTime > 0.f
-		|| TacklePart->Contact != HurlingPractice::EContact::None || Swing != ESwing::None
-		|| (PracticeMode && PracticeMode->IsPlayStopped())
-		|| !GetCharacterMovement()->IsMovingOnGround())
-	{
-		return false;
-	}
-	HighFieldLeapRemaining = 0.72f;
-	JumpCatchCooldown = 0.95f;
-	LaunchCharacter(FVector(0.0, 0.0, 385.0), false, true);
-	const FVector Target = TargetWorld.IsNearlyZero()
-		? GetActorLocation() + GetActorForwardVector() * 45.0 + FVector(0.0, 0.0, 145.0) : TargetWorld;
-	if (const FHurlingSkillEntry* LeapSkill = FHurlingSkillLibrary::Get().FindById(TEXT("Skill_Catch_HighLeap")))
-	{
-		StartSkillOverlay(LeapSkill, 1.f, false, Target, true);
-	}
-	else
-	{
-		const UHurlerAnimInstance* Anim = Cast<UHurlerAnimInstance>(GetMesh()->GetAnimInstance());
-		if (Anim && Anim->CanPlay(EHurlerClip::CatchHighField))
-		{
-			AnimDriverPart->ReactionClip = EHurlerClip::CatchHighField;
-			AnimDriverPart->ReactionAge = 0.f;
-		}
-	}
-	return true;
+	return FieldingPart->TryJumpCatch(TargetWorld);
 }
 
 void AHurlingPlayer::NotifyPassCatch(bool bWasLeaping, const FVector& CatchWorld)
 {
-	// If the player ALREADY leapt anticipatorily to field a high ball, let the active leap finish landing cleanly
-	// instead of magically re-launching a jump AFTER receiving the sliotar.
-	if (bWasLeaping)
-	{
-		ScoopAge = 10.f;
-		return;
-	}
-	const FVector WorldAt = CatchWorld.IsNearlyZero() ? (Sliotar ? Sliotar->GetActorLocation() : GetActorLocation() + FVector(0, 0, 110)) : CatchWorld;
-	const FVector Local = GetActorQuat().UnrotateVector(WorldAt - GetActorLocation());
-	const float RelAngleDeg = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(Local.Y, FMath::Max(Local.X, 25.0))));
-	FHurlingSkillQuery Query;
-	Query.Category = TEXT("Catch");
-	Query.RelativeAngleDeg = RelAngleDeg;
-	// Clamp grounded catches strictly inside the standing band so normal catches never trigger HighLeap.
-	Query.BallHeightCm = FMath::Clamp(static_cast<float>(WorldAt.Z), 30.f, 180.f);
-	Query.SpeedCmS = static_cast<float>(GetVelocity().Size2D());
-	if (const FHurlingSkillEntry* Skill = FHurlingSkillLibrary::Get().ChooseSkill(Query))
-	{
-		if (Skill->Id != TEXT("Skill_Catch_HighLeap"))
-		{
-			StartSkillOverlay(Skill, 0.25f, false, WorldAt, true);
-		}
-	}
-	const UHurlerAnimInstance* Anim = Cast<UHurlerAnimInstance>(GetMesh()->GetAnimInstance());
-	if (Anim && Anim->CanPlay(EHurlerClip::ReceiveCatch))
-	{
-		AnimDriverPart->ReactionClip = EHurlerClip::ReceiveCatch;
-		AnimDriverPart->ReactionAge = 0.f;
-		ScoopAge = 10.f;
-	}
+	FieldingPart->NotifyPassCatch(bWasLeaping, CatchWorld);
 }
 
 void AHurlingPlayer::NotifyHookAttempt(bool bFromBehind)
@@ -1057,8 +966,8 @@ bool AHurlingPlayer::TrySolo()
 	{
 		return false;
 	}
-	const EHurlerClip Pickup = bScoopRun ? EHurlerClip::ScoopGroundRun : EHurlerClip::ScoopGroundStand;
-	if (ScoopAge < HurlerMotion::EventTime(Pickup, TEXT("catch"), .40f))
+	const EHurlerClip Pickup = FieldingPart->bScoopRun ? EHurlerClip::ScoopGroundRun : EHurlerClip::ScoopGroundStand;
+	if (FieldingPart->ScoopAge < HurlerMotion::EventTime(Pickup, TEXT("catch"), .40f))
 	{
 		return false;
 	}
@@ -1655,52 +1564,7 @@ void AHurlingPlayer::PlayBall()
 
 bool AHurlingPlayer::TryCollect(double Reach, double Height)
 {
-	if (!Sliotar || !Sliotar->CanCollect(*this)
-		|| (PracticeMode && (PracticeMode->IsPlayStopped() || !PracticeMode->CanCollectMatchBall(*this))))
-	{
-		return false;
-	}
-	const FVector Ball = Sliotar->GetActorLocation();
-	const double MaxWorldZ = FMath::Min(GetActorLocation().Z + Height,
-		IsHighFieldLeaping() ? HurlingPractice::HighFieldCeilingZ : HurlingPractice::StandingCatchCeilingZ);
-	if (FVector::DistSquared2D(Ball, GetActorLocation()) > FMath::Square(Reach)
-		|| Ball.Z < HurlingPractice::BallRadius * 0.5
-		|| Ball.Z > MaxWorldZ)
-	{
-		return false;
-	}
-	ScoopOrigin = Ball;
-	bScoopRun = Planar(GetVelocity()).SizeSquared() > FMath::Square(RunStrikeSpeed);
-	const UHurlAITuning& AITuning = UHurlAITuning::GetDefault();
-	const bool bMidAirGrab = Ball.Z > static_cast<double>(AITuning.CleanCatchMinHeightCm);
-	ScoopAge = bMidAirGrab ? 10.f : 0.f;
-	if (!IsKeeper() && !bMidAirGrab)
-	{
-		FHurlingSkillQuery LiftQuery;
-		LiftQuery.Category = TEXT("Lift");
-		LiftQuery.BallHeightCm = static_cast<float>(Ball.Z);
-		LiftQuery.SpeedCmS = static_cast<float>(Planar(GetVelocity()).Size());
-		if (const FHurlingSkillEntry* LiftSkill = FHurlingSkillLibrary::Get().ChooseSkill(LiftQuery))
-		{
-			StartSkillOverlay(LiftSkill, bScoopRun ? 0.25f : 0.85f, false, Ball, true);
-		}
-	}
-	Sliotar->GiveTo(*this);
-	if (IsKeeper())
-	{
-		GatherSliotar();
-	}
-	else if (bMidAirGrab)
-	{
-		NotifyPassCatch(IsHighFieldLeaping(), Ball);
-	}
-	if (PracticeMode)
-	{
-		PracticeMode->OnCollection(*this,
-			bMidAirGrab ? EHurlReceptionKind::CleanCatch : EHurlReceptionKind::GroundLift,
-			bMidAirGrab, static_cast<float>(Ball.Z));
-	}
-	return true;
+	return FieldingPart->TryCollect(Reach, Height);
 }
 
 void AHurlingPlayer::Scoop()
@@ -1776,7 +1640,7 @@ bool AHurlingPlayer::ResetAt(const FTransform& Start)
 	LoseSliotar();
 	bSoloHeld = bSoloInputHeld = bSoloBasContact = false;
 	AISoloHoldRemaining = 0.f;
-	HighFieldLeapRemaining = JumpCatchCooldown = AITackleCooldown = 0.f;
+	FieldingPart->HighFieldLeapRemaining = FieldingPart->JumpCatchCooldown = AITackleCooldown = 0.f;
 	AIPlannedTackle = EHurlTackleKind::None;
 	AIPlannedTackleIn = AIEngagedSec = TacklePart->JockeyHeldSec = 0.f;
 	TacklePart->bJockeyInput = TacklePart->bContactFromJockey = false;
@@ -1813,9 +1677,9 @@ bool AHurlingPlayer::ResetAt(const FTransform& Start)
 	AnimDriverPart->LeanForward = AnimDriverPart->LeanRight = AnimDriverPart->PreviousSpeed = 0.f;
 	LocomotionPart->SprintRamp = LocomotionPart->CutCommitRemaining = LocomotionPart->CutExitBoostRemaining = 0.f;
 	LocomotionPart->StickFlickHistory.Reset();
-	ScoopAge = AnimDriverPart->HitAge = AnimDriverPart->ReactionAge = 10.f;
-	ScoopOrigin = FVector::ZeroVector;
-	bScoopRun = false;
+	FieldingPart->ScoopAge = AnimDriverPart->HitAge = AnimDriverPart->ReactionAge = 10.f;
+	FieldingPart->ScoopOrigin = FVector::ZeroVector;
+	FieldingPart->bScoopRun = false;
 	AnimDriverPart->HitSide = 0.f;
 	AnimDriverPart->ReactionClip = EHurlerClip::None;
 	PracticeCue.Reset();
@@ -1848,8 +1712,7 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 	}
 	FeintState.Tick(DeltaSeconds);
 	TacklePart->StepJostleDecay(DeltaSeconds);
-	HighFieldLeapRemaining = FMath::Max(0.f, HighFieldLeapRemaining - DeltaSeconds);
-	JumpCatchCooldown = FMath::Max(0.f, JumpCatchCooldown - DeltaSeconds);
+	FieldingPart->StepLeapCooldowns(DeltaSeconds);
 	AITackleCooldown = FMath::Max(0.f, AITackleCooldown - DeltaSeconds);
 	ProcessInputBuffer();
 	// Continuous held-state solo detection (works just like RT sprint: holding RB through a tackle, pickup,
@@ -1875,7 +1738,7 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 	AnimDriverPart->SaveTime = FMath::Max(0.f, AnimDriverPart->SaveTime - DeltaSeconds);
 	TacklePart->StepJockey(DeltaSeconds);
 	TacklePart->StepContact(DeltaSeconds);
-	ScoopAge = FMath::Min(10.f, ScoopAge + DeltaSeconds);
+	FieldingPart->ScoopAge = FMath::Min(10.f, FieldingPart->ScoopAge + DeltaSeconds);
 	AnimDriverPart->HitAge = FMath::Min(10.f, AnimDriverPart->HitAge + DeltaSeconds);
 	AnimDriverPart->ReactionAge = FMath::Min(10.f, AnimDriverPart->ReactionAge + DeltaSeconds);
 	UpdateAnimation(DeltaSeconds);
@@ -1883,30 +1746,7 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 	{
 		return;
 	}
-	const double OwnEnd = PracticeMode && PracticeMode->IsMatch() ? -AttackEnd() : 1.0;
-	if (!HasSliotar())
-	{
-		// AI hurlers leap anticipatorily BEFORE an overhead high ball arrives instead of jumping post-catch.
-		if (!IsPlayerControlled() && !IsKeeper() && !IsHighFieldLeaping() && JumpCatchCooldown <= 0.f
-			&& (Sliotar->GetState() == ESliotarState::Pass || Sliotar->GetState() == ESliotarState::Loose))
-		{
-			FVector HighTarget = FVector::ZeroVector;
-			float TimeToHit = 0.f;
-			if (HurlingBallWarper::PredictBallIntercept(
-				Sliotar->GetActorLocation(), Sliotar->GetFlightVelocity(), static_cast<float>(GetWorld()->GetGravityZ()),
-				GetActorLocation() + FVector(0.0, 0.0, 120.0), 190.f, HighTarget, TimeToHit,
-				Planar(GetVelocity()), 0.14f, 0.44f)
-				&& HighTarget.Z > HurlingPractice::StandingCatchCeilingZ
-				&& HighTarget.Z <= HurlingPractice::HighFieldCeilingZ)
-			{
-				TryJumpCatch(HighTarget);
-			}
-		}
-		if (!IsKeeper() || HurlingPractice::IsKeeperPickupArea(Sliotar->GetActorLocation(), OwnEnd))
-		{
-			TryCollect(IsHighFieldLeaping() ? 115.0 : 90.0, IsHighFieldLeaping() ? 168.0 : 0.0);
-		}
-	}
+	FieldingPart->StepLooseBall();
 	// Gameplay owns the launch: it never waits on, or depends on the order of, skeletal evaluation.
 	if (HasSliotar() && bReleasePending && StrikeAge >= StrikeContactAt)
 	{

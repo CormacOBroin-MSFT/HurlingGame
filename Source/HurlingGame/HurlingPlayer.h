@@ -138,7 +138,7 @@ public:
 	void SetStrikeOverlayOverrideForTest(FName SkillId) { StrikeOverlayOverride = SkillId; }
 	bool TryStrikeFeint();
 	bool TryJumpCatch(const FVector& TargetWorld = FVector::ZeroVector);
-	bool IsHighFieldLeaping() const { return HighFieldLeapRemaining > 0.08f; }
+	bool IsHighFieldLeaping() const { return FieldingPart->IsHighFieldLeaping(); }
 	bool IsHighBallOverhead(FVector* OutInterceptWorld = nullptr) const;
 	bool TickJostleWith(AHurlingPlayer& Defender, float DeltaSeconds);
 
@@ -352,6 +352,10 @@ private:
 	const float& HubHitAge() const { return AnimDriverPart->HitAge; }
 	float& HubHitSide() { return AnimDriverPart->HitSide; }
 	const float& HubHitSide() const { return AnimDriverPart->HitSide; }
+	EHurlerClip& HubReactionClip() { return AnimDriverPart->ReactionClip; }
+	const EHurlerClip& HubReactionClip() const { return AnimDriverPart->ReactionClip; }
+	float& HubReactionAge() { return AnimDriverPart->ReactionAge; }
+	const float& HubReactionAge() const { return AnimDriverPart->ReactionAge; }
 	HurlingPractice::EContact& HubContact() { return TacklePart->Contact; }
 	const HurlingPractice::EContact& HubContact() const { return TacklePart->Contact; }
 	float& HubContactAge() { return TacklePart->ContactAge; }
@@ -362,10 +366,10 @@ private:
 	const TOptional<float>& HubSoloAge() const { return SoloAge; }
 	FHurlingSoloRhythm& HubSoloRhythm() { return SoloRhythm; }
 	const FHurlingSoloRhythm& HubSoloRhythm() const { return SoloRhythm; }
-	float& HubScoopAge() { return ScoopAge; }
-	const float& HubScoopAge() const { return ScoopAge; }
-	bool& HubScoopRun() { return bScoopRun; }
-	const bool& HubScoopRun() const { return bScoopRun; }
+	float& HubScoopAge() { return FieldingPart->ScoopAge; }
+	const float& HubScoopAge() const { return FieldingPart->ScoopAge; }
+	bool& HubScoopRun() { return FieldingPart->bScoopRun; }
+	const bool& HubScoopRun() const { return FieldingPart->bScoopRun; }
 	ESwing& HubSwing() { return Swing; }
 	const ESwing& HubSwing() const { return Swing; }
 	bool& HubReleasePending() { return bReleasePending; }
@@ -421,9 +425,6 @@ private:
 	float TossWindowSec = 0.f;
 	FVector TossStartLocal = FVector::ZeroVector;
 	FVector SoloFaceInGrip = FVector::ZeroVector;
-	float ScoopAge = 10.f;
-	FVector ScoopOrigin = FVector::ZeroVector;
-	bool bScoopRun = false;
 
 	TOptional<float> SoloAge;
 	float AISoloHoldRemaining = 0.f;
@@ -442,8 +443,6 @@ private:
 	FVector PopUpContactLocal = FVector::ZeroVector;
 	float SoloBalanceSec = 0.f;
 	float StrikeLaunchSpeed = 0.f;
-	float HighFieldLeapRemaining = 0.f;
-	float JumpCatchCooldown = 0.f;
 	float AITackleCooldown = 0.f;
 	/** Phase 6 AI tackle plan: the tackle chosen, the seconds left until it is pressed, and the time spent in range. */
 	EHurlTackleKind AIPlannedTackle = EHurlTackleKind::None;
