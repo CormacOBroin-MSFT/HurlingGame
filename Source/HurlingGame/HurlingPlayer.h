@@ -121,6 +121,10 @@ public:
 	const FHurlingJostleState& GetJostleState() const { return JostleState; }
 	const FHurlingFeintState& GetFeintState() const { return FeintState; }
 	FName GetActiveSkillId() const { return ActiveSkillEntry ? ActiveSkillEntry->Id : NAME_None; }
+	float GetActiveSkillAge() const { return ActiveSkillAge; }
+	EHurlerClip GetSwingClip() const { return SwingClip; }
+	// Tests only: the next hurley strike plays this Strike skill overlay instead of the chooser's (NAME_None to clear).
+	void SetStrikeOverlayOverrideForTest(FName SkillId) { StrikeOverlayOverride = SkillId; }
 	bool TryStrikeFeint();
 	bool TryJumpCatch(const FVector& TargetWorld = FVector::ZeroVector);
 	bool IsHighFieldLeaping() const { return HighFieldLeapRemaining > 0.08f; }
@@ -448,6 +452,7 @@ private:
 	float ActiveSkillLower = 0.35f;
 	bool bActiveSkillLoop = false;
 	bool bActiveSkillReachWarp = false;
+	FName StrikeOverlayOverride = NAME_None;
 	FVector ActiveBallInterceptWorld = FVector::ZeroVector;
 	FVector DesiredMoveVelocity = FVector::ZeroVector;
 	float PreviousYawRateDegS = 0.f;

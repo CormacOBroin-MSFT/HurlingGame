@@ -8,8 +8,10 @@ class AHurlingSliotar;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class USceneComponent;
+class USkeletalMeshComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
+struct FHurlerPoseInput;
 
 /** Recorded transform snapshot for one umpire (root + white/green flags) in a fixed-60Hz replay frame. */
 struct FReplayOfficialUmpirePose
@@ -19,12 +21,22 @@ struct FReplayOfficialUmpirePose
 	FTransform GreenFlag = FTransform::Identity;
 };
 
-/** Recorded transform snapshot for all match officials (referee + umpires) in a replay frame (Phase 1.5). */
+/** Recorded snapshot for all match officials (referee + umpires) in a replay frame (Phase 1.5). */
 struct FReplayOfficialsSnapshot
 {
 	bool bHasReferee = false;
 	FTransform RefereeTransform = FTransform::Identity;
+	// The referee's locomotion, so replayed legs match the recorded frame.
+	float RefereeSpeed = 0.f;
+	FVector2D RefereeMoveLocal = FVector2D::ZeroVector;
+	float RefereeGaitPhase = 0.f;
+	float RefereeIdlePhase = 0.f;
+	FVector RefereeLookLocal = FVector::ZeroVector;
+	float RefereeLookWeight = 0.f;
 	TArray<FReplayOfficialUmpirePose> Umpires;
+
+	/** Blends two snapshots: transforms and speeds lerp, gait and idle phases take the short way around the cycle. */
+	static FReplayOfficialsSnapshot Blend(const FReplayOfficialsSnapshot& A, const FReplayOfficialsSnapshot& B, float Alpha);
 };
 
 // Spawns and animates Ashfield Park's zero-collision sideline cast from Content/Ashfield/Data/sideline_cast.json:
@@ -58,6 +70,12 @@ public:
 	float GetActiveSignalRemaining() const { return ActiveSignalRemaining; }
 	FVector GetRefereeLocation() const;
 	int32 GetUmpireCount() const { return Umpires.Num(); }
+
+	// The referee's visible body: a skeletal mesh on the hurler locomotion proxy, or the static fallback.
+	USceneComponent* GetRefereeBody() const;
+	FVector GetRefereeVelocity() const { return RefereeVelocity; }
+	// The pose input last sent to the referee's animation; false without an animated body.
+	bool GetRefereeAnimInput(FHurlerPoseInput& OutInput) const;
 
 	// Returns world chest/head locations of all 4 umpires, the match referee, and broadcast camera operators.
 	void GetCharacterLocations(TArray<FVector>& OutLocations) const;
@@ -104,7 +122,11 @@ private:
 		float PhaseOffset);
 
 	void UpdateUmpireFlags(float DeltaSeconds);
+	void BuildRefereeBody(const FString& MeshFolder, const FString& FallbackMeshFolder, const FString& MaterialFolder,
+		const FString& MeshName, const FString& FallbackName, const FString& MaterialName);
+	void DressReferee(USkeletalMeshComponent& Body);
 	void UpdateReferee(float DeltaSeconds, const FVector* BallLocation);
+	void PushRefereeAnimation();
 	void UpdateBroadcastCameras(float DeltaSeconds, const FVector* BallLocation);
 	const AHurlingSliotar* ResolveTrackedBall();
 
@@ -141,8 +163,12 @@ private:
 	UPROPERTY()
 	TObjectPtr<USceneComponent> RefereePivot;
 
+	// The referee's body animates on the hurler locomotion proxy; the static crowd mesh is only a missing-asset fallback.
 	UPROPERTY()
-	TObjectPtr<UStaticMeshComponent> RefereeBodyMesh;
+	TObjectPtr<USkeletalMeshComponent> RefereeBodyMesh;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> RefereeFallbackMesh;
 
 	UPROPERTY()
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> HomeManagerMaterials;
@@ -160,7 +186,12 @@ private:
 	FVector RefereePosition = FVector(0.0, -1450.0, 0.0);
 	FVector RefereeVelocity = FVector::ZeroVector;
 	double RefereeYaw = 90.0;
-	float RefereeStridePhase = 0.f;
+	float RefereeSpeed = 0.f;
+	FVector2D RefereeMoveLocal = FVector2D::ZeroVector;
+	float RefereeGaitPhase = 0.f;
+	float RefereeIdlePhase = 0.f;
+	FVector RefereeLookLocal = FVector::ZeroVector;
+	float RefereeLookWeight = 0.f;
 	float RefereeMaxSpeed = 470.f;
 	double RefereeLaneOffsetY = -1050.0;
 	double RefereeLeadXScale = 0.85;

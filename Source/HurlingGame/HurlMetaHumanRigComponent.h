@@ -65,7 +65,8 @@ public:
 	 * The strike's contact point for Clip in MetaHumanBody component space (scaled by the component transform): the bas of
 	 * this player's hurley, or the carry hand for a hand pass (per hand-pass skill overlay when one is playing). Measured
 	 * from the retargeted pose at release at 60 Hz, so the release never reads evaluated bones. False for clips without a
-	 * contact. Hurley-strike overlays are not modelled: those strikes use the clip's contact.
+	 * contact. A hurley strike under a Strike skill overlay uses that overlay's row (standing or running), measured with the
+	 * overlay at its own contact, which AHurlingPlayer keeps on the release frame.
 	 */
 	bool GetStrikeContactLocal(EHurlerClip Clip, FName OverlaySkill, FVector& OutLocal) const;
 

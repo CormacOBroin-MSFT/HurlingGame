@@ -118,6 +118,7 @@ struct FHurlerPoseInput
 	float LookWeight = 0.f;
 	float LeanForward = 0.f;                        // extra radians of forward lean
 	float LeanRight = 0.f;                          // extra radians of lean toward the character's right
+	bool bDisableOffBallCarry = false;              // no off-ball hurley carry on the right arm (the match referee)
 
 	// FIFA-grade Motion Matching locomotion + warping + foot-lock IK inputs (GC-rooted by UHurlerAnimInstance).
 	const UAnimSequence* MatchedActiveSeq = nullptr;
