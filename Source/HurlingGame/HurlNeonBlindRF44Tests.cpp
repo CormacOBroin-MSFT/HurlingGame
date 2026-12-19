@@ -197,6 +197,7 @@ namespace HurlNeonBlindRF4_4
 		void SnapshotScans(AHurlingPracticeMode& M)
 		{
 			PreScanCooldowns.Reset();
+			PreControlled.Reset();
 			for (const bool bHome : {true, false})
 			{
 				for (AHurlingPlayer* P : M.GetMatchTeam(bHome))
@@ -204,6 +205,7 @@ namespace HurlNeonBlindRF4_4
 					if (IsValid(P) && P->GetAIAgent())
 					{
 						PreScanCooldowns.Add(P, P->GetAIAgent()->GetScanCooldownSec());
+						PreControlled.Add(P, P->IsPlayerControlled());
 					}
 				}
 			}
@@ -269,7 +271,7 @@ namespace HurlNeonBlindRF4_4
 							continue;
 						}
 						const float NowCd = P->GetAIAgent()->GetScanCooldownSec();
-						if (P->IsPlayerControlled())
+						if (PreControlled.FindRef(P))
 						{
 							Test.TestEqual(TEXT("Human scan cooldown untouched"), NowCd, Pair.Value);
 						}
@@ -509,6 +511,7 @@ namespace HurlNeonBlindRF4_4
 		TUniquePtr<FRestoreGuard> Guard;
 		TUniquePtr<FParallelAnimGuard> ParallelGuard;
 		TMap<TWeakObjectPtr<AHurlingPlayer>, float> PreScanCooldowns;
+		TMap<TWeakObjectPtr<AHurlingPlayer>, bool> PreControlled;
 		TWeakObjectPtr<AHurlingPlayer> SeedCarrier;
 		TWeakObjectPtr<AHurlingPlayer> TrackedCarrier;
 		TWeakObjectPtr<AHurlingPlayer> SetPieceTaker;

@@ -202,7 +202,7 @@ namespace HurlNeonBlindRF4_3
 			, GS(InH.GameState)
 			, Guard(MakeUnique<FRestoreGuard>(*InH.Mode, *InH.Controller, *InH.GameState))
 			, ParallelGuard(MakeUnique<FParallelAnimGuard>())
-			, Deadline(FPlatformTime::Seconds() + 60.0)
+			, Deadline(FPlatformTime::Seconds() + 90.0)
 		{
 		}
 
@@ -250,11 +250,11 @@ namespace HurlNeonBlindRF4_3
 				}
 				Test.TestEqual(TEXT("World actor count unchanged by SetDrill cycle"), CountWorldActors(W), ActorsBefore);
 
-				// Half-time persistence: StartSimMatch(20s) and tick until half 2.
+				// Half-time persistence: StartSimMatch(20s) and tick until half 2 (20s live clock + throw-in/stoppages/3s half-time delay).
 				M->StartSimMatch(20.f, FVector2D::ZeroVector, 120600);
 				Test.TestEqual(TEXT("HomeBrain persists across StartSimMatch"), M->GetTeamBrain(true), HomeBrain.Get());
 				Test.TestEqual(TEXT("AwayBrain persists across StartSimMatch"), M->GetTeamBrain(false), AwayBrain.Get());
-				HalfTimeFrames = 1600;
+				HalfTimeFrames = 4500;
 				Phase = 1;
 				return false;
 			}
@@ -310,6 +310,7 @@ namespace HurlNeonBlindRF4_3
 		{
 			PreCounts.Reset();
 			PrePlanned.Reset();
+			PreControlled.Reset();
 			UHurlPlayResolver* Resolver = M.GetPlayResolver();
 			for (const bool bHome : {true, false})
 			{
@@ -319,6 +320,7 @@ namespace HurlNeonBlindRF4_3
 					{
 						PreCounts.Add(P, P->GetAIAgent()->GetMovementIntentCount());
 						PrePlanned.Add(P, Resolver && Resolver->IsPlannedRunActive(*P));
+						PreControlled.Add(P, P->IsPlayerControlled());
 					}
 				}
 			}
@@ -392,7 +394,8 @@ namespace HurlNeonBlindRF4_3
 						}
 						const uint32 NowCnt = P->GetAIAgent()->GetMovementIntentCount();
 						const bool bWasPlanned = PrePlanned.FindRef(P);
-						if (P->IsPlayerControlled() || bWasPlanned)
+						const bool bWasControlled = PreControlled.FindRef(P);
+						if (bWasControlled || bWasPlanned)
 						{
 							Test.TestEqual(TEXT("Human/planned-run movement intent +0"), NowCnt, Pair.Value);
 						}
@@ -549,6 +552,7 @@ namespace HurlNeonBlindRF4_3
 		TUniquePtr<FParallelAnimGuard> ParallelGuard;
 		TMap<TWeakObjectPtr<AHurlingPlayer>, uint32> PreCounts;
 		TMap<TWeakObjectPtr<AHurlingPlayer>, bool> PrePlanned;
+		TMap<TWeakObjectPtr<AHurlingPlayer>, bool> PreControlled;
 		TWeakObjectPtr<AHurlingPlayer> OldHuman;
 		TWeakObjectPtr<AHurlingPlayer> NewHuman;
 		TWeakObjectPtr<AHurlingPlayer> ProPawn;

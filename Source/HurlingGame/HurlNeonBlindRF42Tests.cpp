@@ -397,7 +397,8 @@ namespace HurlNeonBlindRF4_2
 						P->GetAnimDriver() && P->GetAnimDriver()->GetLookBlend() > 0.f);
 				}
 
-				// 7. AI tackle + cooldown (S5: Contact drill, direct calls without world ticks, then move >= 30m and step 5 frames).
+				// 7. AI tackle + cooldown (S5: Contact drill, put carrier on a solo so OnHurley can trigger a flick,
+				// then direct calls without world ticks, then move >= 30m and step 5 frames).
 				M->SetDrill(*Controller, EPracticeDrill::Contact);
 				AHurlingPlayer* Captain = Cast<AHurlingPlayer>(Controller->GetPawn());
 				const auto& Defs = M->GetDefenders();
@@ -407,9 +408,37 @@ namespace HurlNeonBlindRF4_2
 				}
 				AHurlingPlayer* Def = Defs[0].Get();
 				const FTransform CapSpot(FRotator::ZeroRotator, FVector(0.0, 0.0, HurlingPractice::CapsuleHalfHeight + 2.0));
-				const FTransform DefSpot(FRotator(0.0, 180.0, 0.0), FVector(110.0, 0.0, HurlingPractice::CapsuleHalfHeight + 2.0));
 				Captain->ResetAt(CapSpot);
 				Ball->GiveTo(*Captain);
+				Def->ResetAt(FTransform(FRotator(0.0, 180.0, 0.0), FVector(3500.0, 0.0, HurlingPractice::CapsuleHalfHeight + 2.0)));
+				Captain->TrySolo();
+				TackleCaptain = Captain;
+				TackleDef = Def;
+				SoloWaitFrames = 60;
+				Phase = 2;
+				return false;
+			}
+			case 2:
+			{
+				AHurlingPlayer* Captain = TackleCaptain.Get();
+				AHurlingPlayer* Def = TackleDef.Get();
+				if (!Captain || !Def)
+				{
+					Test.AddError(TEXT("Contact Captain or Defender lost while waiting for OnHurley."));
+					return true;
+				}
+				if (Captain->GetTackleBallState() != EHurlTackleBallState::OnHurley)
+				{
+					if (--SoloWaitFrames <= 0)
+					{
+						Test.AddError(TEXT("Captain did not reach OnHurley solo state within 60 frames."));
+						return true;
+					}
+					return false;
+				}
+
+				const FVector CapLoc = Captain->GetActorLocation();
+				const FTransform DefSpot(FRotator(0.0, 180.0, 0.0), CapLoc + FVector(110.0, 0.0, 0.0));
 				Def->ResetAt(DefSpot);
 
 				const FHurlAIDifficultyPreset& Preset = UHurlAITuning::GetDefault().GetPreset(HurlingMatch::EDifficulty::Club);
@@ -463,12 +492,12 @@ namespace HurlNeonBlindRF4_2
 				// Move Def >= 30 m away without calling ResetAt (which would zero AITackleCooldown) and step 5 frames.
 				DecayTarget = Def;
 				DecayExpected = Def->GetAIAgent()->GetAITackleCooldown();
-				Def->SetActorLocation(Captain->GetActorLocation() + FVector(3500.0, 0.0, 0.0));
+				Def->SetActorLocation(CapLoc + FVector(3500.0, 0.0, 0.0));
 				DecayFramesLeft = 5;
-				Phase = 2;
+				Phase = 3;
 				return false;
 			}
-			case 2:
+			case 3:
 			{
 				const float Dt = 1.f / 60.f;
 				DecayExpected = FMath::Max(0.f, DecayExpected - Dt);
@@ -497,9 +526,12 @@ namespace HurlNeonBlindRF4_2
 		TUniquePtr<FRestoreGuard> Guard;
 		TUniquePtr<FParallelAnimGuard> ParallelGuard;
 		TWeakObjectPtr<AHurlingPlayer> AnimCheckPlayer;
+		TWeakObjectPtr<AHurlingPlayer> TackleCaptain;
+		TWeakObjectPtr<AHurlingPlayer> TackleDef;
 		TWeakObjectPtr<AHurlingPlayer> DecayTarget;
 		double Deadline = 0.0;
 		int32 Phase = 0;
+		int32 SoloWaitFrames = 0;
 		int32 DecayFramesLeft = 0;
 		float DecayExpected = 0.f;
 	};
@@ -543,37 +575,42 @@ namespace HurlNeonBlindRF4_2
 				M->SetDrill(*Controller, EPracticeDrill::Match);
 				M->TakePendingMatchRestartForTest(*Controller);
 
-				AHurlingPlayer* A = M->GetMatchTeam(false)[4].Get();
 				AHurlingPlayer* B = M->GetMatchTeam(false)[5].Get();
 				AHurlingPlayer* Mate = M->GetMatchTeam(false)[6].Get();
-				if (!Test.TestNotNull(TEXT("A"), A) || !Test.TestNotNull(TEXT("B"), B) || !Test.TestNotNull(TEXT("Mate"), Mate)
+				if (!Test.TestNotNull(TEXT("B"), B) || !Test.TestNotNull(TEXT("Mate"), Mate)
 					|| !Test.TestNotNull(TEXT("B Agent"), B->GetAIAgent()))
 				{
 					return true;
 				}
 
-				const FVector PosA(0.0, -500.0, HurlingPractice::CapsuleHalfHeight + 2.0);
 				const FVector PosB(0.0, 500.0, HurlingPractice::CapsuleHalfHeight + 2.0);
-				A->ResetAt(FTransform(FRotator::ZeroRotator, PosA));
-				B->ResetAt(FTransform(FRotator::ZeroRotator, PosB));
+				const FVector DestB = PosB + FVector(1200.0, 0.0, 0.0);
 				Mate->ResetAt(FTransform(FRotator::ZeroRotator, PosB + FVector(800.0, 0.0, 0.0)));
 
-				const FVector DestA = PosA + FVector(1200.0, 0.0, 0.0);
-				const FVector DestB = PosB + FVector(1200.0, 0.0, 0.0);
+				// Compare pawn GuideTo vs agent GuideTo on the same hurler (same archetype/TopSpeedScale) from identical reset state.
 				const float Dt = 1.f / 60.f;
-				const uint32 CountBefore = B->GetAIAgent()->GetMovementIntentCount();
 				constexpr int32 Steps = 5;
+				B->ResetAt(FTransform(FRotator::ZeroRotator, PosB));
 				for (int32 i = 0; i < Steps; ++i)
 				{
-					A->GuideTo(DestA, 0.9f, false, Dt, true);
+					B->GuideTo(DestB, 0.9f, false, Dt, true);
+				}
+				const float PawnSprintRamp = B->GetLocomotion()->GetSprintRamp();
+				const float PawnStamina = B->GetStamina();
+				const FVector PawnDesiredVel = B->GetLocomotion()->GetDesiredMoveVelocity();
+
+				B->ResetAt(FTransform(FRotator::ZeroRotator, PosB));
+				const uint32 CountBefore = B->GetAIAgent()->GetMovementIntentCount();
+				for (int32 i = 0; i < Steps; ++i)
+				{
 					B->GetAIAgent()->GuideTo(DestB, 0.9f, false, Dt, true);
 				}
 
 				Test.TestEqual(TEXT("Twin SprintRamp identical"),
-					B->GetLocomotion()->GetSprintRamp(), A->GetLocomotion()->GetSprintRamp());
-				Test.TestEqual(TEXT("Twin Stamina identical"), B->GetStamina(), A->GetStamina());
+					B->GetLocomotion()->GetSprintRamp(), PawnSprintRamp);
+				Test.TestEqual(TEXT("Twin Stamina identical"), B->GetStamina(), PawnStamina);
 				Test.TestTrue(TEXT("Twin DesiredMoveVelocity identical"),
-					B->GetLocomotion()->GetDesiredMoveVelocity().Equals(A->GetLocomotion()->GetDesiredMoveVelocity(), 1e-4));
+					B->GetLocomotion()->GetDesiredMoveVelocity().Equals(PawnDesiredVel, 1e-4));
 				Test.TestEqual(TEXT("MovementIntentCount +5"), B->GetAIAgent()->GetMovementIntentCount(), CountBefore + Steps);
 				const FHurlAIIntentRecord& MovRec = B->GetAIAgent()->GetLastMovementIntent();
 				Test.TestEqual(TEXT("LastMovementIntent Kind == GuideTo"), MovRec.Kind, EHurlAIIntent::GuideTo);
