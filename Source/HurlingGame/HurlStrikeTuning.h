@@ -510,6 +510,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Keeper|Save")
 	float KeeperLaneCorrectionCm = 120.f;
 
+	// ---- Strike skill overlay animation ---------------------------------------------------------------------------
+
+	/**
+	 * Overlay weight on the pelvis rotation while a hurley Strike skill overlay is pending (0-1). The hips then follow the
+	 * overlay's swing instead of the run cycle, so the posed contact matches RigStrikeOverlayContacts at any gait phase.
+	 * The legs keep the overlay's lower-body weight.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Overlay", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float StrikeOverlayPelvisRotationWeight = 1.f;
+
+	/** After the release the pelvis eases back to the lower-body weight over this long (s). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Overlay", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float StrikeOverlayPelvisReleaseBlendSec = .15f;
+
 	// ---- Model --------------------------------------------------------------------------------------------------
 
 	/** Meter value after holding the strike button for HeldSec. */

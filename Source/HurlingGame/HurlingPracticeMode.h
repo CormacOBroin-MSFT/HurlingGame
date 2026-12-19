@@ -54,6 +54,14 @@ public:
 	float GetMatchTimeLeft() const { return MatchTimeLeft; }
 	float GetMatchHalfLength() const { return MatchHalfLength; }
 	HurlingMatch::ERestart GetMatchRestart() const { return MatchRestart; }
+	/** Test hook: takes a pending match restart now, as the match does after its delay, so play is live. */
+	void TakePendingMatchRestartForTest(AHurlingPracticeController& Controller)
+	{
+		if (IsMatch() && MatchRestart != HurlingMatch::ERestart::None)
+		{
+			TakeMatchRestart(Controller);
+		}
+	}
 	const TCHAR* GetMatchMessage() const { return *MatchMessage; }
 	float GetCarryFraction() const;
 	/** Legal hurley-to-hand returns left for this carrier in a match; INDEX_NONE outside a match (unlimited). */

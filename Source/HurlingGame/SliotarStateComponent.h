@@ -98,6 +98,8 @@ public:
 	bool IsLastGainCleanCatch() const { return bLastGainWasCleanCatch; }
 
 	const FSliotarFlightPrediction& GetPrediction() const { return ActivePrediction; }
+	/** The predictor settings (the match's wind and gravity at the strike) the current prediction was simulated with. */
+	const FSliotarPredictorParams& GetPredictionParams() const { return ActivePredictionParams; }
 	const FVector& GetInterpolatedPosition() const { return InterpolatedPosition; }
 	const FVector& GetCachedVelocity() const { return CachedVelocity; }
 	const FVector& GetContestedClusterCentroid() const { return ContestedClusterCentroid; }
@@ -124,6 +126,7 @@ private:
 	double LastStateChangeTime = 0.0;
 
 	FSliotarFlightPrediction ActivePrediction;
+	FSliotarPredictorParams ActivePredictionParams;
 	FVector InterpolatedPosition = FVector::ZeroVector;
 	FVector CachedVelocity = FVector::ZeroVector;
 	FVector ContestedClusterCentroid = FVector::ZeroVector;

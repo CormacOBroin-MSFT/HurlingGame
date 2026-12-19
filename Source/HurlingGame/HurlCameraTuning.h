@@ -1195,9 +1195,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "50.0", ClampMax = "2000.0"))
 	float StrikerViewDeflectionMinSpeedCmS = 400.f;
 
-	/** A Strike_WeakSide_Run clip this long either side of contact puts the lens on the right shoulder (seconds). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "0.1", ClampMax = "1.5"))
-	float StrikerViewWeakSideWindowSec = 0.6f;
+	/** If the scorer's snapshot nearest contact has no skill overlay, the nearest one up to this long before contact decides
+	 *  whether the strike was weak-side (a left Strike overlay puts the lens on the right shoulder) (seconds). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "0.0", ClampMax = "0.5"))
+	float StrikerViewWeakSideWindowSec = 0.1f;
 
 	/** Before contact the lens dollies behind the scorer's run; it eases to a stop over this long and is planted from contact (seconds). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Replay|StrikerView", meta = (ClampMin = "0.1", ClampMax = "1.5"))

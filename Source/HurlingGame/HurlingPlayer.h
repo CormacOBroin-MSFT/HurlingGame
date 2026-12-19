@@ -452,6 +452,8 @@ private:
 	float ActiveSkillLower = 0.35f;
 	bool bActiveSkillLoop = false;
 	bool bActiveSkillReachWarp = false;
+	/** 1 while a hurley Strike overlay is pending, easing to 0 after the release (scales the overlay's pelvis rotation). */
+	float StrikeOverlayPelvisAlpha = 0.f;
 	FName StrikeOverlayOverride = NAME_None;
 	FVector ActiveBallInterceptWorld = FVector::ZeroVector;
 	FVector DesiredMoveVelocity = FVector::ZeroVector;

@@ -13,6 +13,7 @@
 #include "HurlingPracticeController.h"
 #include "HurlingPracticeMode.h"
 #include "HurlingReplaySubsystem.h"
+#include "HurlingSkillChooser.h"
 #include "HurlingSliotar.h"
 #include "Misc/AutomationTest.h"
 
@@ -69,6 +70,11 @@ namespace HurlP8cStriker
 	constexpr double P8cLensClearanceCm = 150.0;
 	/** Occlusion marker: on the default shoulder, this far outside the planned lens (cm). */
 	constexpr double P8cMarkerOutsideCm = 80.0;
+	/** A weak-side strike is aimed this far left of the scorer's facing (deg; the game's weak side is past -28)... */
+	constexpr double P8cWeakSideAimDeg = -55.0;
+	/** ... begun this long before the nominal contact (s), and must reach the game's own release within this (s). */
+	constexpr double P8cWeakSideWindupSec = 0.6;
+	constexpr double P8cWeakSideMaxSwingSec = 1.2;
 	/** Players not in the scene stand along the far touchline, here (cm). */
 	constexpr double P8cParkY = -3900.0;
 	constexpr double P8cParkStartX = -6000.0;
@@ -220,12 +226,20 @@ namespace HurlP8cStriker
 		}
 	}
 
+	/** A clean scorer: no strike, overlay, recovery or contact left from an earlier recording (the world does not tick
+	 *  inside a test, so nothing else clears them). */
+	void P8cClearStrike(AHurlingPlayer& Scorer)
+	{
+		Scorer.ResetAt(Scorer.GetActorTransform());
+	}
+
 	void P8cRestore(FP8cRig& Rig)
 	{
 		Rig.Replay->SkipReplay();
 		Rig.Replay->ResetBuffer();
 		Rig.Replay->SetAllowInAutomation(Rig.bPrevAllow);
 		Rig.Ball->PlaceLoose(FVector(0.0, 0.0, BallRadius));
+		P8cClearStrike(*Rig.Scorer);
 		for (int32 I = 0; I < Rig.All.Num(); ++I)
 		{
 			P8cSetAction(*Rig.All[I], EHurlerClip::None);
@@ -289,6 +303,9 @@ namespace HurlP8cStriker
 		FVector ScorerAtContact = FVector::ZeroVector;
 		double StartedAtT = -1.0;  // recording time when the replay began playing (-1 = never)
 		bool bPlayedBeforeTail = false;
+		FName StrikeSkill;         // the scorer's skill overlay at contact
+		bool bStrikeAccepted = false;
+		bool bReleasedByGame = false; // WeakSide: the game's own swing reached contact and launched the sliotar
 	};
 
 	FVector P8cScorerAt(const FP8cCase& Case, double TimeFromContact)
@@ -301,13 +318,16 @@ namespace HurlP8cStriker
 	/**
 	 * Records Case at P8cRecordFps: carry, real strike at P8cPreRollSec, parabola through the line, then (Trigger = Queue) the
 	 * score hook at the crossing and recording on until the replay starts. Everyone else is parked on the far touchline;
-	 * Marker (if set) stands at MarkerPos throughout. WeakSide puts Strike_WeakSide_Run on the scorer around contact.
+	 * Marker (if set) stands at MarkerPos throughout. WeakSide has the scorer begin a real strike P8cWeakSideWindupSec before
+	 * the nominal contact, aimed P8cWeakSideAimDeg off his facing, so the game picks its weak-side skill overlay; he is then
+	 * ticked through the swing, and the frame the game releases the sliotar is the contact (its flight stays scripted).
 	 */
 	FP8cRecording P8cRecord(FP8cRig& Rig, const FP8cCase& Case, EP8cTrigger Trigger, bool bWeakSide = false,
 		const FVector* MarkerPos = nullptr, double MaxSec = -1.0)
 	{
 		FP8cRecording Rec;
 		Rig.Replay->ResetBuffer();
+		P8cClearStrike(*Rig.Scorer);
 		for (int32 I = 0; I < Rig.All.Num(); ++I)
 		{
 			P8cSetAction(*Rig.All[I], EHurlerClip::None);
@@ -325,12 +345,14 @@ namespace HurlP8cStriker
 		P8cPlace(*Rig.Scorer, P8cScorerAt(Case, -P8cPreRollSec), RunYaw);
 		Rig.Ball->PlaceLoose(Rig.Scorer->GetActorLocation() + FVector(40.0, 0.0, 0.0));
 		Rig.Ball->GiveTo(*Rig.Scorer);
-		P8cSetAction(*Rig.Scorer, bWeakSide ? EHurlerClip::StrikeWeakSideRun : EHurlerClip::None);
 
 		const auto& Home = Rig.Mode->GetMatchTeam(true);
 		const auto& Away = Rig.Mode->GetMatchTeam(false);
 		const float Dt = 1.f / static_cast<float>(P8cRecordFps);
-		const int32 StrikeStep = FMath::RoundToInt(P8cPreRollSec * P8cRecordFps);
+		int32 StrikeStep = FMath::RoundToInt(P8cPreRollSec * P8cRecordFps);
+		const int32 WindupStep = StrikeStep - FMath::RoundToInt(P8cWeakSideWindupSec * P8cRecordFps);
+		const int32 LastSwingStep = WindupStep + FMath::RoundToInt(P8cWeakSideMaxSwingSec * P8cRecordFps);
+		bool bSwinging = false;
 		const double TotalSec = MaxSec > 0.0 ? MaxSec : P8cPreRollSec + Case.FlightSec + P8cMaxWaitSec;
 		const int32 MaxSteps = FMath::CeilToInt(TotalSec * P8cRecordFps);
 		const FVector Gravity(0.0, 0.0, -P8cGravityCmS2);
@@ -343,30 +365,56 @@ namespace HurlP8cStriker
 			const double T = Step * StepSec;
 			const double FromContact = (Step - StrikeStep) * StepSec;
 			P8cPlace(*Rig.Scorer, P8cScorerAt(Case, FromContact), RunYaw);
+			if (bWeakSide && Step == WindupStep)
+			{
+				// The game's own strike: TryAIShot queues it, and ticking the hurler begins the swing (which picks the skill
+				// overlay for the aim), tosses and releases the sliotar at the swing's contact.
+				const FVector Aim = Rig.Scorer->GetActorForwardVector().RotateAngleAxis(P8cWeakSideAimDeg, FVector::UpVector);
+				Rec.bStrikeAccepted = Rig.Scorer->TryAIShot(Aim, 1.f, Case.bGoal);
+				bSwinging = Rec.bStrikeAccepted;
+			}
+			if (bSwinging)
+			{
+				static_cast<AActor*>(Rig.Scorer)->Tick(Dt);
+				P8cPlace(*Rig.Scorer, P8cScorerAt(Case, FromContact), RunYaw);
+				Rec.bReleasedByGame = Rig.Ball->GetCarrier() != Rig.Scorer && Rig.Ball->GetLauncher() == Rig.Scorer;
+				if (Rec.bReleasedByGame || Step >= LastSwingStep)
+				{
+					bSwinging = false;
+					StrikeStep = Step;
+				}
+				else if (Step >= StrikeStep)
+				{
+					StrikeStep = Step + 1;
+				}
+			}
 			if (Step < StrikeStep)
 			{
-				Rig.Ball->MoveWithCarrier(*Rig.Scorer, false);
+				if (!bSwinging)
+				{
+					Rig.Ball->MoveWithCarrier(*Rig.Scorer, false);
+				}
 			}
 			else if (Step == StrikeStep)
 			{
-				Rig.Ball->MoveWithCarrier(*Rig.Scorer, false);
+				if (!Rec.bReleasedByGame)
+				{
+					Rig.Ball->MoveWithCarrier(*Rig.Scorer, false);
+				}
 				Origin = Rig.Ball->GetActorLocation();
 				Vel0 = (Case.CrossAt - Origin) / Case.FlightSec - Gravity * (0.5 * Case.FlightSec);
 				Rec.ContactT = T - 0.5 * StepSec;
 				Rec.CrossT = T + Case.FlightSec;
 				Rec.LaunchDir = Vel0.GetSafeNormal2D();
 				Rec.ScorerAtContact = Rig.Scorer->GetActorLocation();
+				Rec.StrikeSkill = Rig.Scorer->GetActiveSkillId();
 				if (Case.bLoose)
 				{
 					Rig.Ball->PlaceLoose(Origin);
 				}
-				else
+				else if (!Rec.bReleasedByGame)
 				{
 					Rig.Ball->Strike(Vel0, 1.f, Case.bGoal);
-				}
-				if (bWeakSide)
-				{
-					P8cSetAction(*Rig.Scorer, EHurlerClip::None);
 				}
 			}
 			else
@@ -786,66 +834,90 @@ bool FHurlP8cStrikerArcFramingTest::RunTest(const FString&)
 
 // ============================================================================================================
 // Occlusion: a marker on the default (left) shoulder flips the lens to the right and keeps >= 150 cm; a weak-side strike
-// starts on the right, and a marker there flips it back to the left.
+// (the game's own swing aimed left, which plays a left strike overlay) starts on the right, and a marker there flips it back
+// to the left. The game only swings in live play, so a restart left pending by an earlier test is taken first.
 // ============================================================================================================
+namespace HurlP8cStriker
+{
+	void P8cOcclusionScenes(FAutomationTestBase& Test)
+	{
+		FP8cRig Rig;
+		if (!P8cGetRig(Test, Rig))
+		{
+			return;
+		}
+		Rig.Mode->TakePendingMatchRestartForTest(*Rig.PC);
+		if (!Test.TestFalse(TEXT("The match is in live play"), Rig.Mode->IsPlayStopped()))
+		{
+			P8cRestore(Rig);
+			return;
+		}
+		const FP8cTunables Tuning = P8cTunables();
+		const FP8cCase& Case = P8cPoint45();
+		const FVector Dir = (Case.CrossAt - Case.ContactPos).GetSafeNormal2D();
+		const FVector Right(-Dir.Y, Dir.X, 0.0);
+		const double Lateral = Tuning.ShoulderOffsetCm + P8cMarkerOutsideCm;
+		const FVector Behind = Case.ContactPos - Dir * Tuning.DistanceCm;
+		const FVector LeftMarker = Behind - Right * Lateral;
+		const FVector RightMarker = Behind + Right * Lateral;
+
+		struct FScene
+		{
+			const TCHAR* Name;
+			bool bWeakSide;
+			const FVector* Marker;
+			bool bWantRight;
+		};
+		const FScene Scenes[] = {
+			{TEXT("marker on the left shoulder"), false, &LeftMarker, true},
+			{TEXT("weak-side strike"), true, nullptr, true},
+			{TEXT("weak-side strike, marker on the right shoulder"), true, &RightMarker, false},
+		};
+		for (const FScene& Scene : Scenes)
+		{
+			FP8cRecording Rec;
+			TArray<FP8cSample> Samples;
+			if (!P8cRun(Test, Rig, Case, P8cRecordFps, Rec, Samples, Scene.bWeakSide, Scene.Marker))
+			{
+				continue;
+			}
+			const TArray<const FP8cSample*> Shot = P8cShotSamples(Samples);
+			const FP8cGeometry G = P8cMeasureLens(Rec, Shot);
+			if (Scene.bWeakSide)
+			{
+				const FHurlingSkillEntry* Skill = FHurlingSkillLibrary::Get().FindById(Rec.StrikeSkill);
+				Test.TestTrue(FString::Printf(TEXT("%s: the game accepts the strike and its swing releases the sliotar (accepted %d, released %d)"),
+					Scene.Name, Rec.bStrikeAccepted ? 1 : 0, Rec.bReleasedByGame ? 1 : 0), Rec.bStrikeAccepted && Rec.bReleasedByGame);
+				Test.TestTrue(FString::Printf(TEXT("%s: a weak-side (left) strike overlay plays through the release (%s)"),
+					Scene.Name, *Rec.StrikeSkill.ToString()),
+					Skill && Skill->Category == TEXT("Strike") && Skill->SideEnum == EHurlingSkillSide::Left);
+			}
+			double MinClear = TNumericLimits<double>::Max();
+			for (const FP8cSample* S : Shot)
+			{
+				MinClear = FMath::Min(MinClear, S->MinClearCm);
+			}
+			Test.AddInfo(FString::Printf(TEXT("[P8c Occlusion %s] lens %.0f cm %s of his line, %.0f cm behind; closest capsule %.0f cm"),
+				Scene.Name, FMath::Abs(G.LateralCm), G.LateralCm < 0.0 ? TEXT("left") : TEXT("right"), G.BehindCm, MinClear));
+			Test.TestTrue(FString::Printf(TEXT("%s: Striker's View is on screen"), Scene.Name),
+				Samples.ContainsByPredicate([](const FP8cSample& S) { return S.Angle == P8cStrikerAngle; }));
+			Test.TestTrue(FString::Printf(TEXT("%s: lens over his %s shoulder (%.0f cm)"), Scene.Name, Scene.bWantRight ? TEXT("right") : TEXT("left"),
+				G.LateralCm), Scene.bWantRight ? G.LateralCm > 0.0 : G.LateralCm < 0.0);
+			Test.TestTrue(FString::Printf(TEXT("%s: lens %.0f cm behind the scorer"), Scene.Name, G.BehindCm),
+				G.BehindCm >= P8cMinBehindCm && G.BehindCm <= P8cMaxBehindCm);
+			Test.TestTrue(FString::Printf(TEXT("%s: closest capsule %.0f cm >= %.0f cm"), Scene.Name, MinClear, P8cLensClearanceCm),
+				!Shot.IsEmpty() && MinClear >= P8cLensClearanceCm);
+			Rig.Replay->SkipReplay();
+		}
+		P8cRestore(Rig);
+	}
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlP8cStrikerOcclusionTest, "HurlingGame.PT.Replay.StrikerView.Occlusion",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FHurlP8cStrikerOcclusionTest::RunTest(const FString&)
 {
-	FP8cRig Rig;
-	if (!P8cGetRig(*this, Rig))
-	{
-		return false;
-	}
-	const FP8cTunables Tuning = P8cTunables();
-	const FP8cCase& Case = P8cPoint45();
-	const FVector Dir = (Case.CrossAt - Case.ContactPos).GetSafeNormal2D();
-	const FVector Right(-Dir.Y, Dir.X, 0.0);
-	const double Lateral = Tuning.ShoulderOffsetCm + P8cMarkerOutsideCm;
-	const FVector Behind = Case.ContactPos - Dir * Tuning.DistanceCm;
-	const FVector LeftMarker = Behind - Right * Lateral;
-	const FVector RightMarker = Behind + Right * Lateral;
-
-	struct FScene
-	{
-		const TCHAR* Name;
-		bool bWeakSide;
-		const FVector* Marker;
-		bool bWantRight;
-	};
-	const FScene Scenes[] = {
-		{TEXT("marker on the left shoulder"), false, &LeftMarker, true},
-		{TEXT("weak-side strike"), true, nullptr, true},
-		{TEXT("weak-side strike, marker on the right shoulder"), true, &RightMarker, false},
-	};
-	for (const FScene& Scene : Scenes)
-	{
-		FP8cRecording Rec;
-		TArray<FP8cSample> Samples;
-		if (!P8cRun(*this, Rig, Case, P8cRecordFps, Rec, Samples, Scene.bWeakSide, Scene.Marker))
-		{
-			continue;
-		}
-		const TArray<const FP8cSample*> Shot = P8cShotSamples(Samples);
-		const FP8cGeometry G = P8cMeasureLens(Rec, Shot);
-		double MinClear = TNumericLimits<double>::Max();
-		for (const FP8cSample* S : Shot)
-		{
-			MinClear = FMath::Min(MinClear, S->MinClearCm);
-		}
-		AddInfo(FString::Printf(TEXT("[P8c Occlusion %s] lens %.0f cm %s of his line, %.0f cm behind; closest capsule %.0f cm"),
-			Scene.Name, FMath::Abs(G.LateralCm), G.LateralCm < 0.0 ? TEXT("left") : TEXT("right"), G.BehindCm, MinClear));
-		TestTrue(FString::Printf(TEXT("%s: Striker's View is on screen"), Scene.Name),
-			Samples.ContainsByPredicate([](const FP8cSample& S) { return S.Angle == P8cStrikerAngle; }));
-		TestTrue(FString::Printf(TEXT("%s: lens over his %s shoulder (%.0f cm)"), Scene.Name, Scene.bWantRight ? TEXT("right") : TEXT("left"),
-			G.LateralCm), Scene.bWantRight ? G.LateralCm > 0.0 : G.LateralCm < 0.0);
-		TestTrue(FString::Printf(TEXT("%s: lens %.0f cm behind the scorer"), Scene.Name, G.BehindCm),
-			G.BehindCm >= P8cMinBehindCm && G.BehindCm <= P8cMaxBehindCm);
-		TestTrue(FString::Printf(TEXT("%s: closest capsule %.0f cm >= %.0f cm"), Scene.Name, MinClear, P8cLensClearanceCm),
-			!Shot.IsEmpty() && MinClear >= P8cLensClearanceCm);
-		Rig.Replay->SkipReplay();
-	}
-	P8cRestore(Rig);
+	P8cOcclusionScenes(*this);
 	return true;
 }
 

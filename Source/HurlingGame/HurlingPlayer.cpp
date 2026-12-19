@@ -1429,6 +1429,7 @@ void AHurlingPlayer::StartSkillOverlay(const FHurlingSkillEntry* Entry, float Lo
 	bActiveSkillLoop = bLoop || Entry->bLoop;
 	bActiveSkillReachWarp = bUseReachWarp;
 	ActiveBallInterceptWorld = InterceptWorld;
+	StrikeOverlayPelvisAlpha = 0.f;
 }
 
 void AHurlingPlayer::ClearSkillOverlay()
@@ -1437,6 +1438,7 @@ void AHurlingPlayer::ClearSkillOverlay()
 	ActiveSkillAge = 0.f;
 	bActiveSkillLoop = false;
 	bActiveSkillReachWarp = false;
+	StrikeOverlayPelvisAlpha = 0.f;
 }
 
 bool AHurlingPlayer::IsHighBallOverhead(FVector* OutInterceptWorld) const
@@ -3412,6 +3414,13 @@ void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 		Input.SkillOverlayTime = ActiveSkillAge;
 		Input.SkillOverlayWeight = FMath::Min(FadeIn, FadeOut);
 		Input.SkillOverlayLower = ActiveSkillLower;
+		// The hips follow a pending hurley strike's overlay, then ease back to the run after the release.
+		const UHurlStrikeTuning& OverlayTuning = UHurlStrikeTuning::GetDefault();
+		const bool bStrikeOverlayPending = bReleasePending && Swing != ESwing::None && !bHandPassSwing
+			&& ActiveSkillEntry->Category == TEXT("Strike");
+		StrikeOverlayPelvisAlpha = bStrikeOverlayPending ? 1.f : FMath::FInterpConstantTo(StrikeOverlayPelvisAlpha, 0.f, Dt,
+			1.f / FMath::Max(OverlayTuning.StrikeOverlayPelvisReleaseBlendSec, UE_KINDA_SMALL_NUMBER));
+		Input.SkillOverlayPelvisRotWeight = FMath::Clamp(OverlayTuning.StrikeOverlayPelvisRotationWeight, 0.f, 1.f) * StrikeOverlayPelvisAlpha;
 		Input.bSkillOverlayLoop = bActiveSkillLoop;
 		if (bActiveSkillReachWarp)
 		{

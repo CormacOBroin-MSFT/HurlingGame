@@ -18,6 +18,7 @@
 #include "HurlingPlayer.h"
 #include "HurlingPractice.h"
 #include "HurlingSidelineCast.h"
+#include "HurlingSkillChooser.h"
 #include "MatchCameraDirector.h"
 #include "Misc/App.h"
 
@@ -216,6 +217,7 @@ namespace
 			Dest.Player = SnapA.Player;
 			Dest.Transform = SnapB ? BlendTransform(SnapA.Transform, SnapB->Transform, Alpha) : SnapA.Transform;
 			Dest.PoseInput = SnapB ? BlendPoseInput(SnapA.PoseInput, SnapB->PoseInput, Alpha) : SnapA.PoseInput;
+			Dest.SkillOverlayId = SnapB && Alpha >= 0.5f ? SnapB->SkillOverlayId : SnapA.SkillOverlayId;
 		}
 		return Out;
 	}
@@ -548,6 +550,7 @@ void UHurlingReplaySubsystem::RecordFrame(float DeltaSeconds, AHurlingSliotar* B
 			FReplayPlayerSnapshot& Snap = LiveSample.Players.AddDefaulted_GetRef();
 			Snap.Player = Player;
 			Snap.Transform = Player->GetActorTransform();
+			Snap.SkillOverlayId = Player->GetActiveSkillId();
 			if (const USkeletalMeshComponent* MeshComp = Player->GetMesh())
 			{
 				if (const UHurlerAnimInstance* Anim = Cast<UHurlerAnimInstance>(MeshComp->GetAnimInstance()))
@@ -1073,17 +1076,25 @@ bool UHurlingReplaySubsystem::AnalyzeStrikerShot(bool bGoal, double ScoringEnd, 
 	}
 	Out.LaunchDir = Dir;
 
-	const double WeakWindow = static_cast<double>(Tuning.StrikerViewWeakSideWindowSec);
-	for (int32 I = FindFrameIndexAtOrBefore(Out.ContactTimestamp - WeakWindow);
-		I < BufferedCount && FrameAtLogicalIndex(I).Timestamp <= Out.ContactTimestamp + WeakWindow; ++I)
+	// A weak-side strike is one the game played with a left Strike skill overlay (AHurlingPlayer::BeginStrike). The
+	// overlay is read from the snapshot nearest contact (the last held frame on a tie); only if that one has none, from the
+	// nearest frame with one inside a tight pre-contact window.
+	const auto OverlayAt = [this, Scorer](int32 Index) -> FName
 	{
-		const FReplayPlayerSnapshot* Snap = FindMatchingSnapshot(FrameAtLogicalIndex(I).Players, INDEX_NONE, Scorer);
-		if (Snap && Snap->PoseInput.Action == EHurlerClip::StrikeWeakSideRun)
-		{
-			Out.bWeakSideStrike = true;
-			break;
-		}
+		const FReplayPlayerSnapshot* Snap = FindMatchingSnapshot(FrameAtLogicalIndex(Index).Players, INDEX_NONE, Scorer);
+		return Snap ? Snap->SkillOverlayId : NAME_None;
+	};
+	const int32 NearestContact = FMath::Abs(FirstFlight.Timestamp - Out.ContactTimestamp)
+		< FMath::Abs(HeldFrame.Timestamp - Out.ContactTimestamp) ? Held + 1 : Held;
+	FName StrikeOverlay = OverlayAt(NearestContact);
+	const double WeakWindow = static_cast<double>(Tuning.StrikerViewWeakSideWindowSec);
+	for (int32 I = NearestContact == Held ? Held - 1 : Held; StrikeOverlay.IsNone() && I >= 0
+		&& FrameAtLogicalIndex(I).Timestamp >= Out.ContactTimestamp - WeakWindow; --I)
+	{
+		StrikeOverlay = OverlayAt(I);
 	}
+	const FHurlingSkillEntry* Skill = StrikeOverlay.IsNone() ? nullptr : FHurlingSkillLibrary::Get().FindById(StrikeOverlay);
+	Out.bWeakSideStrike = Skill && Skill->Category == TEXT("Strike") && Skill->SideEnum == EHurlingSkillSide::Left;
 	Out.ShoulderSign = Out.bWeakSideStrike ? 1.0 : -1.0;
 	Out.PostTarget = FVector(End * GoalLine, 0.0,
 		static_cast<double>(bGoal ? Tuning.StrikerViewGoalTargetHeightCm : Tuning.StrikerViewPointTargetHeightCm));

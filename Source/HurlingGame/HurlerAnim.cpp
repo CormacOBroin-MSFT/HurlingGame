@@ -208,10 +208,20 @@ struct FHurlerAnimProxy : public FAnimInstanceProxy
 			SampleSequenceAt(Input.SkillOverlaySeq, Input.SkillOverlayTime, Input.bSkillOverlayLoop, Skill);
 			const float Weight = FMath::Clamp(Input.SkillOverlayWeight, 0.f, 1.f);
 			bFullLowerAction = Weight * Input.SkillOverlayLower > 0.55f;
+			const float PelvisRotWeight = FMath::Max(Input.SkillOverlayLower, FMath::Clamp(Input.SkillOverlayPelvisRotWeight, 0.f, 1.f));
 			for (const FCompactPoseBoneIndex Index : Base.Pose.ForEachBoneIndex())
 			{
 				const bool bUpper = UpperBody.IsValidIndex(Index.GetInt()) && UpperBody[Index.GetInt()];
+				const bool bPelvisRot = Index == Pelvis && PelvisRotWeight > Input.SkillOverlayLower;
+				const FQuat PelvisRotation = bPelvisRot
+					? FQuat::Slerp(Base.Pose[Index].GetRotation(), Skill.Pose[Index].GetRotation(), Weight * PelvisRotWeight).GetNormalized()
+					: FQuat::Identity;
 				Base.Pose[Index].BlendWith(Skill.Pose[Index], Weight * (bUpper ? 1.f : Input.SkillOverlayLower));
+				if (bPelvisRot)
+				{
+					// As in FAnimNode_HurlPostProcess: a pending hurley strike takes the overlay's pelvis rotation.
+					Base.Pose[Index].SetRotation(PelvisRotation);
+				}
 			}
 		}
 		else if (Input.Action != EHurlerClip::None && Input.ActionWeight > UE_KINDA_SMALL_NUMBER && Resolve(Input.Action) != EHurlerClip::None)
@@ -501,6 +511,7 @@ struct FHurlerAnimProxy : public FAnimInstanceProxy
 			return Mesh == INDEX_NONE ? FCompactPoseBoneIndex(INDEX_NONE) : Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Mesh));
 		};
 		Spine[0] = Find(TEXT("spine_01"));
+		Pelvis = Find(TEXT("pelvis"));
 		Spine[1] = Find(TEXT("spine_02"));
 		Spine[2] = Find(TEXT("spine_03"));
 		Neck = Find(TEXT("neck"));
@@ -673,6 +684,7 @@ struct FHurlerAnimProxy : public FAnimInstanceProxy
 	FHurlerFootLockState FootLockState;
 	TArray<uint8> UpperBody;
 	FCompactPoseBoneIndex Spine[3] = {FCompactPoseBoneIndex(INDEX_NONE), FCompactPoseBoneIndex(INDEX_NONE), FCompactPoseBoneIndex(INDEX_NONE)};
+	FCompactPoseBoneIndex Pelvis = FCompactPoseBoneIndex(INDEX_NONE);
 	FCompactPoseBoneIndex Neck = FCompactPoseBoneIndex(INDEX_NONE);
 	FCompactPoseBoneIndex Head = FCompactPoseBoneIndex(INDEX_NONE);
 	FCompactPoseBoneIndex UpperArmR = FCompactPoseBoneIndex(INDEX_NONE);

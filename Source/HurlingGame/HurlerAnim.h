@@ -141,6 +141,8 @@ struct FHurlerPoseInput
 	float SkillOverlayTime = 0.f;
 	float SkillOverlayWeight = 0.f;
 	float SkillOverlayLower = 0.f;
+	/** Overlay weight on the pelvis rotation (at least SkillOverlayLower): full while a hurley Strike overlay is pending. */
+	float SkillOverlayPelvisRotWeight = 0.f;
 	bool bSkillOverlayLoop = false;
 
 	// FIFA Active-Touch bounded reach warp onto predicted sliotar intercept.
