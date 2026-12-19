@@ -128,11 +128,11 @@ public:
 	int32 GetMatchClub() const { return MatchClub; }
 	int32 GetArchetypeIndex() const { return FMath::Max(AppearancePart->ArchetypeIndex, 0); }
 	const FHurlingAthleteProfile& GetAthleteProfile() const { return FHurlingAthleteProfile::ForArchetype(GetArchetypeIndex()); }
-	const FHurlingMotionMatcherState& GetMotionMatcherState() const { return MotionMatcher; }
+	const FHurlingMotionMatcherState& GetMotionMatcherState() const { return AnimDriverPart->GetMotionMatcherState(); }
 	const FHurlingJostleState& GetJostleState() const { return JostleState; }
 	const FHurlingFeintState& GetFeintState() const { return FeintState; }
-	FName GetActiveSkillId() const { return ActiveSkillEntry ? ActiveSkillEntry->Id : NAME_None; }
-	float GetActiveSkillAge() const { return ActiveSkillAge; }
+	FName GetActiveSkillId() const { return AnimDriverPart->GetActiveSkillId(); }
+	float GetActiveSkillAge() const { return AnimDriverPart->GetActiveSkillAge(); }
 	EHurlerClip GetSwingClip() const { return SwingClip; }
 	// Tests only: the next hurley strike plays this Strike skill overlay instead of the chooser's (NAME_None to clear).
 	void SetStrikeOverlayOverrideForTest(FName SkillId) { StrikeOverlayOverride = SkillId; }
@@ -256,13 +256,6 @@ private:
 
 	using ESwing = EHurlSwing;
 
-	struct FActionChoice
-	{
-		EHurlerClip Clip = EHurlerClip::None;
-		float Time = 0.f;
-		float Lower = 0.f;
-	};
-
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
@@ -288,7 +281,6 @@ private:
 	void ApplyLook();
 
 	void UpdateAnimation(float DeltaSeconds);
-	FActionChoice ChooseAction() const;
 	float StrikeClipTime() const;
 	EHurlerClip StrikeClip(ESwing InSwing, bool bRun, bool bHandPass) const;
 	bool CanHandPassTo(const AHurlingPlayer* Receiver) const;
@@ -351,16 +343,46 @@ private:
 	TObjectPtr<UHurlStrikeIntentComponent> StrikeIntentPart;
 
 	// Hub accessors (generated): state one part reads or writes and another owns, re-pointed when the owner moves.
+	FVector& HubDesiredMoveVelocity() { return LocomotionPart->DesiredMoveVelocity; }
+	const FVector& HubDesiredMoveVelocity() const { return LocomotionPart->DesiredMoveVelocity; }
 	HurlingPractice::EContact& HubContact() { return Contact; }
 	const HurlingPractice::EContact& HubContact() const { return Contact; }
+	float& HubContactAge() { return ContactAge; }
+	const float& HubContactAge() const { return ContactAge; }
+	EHurlerClip& HubContactClip() { return ContactClip; }
+	const EHurlerClip& HubContactClip() const { return ContactClip; }
 	TOptional<float>& HubSoloAge() { return SoloAge; }
 	const TOptional<float>& HubSoloAge() const { return SoloAge; }
+	float& HubScoopAge() { return ScoopAge; }
+	const float& HubScoopAge() const { return ScoopAge; }
+	bool& HubScoopRun() { return bScoopRun; }
+	const bool& HubScoopRun() const { return bScoopRun; }
 	ESwing& HubSwing() { return Swing; }
 	const ESwing& HubSwing() const { return Swing; }
+	bool& HubReleasePending() { return bReleasePending; }
+	const bool& HubReleasePending() const { return bReleasePending; }
+	float& HubStrikeAge() { return StrikeAge; }
+	const float& HubStrikeAge() const { return StrikeAge; }
+	float& HubStrikeContactAt() { return StrikeContactAt; }
+	const float& HubStrikeContactAt() const { return StrikeContactAt; }
+	float& HubStrikeEntryAt() { return StrikeEntryAt; }
+	const float& HubStrikeEntryAt() const { return StrikeEntryAt; }
+	EHurlerClip& HubSwingClip() { return SwingClip; }
+	const EHurlerClip& HubSwingClip() const { return SwingClip; }
+	bool& HubHandPassSwing() { return bHandPassSwing; }
+	const bool& HubHandPassSwing() const { return bHandPassSwing; }
+	float& HubStrikeTravelEndAt() { return StrikeTravelEndAt; }
+	const float& HubStrikeTravelEndAt() const { return StrikeTravelEndAt; }
 	uint16& HubStrikeTravelId() { return StrikeTravelId; }
 	const uint16& HubStrikeTravelId() const { return StrikeTravelId; }
 	ESwing& HubQueuedSwing() { return QueuedSwing; }
 	const ESwing& HubQueuedSwing() const { return QueuedSwing; }
+	FHurlingFeintState& HubFeintState() { return FeintState; }
+	const FHurlingFeintState& HubFeintState() const { return FeintState; }
+	float& HubScanHeadTurnRemainingSec() { return ScanHeadTurnRemainingSec; }
+	const float& HubScanHeadTurnRemainingSec() const { return ScanHeadTurnRemainingSec; }
+	FVector& HubScanLookWorldTarget() { return ScanLookWorldTarget; }
+	const FVector& HubScanLookWorldTarget() const { return ScanLookWorldTarget; }
 	// End of hub accessors.
 
 	FVector SwingDirection = FVector::ForwardVector;
@@ -377,22 +399,6 @@ private:
 	int32 NextScanSide = 1;
 	FVector ScanLookWorldTarget = FVector::ZeroVector;
 
-	// Animation state, driven on the game thread and handed to UHurlerAnimInstance each tick.
-	float GaitPhase = 0.f;
-	float GuardPhase = 0.f;
-	float IdlePhase = 0.f;
-	float CarryBlend = 0.f;
-	float GuardBlend = 0.f;
-	float ActionBlend = 0.f;
-	EHurlerClip ActionClip = EHurlerClip::None;
-	float ActionTime = 0.f;
-	float ActionLower = 0.f;
-	float LookBlend = 0.f;
-	FVector LookLocal = FVector::ZeroVector;
-	float LeanForward = 0.f;
-	float LeanRight = 0.f;
-	float PreviousSpeed = 0.f;
-	float PreviousYaw = 0.f;
 	EHurlerClip SwingClip = EHurlerClip::None;
 	float StrikeEntryAt = 0.f;
 	float StrikeContactAt = 0.f;
@@ -408,10 +414,6 @@ private:
 	float ScoopAge = 10.f;
 	FVector ScoopOrigin = FVector::ZeroVector;
 	bool bScoopRun = false;
-	float HitAge = 10.f;
-	float HitSide = 0.f;
-	EHurlerClip ReactionClip = EHurlerClip::None;
-	float ReactionAge = 10.f;
 
 	TOptional<float> SoloAge;
 	float AISoloHoldRemaining = 0.f;
@@ -447,20 +449,12 @@ private:
 	float StrikeAge = 0.f;
 	ESwing QueuedSwing = ESwing::None;
 	ESwing Swing = ESwing::None;
-	/** fix-visual-qa-1 V6: world time until which the keeper stays out of his goal stance after his last touch, charge or
-	 *  swing, and the stance's blend (1 = in the stance) for the carry layer, foot lock and foot placement. */
-	double KeeperStanceHeldUntil = -1.0;
-	float KeeperStanceBlend = 0.f;
 	EHurlerRole DrillRole = EHurlerRole::Captain;
 	int32 ShirtNumber = 11;
 	int32 MatchClub = INDEX_NONE;
 	HurlingPractice::EContact Contact = HurlingPractice::EContact::None;
 	float ContactAge = 0.f;
-	float SkidCooldown = 0.f;
 	float RecoveryTime = 0.f;
-	float SaveTime = 0.f;
-	double SaveSide = 0.0;
-	double SaveHeight = 0.0;
 	bool bContactPending = false;
 	bool bReleasePending = false;
 	bool bHandPassSwing = false;
@@ -479,20 +473,10 @@ private:
 	double CueUntil = 0.0;
 
 	// FIFA-grade Motion Matching, directional skill overlay, active-touch warp, and kinesthetics state.
-	FHurlingMotionMatcherState MotionMatcher;
 	FHurlingInputBuffer InputBuffer;
 	FHurlingSoloRhythm SoloRhythm;
 	FHurlingJostleState JostleState;
 	FHurlingFeintState FeintState;
-	const FHurlingSkillEntry* ActiveSkillEntry = nullptr;
-	float ActiveSkillAge = 0.f;
-	float ActiveSkillLower = 0.35f;
-	bool bActiveSkillLoop = false;
-	bool bActiveSkillReachWarp = false;
-	/** 1 while a hurley Strike overlay is pending, easing to 0 after the release (scales the overlay's pelvis rotation). */
-	float StrikeOverlayPelvisAlpha = 0.f;
 	FName StrikeOverlayOverride = NAME_None;
-	FVector ActiveBallInterceptWorld = FVector::ZeroVector;
-	float PreviousYawRateDegS = 0.f;
 	bool bJostledThisTick = false;
 };
