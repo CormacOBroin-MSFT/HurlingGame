@@ -5,6 +5,8 @@
 #include "HurlTeamBrain.generated.h"
 
 class AHurlingPlayer;
+class UHurlAITuning;
+struct FHurlAIDifficultyPreset;
 
 /**
  * One team's match AI (two per mode: home and away). It has no tick: the match director calls it phase by phase, so the
@@ -28,7 +30,18 @@ public:
 	const TWeakObjectPtr<AHurlingPlayer>& GetChaserWeak() const { return ActiveChaser; }
 	void ResetChaser() { ActiveChaser.Reset(); }
 
-	/** Test seam: GFrameCounter at the last GuideSide entry (0 = never). Not read by gameplay. */
+	/** Periodic shoulder-check scans (with the head-turn hook) for this side's AI hurlers. */
+	void TickScans(float DeltaSeconds, double NowSec, const FHurlAIDifficultyPreset& AI, const UHurlAITuning& AITuning);
+	/** The decision of this side's AI carrier (holding or soloing): first-time strike, shot, pass, solo or clearance. */
+	void DecideCarrier(AHurlingPlayer* Carrier, float DeltaSeconds, double NowSec, const FHurlAIDifficultyPreset& AI,
+		const UHurlAITuning& AITuning);
+	/** A ready set piece past its timeout: this side's taker shoots, passes or clears it. */
+	void TakeSetPiece(AHurlingPlayer* Taker);
+
+	/** Test seams: GFrameCounter at the last entry of each phase (0 = never). Not read by gameplay. */
+	uint64 GetLastScanFrame() const { return LastScanFrame; }
+	/** DecideCarrier and TakeSetPiece. */
+	uint64 GetLastDecideFrame() const { return LastDecideFrame; }
 	uint64 GetLastGuideFrame() const { return LastGuideFrame; }
 
 private:
@@ -45,5 +58,7 @@ private:
 	bool bHomeSide = true;
 	/** The side's chaser, kept between calls for the switch hysteresis. */
 	TWeakObjectPtr<AHurlingPlayer> ActiveChaser;
+	uint64 LastScanFrame = 0;
+	uint64 LastDecideFrame = 0;
 	uint64 LastGuideFrame = 0;
 };

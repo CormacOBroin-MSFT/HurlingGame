@@ -4,6 +4,7 @@
 #include "HurlAIAgentComponent.h"
 #include "HurlAITuning.h"
 #include "HurlBeAProTuning.h"
+#include "HurlHandlingTuning.h"
 #include "HurlMatchRules.h"
 #include "HurlPlayResolver.h"
 #include "HurlProDirector.h"
@@ -20,6 +21,270 @@ namespace
 	using HurlingMatch::Formation;
 	using HurlingPractice::KeeperLine;
 	using HurlingPractice::IsKeeperPickupArea;
+	using HurlingMatch::ERestart;
+	using HurlingPractice::GoalLine;
+	using HurlingPractice::GoalHalfWidth;
+	using HurlingPractice::BallRadius;
+}
+
+void UHurlTeamBrain::TakeSetPiece(AHurlingPlayer* Taker)
+{
+	LastDecideFrame = GFrameCounter;
+	Taker->GetAIAgent()->CancelShotCharge();
+	const double Attack = Taker->AttackEnd();
+	const FVector At = Taker->GetActorLocation();
+	const FVector TowardGoal = (FVector(GoalLine * Attack, 0, 0) - At).GetSafeNormal2D();
+	const bool bPenalty = MatchState->GetReadySetPiece() == ERestart::Penalty;
+	const bool bShoot = bPenalty || ((MatchState->GetReadySetPiece() == ERestart::Free || MatchState->GetReadySetPiece() == ERestart::SixtyFive)
+		&& GoalLine - At.X * Attack < UHurlAITuning::GetDefault().SetPieceShotMaxRangeCm && TowardGoal.X * Attack > UHurlAITuning::GetDefault().SetPieceShotMinForwardDot);
+	const float SetPiecePower = !bShoot ? 0.f : bPenalty ? UHurlAITuning::GetDefault().GoalShotPower
+		: UHurlStrikeTuning::GetDefault().SolveAIPointPower(Sliotar->GetActorLocation(), TowardGoal, Attack,
+			Taker->GetCurrentStrikeStance(), GetWorld()->GetGravityZ());
+	if (!bShoot || !Taker->GetAIAgent()->TryAIShot(TowardGoal, SetPiecePower, bPenalty))
+	{
+		const FVector Aim = FVector(Attack, -FMath::Clamp(At.Y / UHurlAITuning::GetDefault().SetPieceAimLateralSpanCm, -1.0, 1.0), 0).GetSafeNormal2D();
+		if (!Taker->GetAIAgent()->TryAIPass(Aim))
+		{
+			Taker->GetAIAgent()->ClearToward(At + Aim * UHurlAITuning::GetDefault().SetPieceClearDistCm);
+		}
+	}
+}
+
+void UHurlTeamBrain::TickScans(float DeltaSeconds, double NowSec, const FHurlAIDifficultyPreset& AI, const UHurlAITuning& AITuning)
+{
+	LastScanFrame = GFrameCounter;
+	const bool bSide = IsHomeSide();
+	const auto& Squad = GetMatchTeam(bSide);
+	for (AHurlingPlayer* Hurler : Squad)
+	{
+		if (IsValid(Hurler) && !Hurler->IsPlayerControlled())
+		{
+			Hurler->GetAIAgent()->TickAIScan(DeltaSeconds, NowSec, Squad, AI, AITuning, AIRng());
+		}
+	}
+}
+
+void UHurlTeamBrain::DecideCarrier(AHurlingPlayer* Carrier, float DeltaSeconds, double NowSec, const FHurlAIDifficultyPreset& AI,
+	const UHurlAITuning& AITuning)
+{
+	LastDecideFrame = GFrameCounter;
+	// If carrier acquired the ball outside OnCollection (e.g., direct GiveTo in a test), seed a clean reception.
+	if (Carrier->GetAIAgent()->GetAIReceptionState().Kind == EHurlReceptionKind::None)
+	{
+		const AHurlingPlayer* ImmediateOpp = PlayResolver->NearestMatchPlayer(!Carrier->IsHome(), Carrier->GetActorLocation(), nullptr, FVector::ZeroVector, true);
+		const bool bUnderPress = ImmediateOpp
+			&& FVector::DistSquared2D(Carrier->GetActorLocation(), ImmediateOpp->GetActorLocation())
+				<= FMath::Square(static_cast<double>(AITuning.ControlPressureRadiusCm));
+		Carrier->GetAIAgent()->BeginAIReception(EHurlReceptionKind::CleanCatch, NowSec, bUnderPress, false, 0.f, AI, AITuning);
+	}
+	Carrier->GetAIAgent()->TickAIReception(DeltaSeconds);
+	FHurlAIReceptionState& Rec = Carrier->GetAIAgent()->GetMutableAIReceptionState();
+
+	const double Attack = Carrier->AttackEnd();
+	const FVector Position = Carrier->GetActorLocation();
+	const FVector CarrierFwd = Carrier->GetActorForwardVector().GetSafeNormal2D();
+	const double Range = GoalLine - Position.X * Attack;
+	const FVector AimGoal = (FVector(GoalLine * Attack, 0, 0) - Position).GetSafeNormal2D();
+	const AHurlingPlayer* Pressure = PlayResolver->NearestMatchPlayer(!Carrier->IsHome(), Position, nullptr, FVector::ZeroVector, true);
+	const double NearestOppCm = Pressure ? FVector::Dist2D(Position, Pressure->GetActorLocation()) : AITuning.NoOpponentDistanceCm;
+	const bool bPressed = NearestOppCm < static_cast<double>(AI.PressRangeCm);
+	const bool bClosePressure = NearestOppCm < static_cast<double>(AITuning.ClosePressureDistCm);
+	const UHurlStrikeTuning& StrikeTuning = UHurlStrikeTuning::GetDefault();
+	const auto PointPower = [&]()
+	{
+		return StrikeTuning.SolveAIPointPower(Position, AimGoal, Attack, Carrier->GetCurrentStrikeStance(), GetWorld()->GetGravityZ());
+	};
+	// Unpressured strikers also take on longer points while the strike model still rates them as likely to score.
+	const auto LongPointOn = [&](float ShotPower)
+	{
+		if (bPressed || Range >= static_cast<double>(AI.PointRangeCm + StrikeTuning.AILongPointMaxExtraRangeCm))
+		{
+			return false;
+		}
+		FHurlStrikeErrorContext Ctx;
+		Ctx.DistanceCm = static_cast<float>(FVector::Dist2D(Position, FVector(GoalLine * Attack, 0, 0)));
+		Ctx.NearestOpponentCm = static_cast<float>(NearestOppCm);
+		Ctx.StrikerSpeedCmS = static_cast<float>(Carrier->GetVelocity().Size2D());
+		Ctx.Stamina = Carrier->GetStamina();
+		Ctx.Charge = ShotPower;
+		Ctx.SkillFactor = GetStrikeSkillFactor();
+		return StrikeTuning.EstimatePointSuccess(Ctx, (GoalHalfWidth - BallRadius) * FMath::Abs(AimGoal.X))
+			>= StrikeTuning.AILongPointMinSuccess;
+	};
+
+	// Phase 2.1: First-time strikes allowed ONLY when ball arrived in air at good height, player faces target,
+	// and skill roll passes (hard-capped <= 25% of receptions).
+	if (Sliotar->GetState() == ESliotarState::Carried && Rec.bArrivedInAir && !Rec.bFirstTimeStrikeRolled)
+	{
+		Rec.bFirstTimeStrikeRolled = true;
+		const bool bShotWindow = Range < static_cast<double>(AI.PointRangeCm) && Range > static_cast<double>(AITuning.ShotMinRangeCm)
+			&& AimGoal.X * Attack > static_cast<double>(AITuning.ShotMinForwardDot)
+			&& (!bPressed || Range < static_cast<double>(AITuning.PressuredShotMaxRangeCm));
+		FVector FirstTimeTargetDir = FVector::ZeroVector;
+		AHurlingPlayer* FirstTimeMate = nullptr;
+		bool bFirstTimeShoot = false;
+		if (bShotWindow)
+		{
+			FirstTimeTargetDir = AimGoal;
+			bFirstTimeShoot = true;
+		}
+		else
+		{
+			double MateScore = -1.e6;
+			FirstTimeMate = PlayResolver->FindBestAIPassTarget(*Carrier, MateScore);
+			if (FirstTimeMate && MateScore >= static_cast<double>(AITuning.MinOpenPassScore))
+			{
+				FirstTimeTargetDir = (FirstTimeMate->GetActorLocation() - Position).GetSafeNormal2D();
+			}
+			else
+			{
+				FirstTimeMate = nullptr;
+			}
+		}
+		if (!FirstTimeTargetDir.IsNearlyZero())
+		{
+			const float FacingAngleDeg = static_cast<float>(FMath::RadiansToDegrees(
+				FMath::Acos(FMath::Clamp(FVector::DotProduct(CarrierFwd, FirstTimeTargetDir), -1.0, 1.0))));
+			const float Prob = AITuning.ComputeFirstTimeStrikeProbability(
+				AI, Carrier->GetAIAwareness(), Rec.bArrivedInAir, Rec.ArrivalHeightCm, FacingAngleDeg);
+			if (Prob > 0.f && AIRng().GetFraction() < Prob)
+			{
+				Rec.bFirstTimeStrikeApproved = true;
+				if (bFirstTimeShoot)
+				{
+					const bool bGoal = Range < static_cast<double>(AITuning.GoalAttemptRangeCm)
+						&& FMath::Abs(Position.Y) < static_cast<double>(bPressed ? AITuning.GoalAttemptMaxYPressuredCm : AITuning.GoalAttemptMaxYUnpressuredCm);
+					Carrier->GetAIAgent()->TryAIShot(AimGoal, bGoal ? AITuning.GoalShotPower : PointPower(), bGoal);
+				}
+				else if (FirstTimeMate)
+				{
+					Carrier->GetAIAgent()->TryAIPassTo(*FirstTimeMate);
+				}
+				Rec.ActionCooldownSec = AI.ThinkRetryIntervalSec;
+			}
+		}
+	}
+
+	// Normal action evaluation ONLY after both control phase and decision phase have completed. A carrier out of
+	// hand returns is still deciding while it solos, because it can only play the ball off the hurley.
+	const bool bSoloLocked = Sliotar->GetState() == ESliotarState::Solo && MatchState->GetCarry().ReturnsLeft() == 0;
+	if ((Sliotar->GetState() == ESliotarState::Carried || bSoloLocked) && Carrier->GetAIAgent()->IsAIReadyToAct() && Rec.ActionCooldownSec <= 0.f)
+	{
+		const bool bShotAngle = Range > static_cast<double>(AITuning.ShotMinRangeCm)
+			&& AimGoal.X * Attack > static_cast<double>(AITuning.ShotMinForwardDot);
+		const bool bGoal = Range < static_cast<double>(AITuning.GoalAttemptRangeCm)
+			&& FMath::Abs(Position.Y) < static_cast<double>(bPressed ? AITuning.GoalAttemptMaxYPressuredCm : AITuning.GoalAttemptMaxYUnpressuredCm);
+		const bool bPresetRange = Range < static_cast<double>(AI.PointRangeCm);
+		const float Power = bShotAngle && !bGoal && (bPresetRange || !bPressed) ? PointPower() : 1.f;
+		const bool bInRange = bShotAngle && (bPresetRange || (!bGoal && LongPointOn(Power)));
+		const bool bShot = bInRange && (!bPressed || Range < static_cast<double>(AITuning.PressuredShotMaxRangeCm))
+			&& Carrier->GetAIAgent()->TryAIShot(AimGoal, bGoal ? AITuning.GoalShotPower : Power, bGoal);
+		// Be a Pro: whether passing was open to him on this decision (a call he heard is weighed now) and who he passed to.
+		bool bPassOpen = bShot;
+		const AHurlingPlayer* PassedTo = nullptr;
+
+		if (!bShot)
+		{
+			double BestPassScore = -1.e6;
+			AHurlingPlayer* BestMate = PlayResolver->FindBestAIPassTarget(*Carrier, BestPassScore);
+			const float CarryFrac = MatchState->GetCarry().Fraction();
+			const float TimeOnBall = Carrier->GetAIAgent()->GetAITimeOnBall();
+
+			// Check if an opponent sits directly ahead in the carrier's running lane.
+			bool bLaneBlocked = false;
+			const FVector UpfieldDir(Attack, 0.0, 0.0);
+			for (const AHurlingPlayer* Opp : GetMatchTeam(!Carrier->IsHome()))
+			{
+				if (!IsValid(Opp))
+				{
+					continue;
+				}
+				const FVector ToOpp = Opp->GetActorLocation() - Position;
+				const double DistSq = ToOpp.SizeSquared2D();
+				if (DistSq < FMath::Square(static_cast<double>(AITuning.CarryLaneClearDistCm))
+					&& FVector::DotProduct(UpfieldDir, ToOpp.GetSafeNormal2D()) > AITuning.CarryLaneBlockMinDot)
+				{
+					bLaneBlocked = true;
+					break;
+				}
+			}
+
+			bool bActed = false;
+			if (Carrier->IsKeeper())
+			{
+				bPassOpen = true;
+				bActed = BestMate && BestPassScore >= static_cast<double>(AITuning.MinUrgentPassScore)
+					&& Carrier->GetAIAgent()->TryAIPassTo(*BestMate);
+				PassedTo = bActed ? BestMate : nullptr;
+				if (!bActed)
+				{
+					Carrier->GetAIAgent()->ClearToward(Position + FVector(Attack * static_cast<double>(AITuning.ClearForwardDistCm), -Position.Y * AITuning.ClearCentreFactor, 0));
+					bActed = true;
+				}
+			}
+			else if (bSoloLocked)
+			{
+				// No hand returns left: keep soloing into space, otherwise pass or strike it off the hurley.
+				const bool bKeepSoloing = !bClosePressure && !bLaneBlocked
+					&& Carrier->GetSoloBalanceSec() < UHurlHandlingTuning::GetDefault().AILockedSoloMaxSec;
+				const double PassBar = static_cast<double>(bKeepSoloing ? AITuning.PreferPassOverCarryScore : AITuning.MinUrgentPassScore);
+				bPassOpen = true;
+				if (BestMate && BestPassScore >= PassBar)
+				{
+					bActed = Carrier->GetAIAgent()->TryAIPassTo(*BestMate);
+					PassedTo = bActed ? BestMate : nullptr;
+				}
+				if (!bActed && !bKeepSoloing)
+				{
+					Carrier->GetAIAgent()->ClearToward(Position + FVector(Attack * static_cast<double>(AITuning.ClearForwardDistCm), -Position.Y * AITuning.ClearCentreFactor, 0));
+				}
+			}
+			else if (!bClosePressure && CarryFrac < AITuning.PassUrgencyCarryFraction)
+			{
+				// Prefer carrying/soloing into open space or selecting crisp short/medium passes.
+				bPassOpen = TimeOnBall >= AITuning.UnpressuredMinCarrySec;
+				if (BestMate && BestPassScore >= static_cast<double>(AITuning.PreferPassOverCarryScore)
+					&& TimeOnBall >= AITuning.UnpressuredMinCarrySec)
+				{
+					bActed = Carrier->GetAIAgent()->TryAIPassTo(*BestMate);
+					PassedTo = bActed ? BestMate : nullptr;
+				}
+				else if (!bLaneBlocked && CarryFrac >= AITuning.SoloAttemptCarryFraction)
+				{
+					bActed = Carrier->GetAIAgent()->TrySolo();
+				}
+				else if (bPressed && BestMate && BestPassScore >= static_cast<double>(AITuning.MinOpenPassScore)
+					&& TimeOnBall >= AITuning.UnpressuredMinCarrySec)
+				{
+					bActed = Carrier->GetAIAgent()->TryAIPassTo(*BestMate);
+					PassedTo = bActed ? BestMate : nullptr;
+				}
+			}
+			else
+			{
+				// Under close pressure or approaching carry budget: offload to best visible option, solo if clear, or clear upfield.
+				bPassOpen = true;
+				if (BestMate && BestPassScore >= static_cast<double>(AITuning.MinUrgentPassScore))
+				{
+					bActed = Carrier->GetAIAgent()->TryAIPassTo(*BestMate);
+					PassedTo = bActed ? BestMate : nullptr;
+				}
+				if (!bActed && !bClosePressure)
+				{
+					bActed = Carrier->GetAIAgent()->TrySolo();
+				}
+				if (!bActed && (CarryFrac >= AITuning.ForcedClearCarryFraction || bClosePressure))
+				{
+					Carrier->GetAIAgent()->ClearToward(Position + FVector(Attack * static_cast<double>(AITuning.ClearForwardDistCm), -Position.Y * AITuning.ClearCentreFactor, 0));
+				}
+			}
+		}
+		if (bPassOpen)
+		{
+			ProDirector->NoteProCallDecision(*Carrier, PassedTo);
+		}
+		Rec.ActionCooldownSec = AI.ThinkRetryIntervalSec;
+	}
 }
 
 void UHurlTeamBrain::GuideSide(const FVector& Ball, AHurlingPlayer* Carrier, float DeltaSeconds)
