@@ -75,6 +75,14 @@ namespace HurlNeonBlindRF2b5a
 			, bOriginalBeAPro(InGS.GetMatchOptions().bBeAPro)
 			, OriginalProShirt(InGS.GetMatchOptions().ProShirt)
 		{
+			if (UWorld* World = InMode.GetWorld())
+			{
+				if (auto* Replay = World->GetSubsystem<UHurlingReplaySubsystem>())
+				{
+					ReplaySubsystem = Replay;
+					bOriginalAllowInAutomation = Replay->GetAllowInAutomation();
+				}
+			}
 		}
 
 		~FRestoreGuard() { Restore(); }
@@ -86,6 +94,10 @@ namespace HurlNeonBlindRF2b5a
 				return;
 			}
 			bRestored = true;
+			if (UHurlingReplaySubsystem* Replay = ReplaySubsystem.Get())
+			{
+				Replay->SetAllowInAutomation(bOriginalAllowInAutomation);
+			}
 			AHurlingPracticeMode* M = Mode.Get();
 			AHurlingPracticeController* PC = Controller.Get();
 			if (!M || !PC)
@@ -108,10 +120,12 @@ namespace HurlNeonBlindRF2b5a
 	private:
 		TWeakObjectPtr<AHurlingPracticeMode> Mode;
 		TWeakObjectPtr<AHurlingPracticeController> Controller;
+		TWeakObjectPtr<UHurlingReplaySubsystem> ReplaySubsystem;
 		EPracticeDrill OriginalDrill = EPracticeDrill::Match;
 		HurlingMatch::EDifficulty OriginalDifficulty = HurlingMatch::EDifficulty::Club;
 		bool bOriginalBeAPro = false;
 		int32 OriginalProShirt = 11;
+		bool bOriginalAllowInAutomation = false;
 		bool bRestored = false;
 	};
 
@@ -191,6 +205,14 @@ namespace HurlNeonBlindRF2b5a
 				GS->OnScoreChanged.Remove(ScoreHandle);
 
 				// 2. Forced point via ObserveMatchBall: order of events, message, delay.
+				// Score replays are bypassed under automation unless explicitly enabled (base behaviour).
+				UHurlingReplaySubsystem* Replay = M->GetWorld()->GetSubsystem<UHurlingReplaySubsystem>();
+				if (!Test.TestNotNull(TEXT("ReplaySubsystem"), Replay))
+				{
+					return true;
+				}
+				Replay->SetAllowInAutomation(true);
+
 				TArray<FString> EventOrder;
 				FDelegateHandle SHandle = GS->OnScoreChanged.AddLambda([&EventOrder](bool, const HurlingMatch::FScore&, bool)
 				{
@@ -230,11 +252,6 @@ namespace HurlNeonBlindRF2b5a
 				Test.TestEqual(TEXT("RecordMatchShot stopped makes no change"), GS->GetScore(true).Attempts, StoppedAttemptsBefore);
 
 				// 3. Restart during replay (S5.2): verify replay is playing or pending, then ResetDrill(*PC, false).
-				UHurlingReplaySubsystem* Replay = M->GetWorld()->GetSubsystem<UHurlingReplaySubsystem>();
-				if (!Test.TestNotNull(TEXT("ReplaySubsystem"), Replay))
-				{
-					return true;
-				}
 				const bool bReplayActiveOrPending = Replay->IsPlayingReplay() || Replay->HasPendingScoreReplay();
 				Test.TestTrue(TEXT("Score replay is playing or pending before facade reset"), bReplayActiveOrPending);
 				M->ResetDrill(*PC, false);
@@ -275,6 +292,7 @@ namespace HurlNeonBlindRF2b5a
 			{
 				UHurlingReplaySubsystem* Replay = M->GetWorld()->GetSubsystem<UHurlingReplaySubsystem>();
 				Test.TestFalse(TEXT("IsPlayingReplay() == false on next frame after MatchDirector->ResetMatch"), Replay->IsPlayingReplay());
+				Replay->SetAllowInAutomation(false);
 
 				// 4. Overcarry: give ball to carrier, tick 1 frame, then teleport beyond carry allowance.
 				M->TakePendingMatchRestartForTest(*PC);

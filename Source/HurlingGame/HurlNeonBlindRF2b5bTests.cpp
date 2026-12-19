@@ -88,6 +88,14 @@ namespace HurlNeonBlindRF2b5b
 			, bOriginalBeAPro(InGS.GetMatchOptions().bBeAPro)
 			, OriginalProShirt(InGS.GetMatchOptions().ProShirt)
 		{
+			if (UWorld* World = InMode.GetWorld())
+			{
+				if (auto* Replay = World->GetSubsystem<UHurlingReplaySubsystem>())
+				{
+					ReplaySubsystem = Replay;
+					bOriginalAllowInAutomation = Replay->GetAllowInAutomation();
+				}
+			}
 		}
 
 		~FRestoreGuard() { Restore(); }
@@ -99,6 +107,10 @@ namespace HurlNeonBlindRF2b5b
 				return;
 			}
 			bRestored = true;
+			if (UHurlingReplaySubsystem* Replay = ReplaySubsystem.Get())
+			{
+				Replay->SetAllowInAutomation(bOriginalAllowInAutomation);
+			}
 			AHurlingPracticeMode* M = Mode.Get();
 			AHurlingPracticeController* PC = Controller.Get();
 			if (!M || !PC)
@@ -121,10 +133,12 @@ namespace HurlNeonBlindRF2b5b
 	private:
 		TWeakObjectPtr<AHurlingPracticeMode> Mode;
 		TWeakObjectPtr<AHurlingPracticeController> Controller;
+		TWeakObjectPtr<UHurlingReplaySubsystem> ReplaySubsystem;
 		EPracticeDrill OriginalDrill = EPracticeDrill::Match;
 		HurlingMatch::EDifficulty OriginalDifficulty = HurlingMatch::EDifficulty::Club;
 		bool bOriginalBeAPro = false;
 		int32 OriginalProShirt = 11;
+		bool bOriginalAllowInAutomation = false;
 		bool bRestored = false;
 	};
 
@@ -210,6 +224,11 @@ namespace HurlNeonBlindRF2b5b
 					GS->GetScoreBannerRemaining() < BannerBefore);
 
 				// Replay vs live (§8.8 / S5.2): play live briefly to fill replay ring buffer, then score a point.
+				// Score replays and frame recording are bypassed under automation unless explicitly enabled (base behaviour).
+				if (UHurlingReplaySubsystem* Replay = M->GetWorld()->GetSubsystem<UHurlingReplaySubsystem>())
+				{
+					Replay->SetAllowInAutomation(true);
+				}
 				M->TakePendingMatchRestartForTest(*PC);
 				WarmupFrames = 0;
 				Step = 2;
@@ -316,9 +335,12 @@ namespace HurlNeonBlindRF2b5b
 	class FRngOrderCmd final : public IAutomationLatentCommand
 	{
 	public:
-		// Coordinator captures these 10 checkpoints on B0 before c1 and sets bHasB0Golden = true (§8.8).
-		static constexpr bool bHasB0Golden = false;
-		static constexpr int32 B0GoldenCheckpoints[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+		// Captured on B0 (ccbe14e, UE 5.8, prB-ue58ref, Pass 1 == Pass 2) per spec §8.8.
+		static constexpr bool bHasB0Golden = true;
+		static constexpr int32 B0GoldenCheckpoints[10] = {
+			-561782513, -561782513, 696219763, -1902888496, -2130352246,
+			-511237815, -877936969, 1246088234, -868456326, 390119355
+		};
 
 		FRngOrderCmd(FAutomationTestBase& InTest, const FWorldHandles& InHandles)
 			: Test(InTest)
@@ -355,6 +377,8 @@ namespace HurlNeonBlindRF2b5b
 				{
 					M->SetBeAPro(*PC, false, M->GetMatchOptions().ProShirt);
 				}
+				// Cycle through Solo so Match spawns fresh players regardless of prior tests in the suite.
+				M->SetDrill(*PC, EPracticeDrill::Solo);
 				M->SetDrill(*PC, EPracticeDrill::Match);
 				Test.TestTrue(TEXT("Pass 1 StartSimMatch(30, Zero, 777)"), M->StartSimMatch(30.f, FVector2D::ZeroVector, 777));
 				Pass1Seeds.Reset();
