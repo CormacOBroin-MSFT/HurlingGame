@@ -4,6 +4,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "HurlAITuning.h"
 #include "HurlBeAProTuning.h"
+#include "HurlLaunchOptions.h"
 #include "HurlPassingTuning.h"
 #include "HurlStrikeTuning.h"
 #include "HurlTackleTuning.h"
@@ -248,13 +249,7 @@ private:
 	TObjectPtr<USoundBase> WhistleSound;
 
 	/** InitGame's parse of the URL, held for InitGameState: the engine spawns the game state after InitGame. */
-	struct FLaunch
-	{
-		EPracticeDrill Drill = EPracticeDrill::Match;
-		HurlingMatch::FOptions Options;
-		float HalfLength = HurlingMatch::HalfSeconds;
-	};
-	FLaunch PendingLaunch;
+	FHurlLaunchOptions PendingLaunch;
 	bool bLaunchPushed = false;
 
 	UPROPERTY()
