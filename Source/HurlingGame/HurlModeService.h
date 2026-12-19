@@ -13,6 +13,7 @@ class UHurlDrillDirector;
 class UHurlMatchDirector;
 class UHurlPlayResolver;
 class UHurlProDirector;
+class UHurlTeamBrain;
 enum class EHurlerRole : uint8;
 
 /**
@@ -53,6 +54,15 @@ protected:
 
 	UPROPERTY()
 	TObjectPtr<UHurlPlayResolver> PlayResolver;
+
+	UPROPERTY()
+	TObjectPtr<UHurlTeamBrain> HomeBrain;
+
+	UPROPERTY()
+	TObjectPtr<UHurlTeamBrain> AwayBrain;
+
+	/** The home or away team brain. */
+	UHurlTeamBrain* GetTeamBrain(bool bHome) const;
 
 	// Same-named forwarders to the mode, so moved bodies compile unchanged. Only this class may touch mode privates
 	// (friendship is not inherited).

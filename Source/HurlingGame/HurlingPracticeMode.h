@@ -24,6 +24,7 @@ class UHurlMatchDirector;
 class UHurlModeDirector;
 class UHurlPlayResolver;
 class UHurlProDirector;
+class UHurlTeamBrain;
 enum class EHurlerRole : uint8;
 
 UCLASS()
@@ -46,6 +47,8 @@ public:
 	UHurlMatchDirector* GetMatchDirector() const { return MatchDirector; }
 	UHurlProDirector* GetProDirector() const { return ProDirector; }
 	UHurlPlayResolver* GetPlayResolver() const { return PlayResolver; }
+	/** The home or away team brain (never null on a live mode). */
+	UHurlTeamBrain* GetTeamBrain(bool bHome) const;
 	/** The director the activity runs: none in Setup, the drill director in FirstTouch, Contact and Solo, the match director in a match. */
 	UHurlModeDirector* GetActiveDirector() const;
 	// RF2a: the state below lives on AHurlingGameState; these forward for the mode's existing callers.
@@ -209,6 +212,12 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UHurlPlayResolver> PlayResolver;
+
+	UPROPERTY()
+	TObjectPtr<UHurlTeamBrain> HomeBrain;
+
+	UPROPERTY()
+	TObjectPtr<UHurlTeamBrain> AwayBrain;
 
 	// A plain bool: not a UPROPERTY, not replicated, never saved. Only the strike overlay test sets it.
 	bool bMatchClockFrozenForTest = false;

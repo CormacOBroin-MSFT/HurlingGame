@@ -525,7 +525,7 @@ bool FHurlNeonBlindRF3_1_Ownership::RunTest(const FString& Parameters)
 			++PartCount;
 		}
 	}
-	TestEqual(TEXT("Captain has exactly 8 UHurlPlayerPart components"), PartCount, 8);
+	TestEqual(TEXT("Captain has exactly 9 UHurlPlayerPart components"), PartCount, 9);
 
 	const int32 NonPartCount = CapComps.Num() - PartCount;
 	TArray<UStaticMeshComponent*> StaticMeshes;

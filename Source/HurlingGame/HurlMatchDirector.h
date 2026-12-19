@@ -6,7 +6,7 @@
 
 class AHurlingPracticeController;
 
-/** The match: lifecycle, restarts, set pieces, the boundary, carries and the match tick and AI shape. */
+/** The match: lifecycle, restarts, set pieces, the boundary, carries and the match tick (it calls the team brains). */
 UCLASS(Within=HurlingPracticeMode)
 class UHurlMatchDirector final : public UHurlModeDirector
 {
@@ -30,25 +30,13 @@ public:
 
 	// Test seams (read-only)
 	float GetSetPieceTimeLeft() const { return SetPieceTime; }
-	const AHurlingPlayer* GetChaser(bool bHome) const { return (bHome ? HomeChaser : AwayChaser).Get(); }
+	const AHurlingPlayer* GetChaser(bool bHome) const;
 
 private:
 	void PlaceMatchFormation(AHurlingPracticeController& Controller);
 	void QueueMatchRestart(HurlingMatch::ERestart Restart, const FVector& Place, bool bHome, FString Message, float Delay = 1.f);
 	void PrepareSetPiece(const AHurlingPlayer& Taker, const FVector& Mark);
-	void GuideMatchSide(bool bHome, const FVector& Ball, AHurlingPlayer* Carrier, float DeltaSeconds);
-	/** The team shape slot for a hurler (the Phase 0 formation shifted with the ball); marks a free rival when given marks. */
-	FVector ComputeMatchShape(bool bHome, int32 Index, const FVector& Ball, bool bAttacking, const AHurlingPlayer* Carrier,
-		TArray<const AHurlingPlayer*, TInlineAllocator<6>>* AssignedMarks) const;
-	/** Be a Pro discipline: Position lies within the leash of the player's line from his shape slot. */
-	bool IsWithinRoleLeash(const AHurlingPlayer& Player, const FVector& Position, const FVector& Ball, bool bAttacking,
-		const AHurlingPlayer* Carrier) const;
-	/** The nearest outfield hurler whose role reaches Position (the nearest overall if none does). */
-	AHurlingPlayer* NearestDisciplinedPlayer(bool bHome, const FVector& Position, const FVector& Ball, bool bAttacking,
-		const AHurlingPlayer* Carrier, const AHurlingPlayer* SkipA, const AHurlingPlayer* SkipB) const;
 
 	FVector2D SimThrowIn = FVector2D::ZeroVector;
 	float SetPieceTime = 0.f;
-	TWeakObjectPtr<AHurlingPlayer> HomeChaser;
-	TWeakObjectPtr<AHurlingPlayer> AwayChaser;
 };
