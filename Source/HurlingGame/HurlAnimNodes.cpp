@@ -506,13 +506,19 @@ void FAnimNode_HurlPostProcess::Evaluate_AnyThread(FPoseContext& Output)
 			const float Weight = FMath::Clamp(Input.SkillOverlayWeight, 0.f, 1.f);
 			const float LowerWeight = FMath::Clamp(Input.SkillOverlayLower, 0.f, 1.f);
 			// A pending hurley strike takes the overlay's pelvis rotation (the hips drive the swing), so its contact pose does
-			// not depend on the run cycle; the pelvis translation and the legs keep the lower-body weight.
+			// not depend on the run cycle; the legs keep the lower-body weight.
 			const float PelvisRotWeight = FMath::Max(LowerWeight, FMath::Clamp(Input.SkillOverlayPelvisRotWeight, 0.f, 1.f));
+			// A pending running strike also pulls the base pelvis translation to the running-stance reference first.
+			const float PelvisTransAlpha = LowerWeight < 0.5f ? FMath::Clamp(Weight * Input.SkillOverlayPelvisTransWeight, 0.f, 1.f) : 0.f;
 			bFullLowerOverlay = (Weight * LowerWeight) >= 0.5f;
 			for (const FCompactPoseBoneIndex Idx : Output.Pose.ForEachBoneIndex())
 			{
 				const bool bUpper = UpperBodyMask.IsValidIndex(Idx.GetInt()) && UpperBodyMask[Idx.GetInt()] != 0;
 				const float BoneAlpha = Weight * (bUpper ? 1.f : LowerWeight);
+				if (Idx == Pelvis && PelvisTransAlpha > UE_KINDA_SMALL_NUMBER)
+				{
+					Output.Pose[Idx].SetLocation(FMath::Lerp(Output.Pose[Idx].GetLocation(), FVector(Input.SkillOverlayRunPelvisRef), PelvisTransAlpha));
+				}
 				if (Idx == Pelvis && PelvisRotWeight > LowerWeight)
 				{
 					const FQuat Rotation = FQuat::Slerp(Output.Pose[Idx].GetRotation(), SkillPose.Pose[Idx].GetRotation(),

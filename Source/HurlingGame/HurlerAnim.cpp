@@ -209,9 +209,14 @@ struct FHurlerAnimProxy : public FAnimInstanceProxy
 			const float Weight = FMath::Clamp(Input.SkillOverlayWeight, 0.f, 1.f);
 			bFullLowerAction = Weight * Input.SkillOverlayLower > 0.55f;
 			const float PelvisRotWeight = FMath::Max(Input.SkillOverlayLower, FMath::Clamp(Input.SkillOverlayPelvisRotWeight, 0.f, 1.f));
+			const float PelvisTransAlpha = Input.SkillOverlayLower < 0.5f ? FMath::Clamp(Weight * Input.SkillOverlayPelvisTransWeight, 0.f, 1.f) : 0.f;
 			for (const FCompactPoseBoneIndex Index : Base.Pose.ForEachBoneIndex())
 			{
 				const bool bUpper = UpperBody.IsValidIndex(Index.GetInt()) && UpperBody[Index.GetInt()];
+				if (Index == Pelvis && PelvisTransAlpha > UE_KINDA_SMALL_NUMBER)
+				{
+					Base.Pose[Index].SetLocation(FMath::Lerp(Base.Pose[Index].GetLocation(), FVector(Input.SkillOverlayRunPelvisRef), PelvisTransAlpha));
+				}
 				const bool bPelvisRot = Index == Pelvis && PelvisRotWeight > Input.SkillOverlayLower;
 				const FQuat PelvisRotation = bPelvisRot
 					? FQuat::Slerp(Base.Pose[Index].GetRotation(), Skill.Pose[Index].GetRotation(), Weight * PelvisRotWeight).GetNormalized()
