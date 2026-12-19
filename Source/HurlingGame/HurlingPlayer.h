@@ -91,8 +91,8 @@ public:
 	bool TryAIShot(const FVector& Direction, float Power, bool bGoal);
 	bool TrySolo();
 	/** Seconds the sliotar has sat balanced on the bas in the current solo. */
-	float GetSoloBalanceSec() const { return SoloBalanceSec; }
-	bool IsSoloing() const { return SoloAge.IsSet(); }
+	float GetSoloBalanceSec() const { return BallCarryPart->GetSoloBalanceSec(); }
+	bool IsSoloing() const { return BallCarryPart->IsSoloing(); }
 	/** A strike or pass played straight off the hurley from the solo: the sliotar never returns to the hand. */
 	bool IsStrikingOffHurley() const { return bPopUpStrike; }
 	/** Called by the match ledger once the carrier spends the last legal hurley-to-hand return. */
@@ -261,10 +261,9 @@ private:
 	virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
 
 	void BeginSoloInput();
-	void ReleaseSoloInput() { bSoloHeld = false; if (!bSoloInputHeld) { bSoloSuppressedUntilRelease = false; } }
+	void ReleaseSoloInput() { BallCarryPart->ReleaseSoloInput(); }
 	void AdvanceSolo(float DeltaSeconds);
 	void ResetSolo();
-	FVector SoloBasPosition() const;
 	void BeginStrike();
 	void AdvanceStrike(float DeltaSeconds);
 	void FinishStrike();
@@ -362,14 +361,16 @@ private:
 	const float& HubContactAge() const { return TacklePart->ContactAge; }
 	EHurlerClip& HubContactClip() { return TacklePart->ContactClip; }
 	const EHurlerClip& HubContactClip() const { return TacklePart->ContactClip; }
-	TOptional<float>& HubSoloAge() { return SoloAge; }
-	const TOptional<float>& HubSoloAge() const { return SoloAge; }
-	FHurlingSoloRhythm& HubSoloRhythm() { return SoloRhythm; }
-	const FHurlingSoloRhythm& HubSoloRhythm() const { return SoloRhythm; }
+	TOptional<float>& HubSoloAge() { return BallCarryPart->SoloAge; }
+	const TOptional<float>& HubSoloAge() const { return BallCarryPart->SoloAge; }
+	FHurlingSoloRhythm& HubSoloRhythm() { return BallCarryPart->SoloRhythm; }
+	const FHurlingSoloRhythm& HubSoloRhythm() const { return BallCarryPart->SoloRhythm; }
 	float& HubScoopAge() { return FieldingPart->ScoopAge; }
 	const float& HubScoopAge() const { return FieldingPart->ScoopAge; }
 	bool& HubScoopRun() { return FieldingPart->bScoopRun; }
 	const bool& HubScoopRun() const { return FieldingPart->bScoopRun; }
+	FVector& HubScoopOrigin() { return FieldingPart->ScoopOrigin; }
+	const FVector& HubScoopOrigin() const { return FieldingPart->ScoopOrigin; }
 	ESwing& HubSwing() { return Swing; }
 	const ESwing& HubSwing() const { return Swing; }
 	bool& HubReleasePending() { return bReleasePending; }
@@ -384,12 +385,34 @@ private:
 	const EHurlerClip& HubSwingClip() const { return SwingClip; }
 	bool& HubHandPassSwing() { return bHandPassSwing; }
 	const bool& HubHandPassSwing() const { return bHandPassSwing; }
+	bool& HubPopUpStrike() { return bPopUpStrike; }
+	const bool& HubPopUpStrike() const { return bPopUpStrike; }
 	float& HubStrikeTravelEndAt() { return StrikeTravelEndAt; }
 	const float& HubStrikeTravelEndAt() const { return StrikeTravelEndAt; }
 	uint16& HubStrikeTravelId() { return StrikeTravelId; }
 	const uint16& HubStrikeTravelId() const { return StrikeTravelId; }
+	FVector& HubTossStartLocal() { return TossStartLocal; }
+	const FVector& HubTossStartLocal() const { return TossStartLocal; }
+	float& HubPopUpElapsed() { return PopUpElapsed; }
+	const float& HubPopUpElapsed() const { return PopUpElapsed; }
+	float& HubPopUpLead() { return PopUpLead; }
+	const float& HubPopUpLead() const { return PopUpLead; }
+	float& HubPopUpStrikeLead() { return PopUpStrikeLead; }
+	const float& HubPopUpStrikeLead() const { return PopUpStrikeLead; }
+	FVector& HubPopUpStartLocal() { return PopUpStartLocal; }
+	const FVector& HubPopUpStartLocal() const { return PopUpStartLocal; }
+	FVector& HubPopUpContactLocal() { return PopUpContactLocal; }
+	const FVector& HubPopUpContactLocal() const { return PopUpContactLocal; }
+	bool& HubStrikeFromSolo() { return bStrikeFromSolo; }
+	const bool& HubStrikeFromSolo() const { return bStrikeFromSolo; }
 	ESwing& HubQueuedSwing() { return QueuedSwing; }
 	const ESwing& HubQueuedSwing() const { return QueuedSwing; }
+	TOptional<FVector>& HubQueuedShotAim() { return QueuedShotAim; }
+	const TOptional<FVector>& HubQueuedShotAim() const { return QueuedShotAim; }
+	TWeakObjectPtr<AHurlingPlayer>& HubQueuedPassTarget() { return QueuedPassTarget; }
+	const TWeakObjectPtr<AHurlingPlayer>& HubQueuedPassTarget() const { return QueuedPassTarget; }
+	EHurlPassKind& HubQueuedPassKind() { return QueuedPassKind; }
+	const EHurlPassKind& HubQueuedPassKind() const { return QueuedPassKind; }
 	FHurlingFeintState& HubFeintState() { return FeintState; }
 	const FHurlingFeintState& HubFeintState() const { return FeintState; }
 	float& HubScanHeadTurnRemainingSec() { return ScanHeadTurnRemainingSec; }
@@ -424,14 +447,7 @@ private:
 	FHurlStrikeTossWarp TossWarp;
 	float TossWindowSec = 0.f;
 	FVector TossStartLocal = FVector::ZeroVector;
-	FVector SoloFaceInGrip = FVector::ZeroVector;
 
-	TOptional<float> SoloAge;
-	float AISoloHoldRemaining = 0.f;
-	bool bSoloHeld = false;
-	bool bSoloInputHeld = false;
-	bool bSoloSuppressedUntilRelease = false;
-	bool bSoloBasContact = false;
 	bool bStrikeFromSolo = false;
 	// Strike from the solo: the bas pops the sliotar up towards chest height and the strike meets it off the hurley.
 	bool bPopUpStrike = false;
@@ -441,7 +457,6 @@ private:
 	float PopUpStrikeLead = 0.f;
 	FVector PopUpStartLocal = FVector::ZeroVector;
 	FVector PopUpContactLocal = FVector::ZeroVector;
-	float SoloBalanceSec = 0.f;
 	float StrikeLaunchSpeed = 0.f;
 	float AITackleCooldown = 0.f;
 	/** Phase 6 AI tackle plan: the tackle chosen, the seconds left until it is pressed, and the time spent in range. */
@@ -473,7 +488,6 @@ private:
 
 	// FIFA-grade Motion Matching, directional skill overlay, active-touch warp, and kinesthetics state.
 	FHurlingInputBuffer InputBuffer;
-	FHurlingSoloRhythm SoloRhythm;
 	FHurlingFeintState FeintState;
 	FName StrikeOverlayOverride = NAME_None;
 };
