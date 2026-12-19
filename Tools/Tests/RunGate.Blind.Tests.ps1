@@ -670,7 +670,7 @@ Set-Content -LiteralPath (Join-Path $out "${Name}_camera.csv") -Value "match,see
         $proj = New-StubProject 'c17'
         $lock = Join-Path $testRoot 'c17.lock'
 
-        $r7 = Invoke-Gate @('-Tier','Final','-NoBuild','-SkipVariable','-Engine',$engine,'-ProjectRoot',$proj,'-LockPath',$lock) @{
+        $r7 = Invoke-Gate @('-Tier','Final','-NoBuild','-SkipVariable','-CheckDeterminism','-Engine',$engine,'-ProjectRoot',$proj,'-LockPath',$lock) @{
             GATE_STUB_MODE = 'ok'; GATE_STUB_LIST = $allStubTests; GATE_STUB_FAIL = 'HurlingGame.RF.Alpha'; GATE_STUB_SIM_MODE = 'diff'
         }
         $r7.ExitCode | Should Be 7

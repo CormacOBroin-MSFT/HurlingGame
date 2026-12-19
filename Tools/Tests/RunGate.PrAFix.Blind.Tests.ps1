@@ -129,7 +129,7 @@ if /I "%GATEFIX_BUILD_MODE%"=="sleep_export" (
 )
 if /I "%GATEFIX_BUILD_MODE%"=="fwd_warning" (
     if not "!ACTIONS_OUT!"=="" (
-        powershell -NoProfile -Command "$j = @{ Environment = @{}; Actions = @(@{ Id = '1'; StatusDescription = 'Compile'; CommandPath = '$env:ComSpec'; CommandArguments = '/c echo ' + `$env:GATEFIX_FWD_WARNING; WorkingDirectory = `$env:GATEFIX_PROJ_ROOT; PrerequisiteActions = @() }) } | ConvertTo-Json -Depth 5; [IO.File]::WriteAllText('!ACTIONS_OUT!', $j)"
+        powershell -NoProfile -Command "`$j = @{ Environment = @{}; Actions = @(@{ Id = '1'; StatusDescription = 'Compile'; CommandPath = '$env:ComSpec'; CommandArguments = '/c echo ' + `$env:GATEFIX_FWD_WARNING; WorkingDirectory = `$env:GATEFIX_PROJ_ROOT; PrerequisiteActions = @() }) } | ConvertTo-Json -Depth 5; [IO.File]::WriteAllText('!ACTIONS_OUT!', `$j)"
     )
     exit /b 0
 )
@@ -205,7 +205,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FQuarantine, "Hurling.Match.Lifecycle", 0)
 param([int]$Matches=1,[double]$Minutes=2,[int]$Workers=1,[string]$Engine='',[string]$Name='sim',[string]$MapOptions='')
 $out = Join-Path (Split-Path -Parent $PSScriptRoot) 'Saved\Sim'
 New-Item -ItemType Directory -Force -Path $out | Out-Null
-$cam = if ($MapOptions -match 'BeAPro') { 'Pro' } else { 'Broadcast' }
+$cam = if ($MapOptions -like '*BeAPro*') { 'Pro' } else { 'Broadcast' }
 Set-Content -LiteralPath (Join-Path $out "$Name.csv") -Encoding UTF8 -Value "match,seed,minutes`n1,120600,2.000000"
 Set-Content -LiteralPath (Join-Path $out "${Name}_camera.csv") -Encoding UTF8 -Value "match,seed,frame,seconds,dt,in_play,replay,view,cut`n1,120600,1,0.016667,0.01666667,0,0,$cam,1"
 exit 0
