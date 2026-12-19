@@ -44,19 +44,24 @@
 
 namespace
 {
-	constexpr float RunSpeed = 560.f;
-	constexpr float SprintSpeed = 770.f;
-	constexpr double StickDeadZone = 0.18;
-	constexpr double HandPassRange = 1250.0;
-	constexpr float StrikeRate = AHurlingPlayer::StrikeClipRate;
-	constexpr float HandPassContact = .17f;
-	constexpr float HandPassFollow = .33f;
-	constexpr float HandPassEnd = .58f;
-	constexpr float SavePoseDuration = .66f;
-	constexpr float RunStrikeSpeed = 260.f;
-	const FName CarrySocket(TEXT("ball_carry_l"));
-	const FName GripSocket(TEXT("hurley_grip_r"));
-	const FName BasSocket(TEXT("hurley_bas_r"));
+	using HurlPlayerShared::RunSpeed;
+	using HurlPlayerShared::SprintSpeed;
+	using HurlPlayerShared::HandPassRange;
+	using HurlPlayerShared::StrikeRate;
+	using HurlPlayerShared::HandPassContact;
+	using HurlPlayerShared::HandPassFollow;
+	using HurlPlayerShared::HandPassEnd;
+	using HurlPlayerShared::SavePoseDuration;
+	using HurlPlayerShared::RunStrikeSpeed;
+	using HurlPlayerShared::CarrySocket;
+	using HurlPlayerShared::GripSocket;
+	using HurlPlayerShared::BasSocket;
+	using HurlPlayerShared::SoloTiming;
+	using HurlPlayerShared::ShapeStick;
+	using HurlPlayerShared::Planar;
+	using HurlPlayerShared::ArrivalStrength;
+	using HurlPlayerShared::Ease;
+	using HurlPlayerShared::StrikeReadyPose;
 
 	FVector BasFaceInGripSpace(const FReferenceSkeleton& Skeleton)
 	{
@@ -74,54 +79,6 @@ namespace
 		// The prop's playing face is authored from the palm direction, not a local FBX bone axis.
 		const FVector Face = FVector::VectorPlaneProject(Rest(Middle).GetLocation() - Rest(Hand).GetLocation(), Shaft).GetSafeNormal();
 		return Mount.InverseTransformVectorNoScale(Face);
-	}
-
-	struct FSoloTiming
-	{
-		float Release = HurlerMotion::EventTime(EHurlerClip::SoloRun, TEXT("release"), .08f);
-		float Balance = HurlerMotion::EventTime(EHurlerClip::SoloRun, TEXT("balance"), .23f);
-		float Catch = HurlerMotion::EventTime(EHurlerClip::SoloRun, TEXT("catch"), .48f);
-		float End = HurlerMotion::EventTime(EHurlerClip::SoloRun, TEXT("end"), .60f);
-	};
-
-	const FSoloTiming& SoloTiming()
-	{
-		static const FSoloTiming Timing;
-		return Timing;
-	}
-
-	FVector2D ShapeStick(const FVector2D& RawStick)
-	{
-		const double Length = RawStick.Size();
-		if (Length <= StickDeadZone)
-		{
-			return FVector2D::ZeroVector;
-		}
-		const double Travel = (FMath::Min(Length, 1.0) - StickDeadZone) / (1.0 - StickDeadZone);
-		return RawStick * (Travel * FMath::Sqrt(Travel) / Length);
-	}
-
-	FVector Planar(const FVector& Vector)
-	{
-		return FVector(Vector.X, Vector.Y, 0);
-	}
-
-	/** Steering strength toward an AI destination: full from 1.5 m out, easing to a stop on it. */
-	float ArrivalStrength(double DistCm)
-	{
-		return static_cast<float>(FMath::Clamp((DistCm - 24.0) / 130.0, 0.0, 1.0));
-	}
-
-	double Ease(double Time, double Duration)
-	{
-		const double Alpha = FMath::Clamp(Time / Duration, 0.0, 1.0);
-		return Alpha * Alpha * (3.0 - 2.0 * Alpha);
-	}
-
-	float StrikeReadyPose(EHurlerClip Clip, float Power)
-	{
-		// Tease the wind-up without scrubbing past the load step or the start of the toss.
-		return .35f * HurlerMotion::EventTime(Clip, TEXT("windup_peak"), .18f) * Ease(Power, 1.f);
 	}
 }
 
@@ -170,196 +127,24 @@ AHurlingPlayer::AHurlingPlayer()
 
 	BaseMaterial = HurlingVisuals::Find<UMaterialInterface>(TEXT("Hurler"), TEXT("M_HurlerTint"));
 	MetaHumanRig = CreateDefaultSubobject<UHurlMetaHumanRigComponent>(TEXT("MetaHumanRig"));
-}
-
-namespace
-{
-	FColor SlotColour(const FString& Slot, bool bHome, bool bKeeper)
-	{
-		const FColor JerseyTint = bKeeper ? FColor(78, 47, 150) : bHome ? FColor(33, 99, 123) : FColor(154, 43, 35);
-		if (Slot.StartsWith(TEXT("JerseyTrim")) || Slot.StartsWith(TEXT("Helmet")))
-		{
-			return bHome ? FColor(242, 170, 39) : FColor(236, 220, 184);
-		}
-		if (Slot.StartsWith(TEXT("Jersey")) || Slot == TEXT("Socks"))
-		{
-			return JerseyTint;
-		}
-		if (Slot == TEXT("Shorts") || Slot == TEXT("Numbers"))
-		{
-			return FColor(228, 231, 220);
-		}
-		if (Slot.StartsWith(TEXT("Boot")) || Slot == TEXT("HurleyGrip"))
-		{
-			return FColor(25, 34, 49);
-		}
-		if (Slot.StartsWith(TEXT("Eye")) || Slot.StartsWith(TEXT("Teeth")))
-		{
-			return FColor(227, 233, 223);
-		}
-		if (Slot.StartsWith(TEXT("Hair")) || Slot.StartsWith(TEXT("Brow")) || Slot.StartsWith(TEXT("Lash")))
-		{
-			return FColor(50, 37, 32);
-		}
-		if (Slot == TEXT("Cage") || Slot == TEXT("HurleyBand"))
-		{
-			return FColor(147, 155, 159);
-		}
-		if (Slot.StartsWith(TEXT("Hurley")))
-		{
-			return FColor(192, 149, 93);
-		}
-		return FColor(189, 130, 107);
-	}
-}
-
-void AHurlingPlayer::TintPlayer()
-{
-	USkeletalMeshComponent* Body = GetMesh();
-	if (!Body->GetSkeletalMeshAsset())
-	{
-		UE_LOG(LogHurlingGame, Error, TEXT("The Ashfield hurler skeletal mesh could not be loaded."));
-		return;
-	}
-	const bool bHome = IsHome();
-	const bool bKeeper = IsKeeper();
-	const HurlingMatch::FClub* Club = MatchClub != INDEX_NONE ? &HurlingMatch::Clubs[MatchClub] : nullptr;
-	FColor Jersey = Club ? Club->Jersey : bHome ? FColor(33, 99, 123) : FColor(154, 43, 35);
-	const FColor Accent = Club ? Club->Trim : bHome ? FColor(242, 170, 39) : FColor(236, 220, 184);
-	if (bKeeper)
-	{
-		Jersey = Club ? bHome ? FColor(28, 143, 125) : FColor(206, 116, 35) : FColor(78, 47, 150);
-	}
-	const FLinearColor Primary = FLinearColor::FromSRGBColor(Jersey);
-	const FLinearColor Secondary = FLinearColor::FromSRGBColor(Accent);
-	const FLinearColor Trim = FLinearColor::FromSRGBColor(FColor(25, 34, 49));
-	const FColor SkinTones[] = {FColor(196, 138, 114), FColor(214, 158, 132), FColor(168, 116, 88),
-		FColor(202, 144, 116), FColor(146, 98, 74), FColor(222, 170, 148)};
-	const FColor HairTones[] = {FColor(26, 20, 17), FColor(52, 36, 26), FColor(84, 58, 36),
-		FColor(124, 92, 54), FColor(148, 72, 34), FColor(42, 32, 27)};
-	// Real county hurling squads wear mixed individual Mycro/Cooper helmet colours rather than one uniform shell.
-	const FColor HelmetPalette[] = {
-		FColor(235, 236, 232), FColor(232, 178, 28), FColor(172, 28, 32), FColor(24, 66, 150),
-		FColor(24, 102, 52),   FColor(26, 30, 36),   FColor(235, 236, 232), Accent
-	};
-	const int32 Seed = ShirtNumber * 7 + (bHome ? 3 : 11) + FMath::Max(MatchClub, 0) * 5;
-	const FColor Skin = SkinTones[Seed % UE_ARRAY_COUNT(SkinTones)];
-	const FColor Hair = HairTones[(Seed * 3 + 1) % UE_ARRAY_COUNT(HairTones)];
-	const FColor Helmet = bKeeper ? (bHome ? FColor(235, 236, 232) : FColor(232, 178, 28))
-		: HelmetPalette[(Seed * 5 + ShirtNumber) % UE_ARRAY_COUNT(HelmetPalette)];
-	HelmetColor = Helmet;
-	SkinColor = Skin;
-	HairColor = Hair;
-	KitMaterials.Reset();
-	const TArray<FName> Slots = Body->GetMaterialSlotNames();
-	for (int32 Index = 0; Index < Slots.Num(); ++Index)
-	{
-		const FName Slot = Slots[Index];
-		const FString SlotName = Slot.ToString();
-		const FColor Colour = SlotName.StartsWith(TEXT("Skin")) ? Skin
-			: (SlotName.StartsWith(TEXT("Hair")) || SlotName.StartsWith(TEXT("Brow"))) ? Hair
-			: Slot == TEXT("Helmet") ? Helmet
-			: Slot == TEXT("HelmetTrim") ? FColor(24, 28, 34)
-			: Club && (Slot == TEXT("Jersey") || Slot == TEXT("Socks")) ? Jersey
-			: Club && SlotName.StartsWith(TEXT("JerseyTrim")) ? Accent : SlotColour(SlotName, bHome, bKeeper);
-		UMaterialInterface* Current = Body->GetMaterial(Index);
-		if (!Current || !Current->GetPathName().StartsWith(TEXT("/Game/Ashfield/Hurler/")))
-		{
-			// Geometry-only FBX imports keep the slot names but leave their material interfaces unset.
-			const FString Surface = Slot == TEXT("Numbers") ? TEXT("M_HurlerNumbers") : TEXT("MI_Hurler_") + SlotName;
-			Current = HurlingVenue::TryLoad<UMaterialInterface>(TEXT("Hurler/Surfaces"), Surface);
-		}
-		UMaterialInstanceDynamic* Dynamic = nullptr;
-		if (Current)
-		{
-			Dynamic = Body->CreateDynamicMaterialInstance(Index, Current);
-		}
-		else if (BaseMaterial)
-		{
-			Dynamic = HurlingVisuals::Tint(BaseMaterial, this, Colour);
-			Body->SetMaterial(Index, Dynamic);
-		}
-		if (Dynamic)
-		{
-			Dynamic->SetVectorParameterValue(TEXT("Color"), FLinearColor::FromSRGBColor(Colour));
-			if (Slot == TEXT("Numbers"))
-			{
-				Dynamic->SetScalarParameterValue(TEXT("DigitA"), ShirtNumber >= 10 ? static_cast<float>(ShirtNumber / 10) : -1.f);
-				Dynamic->SetScalarParameterValue(TEXT("DigitB"), static_cast<float>(ShirtNumber % 10));
-			}
-			Dynamic->SetVectorParameterValue(TEXT("PrimaryColor"), Primary);
-			Dynamic->SetVectorParameterValue(TEXT("SecondaryColor"), Secondary);
-			Dynamic->SetVectorParameterValue(TEXT("TrimColor"), Trim);
-			Dynamic->SetVectorParameterValue(TEXT("ShortsColor"), Trim);
-			Dynamic->SetVectorParameterValue(TEXT("SocksColor"), bHome ? Primary : Secondary);
-			Dynamic->SetScalarParameterValue(TEXT("MudAmount"), MudAmount);
-			Dynamic->SetScalarParameterValue(TEXT("GrassStainAmount"), GrassStainAmount);
-			Dynamic->SetScalarParameterValue(TEXT("SweatAmount"), SweatAmount);
-			// Keep athletic microfiber cloth sheen restrained so dark county kits stay deep & saturated under RTX skylight.
-			if (Slot == TEXT("Jersey") || Slot == TEXT("JerseyTrim") || Slot == TEXT("Shorts"))
-			{
-				Dynamic->SetScalarParameterValue(TEXT("ClothFuzz"), 0.14f);
-			}
-			else if (Slot == TEXT("Socks"))
-			{
-				Dynamic->SetScalarParameterValue(TEXT("ClothFuzz"), 0.24f);
-			}
-			KitMaterials.Add(Dynamic);
-		}
-	}
+	AppearancePart = CreateDefaultSubobject<UHurlAppearanceComponent>(TEXT("HurlAppearance"));
+	LocomotionPart = CreateDefaultSubobject<UHurlLocomotionComponent>(TEXT("HurlLocomotion"));
+	AnimDriverPart = CreateDefaultSubobject<UHurlAnimDriverComponent>(TEXT("HurlAnimDriver"));
+	TacklePart = CreateDefaultSubobject<UHurlTackleComponent>(TEXT("HurlTackle"));
+	FieldingPart = CreateDefaultSubobject<UHurlFieldingComponent>(TEXT("HurlFielding"));
+	BallCarryPart = CreateDefaultSubobject<UHurlBallCarryComponent>(TEXT("HurlBallCarry"));
+	StrikePart = CreateDefaultSubobject<UHurlStrikeComponent>(TEXT("HurlStrike"));
+	StrikeIntentPart = CreateDefaultSubobject<UHurlStrikeIntentComponent>(TEXT("HurlStrikeIntent"));
 }
 
 void AHurlingPlayer::AddKitWear(float MudDelta, float GrassDelta, float SweatDelta)
 {
-	// Keep kit wear gradual and subtle so Home & Away jerseys stay unmistakable throughout the match.
-	const float NextMud = FMath::Clamp(MudAmount + MudDelta * 0.20f, 0.f, 0.30f);
-	const float NextGrass = FMath::Clamp(GrassStainAmount + GrassDelta * 0.20f, 0.f, 0.30f);
-	const float NextSweat = FMath::Clamp(SweatAmount + SweatDelta * 0.50f, 0.f, 0.65f);
-	const bool bMudChanged = FMath::Abs(NextMud - MudAmount) > 0.005f;
-	const bool bGrassChanged = FMath::Abs(NextGrass - GrassStainAmount) > 0.005f;
-	MudAmount = NextMud;
-	GrassStainAmount = NextGrass;
-	SweatAmount = NextSweat;
-	const bool bSweatChanged = FMath::Abs(SweatAmount - AppliedSweatAmount) > 0.03f;
-	if (!bMudChanged && !bGrassChanged && !bSweatChanged)
-	{
-		return;
-	}
-	if (bSweatChanged)
-	{
-		AppliedSweatAmount = SweatAmount;
-	}
-	for (UMaterialInstanceDynamic* Mat : KitMaterials)
-	{
-		if (IsValid(Mat))
-		{
-			if (bMudChanged) { Mat->SetScalarParameterValue(TEXT("MudAmount"), MudAmount); }
-			if (bGrassChanged) { Mat->SetScalarParameterValue(TEXT("GrassStainAmount"), GrassStainAmount); }
-			if (bSweatChanged) { Mat->SetScalarParameterValue(TEXT("SweatAmount"), SweatAmount); }
-		}
-	}
-	if (MetaHumanRig && MetaHumanRig->IsActive())
-	{
-		MetaHumanRig->SetMudAndWear(MudAmount, GrassStainAmount, SweatAmount);
-	}
+	AppearancePart->AddKitWear(MudDelta, GrassDelta, SweatDelta);
 }
 
 void AHurlingPlayer::ResetKitWear()
 {
-	MudAmount = GrassStainAmount = SweatAmount = AppliedSweatAmount = 0.f;
-	for (UMaterialInstanceDynamic* Mat : KitMaterials)
-	{
-		if (IsValid(Mat))
-		{
-			Mat->SetScalarParameterValue(TEXT("MudAmount"), 0.f);
-			Mat->SetScalarParameterValue(TEXT("GrassStainAmount"), 0.f);
-			Mat->SetScalarParameterValue(TEXT("SweatAmount"), 0.f);
-		}
-	}
-	if (MetaHumanRig && MetaHumanRig->IsActive())
-	{
-		MetaHumanRig->SetMudAndWear(0.f, 0.f, 0.f);
-	}
+	AppearancePart->ResetKitWear();
 }
 
 bool AHurlingPlayer::IsUsingMetaHumanRig() const
@@ -387,84 +172,12 @@ FVector AHurlingPlayer::GetVisualFocusLocation() const
 
 USkeletalMesh* AHurlingPlayer::GetArchetypeMesh() const
 {
-	if (MetaHumanRig && MetaHumanRig->IsActive() && MetaHumanRig->GetMetaHumanBody())
-	{
-		return MetaHumanRig->GetMetaHumanBody()->GetSkeletalMeshAsset();
-	}
-	return GetMesh() ? GetMesh()->GetSkeletalMeshAsset() : nullptr;
-}
-
-void AHurlingPlayer::AssignArchetype()
-{
-	constexpr int32 ArchetypeCount = 6;
-	static TArray<TWeakObjectPtr<USkeletalMesh>> CachedArchetypes;
-	static TArray<bool> CheckedArchetypes;
-	if (CachedArchetypes.Num() != ArchetypeCount)
-	{
-		CachedArchetypes.SetNum(ArchetypeCount);
-		CheckedArchetypes.Init(false, ArchetypeCount);
-	}
-	const int32 Seed = ShirtNumber * 7 + (IsHome() ? 1 : 4) + FMath::Max(MatchClub, 0) * 3;
-	const int32 Desired = (IsKeeper() || ShirtNumber == 8 || ShirtNumber == 9) ? 5 : (Seed % 5);
-	if (ArchetypeIndex == Desired)
-	{
-		return;
-	}
-	if (!HurlingChar::UseLegacyMesh())
-	{
-		ArchetypeIndex = Desired;
-		return;
-	}
-	USkeletalMesh* Selected = CachedArchetypes[Desired].Get();
-	if (!Selected && !CheckedArchetypes[Desired])
-	{
-		CheckedArchetypes[Desired] = true;
-		Selected = HurlingVenue::TryLoad<USkeletalMesh>(TEXT("Hurler/Archetypes"),
-			FString::Printf(TEXT("SK_HurlerArchetype_%02d"), Desired + 1));
-		CachedArchetypes[Desired] = Selected;
-	}
-	if (Selected && GetMesh() && GetMesh()->GetSkeletalMeshAsset() != Selected)
-	{
-		GetMesh()->SetSkeletalMesh(Selected, false);
-		ArchetypeIndex = Desired;
-	}
+	return AppearancePart->GetArchetypeMesh();
 }
 
 void AHurlingPlayer::ApplyTeamLook()
 {
-	AssignArchetype();
-	if (!HurlingChar::UseLegacyMesh() && MetaHumanRig)
-	{
-		// Compute deterministic helmet/skin/hair palette identically for HUD badges and MetaHuman helmet shell.
-		const bool bHome = IsHome();
-		const bool bKeeper = IsKeeper();
-		const HurlingMatch::FClub* Club = MatchClub != INDEX_NONE ? &HurlingMatch::Clubs[MatchClub] : nullptr;
-		const FColor Accent = Club ? Club->Trim : bHome ? FColor(242, 170, 39) : FColor(236, 220, 184);
-		const FColor SkinTones[] = {FColor(196, 138, 114), FColor(214, 158, 132), FColor(168, 116, 88),
-			FColor(202, 144, 116), FColor(146, 98, 74), FColor(222, 170, 148)};
-		const FColor HairTones[] = {FColor(26, 20, 17), FColor(52, 36, 26), FColor(84, 58, 36),
-			FColor(124, 92, 54), FColor(148, 72, 34), FColor(42, 32, 27)};
-		const FColor HelmetPalette[] = {
-			FColor(235, 236, 232), FColor(232, 178, 28), FColor(172, 28, 32), FColor(24, 66, 150),
-			FColor(24, 102, 52),   FColor(26, 30, 36),   FColor(235, 236, 232), Accent
-		};
-		const int32 Seed = ShirtNumber * 7 + (bHome ? 3 : 11) + FMath::Max(MatchClub, 0) * 5;
-		SkinColor = SkinTones[Seed % UE_ARRAY_COUNT(SkinTones)];
-		HairColor = HairTones[(Seed * 3 + 1) % UE_ARRAY_COUNT(HairTones)];
-		HelmetColor = bKeeper ? (bHome ? FColor(235, 236, 232) : FColor(232, 178, 28))
-			: HelmetPalette[(Seed * 5 + ShirtNumber) % UE_ARRAY_COUNT(HelmetPalette)];
-
-		if (!MetaHumanRig->IsActive())
-		{
-			MetaHumanRig->ActivateMetaHumanRig(bHome, bKeeper, ShirtNumber, MatchClub, GetArchetypeIndex(), HelmetColor);
-		}
-		else
-		{
-			MetaHumanRig->RefreshAppearance(bHome, bKeeper, ShirtNumber, MatchClub, GetArchetypeIndex(), HelmetColor);
-		}
-		return;
-	}
-	TintPlayer();
+	AppearancePart->ApplyTeamLook();
 }
 
 void AHurlingPlayer::SetMatchClub(int32 ClubIndex)
@@ -473,77 +186,6 @@ void AHurlingPlayer::SetMatchClub(int32 ClubIndex)
 	{
 		MatchClub = ClubIndex;
 		ApplyTeamLook();
-	}
-}
-
-void AHurlingPlayer::EquipPrototypeGear()
-{
-	USkeletalMeshComponent* Body = GetMesh();
-	const USkeletalMesh* BodyAsset = Body->GetSkeletalMeshAsset();
-	if (!BodyAsset || !BaseMaterial)
-	{
-		return;
-	}
-
-	const auto Attach = [this, Body](FName Name, UStaticMesh* Shape, FName Bone,
-		const FTransform& RestPose, const FTransform& BoneRestPose)
-	{
-		auto* Gear = NewObject<UStaticMeshComponent>(this, Name);
-		AddInstanceComponent(Gear);
-		Gear->SetupAttachment(Body, Bone);
-		Gear->SetStaticMesh(Shape);
-		Gear->SetRelativeTransform(RestPose.GetRelativeTransform(BoneRestPose));
-		Gear->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Gear->SetCanEverAffectNavigation(false);
-		Gear->RegisterComponent();
-		return Gear;
-	};
-	const FReferenceSkeleton& Skeleton = BodyAsset->GetRefSkeleton();
-	const int32 Grip = Skeleton.FindBoneIndex(GripSocket);
-	const int32 Bas = Skeleton.FindBoneIndex(BasSocket);
-	if (Body->GetMaterialIndex(TEXT("Hurley")) == INDEX_NONE && Grip != INDEX_NONE && Bas != INDEX_NONE)
-	{
-		if (UStaticMesh* Shape = HurlingVenue::TryLoad<UStaticMesh>(TEXT("Hurler"), TEXT("SM_AshfieldHurley")))
-		{
-			const FTransform GripRest = FAnimationRuntime::GetComponentSpaceTransformRefPose(Skeleton, Grip);
-			const FVector BasRest = FAnimationRuntime::GetComponentSpaceTransformRefPose(Skeleton, Bas).GetLocation();
-			// The static asset is grip-centred, with its long axis pointing toward the bas along local +Z.
-			const FQuat Orientation = FRotationMatrix::MakeFromZY(BasRest - GripRest.GetLocation(),
-				-FVector::ForwardVector).ToQuat();
-			auto* Hurley = Attach(TEXT("PracticeHurley"), Shape, GripSocket,
-				FTransform(Orientation, GripRest.GetLocation()), GripRest);
-			Hurley->SetMaterialByName(TEXT("Ash"), HurlingVisuals::Tint(BaseMaterial, Hurley, FColor(210, 178, 126)));
-			Hurley->SetMaterialByName(TEXT("Tape"), HurlingVisuals::Tint(BaseMaterial, Hurley, FColor(35, 38, 42)));
-		}
-		else
-		{
-			UE_LOG(LogHurlingGame, Warning, TEXT("The practice hurley mesh is missing."));
-		}
-	}
-
-	const FName HeadName(TEXT("head"));
-	const int32 Head = Skeleton.FindBoneIndex(HeadName);
-	if (Head == INDEX_NONE || Body->GetMaterialIndex(TEXT("Helmet")) != INDEX_NONE)
-	{
-		return;
-	}
-	const FTransform HeadRest = FAnimationRuntime::GetComponentSpaceTransformRefPose(Skeleton, Head);
-	// Match the old props' +X facing axis to the skeletal mesh's +Y before attaching to the animated head.
-	const FRotator Facing(0, 90, 0);
-	const FVector Centre = HeadRest.GetLocation();
-	if (UStaticMesh* Shape = HurlingVenue::TryLoad<UStaticMesh>(TEXT("Meshes"), TEXT("SM_Helmet")))
-	{
-		auto* Helmet = Attach(TEXT("PracticeHelmet"), Shape, HeadName,
-			FTransform(Facing, Centre + FVector(0, -3, 10), FVector(.225, .21, .142)), HeadRest);
-		Helmet->SetMaterialByName(TEXT("Helmet"), HurlingVisuals::Tint(BaseMaterial, Helmet,
-			SlotColour(TEXT("Helmet"), IsHome(), IsKeeper())));
-		Helmet->SetMaterialByName(TEXT("HelmetTrim"), HurlingVisuals::Tint(BaseMaterial, Helmet, FColor(33, 41, 52)));
-	}
-	if (UStaticMesh* Shape = HurlingVenue::TryLoad<UStaticMesh>(TEXT("Meshes"), TEXT("SM_Grille")))
-	{
-		auto* Cage = Attach(TEXT("PracticeCage"), Shape, HeadName,
-			FTransform(Facing, Centre + FVector(0, -2, 0), FVector(.213, .211, .195)), HeadRest);
-		Cage->SetMaterialByName(TEXT("Steel"), HurlingVisuals::Tint(BaseMaterial, Cage, FColor(137, 147, 151)));
 	}
 }
 
@@ -576,7 +218,7 @@ void AHurlingPlayer::BeginPlay()
 	}
 	else
 	{
-		EquipPrototypeGear();
+		AppearancePart->EquipPrototypeGear();
 		if (const USkeletalMesh* Rig = Body->GetSkeletalMeshAsset())
 		{
 			SoloFaceInGrip = BasFaceInGripSpace(Rig->GetRefSkeleton());
@@ -2750,19 +2392,7 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 
 namespace
 {
-	EHurlerClip PickStrike(bool bPass, bool bClear, bool bGoal, bool bRun)
-	{
-		if (bPass)
-		{
-			return bRun ? EHurlerClip::StrikePassRun : EHurlerClip::StrikePassStand;
-		}
-		if (bClear)
-		{
-			return bRun ? EHurlerClip::StrikeClearRun : EHurlerClip::StrikeClearStand;
-		}
-		return bGoal ? (bRun ? EHurlerClip::StrikeGoalRun : EHurlerClip::StrikeGoalStand)
-			: (bRun ? EHurlerClip::StrikePointRun : EHurlerClip::StrikePointStand);
-	}
+	using HurlPlayerShared::PickStrike;
 }
 
 EHurlerClip AHurlingPlayer::StrikeClip(ESwing InSwing, bool bRun, bool bHandPass) const

@@ -380,7 +380,7 @@ def bake_head_anatomical_maps(cache_npz: Path, out: Path):
     follicle_noise = tileable_fbm(404, 180, octaves=2, size=SIZE)
 
     # =================================================================================
-    # 1. ALBEDO MULTIPLIER MAP (neutral ~1.0 so AHurlingPlayer::TintPlayer works across all 6 skin tones!)
+    # 1. ALBEDO MULTIPLIER MAP (neutral ~1.0 so UHurlAppearanceComponent::TintPlayer works across all 6 skin tones!)
     # =================================================================================
     # Start near slightly warm neutral white (0.97, 0.96, 0.95) so skin has headroom for highlights
     bc = np.ones((SIZE, SIZE, 3), dtype=np.float32)

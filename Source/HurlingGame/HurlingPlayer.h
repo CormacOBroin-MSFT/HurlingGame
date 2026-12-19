@@ -3,7 +3,15 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "HurlAITuning.h"
+#include "HurlAnimDriverComponent.h"
+#include "HurlAppearanceComponent.h"
+#include "HurlBallCarryComponent.h"
+#include "HurlFieldingComponent.h"
+#include "HurlLocomotionComponent.h"
 #include "HurlPassingTuning.h"
+#include "HurlStrikeComponent.h"
+#include "HurlStrikeIntentComponent.h"
+#include "HurlTackleComponent.h"
 #include "HurlTackleTuning.h"
 #include "HurlerAnim.h"
 #include "HurlingKinesthetics.h"
@@ -64,6 +72,14 @@ public:
 	void SetMatchClub(int32 ClubIndex);
 	void ApplyTeamLook();
 	UHurlMetaHumanRigComponent* GetMetaHumanRig() const { return MetaHumanRig; }
+	UHurlAppearanceComponent* GetAppearance() const { return AppearancePart; }
+	UHurlLocomotionComponent* GetLocomotion() const { return LocomotionPart; }
+	UHurlAnimDriverComponent* GetAnimDriver() const { return AnimDriverPart; }
+	UHurlTackleComponent* GetTackle() const { return TacklePart; }
+	UHurlFieldingComponent* GetFielding() const { return FieldingPart; }
+	UHurlBallCarryComponent* GetBallCarry() const { return BallCarryPart; }
+	UHurlStrikeComponent* GetStrike() const { return StrikePart; }
+	UHurlStrikeIntentComponent* GetStrikeIntent() const { return StrikeIntentPart; }
 	bool IsUsingMetaHumanRig() const;
 	/** Visual body center derived from the rendered skeletal mesh (never the raw collision capsule). */
 	FVector GetVisualFocusLocation() const;
@@ -110,7 +126,7 @@ public:
 	void AimSetPiece(const FVector& Direction);
 	int32 GetShirtNumber() const { return ShirtNumber; }
 	int32 GetMatchClub() const { return MatchClub; }
-	int32 GetArchetypeIndex() const { return FMath::Max(ArchetypeIndex, 0); }
+	int32 GetArchetypeIndex() const { return FMath::Max(AppearancePart->ArchetypeIndex, 0); }
 	const FHurlingAthleteProfile& GetAthleteProfile() const { return FHurlingAthleteProfile::ForArchetype(GetArchetypeIndex()); }
 	const FHurlingMotionMatcherState& GetMotionMatcherState() const { return MotionMatcher; }
 	const FHurlingJostleState& GetJostleState() const { return JostleState; }
@@ -128,7 +144,7 @@ public:
 
 	// ---- Phase 6 tackling ----
 	/** Clip seconds per real second of every strike clip (outside the toss window). */
-	static constexpr float StrikeClipRate = 1.65f;
+	static constexpr float StrikeClipRate = HurlPlayerShared::StrikeClipRate;
 	/** Where this carrier's sliotar is for a tackle (InHand, OnHurley or StrikeToss); Loose when he has none. */
 	EHurlTackleBallState GetTackleBallState() const;
 	/** Real seconds until the committed strike meets the ball (negative when no strike is coming). */
@@ -167,9 +183,9 @@ public:
 	void ResumeThroughCharge(double StartedAt);
 	void QueueReceivedThroughBall(double HeldSec);
 	HurlingPractice::EStrikeStance GetCurrentStrikeStance() const;
-	FColor GetHelmetColor() const { return HelmetColor; }
-	FColor GetSkinColor() const { return SkinColor; }
-	FColor GetHairColor() const { return HairColor; }
+	FColor GetHelmetColor() const { return AppearancePart->GetHelmetColor(); }
+	FColor GetSkinColor() const { return AppearancePart->GetSkinColor(); }
+	FColor GetHairColor() const { return AppearancePart->GetHairColor(); }
 	USkeletalMesh* GetArchetypeMesh() const;
 	FVector GetCarryHandWorld() const;
 	FVector GetHurleyGripWorld() const;
@@ -228,7 +244,17 @@ public:
 	void GatherSliotar();
 
 private:
-	enum class ESwing : uint8 { None, Pass, Shot, Clearance };
+	friend class UHurlPlayerPart;
+	friend class UHurlAppearanceComponent;
+	friend class UHurlLocomotionComponent;
+	friend class UHurlAnimDriverComponent;
+	friend class UHurlTackleComponent;
+	friend class UHurlFieldingComponent;
+	friend class UHurlBallCarryComponent;
+	friend class UHurlStrikeComponent;
+	friend class UHurlStrikeIntentComponent;
+
+	using ESwing = EHurlSwing;
 
 	struct FActionChoice
 	{
@@ -263,9 +289,6 @@ private:
 	// Reads UHurlingLookSettings: the lens, the arm and the colour grade of this player's broadcast camera.
 	void ApplyLook();
 
-	void AssignArchetype();
-	void TintPlayer();
-	void EquipPrototypeGear();
 	void UpdateAnimation(float DeltaSeconds);
 	FActionChoice ChooseAction() const;
 	float StrikeClipTime() const;
@@ -305,13 +328,29 @@ private:
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UHurlMetaHumanRigComponent> MetaHumanRig = nullptr;
 
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UMaterialInstanceDynamic>> KitMaterials;
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UHurlAppearanceComponent> AppearancePart;
 
-	float MudAmount = 0.f;
-	float GrassStainAmount = 0.f;
-	float SweatAmount = 0.f;
-	float AppliedSweatAmount = 0.f;
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UHurlLocomotionComponent> LocomotionPart;
+
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UHurlAnimDriverComponent> AnimDriverPart;
+
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UHurlTackleComponent> TacklePart;
+
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UHurlFieldingComponent> FieldingPart;
+
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UHurlBallCarryComponent> BallCarryPart;
+
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UHurlStrikeComponent> StrikePart;
+
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UHurlStrikeIntentComponent> StrikeIntentPart;
 
 	FVector DriveDirection = FVector::ForwardVector;
 	FVector SwingDirection = FVector::ForwardVector;
@@ -415,10 +454,6 @@ private:
 	EHurlerRole DrillRole = EHurlerRole::Captain;
 	int32 ShirtNumber = 11;
 	int32 MatchClub = INDEX_NONE;
-	int32 ArchetypeIndex = INDEX_NONE;
-	FColor HelmetColor = FColor(235, 236, 232);
-	FColor SkinColor = FColor(196, 138, 114);
-	FColor HairColor = FColor(52, 36, 26);
 	HurlingPractice::EContact Contact = HurlingPractice::EContact::None;
 	float ContactAge = 0.f;
 	float SkidCooldown = 0.f;

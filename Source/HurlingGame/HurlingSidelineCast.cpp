@@ -198,7 +198,7 @@ void AHurlingSidelineCast::BuildRefereeBody(const FString& MeshFolder, const FSt
 
 void AHurlingSidelineCast::DressReferee(USkeletalMeshComponent& Body)
 {
-	// Black kit with white trim, tinted slot by slot as AHurlingPlayer::TintPlayer does for the hurlers.
+	// Black kit with white trim, tinted slot by slot as UHurlAppearanceComponent::TintPlayer does for the hurlers.
 	const FColor Kit(22, 24, 28);
 	const FColor Trim(232, 234, 230);
 	const FColor Skin(202, 144, 116);
