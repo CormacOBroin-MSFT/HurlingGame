@@ -118,9 +118,7 @@ UHurlModeDirector* AHurlingPracticeMode::GetActiveDirector() const
 
 FHurlProState& AHurlingPracticeMode::ProLedger() const
 {
-	const APlayerController* Controller = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
-	AHurlingPlayerState* Human = Controller ? Controller->GetPlayerState<AHurlingPlayerState>() : nullptr;
-	return Human ? Human->Pro : ScratchPro;
+	return ProDirector->MutableLedger();
 }
 
 void AHurlingPracticeMode::RestartPlayer(AController* NewPlayer)

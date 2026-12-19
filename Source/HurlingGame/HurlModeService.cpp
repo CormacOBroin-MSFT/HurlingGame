@@ -59,13 +59,17 @@ void UHurlModeService::AwardMatchFoul(const AHurlingPlayer& Offender, const FVec
 
 bool UHurlModeService::IsHearingProCall(const AHurlingPlayer& Passer, const AHurlingPlayer& Candidate) const
 {
-	return GetMode().IsHearingProCall(Passer, Candidate);
+	return ProDirector->IsHearingProCall(Passer, Candidate);
 }
 
 void UHurlModeService::RecordProTackle(const AHurlingPlayer& Initiator, const AHurlingPlayer& Opponent, EHurlTackleOutcome Outcome) const
 {
-	GetMode().RecordProTackle(Initiator, Opponent, Outcome);
+	ProDirector->RecordProTackle(Initiator, Opponent, Outcome);
 }
+
+FHurlProState& UHurlModeService::ProLedger() const { return ProDirector->MutableLedger(); }
+AHurlingPlayer* UHurlModeService::GetProHurler() const { return ProDirector->GetProHurler(); }
+bool UHurlModeService::IsProHurler(const AHurlingPlayer& Player) const { return GetMode().IsProHurler(Player); }
 
 bool UHurlModeService::IsPlannedRunActive(const AHurlingPlayer& Runner) const { return PlayResolver->IsPlannedRunActive(Runner); }
 void UHurlModeService::TickPlannedRun(AHurlingPlayer& Runner, float DeltaSeconds) const { PlayResolver->TickPlannedRun(Runner, DeltaSeconds); }

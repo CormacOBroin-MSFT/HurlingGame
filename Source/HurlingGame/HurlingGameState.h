@@ -97,6 +97,7 @@ private:
 	friend class AHurlingPracticeMode;
 	friend class UHurlDrillDirector;
 	friend class UHurlPlayResolver;
+	friend class UHurlProDirector;
 	friend struct FHurlPhaseBatch;
 
 	void SetActivity(EPracticeDrill NewActivity);

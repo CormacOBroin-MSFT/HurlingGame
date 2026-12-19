@@ -178,7 +178,7 @@ private:
 	friend class UHurlModeService;
 
 	virtual void Tick(float DeltaSeconds) override;
-	/** The human's Be a Pro ledger (his player state), or ScratchPro when there is no human player state. */
+	/** The human's Be a Pro ledger (UHurlProDirector::Ledger). */
 	FHurlProState& ProLedger() const;
 	AHurlingPlayer* SpawnHurler(const FTransform& Transform, EHurlerRole InRole, int32 ShirtNumber);
 	void NotifyPlayer(const TCHAR* Cue) const;
@@ -197,12 +197,6 @@ private:
 	/** The nearest outfield hurler whose role reaches Position (the nearest overall if none does). */
 	AHurlingPlayer* NearestDisciplinedPlayer(bool bHome, const FVector& Position, const FVector& Ball, bool bAttacking,
 		const AHurlingPlayer* Carrier, const AHurlingPlayer* SkipA, const AHurlingPlayer* SkipB) const;
-	/** Every match tick: keeps the human on the pro and runs the call window. */
-	void TickBeAProControl(AHurlingPracticeController& Controller);
-	/** Live play: the involvement ledger, the positioning time and the indicator. */
-	void TickBeAProPlay(float DeltaSeconds);
-	void ResetBeAProState();
-	void RecordProTackle(const AHurlingPlayer& Initiator, const AHurlingPlayer& Opponent, EHurlTackleOutcome Outcome);
 	void QueueMatchRestart(HurlingMatch::ERestart Restart, const FVector& Place, bool bHome, FString Message, float Delay = 1.f);
 	void TakeMatchRestart(AHurlingPracticeController& Controller);
 	void PrepareSetPiece(const AHurlingPlayer& Taker, const FVector& Mark);
@@ -243,9 +237,6 @@ private:
 	UPROPERTY()
 	TObjectPtr<UHurlPlayResolver> PlayResolver;
 
-	/** The Be a Pro ledger when there is no human player state (keeps every write path alive). */
-	mutable FHurlProState ScratchPro;
-
 	FVector2D SimThrowIn = FVector2D::ZeroVector;
 	float SetPieceTime = 0.f;
 	// A plain bool: not a UPROPERTY, not replicated, never saved. Only the strike overlay test sets it.
@@ -255,11 +246,4 @@ private:
 	TWeakObjectPtr<AHurlingPlayer> HomeChaser;
 	TWeakObjectPtr<AHurlingPlayer> AwayChaser;
 
-
-	// Phase 7 Be a Pro state.
-	FVector ProRoleTarget = FVector::ZeroVector;
-	bool bProRoleTargetValid = false;
-	/** The ledger's view of the last tick: the carrier, and a pass of the pro's still looking for a teammate. */
-	TWeakObjectPtr<const AHurlingPlayer> ProObservedCarrier;
-	bool bProPassPending = false;
 };

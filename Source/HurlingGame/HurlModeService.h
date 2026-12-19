@@ -81,6 +81,10 @@ protected:
 	void AwardMatchFoul(const AHurlingPlayer& Offender, const FVector& At, const TCHAR* Reason, bool bAggressive = false) const;
 	bool IsHearingProCall(const AHurlingPlayer& Passer, const AHurlingPlayer& Candidate) const;
 	void RecordProTackle(const AHurlingPlayer& Initiator, const AHurlingPlayer& Opponent, EHurlTackleOutcome Outcome) const;
+	// Be a Pro reads.
+	FHurlProState& ProLedger() const;
+	AHurlingPlayer* GetProHurler() const;
+	bool IsProHurler(const AHurlingPlayer& Player) const;
 	// The planned run and keeper read the drill touches.
 	bool IsPlannedRunActive(const AHurlingPlayer& Runner) const;
 	void TickPlannedRun(AHurlingPlayer& Runner, float DeltaSeconds) const;
