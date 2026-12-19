@@ -50,7 +50,7 @@ if ($Build) {
     $project = Join-Path $Stage 'HurlingGame.uproject'
     # -NoHotReloadFromIDE: another editor holding the Live Coding mutex (it is per engine executable, not per project)
     # must not block, or be touched by, a build of this staging copy.
-    & (Join-Path $Engine 'Engine\Build\BatchFiles\Build.bat') HurlingGameEditor Win64 Development "-Project=$project" -WaitMutex -NoHotReloadFromIDE 2>&1 |
+    & (Join-Path $Engine 'Engine\Build\BatchFiles\Build.bat') HurlingGameEditor Win64 Development "-Project=$project" -WaitMutex -NoHotReloadFromIDE -NoUBA 2>&1 |
         Where-Object { $_ -match 'error|warning C|Total execution time|Result:|fatal' } | ForEach-Object { Write-Output $_ }
     if ($LASTEXITCODE -ne 0) { throw "Build failed ($LASTEXITCODE)" }
 }
