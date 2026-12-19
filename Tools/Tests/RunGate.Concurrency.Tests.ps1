@@ -178,6 +178,50 @@ exit 0
         }
     }
 
+    Context 'Foreign Unreal handling' {
+        # A "foreign" Unreal: a copy of the stub that sleeps, started by this test (not by a Run-Gate).
+        function Start-ForeignUnreal([string] $Exe) {
+            $saved = $env:STUBC_SLEEP_MS
+            $env:STUBC_SLEEP_MS = '120000'
+            try { return Start-Process -FilePath $Exe -WindowStyle Hidden -PassThru }
+            finally { $env:STUBC_SLEEP_MS = $saved }
+        }
+        $otherBin = Join-Path $testRoot 'OtherEngine\Engine\Binaries\Win64'
+        New-Item -ItemType Directory -Force -Path $otherBin | Out-Null
+        $otherExe = Join-Path $otherBin 'UnrealEditor-Cmd.exe'
+        Copy-Item -LiteralPath $stubExe -Destination $otherExe -Force
+
+        It 'a sandboxed gate (private -LockPath) ignores an Unreal running from outside its -Engine' {
+            $proj = New-StubProject 'sandbox'
+            $foreign = Start-ForeignUnreal $otherExe
+            try {
+                Start-Sleep -Milliseconds 500
+                $r = Invoke-Gate @('-Tier', 'Iterate', '-NoBuild', '-Tests', 'HurlingGame.RF.TestA', '-LockWaitMin', '1', '-Engine', $engine, '-ProjectRoot', $proj, '-LockPath', (Join-Path $testRoot 'sandbox.lock'))
+                $r.ExitCode | Should Be 0
+                @($r.Summary.foreignUnrealSeen).Count | Should Be 0
+            }
+            finally { Stop-Process -Id $foreign.Id -Force -ErrorAction SilentlyContinue }
+        }
+
+        It 'with -MaxUnreal 2 a foreign Unreal takes one slot: the gate runs on the other and records it; with slot 0 also held it waits' {
+            $proj = New-StubProject 'fcount'
+            $lock = Join-Path $testRoot 'fcount.lock'
+            $common = @('-Tier', 'Iterate', '-NoBuild', '-Tests', 'HurlingGame.RF.TestA', '-LockWaitMin', '1', '-Engine', $engine, '-ProjectRoot', $proj, '-LockPath', $lock)
+            $foreign = Start-ForeignUnreal $stubExe
+            try {
+                Start-Sleep -Milliseconds 500
+                $r = Invoke-Gate ($common + @('-MaxUnreal', '2'))
+                $r.ExitCode | Should Be 0
+                @($r.Summary.foreignUnrealSeen) -contains $foreign.Id | Should Be $true
+
+                $fs = [IO.File]::Open($lock, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+                try { (Invoke-Gate ($common + @('-MaxUnreal', '2'))).ExitCode | Should Be 4 }
+                finally { $fs.Dispose() }
+            }
+            finally { Stop-Process -Id $foreign.Id -Force -ErrorAction SilentlyContinue }
+        }
+    }
+
     Context 'Trimmed Final and parallel sims' {
         $listEnv = @{ STUBC_LIST = ($testNames -join ',') }
 

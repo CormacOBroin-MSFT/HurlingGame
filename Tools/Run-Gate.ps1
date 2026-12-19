@@ -12,7 +12,9 @@
 .NOTES
     -MaxUnreal (or HURL_MAX_UNREAL, default 1) is how many Unreal processes may run at once across every Run-Gate on the
     machine; each launch holds one slot lock (slot 0 is -LockPath, slot k is <name>.slot<k><ext> beside it). Use the same
-    value in every concurrent gate. Final runs the Variable tier only with -IncludeVariable (-SkipVariable is accepted and
+    value in every concurrent gate. Foreign Unreal processes (yours, not launched by a Run-Gate) count against the slots;
+    a -LockPath outside %LOCALAPPDATA%\HurlingGame\Gate only counts those running from under -Engine (Pester sandbox).
+    Final runs the Variable tier only with -IncludeVariable (-SkipVariable is accepted and
     does nothing) and runs each sim once; it repeats a sim with -CheckDeterminism, or when the first run misses -ExpectHashes.
     -Tier Sim always runs each sim twice. Sims in one gate run in parallel up to the slot limit.
 #>
@@ -573,7 +575,8 @@ function Get-GatePids {
 }
 
 # Your UnrealEditor* processes that no Run-Gate launched (an editor, another tool). Unreals descended from a Run-Gate
-# that holds a slot are counted by the slots instead.
+# that holds a slot are counted by the slots instead. A sandboxed gate (slot locks outside the shared lock directory,
+# as in the Pester suites) only counts Unreal processes running from under its own -Engine.
 function Get-ForeignUnreal {
     $mine = [RunGate.Native]::CurrentSid()
     $own = @(); foreach ($ap in $script:ActiveProcs.ToArray()) { $own += $ap.Id }
@@ -581,6 +584,11 @@ function Get-ForeignUnreal {
     foreach ($p in @(Get-Process -Name 'UnrealEditor*' -ErrorAction SilentlyContinue)) {
         if ($own -contains $p.Id) { continue }
         if ([RunGate.Native]::OwnerSid($p.Id) -ne $mine) { continue }
+        if ($script:SandboxEngineRoot) {
+            $image = $null
+            try { $image = $p.Path } catch { }
+            if (-not $image -or -not $image.StartsWith($script:SandboxEngineRoot, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        }
         $candidates += $p
     }
     if ($candidates.Count -eq 0) { return , @() }
@@ -618,6 +626,8 @@ function Release-Lock($Lock) {
 }
 
 # Takes the first free lock of $Paths (the Unreal slots, or one build.lock). -NoWait returns $null instead of waiting.
+# With $CheckForeign, foreign Unreal processes count against the slots: a slot is taken only while the free slots
+# outnumber them (so with one slot, any foreign Unreal waits, as before).
 function Acquire-Lock([string[]] $Paths, [string] $What, [bool] $CheckForeign, [bool] $NoWait = $false) {
     foreach ($p in $Paths) { $dir = Split-Path -Parent $p; if ($dir) { New-Item -ItemType Directory -Force -Path $dir | Out-Null } }
     $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -626,13 +636,21 @@ function Acquire-Lock([string[]] $Paths, [string] $What, [bool] $CheckForeign, [
     $rng = New-Object System.Random
     while ($true) {
         $foreign = @()
-        if ($CheckForeign) { $foreign = Get-ForeignUnreal }
-        if ($foreign.Count -eq 0) {
+        if ($CheckForeign) { $foreign = Get-ForeignUnreal; Add-ForeignSeen $foreign }
+        if ($foreign.Count -lt $Paths.Count) {
+            $opened = New-Object System.Collections.Generic.List[object]
             foreach ($Path in $Paths) {
-                $stream = Open-LockFile $Path
-                if (-not $stream) { continue }
-                if ($CheckForeign) { $foreign = Get-ForeignUnreal }
-                if ($foreign.Count -gt 0) { $stream.Dispose(); break }
+                $s = Open-LockFile $Path
+                if ($s) { $opened.Add([pscustomobject]@{ Path = $Path; Stream = $s }) }
+                if ($opened.Count -gt $foreign.Count) { break }
+            }
+            if ($opened.Count -gt $foreign.Count -and $CheckForeign) { $foreign = Get-ForeignUnreal; Add-ForeignSeen $foreign }
+            $take = $null
+            if ($opened.Count -gt $foreign.Count) { $take = $opened[0] }
+            foreach ($o in $opened) { if ($o -ne $take) { $o.Stream.Dispose() } }
+            if ($take) {
+                $Path = $take.Path
+                $stream = $take.Stream
                 $ownerFile = "$Path.owner.json"
                 if (Test-Path -LiteralPath $ownerFile) {
                     $stalePid = '?'
@@ -651,16 +669,11 @@ function Acquire-Lock([string[]] $Paths, [string] $What, [bool] $CheckForeign, [
                 return $lock
             }
         }
-        if ($foreign.Count -gt 0) {
-            foreach ($f in $foreign) {
-                if (@($script:Summary.foreignUnrealSeen) -notcontains $f.Id) { $script:Summary.foreignUnrealSeen = @($script:Summary.foreignUnrealSeen) + $f.Id }
-            }
-        }
         if ($NoWait) { return $null }
         $elapsed = $timer.Elapsed.TotalSeconds
         if ($elapsed - $lastReport -ge 60.0) {
             $lastReport = $elapsed
-            if ($foreign.Count -gt 0) { Write-Gate ("waiting for foreign Unreal: " + ((Describe-Foreign $foreign) -join '; ')) }
+            if ($foreign.Count -gt 0) { Write-Gate ("waiting: $($foreign.Count) foreign Unreal for $($Paths.Count) slot(s): " + ((Describe-Foreign $foreign) -join '; ') + " (slots held by: $(Get-LockOwners $Paths))") }
             else { Write-Gate "waiting for $($Paths -join ', ') held by: $(Get-LockOwners $Paths)" }
         }
         $remaining = $limit - $elapsed
@@ -669,6 +682,12 @@ function Acquire-Lock([string[]] $Paths, [string] $What, [bool] $CheckForeign, [
         Start-Sleep -Milliseconds ([int](1000 * [math]::Min($interval, $remaining)))
         # Polls inside the last 3 s of the wait are skipped: the wait has effectively expired.
         if ($limit - $timer.Elapsed.TotalSeconds -lt 3.0) { Stop-LockTimeout $Paths $foreign }
+    }
+}
+
+function Add-ForeignSeen($Foreign) {
+    foreach ($f in @($Foreign)) {
+        if (@($script:Summary.foreignUnrealSeen) -notcontains $f.Id) { $script:Summary.foreignUnrealSeen = @($script:Summary.foreignUnrealSeen) + $f.Id }
     }
 }
 
@@ -1680,7 +1699,15 @@ try {
     if (-not (Test-Path -LiteralPath $script:Root -PathType Container)) { throw [GateExit]::new(3, "project root not found: $($script:Root)") }
     $script:Root = (Resolve-Path -LiteralPath $script:Root).Path.TrimEnd('\')
     $script:Summary.projectRoot = $script:Root
-    $script:LockFile = if ($LockPath) { $LockPath } elseif ($env:HURL_UNREAL_LOCK) { $env:HURL_UNREAL_LOCK } else { Join-Path $env:LOCALAPPDATA 'HurlingGame\Gate\unreal.lock' }
+    $sharedLockDir = Join-Path $env:LOCALAPPDATA 'HurlingGame\Gate'
+    $script:LockFile = if ($LockPath) { $LockPath } elseif ($env:HURL_UNREAL_LOCK) { $env:HURL_UNREAL_LOCK } else { Join-Path $sharedLockDir 'unreal.lock' }
+    # A -LockPath outside the shared lock directory sandboxes the gate (Pester stub engines): only Unreal processes from
+    # under -Engine are foreign, so a real Unreal elsewhere on the machine can't block it.
+    $script:SandboxEngineRoot = $null
+    $lockDirFull = [IO.Path]::GetFullPath((Split-Path -Parent ([IO.Path]::GetFullPath($script:LockFile)))).TrimEnd('\')
+    if ($LockPath -and $lockDirFull -ine ([IO.Path]::GetFullPath($sharedLockDir).TrimEnd('\'))) {
+        $script:SandboxEngineRoot = [IO.Path]::GetFullPath($Engine).TrimEnd('\') + '\'
+    }
     $tierLabel = ($TierNames | Where-Object { $_ -ieq $Tier } | Select-Object -First 1)
     if (-not $tierLabel) { $tierLabel = 'Invalid' }
     $runId = (Get-Date -Format 'yyyyMMdd-HHmmss') + "-$tierLabel" + $(if ($Name -and $Name -match '^[A-Za-z0-9_-]+$') { "-$Name" } else { '' }) + "-$PID"
