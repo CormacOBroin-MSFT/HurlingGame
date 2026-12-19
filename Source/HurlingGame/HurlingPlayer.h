@@ -130,7 +130,7 @@ public:
 	const FHurlingAthleteProfile& GetAthleteProfile() const { return FHurlingAthleteProfile::ForArchetype(GetArchetypeIndex()); }
 	const FHurlingMotionMatcherState& GetMotionMatcherState() const { return AnimDriverPart->GetMotionMatcherState(); }
 	const FHurlingJostleState& GetJostleState() const { return TacklePart->GetJostleState(); }
-	const FHurlingFeintState& GetFeintState() const { return FeintState; }
+	const FHurlingFeintState& GetFeintState() const { return StrikeIntentPart->GetFeintState(); }
 	FName GetActiveSkillId() const { return AnimDriverPart->GetActiveSkillId(); }
 	float GetActiveSkillAge() const { return AnimDriverPart->GetActiveSkillAge(); }
 	EHurlerClip GetSwingClip() const { return StrikePart->GetSwingClip(); }
@@ -197,7 +197,7 @@ public:
 	/** Y / Triangle: with the sliotar it charges a through ball (hold = power). Off the ball it does nothing here (the controller queues a first-time through ball on an incoming pass). */
 	void PressThroughBall();
 	void ReleaseThroughBall();
-	bool IsChargingThroughBall() const { return ThroughStartedAt.IsSet(); }
+	bool IsChargingThroughBall() const { return StrikeIntentPart->IsChargingThroughBall(); }
 	/** Through-ball meter value while Y is held (0-1). */
 	float GetThroughBallPower() const;
 	bool ResetAt(const FTransform& Start);
@@ -215,7 +215,7 @@ public:
 	const AHurlingSliotar* GetSliotar() const { return Sliotar; }
 	const FString& GetPracticeCue() const { return PracticeCue; }
 	int32 GetPassTarget() const;
-	bool IsChargingShot() const { return ShotStartedAt.IsSet(); }
+	bool IsChargingShot() const { return StrikeIntentPart->IsChargingShot(); }
 	/** fix-visual-qa-1 V6: the keeper in his goal stance (the crouch set): off the ball, not the set-piece taker, not
 	 *  charging or swinging, and KeeperStanceResumeSec past the last of those (a puck-out's follow-through finishes
 	 *  standing). Holding the sliotar he stands and carries like any hurler. */
@@ -223,7 +223,7 @@ public:
 	/** The keeper is playing the ball: holding it, the set-piece taker, charging or swinging. */
 	bool IsKeeperOnTheBall() const;
 	bool IsShotCommitted() const { return HubQueuedSwing() == ESwing::Shot || (HubSwing() == ESwing::Shot && HubReleasePending()); }
-	void CancelShotCharge() { ShotStartedAt.Reset(); }
+	void CancelShotCharge() { StrikeIntentPart->CancelShotCharge(); }
 	float GetShotPower() const;
 	bool IsGoalModifierHeld() const;
 	void BeginShot();
@@ -233,8 +233,8 @@ public:
 	/** X / Square: the contextual stick tackle on a rival carrier, the high-field leap, the scoop, or a ground flick. */
 	void Scoop();
 	/** Right-stick vertical while charging (-1 drive it low/flat, +1 loft it); locked in when the strike is released. */
-	void SetStrikeLoftInput(float Value) { StrikeLoftInput = FMath::Clamp(Value, -1.f, 1.f); }
-	float GetStrikeLoftInput() const { return StrikeLoftInput; }
+	void SetStrikeLoftInput(float Value) { StrikeIntentPart->SetStrikeLoftInput(Value); }
+	float GetStrikeLoftInput() const { return StrikeIntentPart->GetStrikeLoftInput(); }
 	// Reactions to a score: the striker celebrates, the keeper who conceded a goal is dejected.
 	void AddKitWear(float MudDelta, float GrassDelta, float SweatDelta = 0.f);
 	void ResetKitWear();
@@ -360,6 +360,8 @@ private:
 	const TOptional<float>& HubSoloAge() const { return BallCarryPart->SoloAge; }
 	FHurlingSoloRhythm& HubSoloRhythm() { return BallCarryPart->SoloRhythm; }
 	const FHurlingSoloRhythm& HubSoloRhythm() const { return BallCarryPart->SoloRhythm; }
+	bool& HubSoloSuppressedUntilRelease() { return BallCarryPart->bSoloSuppressedUntilRelease; }
+	const bool& HubSoloSuppressedUntilRelease() const { return BallCarryPart->bSoloSuppressedUntilRelease; }
 	bool& HubSoloBasContact() { return BallCarryPart->bSoloBasContact; }
 	const bool& HubSoloBasContact() const { return BallCarryPart->bSoloBasContact; }
 	float& HubScoopAge() { return FieldingPart->ScoopAge; }
@@ -402,26 +404,26 @@ private:
 	const FVector& HubPopUpContactLocal() const { return StrikePart->PopUpContactLocal; }
 	bool& HubStrikeFromSolo() { return StrikePart->bStrikeFromSolo; }
 	const bool& HubStrikeFromSolo() const { return StrikePart->bStrikeFromSolo; }
-	ESwing& HubQueuedSwing() { return QueuedSwing; }
-	const ESwing& HubQueuedSwing() const { return QueuedSwing; }
-	TOptional<FVector>& HubQueuedShotAim() { return QueuedShotAim; }
-	const TOptional<FVector>& HubQueuedShotAim() const { return QueuedShotAim; }
-	TWeakObjectPtr<AHurlingPlayer>& HubQueuedPassTarget() { return QueuedPassTarget; }
-	const TWeakObjectPtr<AHurlingPlayer>& HubQueuedPassTarget() const { return QueuedPassTarget; }
-	EHurlPassKind& HubQueuedPassKind() { return QueuedPassKind; }
-	const EHurlPassKind& HubQueuedPassKind() const { return QueuedPassKind; }
-	float& HubShotPower() { return ShotPower; }
-	const float& HubShotPower() const { return ShotPower; }
-	bool& HubGoalAttempt() { return bGoalAttempt; }
-	const bool& HubGoalAttempt() const { return bGoalAttempt; }
-	float& HubShotLoftInput() { return ShotLoftInput; }
-	const float& HubShotLoftInput() const { return ShotLoftInput; }
-	float& HubThroughPower() { return ThroughPower; }
-	const float& HubThroughPower() const { return ThroughPower; }
-	EHurlPassAssist& HubThroughAssist() { return ThroughAssist; }
-	const EHurlPassAssist& HubThroughAssist() const { return ThroughAssist; }
-	FHurlingFeintState& HubFeintState() { return FeintState; }
-	const FHurlingFeintState& HubFeintState() const { return FeintState; }
+	ESwing& HubQueuedSwing() { return StrikeIntentPart->QueuedSwing; }
+	const ESwing& HubQueuedSwing() const { return StrikeIntentPart->QueuedSwing; }
+	TOptional<FVector>& HubQueuedShotAim() { return StrikeIntentPart->QueuedShotAim; }
+	const TOptional<FVector>& HubQueuedShotAim() const { return StrikeIntentPart->QueuedShotAim; }
+	TWeakObjectPtr<AHurlingPlayer>& HubQueuedPassTarget() { return StrikeIntentPart->QueuedPassTarget; }
+	const TWeakObjectPtr<AHurlingPlayer>& HubQueuedPassTarget() const { return StrikeIntentPart->QueuedPassTarget; }
+	EHurlPassKind& HubQueuedPassKind() { return StrikeIntentPart->QueuedPassKind; }
+	const EHurlPassKind& HubQueuedPassKind() const { return StrikeIntentPart->QueuedPassKind; }
+	float& HubShotPower() { return StrikeIntentPart->ShotPower; }
+	const float& HubShotPower() const { return StrikeIntentPart->ShotPower; }
+	bool& HubGoalAttempt() { return StrikeIntentPart->bGoalAttempt; }
+	const bool& HubGoalAttempt() const { return StrikeIntentPart->bGoalAttempt; }
+	float& HubShotLoftInput() { return StrikeIntentPart->ShotLoftInput; }
+	const float& HubShotLoftInput() const { return StrikeIntentPart->ShotLoftInput; }
+	float& HubThroughPower() { return StrikeIntentPart->ThroughPower; }
+	const float& HubThroughPower() const { return StrikeIntentPart->ThroughPower; }
+	EHurlPassAssist& HubThroughAssist() { return StrikeIntentPart->ThroughAssist; }
+	const EHurlPassAssist& HubThroughAssist() const { return StrikeIntentPart->ThroughAssist; }
+	FHurlingFeintState& HubFeintState() { return StrikeIntentPart->FeintState; }
+	const FHurlingFeintState& HubFeintState() const { return StrikeIntentPart->FeintState; }
 	float& HubScanHeadTurnRemainingSec() { return ScanHeadTurnRemainingSec; }
 	const float& HubScanHeadTurnRemainingSec() const { return ScanHeadTurnRemainingSec; }
 	FVector& HubScanLookWorldTarget() { return ScanLookWorldTarget; }
@@ -429,9 +431,6 @@ private:
 	float& HubAITackleCooldown() { return AITackleCooldown; }
 	const float& HubAITackleCooldown() const { return AITackleCooldown; }
 	// End of hub accessors.
-
-	TOptional<FVector> QueuedShotAim;
-	TWeakObjectPtr<AHurlingPlayer> QueuedPassTarget;
 
 	// Phase 2 AI reception, shoulder-scan memory + head-turn hook, and stamina state.
 	FHurlAIReceptionState AIReception;
@@ -445,25 +444,12 @@ private:
 	EHurlTackleKind AIPlannedTackle = EHurlTackleKind::None;
 	float AIPlannedTackleIn = 0.f;
 	float AIEngagedSec = 0.f;
-	ESwing QueuedSwing = ESwing::None;
 	EHurlerRole DrillRole = EHurlerRole::Captain;
 	int32 ShirtNumber = 11;
 	int32 MatchClub = INDEX_NONE;
 	float RecoveryTime = 0.f;
-	TOptional<double> ShotStartedAt;
-	float ShotPower = 0.f;
-	float StrikeLoftInput = 0.f;
-	float ShotLoftInput = 0.f;
-	bool bGoalAttempt = false;
-	// Phase 5 passing options: the Y through-ball charge and the kind of pass queued and being struck.
-	TOptional<double> ThroughStartedAt;
-	EHurlPassKind QueuedPassKind = EHurlPassKind::Standard;
-	float ThroughPower = 0.f;
-	EHurlPassAssist ThroughAssist = EHurlPassAssist::Assisted;
 	FString PracticeCue;
 	double CueUntil = 0.0;
 
-	// FIFA-grade Motion Matching, directional skill overlay, active-touch warp, and kinesthetics state.
 	FHurlingInputBuffer InputBuffer;
-	FHurlingFeintState FeintState;
 };

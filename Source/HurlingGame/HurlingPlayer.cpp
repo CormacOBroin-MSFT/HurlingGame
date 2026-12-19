@@ -47,7 +47,6 @@ namespace
 	using HurlPlayerShared::RunSpeed;
 	using HurlPlayerShared::GripSocket;
 	using HurlPlayerShared::BasSocket;
-	using HurlPlayerShared::SoloTiming;
 	using HurlPlayerShared::Planar;
 
 	FVector BasFaceInGripSpace(const FReferenceSkeleton& Skeleton)
@@ -317,9 +316,7 @@ void AHurlingPlayer::SnapBallToHand()
 
 bool AHurlingPlayer::CanSwing(bool bAllowSolo) const
 {
-	return HasSliotar() && StrikePart->Swing == ESwing::None && QueuedSwing == ESwing::None
-		&& (bAllowSolo || !BallCarryPart->SoloAge) && TacklePart->Contact == HurlingPractice::EContact::None && RecoveryTime <= 0.f
-		&& (!PracticeMode || !PracticeMode->IsPlayStopped());
+	return StrikeIntentPart->CanSwing(bAllowSolo);
 }
 
 bool AHurlingPlayer::IsTossingSliotar() const
@@ -339,33 +336,12 @@ double AHurlingPlayer::AttackEnd() const
 
 bool AHurlingPlayer::TryAIPass(const FVector& Direction)
 {
-	if (!CanSwing(/*bAllowSolo=*/true))
-	{
-		return false;
-	}
-	AHurlingPlayer* Target = PracticeMode ? PracticeMode->FindReceiver(*this, Direction) : nullptr;
-	if (!Target)
-	{
-		return false;
-	}
-	return TryAIPassTo(*Target);
+	return StrikeIntentPart->TryAIPass(Direction);
 }
 
 bool AHurlingPlayer::TryAIPassTo(AHurlingPlayer& Target)
 {
-	if (!CanSwing(/*bAllowSolo=*/true) || &Target == this)
-	{
-		return false;
-	}
-	const FVector Dir = Planar(Target.GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
-	if (Dir.IsNearlyZero())
-	{
-		return false;
-	}
-	QueuedPassTarget = &Target;
-	QueuedSwing = ESwing::Pass;
-	QueuedShotAim = Dir;
-	return true;
+	return StrikeIntentPart->TryAIPassTo(Target);
 }
 
 void AHurlingPlayer::BeginAIReception(EHurlReceptionKind Kind, double NowSec, bool bUnderPressure,
@@ -504,16 +480,7 @@ bool AHurlingPlayer::HasRecentlyScanned(const AHurlingPlayer* Teammate, double N
 
 bool AHurlingPlayer::TryAIShot(const FVector& Direction, float Power, bool bGoal)
 {
-	if (!CanSwing(/*bAllowSolo=*/true))
-	{
-		return false;
-	}
-	ShotPower = Power;
-	ShotLoftInput = 0.f;
-	bGoalAttempt = bGoal;
-	QueuedSwing = ESwing::Shot;
-	QueuedShotAim = Direction;
-	return true;
+	return StrikeIntentPart->TryAIShot(Direction, Power, bGoal);
 }
 
 bool AHurlingPlayer::IsGuarding() const
@@ -523,27 +490,22 @@ bool AHurlingPlayer::IsGuarding() const
 
 int32 AHurlingPlayer::GetPassTarget() const
 {
-	return CanSwing() && !IsChargingShot()
-		? HurlingPractice::FindPassGate(Sliotar->GetActorLocation(), LocomotionPart->DriveDirection) : INDEX_NONE;
+	return StrikeIntentPart->GetPassTarget();
 }
 
 void AHurlingPlayer::ClearToward(const FVector& Destination)
 {
-	if (CanSwing(/*bAllowSolo=*/true))
-	{
-		LocomotionPart->DriveDirection = (Destination - GetActorLocation()).GetSafeNormal2D();
-		QueuedSwing = ESwing::Clearance;
-	}
+	StrikeIntentPart->ClearToward(Destination);
 }
 
 void AHurlingPlayer::LoseSliotar()
 {
-	ShotStartedAt.Reset();
-	ThroughStartedAt.Reset();
-	QueuedShotAim.Reset();
-	QueuedPassTarget.Reset();
-	QueuedSwing = ESwing::None;
-	QueuedPassKind = EHurlPassKind::Standard;
+	StrikeIntentPart->ShotStartedAt.Reset();
+	StrikeIntentPart->ThroughStartedAt.Reset();
+	StrikeIntentPart->QueuedShotAim.Reset();
+	StrikeIntentPart->QueuedPassTarget.Reset();
+	StrikeIntentPart->QueuedSwing = ESwing::None;
+	StrikeIntentPart->QueuedPassKind = EHurlPassKind::Standard;
 	AIReception.Reset();
 	BallCarryPart->bSoloSuppressedUntilRelease = false;
 	StrikePart->bStrikeFromSolo = false;
@@ -659,9 +621,7 @@ void AHurlingPlayer::PlayReaction(EHurlerClip Clip)
 
 float AHurlingPlayer::GetShotPower() const
 {
-	return IsChargingShot()
-		? UHurlStrikeTuning::GetDefault().ChargeFromHeldSeconds(GetWorld()->GetTimeSeconds() - *ShotStartedAt)
-		: 0.f;
+	return StrikeIntentPart->GetShotPower();
 }
 
 void AHurlingPlayer::BeginSoloInput()
@@ -701,31 +661,7 @@ void AHurlingPlayer::ResetSolo()
 
 bool AHurlingPlayer::TryStrikeFeint()
 {
-	if (!IsChargingShot() || !HasSliotar())
-	{
-		return false;
-	}
-	if (!FeintState.TryTriggerStrikeFeint(true, LocomotionPart->DriveDirection, GetActorForwardVector(), GetActorRightVector()))
-	{
-		return false;
-	}
-	ShotStartedAt.Reset();
-	QueuedSwing = ESwing::None;
-	const FHurlingSkillEntry* FeintSkill = FHurlingSkillLibrary::Get().FindById(FeintState.GetSkillId());
-	if (!FeintSkill)
-	{
-		FHurlingSkillQuery Query;
-		Query.Category = TEXT("Feint");
-		Query.RelativeAngleDeg = FeintState.GetSide() < 0 ? -45.f : 45.f;
-		FeintSkill = FHurlingSkillLibrary::Get().ChooseSkill(Query);
-	}
-	if (FeintSkill)
-	{
-		StartSkillOverlay(FeintSkill, 0.85f, false);
-	}
-	GetCharacterMovement()->AddImpulse(FeintState.GetBurstVelocity(), true);
-	ShowCue(TEXT("Dummy feint!"));
-	return true;
+	return StrikeIntentPart->TryStrikeFeint();
 }
 
 bool AHurlingPlayer::TickJostleWith(AHurlingPlayer& Defender, float DeltaSeconds)
@@ -859,189 +795,57 @@ void AHurlingPlayer::ProcessInputBuffer()
 
 void AHurlingPlayer::Pass()
 {
-	if (IsChargingShot())
-	{
-		if (TryStrikeFeint())
-		{
-			return;
-		}
-	}
-	if (IsChargingThroughBall())
-	{
-		return;
-	}
-	if (CanSwing(/*bAllowSolo=*/true) && !IsChargingShot())
-	{
-		// LB + A in open play is the lob; LB stays the goal modifier for B and the low-drive modifier on restarts.
-		const bool bLob = IsGoalModifierHeld() && PracticeMode && PracticeMode->IsContactDrill() && !PracticeMode->IsSetPieceTaker(*this);
-		if (!bLob && PracticeMode && PracticeMode->IsContactDrill() && !PracticeMode->IsSetPieceTaker(*this)
-			&& !PracticeMode->FindReceiver(*this, LocomotionPart->DriveDirection))
-		{
-			ShowCue(TEXT("Aim toward your teammate to pass."));
-			return;
-		}
-		if (BallCarryPart->SoloAge.IsSet())
-		{
-			StrikePart->bStrikeFromSolo = true;
-			BallCarryPart->bSoloSuppressedUntilRelease = true;
-			ReleaseSoloInput();
-		}
-		QueuedSwing = ESwing::Pass;
-		QueuedPassKind = bLob ? EHurlPassKind::Lob : EHurlPassKind::Standard;
-	}
-	else if (HasSliotar())
-	{
-		InputBuffer.Queue(EBufferedAction::Pass, GetWorld()->GetTimeSeconds());
-	}
+	StrikeIntentPart->Pass();
 }
 
 void AHurlingPlayer::PressThroughBall()
 {
-	// Phase 6: Y is only ever the through ball; the shoulder is B off the ball.
-	if (!HasSliotar())
-	{
-		return;
-	}
-	// With the sliotar, Y never shoulders: it charges a through ball in open play and does nothing elsewhere.
-	if (!PracticeMode || !PracticeMode->IsContactDrill() || PracticeMode->IsSetPieceTaker(*this)
-		|| !CanSwing(/*bAllowSolo=*/true) || IsChargingShot() || IsChargingThroughBall())
-	{
-		return;
-	}
-	if (BallCarryPart->SoloAge.IsSet())
-	{
-		StrikePart->bStrikeFromSolo = true;
-		BallCarryPart->bSoloSuppressedUntilRelease = true;
-	}
-	ReleaseSoloInput();
-	ThroughStartedAt = GetWorld()->GetTimeSeconds();
+	StrikeIntentPart->PressThroughBall();
 }
 
 float AHurlingPlayer::GetThroughBallPower() const
 {
-	return IsChargingThroughBall()
-		? UHurlPassingTuning::GetDefault().ThroughChargeFromHeldSeconds(GetWorld()->GetTimeSeconds() - *ThroughStartedAt)
-		: 0.f;
+	return StrikeIntentPart->GetThroughBallPower();
 }
 
 void AHurlingPlayer::ReleaseThroughBall()
 {
-	if (!IsChargingThroughBall())
-	{
-		return;
-	}
-	ThroughPower = GetThroughBallPower();
-	ThroughStartedAt.Reset();
-	if (!PracticeMode || !CanSwing(/*bAllowSolo=*/true))
-	{
-		return;
-	}
-	const auto* ViewController = Cast<AHurlingPracticeController>(GetController());
-	ThroughAssist = ViewController ? ViewController->GetPassAssist() : EHurlPassAssist::Assisted;
-	// Assisted and Semi lock onto the best runner in the stick direction; Manual (or nobody there) plays it into space.
-	AHurlingPlayer* Runner = ThroughAssist == EHurlPassAssist::Manual ? nullptr : PracticeMode->FindThroughBallReceiver(*this, LocomotionPart->DriveDirection);
-	if (BallCarryPart->SoloAge.IsSet())
-	{
-		StrikePart->bStrikeFromSolo = true;
-		BallCarryPart->bSoloSuppressedUntilRelease = true;
-	}
-	QueuedSwing = ESwing::Pass;
-	QueuedPassKind = EHurlPassKind::Through;
-	QueuedPassTarget = Runner;
-	QueuedShotAim = LocomotionPart->DriveDirection;
-	PracticeMode->BeginPassRun(*this, Runner);
+	StrikeIntentPart->ReleaseThroughBall();
 }
 
 void AHurlingPlayer::ResumeThroughCharge(double StartedAt)
 {
-	FinishStrike();
-	if (PracticeMode && PracticeMode->IsContactDrill() && !PracticeMode->IsSetPieceTaker(*this) && CanSwing() && !IsChargingShot())
-	{
-		ThroughStartedAt = StartedAt;
-	}
+	StrikeIntentPart->ResumeThroughCharge(StartedAt);
 }
 
 void AHurlingPlayer::QueueReceivedThroughBall(double HeldSec)
 {
-	ResumeThroughCharge(GetWorld()->GetTimeSeconds() - FMath::Max(HeldSec, 0.0));
-	if (IsChargingThroughBall())
-	{
-		ShowCue(TEXT("First-time through ball."));
-		ReleaseThroughBall();
-	}
+	StrikeIntentPart->QueueReceivedThroughBall(HeldSec);
 }
 
 void AHurlingPlayer::BeginShot()
 {
-	if (CanSwing(/*bAllowSolo=*/true) && !IsChargingShot() && !IsChargingThroughBall())
-	{
-		if (BallCarryPart->SoloAge.IsSet())
-		{
-			StrikePart->bStrikeFromSolo = true;
-			BallCarryPart->bSoloSuppressedUntilRelease = true;
-		}
-		ReleaseSoloInput();
-		ShotStartedAt = GetWorld()->GetTimeSeconds();
-	}
+	StrikeIntentPart->BeginShot();
 }
 
 bool AHurlingPlayer::IsGoalModifierHeld() const
 {
-	const APlayerController* PC = Cast<APlayerController>(GetController());
-	return PC && (PC->IsInputKeyDown(EKeys::Gamepad_LeftShoulder) || PC->IsInputKeyDown(EKeys::Q));
+	return StrikeIntentPart->IsGoalModifierHeld();
 }
 
 void AHurlingPlayer::EndShot()
 {
-	if (IsChargingShot())
-	{
-		ShotPower = GetShotPower();
-		ShotLoftInput = StrikeLoftInput;
-		bGoalAttempt = IsGoalModifierHeld()
-			|| (PracticeMode && PracticeMode->IsSetPieceTaker(*this) && PracticeMode->GetReadySetPiece() == HurlingMatch::ERestart::Penalty);
-		ShotStartedAt.Reset();
-		if (CanSwing(/*bAllowSolo=*/true))
-		{
-			if (BallCarryPart->SoloAge.IsSet())
-			{
-				StrikePart->bStrikeFromSolo = true;
-				BallCarryPart->bSoloSuppressedUntilRelease = true;
-			}
-			QueuedSwing = ESwing::Shot;
-			if (BallCarryPart->SoloAge && *BallCarryPart->SoloAge < SoloTiming().Catch)
-			{
-				ShowCue(TEXT("Solo strike!"));
-			}
-		}
-	}
+	StrikeIntentPart->EndShot();
 }
 
 void AHurlingPlayer::ResumeShotCharge(double StartedAt)
 {
-	FinishStrike();
-	if (CanSwing())
-	{
-		ShotStartedAt = StartedAt;
-	}
+	StrikeIntentPart->ResumeShotCharge(StartedAt);
 }
 
 void AHurlingPlayer::QueueReceivedShot(float Power, bool bGoal, const FVector& Aim, float LoftInput)
 {
-	if (!HasSliotar())
-	{
-		return;
-	}
-	FinishStrike();
-	if (CanSwing())
-	{
-		ShotPower = Power;
-		ShotLoftInput = LoftInput;
-		bGoalAttempt = bGoal;
-		QueuedSwing = ESwing::Shot;
-		QueuedShotAim = Aim.IsNearlyZero()
-			? (FVector(AttackEnd() * HurlingPractice::GoalLine, 0, 0) - GetActorLocation()).GetSafeNormal2D() : Aim;
-		ShowCue(TEXT("First-touch strike."));
-	}
+	StrikeIntentPart->QueueReceivedShot(Power, bGoal, Aim, LoftInput);
 }
 
 bool AHurlingPlayer::TryCollect(double Reach, double Height)
@@ -1112,7 +916,7 @@ bool AHurlingPlayer::ResetAt(const FTransform& Start)
 	}
 	LocomotionPart->DriveDirection = Start.GetRotation().GetForwardVector();
 	StrikePart->SwingDirection = LocomotionPart->DriveDirection;
-	QueuedPassTarget.Reset();
+	StrikeIntentPart->QueuedPassTarget.Reset();
 	StrikePart->StrikeReceiver.Reset();
 	AIReception.Reset();
 	ClearAIScanMemory();
@@ -1130,17 +934,17 @@ bool AHurlingPlayer::ResetAt(const FTransform& Start)
 	TacklePart->ContactTackleKind = EHurlTackleKind::None;
 	TacklePart->ContactClip = EHurlerClip::None;
 	StrikePart->TossWindowSec = 0.f;
-	StrikePart->StrikeLaunchSpeed = ShotPower = 0.f;
-	StrikeLoftInput = ShotLoftInput = 0.f;
-	bGoalAttempt = false;
-	ThroughStartedAt.Reset();
-	QueuedPassKind = StrikePart->SwingPassKind = EHurlPassKind::Standard;
-	ThroughPower = 0.f;
+	StrikePart->StrikeLaunchSpeed = StrikeIntentPart->ShotPower = 0.f;
+	StrikeIntentPart->StrikeLoftInput = StrikeIntentPart->ShotLoftInput = 0.f;
+	StrikeIntentPart->bGoalAttempt = false;
+	StrikeIntentPart->ThroughStartedAt.Reset();
+	StrikeIntentPart->QueuedPassKind = StrikePart->SwingPassKind = EHurlPassKind::Standard;
+	StrikeIntentPart->ThroughPower = 0.f;
 	AnimDriverPart->MotionMatcher.Reset();
 	InputBuffer.Clear();
 	BallCarryPart->SoloRhythm.Reset();
 	TacklePart->JostleState.Reset();
-	FeintState.Reset();
+	StrikeIntentPart->FeintState.Reset();
 	ClearSkillOverlay();
 	LocomotionPart->DesiredMoveVelocity = FVector::ZeroVector;
 	AnimDriverPart->PreviousYawRateDegS = 0.f;
@@ -1192,7 +996,7 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 	{
 		PracticeCue.Reset();
 	}
-	FeintState.Tick(DeltaSeconds);
+	StrikeIntentPart->FeintState.Tick(DeltaSeconds);
 	TacklePart->StepJostleDecay(DeltaSeconds);
 	FieldingPart->StepLeapCooldowns(DeltaSeconds);
 	AITackleCooldown = FMath::Max(0.f, AITackleCooldown - DeltaSeconds);
