@@ -403,6 +403,11 @@ namespace HurlRFTests
 	// ---- fix-ref-legs: strike-overlay contact and the referee's legs ----
 
 	constexpr double RFTestOverlayGapCm = 22.0;
+	// Standing strikes launch from the re-measured standing rows (PR A), so the posed bas sits on the table's contact. The rows
+	// are the captain's (hurley scale 0.973). The second archetype (1.016) measured 3.7-5.7 cm, a deterministic BodyScale3D
+	// anisotropy offset, so it keeps < 6.0 cm per prA-spec.md v3 Amendment (Carbon decision R4, 19 Dec 2026).
+	constexpr double RFTestStandingOverlayGapCm = 2.0;
+	constexpr double RFTestSecondArchetypeStandingGapCm = 6.0;
 	constexpr float RFTestOverlayAgeToleranceSec = .025f;
 	constexpr double RFTestRunUpSpeed = 400.0;
 	constexpr double RFTestPressureCm = 150.0;
@@ -524,6 +529,10 @@ namespace HurlRFTests
 		~FCheckStrikeOverlayContacts() override
 		{
 			Frozen.Thaw();
+			if (AHurlingPracticeMode* FrozenClockMode = FrozenMode.Get())
+			{
+				FrozenClockMode->SetMatchClockFrozenForTest(bPrevClockFrozen);
+			}
 			if (AHurlingPracticeController* PC = Controller.Get())
 			{
 				SendRFAxis(*PC, EKeys::Gamepad_LeftX, 0.f);
@@ -554,12 +563,14 @@ namespace HurlRFTests
 				Test.AddWarning(TEXT("The MetaHuman rig is not active, so the measured strike-contact table does not apply."));
 				return true;
 			}
-			if (AnimResetFor.Get() != Captain)
+			if (!bClockFreezeTaken)
 			{
-				// Each hurler starts from a fresh animation state, so earlier tests' locomotion history cannot leak in.
-				Rig->ResetAnimState();
-				AnimResetFor = Captain;
-				return false;
+				// The live clock must not run down: a long run would otherwise reach half- or full-time between cases.
+				FrozenMode = Mode;
+				bPrevClockFrozen = Mode->IsMatchClockFrozenForTest();
+				FrozenClock = Mode->GetMatchTimeLeft();
+				Mode->SetMatchClockFrozenForTest(true);
+				bClockFreezeTaken = true;
 			}
 			AHurlingSliotar& Ball = *Mode->GetSliotar();
 			const FCase& Case = Cases[CaseIndex];
@@ -569,9 +580,28 @@ namespace HurlRFTests
 			{
 			case 0:
 			{
+				if (Mode->GetMatchRestart() == HurlingMatch::ERestart::FullTime || (Mode->GetMatchHalf() == 2 && Mode->GetMatchTimeLeft() <= 0.f))
+				{
+					Test.AddError(FString::Printf(TEXT("The match is at full-time (or about to be: half %d, clock %.2f s); the strike overlay test needs live play."),
+						Mode->GetMatchHalf(), Mode->GetMatchTimeLeft()));
+					return true;
+				}
 				if (Mode->IsPlayStopped())
 				{
+					// Half-time resets the clock when it is taken, so the frozen value is read again once play is live.
+					bRereadFrozenClock |= Mode->GetMatchRestart() == HurlingMatch::ERestart::Halftime;
 					return false;
+				}
+				if (Mode->GetMatchHalf() == 1 && Mode->GetMatchTimeLeft() <= 0.f)
+				{
+					// The first half's clock is out but half-time is only queued on the next match tick: wait for it.
+					bRereadFrozenClock = true;
+					return false;
+				}
+				if (bRereadFrozenClock)
+				{
+					FrozenClock = Mode->GetMatchTimeLeft();
+					bRereadFrozenClock = false;
 				}
 				if (!FirstCaptain.IsValid())
 				{
@@ -609,6 +639,10 @@ namespace HurlRFTests
 				}
 				const FVector Mark = -Attack * 2000.0 + FVector(0.0, 0.0, HurlingPractice::CapsuleHalfHeight + 2.0);
 				Captain->ResetAt(FTransform(Attack.Rotation(), Mark));
+				// Each case starts from a fresh animation state (driver Motion Matching mesh and MetaHuman body), so the previous
+				// case's turn or follow-through cannot leak into this one.
+				Captain->ResetForNewMatch();
+				ResetFrame = GFrameCounter;
 				Ball.GiveTo(*Captain);
 				Captain->SetStrikeOverlayOverrideForTest(Case.bNatural ? NAME_None : Case.Skill);
 				At = Now;
@@ -616,7 +650,7 @@ namespace HurlRFTests
 				break;
 			}
 			case 1:
-				if (Now - At < .35)
+				if (GFrameCounter - ResetFrame < 2 || Now - At < .35)
 				{
 					return false;
 				}
@@ -651,6 +685,18 @@ namespace HurlRFTests
 				const FVector Aim = Captain->GetActorForwardVector().RotateAngleAxis(Case.AngleDeg, FVector::UpVector);
 				ShotsBefore = Ball.GetLastShot().Number;
 				SpeedAtShot = Speed;
+				bReleaseLiveChecked = false;
+				if (!Test.TestFalse(FString::Printf(TEXT("%s: play is live at the strike (restart %d, clock %.1f s)"), *Label(Case),
+					static_cast<int32>(Mode->GetMatchRestart()), Mode->GetMatchTimeLeft()), Mode->IsPlayStopped()))
+				{
+					SendRFAxis(*PC, EKeys::Gamepad_LeftX, 0.f);
+					if (++CaseIndex == Cases.Num())
+					{
+						return true;
+					}
+					Phase = 0;
+					break;
+				}
 				Test.TestTrue(FString::Printf(TEXT("%s: the strike is accepted"), *Label(Case)), Captain->TryAIShot(Aim, Case.Power, Case.bGoal));
 				if (Case.bNatural && Case.bPressured)
 				{
@@ -664,11 +710,18 @@ namespace HurlRFTests
 			case 3:
 			{
 				const bool bLaunched = Ball.GetLauncher() == Captain && Ball.GetLastShot().Number > ShotsBefore;
+				if (bLaunched && !bReleaseLiveChecked)
+				{
+					bReleaseLiveChecked = true;
+					Test.TestFalse(FString::Printf(TEXT("%s: play is live at the release (restart %d, clock %.1f s)"), *Label(Case),
+						static_cast<int32>(Mode->GetMatchRestart()), Mode->GetMatchTimeLeft()), Mode->IsPlayStopped());
+				}
 				if (!bLaunched && Now - At < RFTestReleaseBudgetSec)
 				{
 					return false;
 				}
-				if (Test.TestTrue(FString::Printf(TEXT("%s: the strike launches"), *Label(Case)), bLaunched))
+				if (Test.TestTrue(FString::Printf(TEXT("%s: the strike launches (play stopped: %s, restart %d, clock %.1f s)"), *Label(Case),
+					Mode->IsPlayStopped() ? TEXT("yes") : TEXT("no"), static_cast<int32>(Mode->GetMatchRestart()), Mode->GetMatchTimeLeft()), bLaunched))
 				{
 					CheckRelease(Case, *Captain, *Rig, Ball);
 				}
@@ -677,6 +730,7 @@ namespace HurlRFTests
 				{
 					UE_LOG(LogTemp, Display, TEXT("[RF] StrikeOverlayContact: %d cases, worst gap %.1f cm, worst overlay-age error %.3f s"),
 						Cases.Num(), WorstGap, WorstAgeError);
+					Test.TestEqual(TEXT("the match clock stayed frozen through the test"), Mode->GetMatchTimeLeft(), FrozenClock);
 					return true;
 				}
 				Phase = 0;
@@ -751,6 +805,12 @@ namespace HurlRFTests
 			const double Gap = FVector::Dist(Ball.GetShotOrigin(), Captain.GetHurleyBasWorld());
 			WorstGap = FMath::Max(WorstGap, Gap);
 			Test.TestTrue(FString::Printf(TEXT("%s: launches from the posed bas (gap %.1f cm)"), *Label(Case), Gap), Gap < RFTestOverlayGapCm);
+			if (!Case.bRun)
+			{
+				const double StandingGapCm = Case.bSecondArchetype ? RFTestSecondArchetypeStandingGapCm : RFTestStandingOverlayGapCm;
+				Test.TestTrue(FString::Printf(TEXT("%s: a standing strike launches within %.1f cm of the posed bas (gap %.2f cm)"), *Label(Case),
+					StandingGapCm, Gap), Gap < StandingGapCm);
+			}
 
 			// Measurement in the table's form: MetaHumanBody space, less the strike-travel correction the release adds.
 			const FTransform BodyTx = Rig.GetMetaHumanBody()->GetComponentTransform();
@@ -772,7 +832,7 @@ namespace HurlRFTests
 		TWeakObjectPtr<AHurlingPracticeController> Controller;
 		TWeakObjectPtr<AHurlingPlayer> Opponent;
 		TWeakObjectPtr<AHurlingPlayer> FirstCaptain;
-		TWeakObjectPtr<AHurlingPlayer> AnimResetFor;
+		TWeakObjectPtr<AHurlingPracticeMode> FrozenMode;
 		FRFFrozenHurlers Frozen;
 		TArray<FCase> Cases;
 		const double Deadline;
@@ -780,6 +840,12 @@ namespace HurlRFTests
 		double SpeedAtShot = 0.0;
 		double WorstGap = 0.0;
 		float WorstAgeError = 0.f;
+		float FrozenClock = 0.f;
+		uint64 ResetFrame = 0;
+		bool bPrevClockFrozen = false;
+		bool bClockFreezeTaken = false;
+		bool bRereadFrozenClock = false;
+		bool bReleaseLiveChecked = false;
 		int32 CaseIndex = 0;
 		int32 Phase = 0;
 		int32 ShotsBefore = 0;

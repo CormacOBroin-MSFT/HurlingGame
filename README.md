@@ -53,7 +53,53 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Tools\Run-PlaytestSim.ps1 -W
 
 The runner launches TestPitch in QuickMatch with `-NullRHI`, a fixed 60 Hz step, deterministic Chaos, and synchronous animation/component ticks. Fixed delta alone did not produce repeatable pass stats: carried balls and releases use evaluated sockets. It runs `hurl.Sim.Run <matches> <minutes> <seed>` (default: 20 matches, 10 live-clock minutes each, seeds 120600–120619). Both sides use the active difficulty preset (default **Club**, overridable via `?Difficulty=Amateur|Club|InterCounty|AllStar`). Each match runs in a fresh hidden below-normal-priority process, reseeds the gameplay random stream, and sets a small centre throw-in offset; wind restarts at each match's elapsed time. Use `-Workers N` to run up to `N` matches concurrently and merge their stats and camera frames in exact match order with zero cross-match state carryover; each worker consumes ~3.5–4 GiB of RAM, so choose a count that fits the machine. `-CheckDeterminism` repeats match 1 at the starting seed in a fresh process and verifies exact equality (both stats and camera SHA-256 on `-Matches 1`, or exact row-1 equality on multi-match runs). For a short smoke run use `-Matches 2 -Minutes 0.5 -Name sim_smoke`. `-MapOptions` adds TestPitch URL options (default `?QuickMatch`); for example, `-MapOptions '?QuickMatch?BeAPro=11'` runs the same sim in Be a Pro on shirt 11. Rendered standalone QuickMatch can use the same command with a fixed step. Fixed-step runs can use world time dilation; compare only runs with matching timestep, dilation, build, content and tick settings.
 
-`Saved\Sim\<name>.csv` measures targeted passes, not clearances. Pass length/lateral change is from release to first catch, block, ground hit or stoppage; a completion requires a teammate's catch before ground. Receive-to-release is sampled for open-play possessions released as a pass, clearance or strike, not for lost possession or set-piece setup. Shot bands use planar distance to centre posts at release; scores and saves apply to that flight before it ends. Tackle wins mean a spill from a discrete poke or shoulder attempt; separate jostle spills are not counted as won attempts. Handling fouls include overcarry and third catch. The `_camera.csv` is the final manager POV every update, including cut and dead-ball flags and normalized screen coordinates for the sliotar and spectated hurler (−1 if behind the lens). The spectator follows the home-side camera selection without possessing any hurler.
+`Saved\Sim\<name>.csv` measures targeted passes, not clearances. Pass length/lateral change is from release to first catch, block, ground hit or stoppage; a completion requires a teammate's catch before ground. Receive-to-release is sampled for open-play possessions released as a pass, clearance or strike, not for lost possession or set-piece setup. Shot bands use planar distance to centre posts at release; scores and saves apply to that flight before it ends. Tackle wins mean a spill from a discrete poke or shoulder attempt; separate jostle spills are not counted as won attempts. Handling fouls include overcarry and third catch. The `_camera.csv` is the final manager POV every update, including cut and dead-ball flags and normalized screen coordinates for the sliotar and spectated hurler (−1 if behind the lens). The spectator follows the home-side camera selection without possessing any hurler. Sims ignore the player's saved camera choices in `GameUserSettings.ini`: each match opens on the default cameras (Broadcast in team play, Pro in Be a Pro, standard closeness), the log records `hurl.Sim.Run: match N camera <view>`, and the player's choices are restored when the run ends.
+
+## Automated tests
+
+All builds, automation tests and gate sims go through one script, `Tools\Run-Gate.ps1` (Windows PowerShell 5.1 or 7). It builds with adaptive unity off, launches `TestPitch?QuickMatch` in a single hidden, below-normal-priority `UnrealEditor-Cmd.exe` per tier, and parses the results. Every launch, and every build process (UBT and each compile/link action), runs inside a Windows Job Object, so killing the script also kills Unreal and the build.
+
+**Deterministic flags.** Every launch adds `-UseFixedTimeStep -FPS=60 -Deterministic -dpcvars=p.Chaos.Solver.Deterministic=1,a.ParallelAnimEvaluation=0,a.ParallelAnimUpdate=0,a.ParallelAnimInterpolation=0,tick.AllowAsyncComponentTicks=0`. Fixed-step frames are uncapped, so tests run as fast as the machine allows. `-NonDeterministic` (or `HURL_TEST_NONDET=1`) drops exactly those four tokens for a variable-dt run. `Repeat` and `Sim` refuse it. `-ExtraArgs '-dpcvars=…'` is merged into the one `-dpcvars=` token.
+
+**Tiers.**
+
+| Tier | What runs | When |
+|---|---|---|
+| `Build` | Editor target (plus `HurlingGame` with `-GameTarget`), adaptive unity off and asserted, no project warnings. `-NonUnity` is an opt-in non-unity build (via the git-ignored `Saved\UnrealBuildTool\BuildConfiguration.xml`) | as needed |
+| `Iterate` | `-Tests` filters, expanded to exact `^name$` anchors. Quarantined tests never run; slow tests only by exact name | while iterating: new and affected tests only |
+| `Verify` | `-Tests` plus the smoke set in the script header | coordinator check |
+| `Full` | every scanned test except Quarantine and Slow, plus an `Automation List` coverage check | once per PR (inside `Final`) |
+| `Slow` | `HurlingGame.PT.Pass.ThroughBallInStride`, `HurlingGame.PT.Strike.KeeperInWorld` | once per PR |
+| `Known` | the Quarantine set: `Hurling.Match.Lifecycle`, `Hurling.Match.AAASystems`, `Hurling.Practice.BroadcastControlLoop` and the `HurlingGame.AAA.Slice*` tape tests (only if `Saved\InputTapes\slice_*.json` exist; `-IncludeTapeTests` moves them into Full). Non-gating | explicit slow/known pass |
+| `Repeat` | `-Tests` in `-Count` (2–20) fresh launches; the matched log lines (`-ComparePattern`) and failure messages must be byte-identical | determinism proofs |
+| `Rerun` | every test in `failed.txt` of `-FromRun <RunId>`, in one launch | after a red tier |
+| `Sim` | `-Sims` (default `Team2`; also `Pro2` = 2-min Be a Pro and the opt-in `Team10` = 10-min team): two calls to `Tools\Run-PlaytestSim.ps1` each, SHA-256 compared, optional `-ExpectHashes Team2.Stats=7BB5068F,…`; `summary.json` records each sim's frame-1 `cameraView`. Sims run in parallel up to `-MaxUnreal` | determinism proofs |
+| `Variable` | the Full set with variable dt; reports differences from the fixed-step Full. Non-gating | on request, or inside `Final` with `-IncludeVariable` |
+| `Ddc` | DDC fill (`-run=DerivedDataCache -fill`) plus one warm-up launch; writes `%LOCALAPPDATA%\HurlingGame\Gate\ddc-<CL>.json` | after an engine or Content change (`Final` runs it when the stamp is stale) |
+| `Final` | `Build` (editor + game) → `Ddc` if stale → `Full` → `Slow` → `Sim` (each sim once; twice with `-CheckDeterminism`, or when the first run misses `-ExpectHashes`) → `Variable` only with `-IncludeVariable` (`-SkipVariable` is accepted and does nothing) | once per PR |
+
+`-Baseline <results.csv|summary.json>` turns a tier red only for newly failing tests or changed failure messages (a `summary.json` uses the gating `*.results.csv` beside it, never `variable` or `known`; a malformed baseline is exit 2); the UE 5.8 baseline is `Tools\Gate\Baselines\ue58-A1-full.csv`. `-NoBuild` skips the build but refuses stale or non-unity binaries. `-DryRun` prints the resolved tests and command lines without launching anything.
+
+**Unreal slots.** Each launch (including each sim process and the DDC fill) holds one of `-MaxUnreal` slot locks (or `HURL_MAX_UNREAL`; default 1, at most 16): slot 0 is `%LOCALAPPDATA%\HurlingGame\Gate\unreal.lock` (override with `-LockPath` or `HURL_UNREAL_LOCK`) and slot *k* is `unreal.slot<k>.lock` beside it, each with an advisory `.owner.json`. Use the same `-MaxUnreal` in every gate that runs at once. Any `UnrealEditor*` process of yours that no Run-Gate launched (your editor, another tool) is *foreign*: it counts against the slots, so a launch waits while slots held by gates plus foreign processes reach `-MaxUnreal` (with one slot, any foreign Unreal waits). Run-Gate never kills it and records it in `foreignUnrealSeen`. A `-LockPath` outside `%LOCALAPPDATA%\HurlingGame\Gate` sandboxes the gate: only Unreal processes running from under its `-Engine` count as foreign, so the Pester suites (stub engine, private lock) never wait on a real Unreal. After `-LockWaitMin` (120) minutes it gives up with exit 4. Builds of one worktree are serialized by its `Saved\Gate\build.lock`. Run the Pester suites with `HURL_MAX_UNREAL` unset (their lock tests assume one slot).
+
+**Outputs** go to `Saved\Gate\<RunId>\`: the Unreal logs, `<tier>.results.csv` (`name,result,wallSec,messages`), `failed.txt`, `build\` logs and warnings, `repeat-diff.txt`, `summary.json` and `summary.md`. The last line printed is always `GATE RESULT: <GREEN|RED|ERROR|ABORTED> exit=<n> summary=<path>`.
+
+**Exit codes.** 0 green · 1 red (test failure or baseline regression) · 2 usage/config (bad parameter, filter matches nothing, scan/list mismatch, unexpected test ran) · 3 environment (engine, version, project or module DLL missing) · 4 lock or foreign-Unreal wait timed out · 5 build failure, adaptive unity active, project warning or stale binaries · 6 infrastructure (crash, timeout, missing `Test Completed`, `AsyncBuildIndex` after tests start, `Fatal`, a launch that changed tracked/Content/Config files, sim failure, DDC fill failure) · 7 determinism (Repeat or sim mismatch) · 8 sim hash differs from `-ExpectHashes` · 130 aborted. In `Final`, codes 2–6 stop the run; otherwise 7 > 8 > 1 > 0.
+
+**DDC warm-up.** A cold DDC rebuilds the Pose Search indexes while tests run and produces `AsyncBuildIndex` warnings mid-test (exit 6, "run -Tier Ddc"). Run `-Tier Ddc` once after an engine or Content change.
+
+```powershell
+# While iterating (build, then one launch):
+.\Tools\Run-Gate.ps1 -Tier Iterate -Tests 'HurlingGame.RF.StrikeContact.Overlays$','HurlingGame.PT.Strike.'
+# Determinism proof:
+.\Tools\Run-Gate.ps1 -Tier Repeat -Tests 'HurlingGame.RF.StrikeContact.Overlays$' -Count 5 -NoBuild
+# Once per PR:
+.\Tools\Run-Gate.ps1 -Tier Final -Sims Team2,Pro2 -Baseline Tools\Gate\Baselines\ue58-A1-full.csv
+# All three sims, each twice, plus the variable-dt tier, up to 4 Unreal processes at once:
+.\Tools\Run-Gate.ps1 -Tier Final -Sims Team2,Pro2,Team10 -CheckDeterminism -IncludeVariable -MaxUnreal 4
+# Re-run only what failed:
+.\Tools\Run-Gate.ps1 -Tier Rerun -FromRun <RunId>
+```
 
 ## Practice drills
 

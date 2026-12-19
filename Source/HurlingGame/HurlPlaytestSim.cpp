@@ -6,6 +6,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
 #include "HurlPlayerCameraManager.h"
+#include "HurlCameraUserSettings.h"
 #include "HurlingGame.h"
 #include "HurlingGameState.h"
 #include "HurlingPlayer.h"
@@ -238,6 +239,8 @@ void UHurlPlaytestSim::Start(const TArray<FString>& Args)
 	CameraBuffer = CameraHeader;
 	CameraBuffer.Reserve(CameraBufferChars);
 	Match = 0;
+	// Each match opens on the default cameras, not the player's saved choice, so the camera stream depends only on the seed.
+	UHurlCameraUserSettings::Get().BeginSimDefaults();
 	bRunning = true;
 }
 
@@ -278,6 +281,11 @@ bool UHurlPlaytestSim::Advance(AHurlingPracticeMode& Mode)
 	{
 		UE_LOG(LogHurlingGame, Error, TEXT("hurl.Sim.Run: failed to initialize AI-vs-AI match %d."), Match);
 		Finish(&Mode, false);
+	}
+	else if (const auto* Controller = GetWorld()->GetFirstPlayerController<AHurlingPracticeController>())
+	{
+		UE_LOG(LogHurlingGame, Display, TEXT("hurl.Sim.Run: match %d camera %s (closeness %d)."),
+			Match, Controller->GetCameraViewName(), Controller->GetCameraCloseness());
 	}
 	return true;
 }
@@ -359,6 +367,15 @@ void UHurlPlaytestSim::Finish(AHurlingPracticeMode* Mode, bool bWriteResults)
 		UE_LOG(LogHurlingGame, Error, TEXT("hurl.Sim.Run: incomplete run; no verified stats written. Camera capture: %s."), *CameraPath);
 	}
 	bRunning = false;
+	UHurlCameraUserSettings::Get().EndSimDefaults();
+	if (Mode)
+	{
+		if (auto* Controller = GetWorld()->GetFirstPlayerController<AHurlingPracticeController>())
+		{
+			const auto* State = GetWorld()->GetGameState<AHurlingGameState>();
+			Controller->ApplySavedCamera(State && State->IsBeAPro());
+		}
+	}
 	if (bQuitOnFinish)
 	{
 		FPlatformMisc::RequestExitWithStatus(false, bSaved ? 0 : 1);
