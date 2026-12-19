@@ -56,7 +56,7 @@ Runtime manifest: `Content/Ashfield/Data/hurler_archetypes.json`.
 * **Skeleton & physics asset:** All 6 skeletal meshes bind to `/Game/Ashfield/Hurler/SK_AshfieldHurler_Skeleton`
   (exact 59 bones including `root`, `pelvis`, `head`, `ball_carry_l`, `hurley_grip_r`, `hurley_bas_r`) and
   `/Game/Ashfield/Hurler/SK_AshfieldHurler_PhysicsAsset`. Max skin influences per vertex = 4; unweighted vertices = 0.
-* **20 material slots (exact `AHurlingPlayer::TintPlayer()` order):**
+* **20 material slots (exact `UHurlAppearanceComponent::TintPlayer()` order):**
   `SkinBody`, `SkinHead`, `Jersey`, `Shorts`, `Socks`, `Numbers`, `HurleyBand`, `HurleyGrip`, `Hurley`, `Cage`,
   `HelmetTrim`, `Helmet`, `BootSole`, `Boots`, `JerseyTrim`, `Teeth`, `Hair`, `Brows`, `Lashes`, `Eyes`.
   All 20 slots are pre-assigned on import: `M_HurlerNumbers` on `Numbers` and `MI_Hurler_<Slot>` (including `M_HurlerSkin`

@@ -49,7 +49,7 @@ import HurlerKitUV as U  # noqa: E402
 REPO = Path(__file__).resolve().parent.parent
 BASE_SHA256 = "8e761e6624b8f54536409135d1636da63b32486a90d4897f84e121d144f6fb4c"
 
-# Exact 20-slot order matching Content/Ashfield/Hurler/SK_AshfieldHurler.uasset & AHurlingPlayer::TintPlayer().
+# Exact 20-slot order matching Content/Ashfield/Hurler/SK_AshfieldHurler.uasset & UHurlAppearanceComponent::TintPlayer().
 CONTRACT_SLOTS = (
     "SkinBody", "SkinHead", "Jersey", "Shorts", "Socks", "Numbers",
     "HurleyBand", "HurleyGrip", "Hurley", "Cage", "HelmetTrim", "Helmet",

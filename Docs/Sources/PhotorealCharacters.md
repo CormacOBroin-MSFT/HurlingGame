@@ -2,7 +2,7 @@
 
 All character materials and textures in `/Game/Ashfield/Hurler/Surfaces/` have been upgraded to physically based UE 5.7
 photoreal shaders built for DX12 `PCD3D_SM6`, SkinCache, and Hardware Ray Tracing Lumen HitLighting. Every asset
-strictly preserves the 20-slot material contract (`AHurlingPlayer::TintPlayer()`, `AHurlingPortraitRig::ApplyKitMaterials()`,
+strictly preserves the 20-slot material contract (`UHurlAppearanceComponent::TintPlayer()`, `AHurlingPortraitRig::ApplyKitMaterials()`,
 and `HurlingPracticeTests.cpp`) across all 6 hurler archetypes (`SK_HurlerArchetype_01..06`) and `SK_AshfieldHurler`.
 
 ## Shaders & Shading Models

@@ -7,7 +7,7 @@ Environment:
                           the proof animation is imported onto the new skeleton and compared with Blender
 
 Assets are created under /Game/Ashfield/Hurler/ (SK_, SM_, T_, M_, MI_), idempotently (replace_existing).
-The game assigns the skin and kit materials by the verified FBX slot names in AHurlingPlayer::TintPlayer.
+The game assigns the skin and kit materials by the verified FBX slot names in UHurlAppearanceComponent::TintPlayer.
 """
 
 import json
