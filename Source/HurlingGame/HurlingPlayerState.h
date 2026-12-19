@@ -36,7 +36,7 @@ public:
 	float GetProRating() const { return UHurlBeAProTuning::GetDefault().ComputeRating(Pro.Stats); }
 
 private:
-	friend class AHurlingPracticeMode;
+	friend class UHurlProDirector;
 
 	bool bHomeSide = true;
 	int32 ControlledShirt = INDEX_NONE;

@@ -4,6 +4,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "HurlAITuning.h"
 #include "HurlBeAProTuning.h"
+#include "HurlLaunchOptions.h"
 #include "HurlPassingTuning.h"
 #include "HurlStrikeTuning.h"
 #include "HurlTackleTuning.h"
@@ -18,6 +19,11 @@ class AHurlingPlayer;
 class AHurlingPortraitRig;
 class AHurlingPracticeController;
 class AHurlingSliotar;
+class UHurlDrillDirector;
+class UHurlMatchDirector;
+class UHurlModeDirector;
+class UHurlPlayResolver;
+class UHurlProDirector;
 enum class EHurlerRole : uint8;
 
 UCLASS()
@@ -36,6 +42,12 @@ public:
 	AHurlingSliotar* GetSliotar() const { return Sliotar; }
 	AHurlingPitch* GetPitch() const { return Pitch; }
 	AHurlingPortraitRig* GetPortraitRig() const { return PortraitRig; }
+	UHurlDrillDirector* GetDrillDirector() const { return DrillDirector; }
+	UHurlMatchDirector* GetMatchDirector() const { return MatchDirector; }
+	UHurlProDirector* GetProDirector() const { return ProDirector; }
+	UHurlPlayResolver* GetPlayResolver() const { return PlayResolver; }
+	/** The director the activity runs: none in Setup, the drill director in FirstTouch, Contact and Solo, the match director in a match. */
+	UHurlModeDirector* GetActiveDirector() const;
 	// RF2a: the state below lives on AHurlingGameState; these forward for the mode's existing callers.
 	const FString& GetScoreBannerText() const { return MatchState->GetScoreBannerText(); }
 	float GetScoreBannerRemaining() const { return MatchState->GetScoreBannerRemaining(); }
@@ -53,7 +65,7 @@ public:
 	bool IsClearanceComing() const;
 	const HurlingPractice::FContest& GetContest() const { return MatchState->GetContest(); }
 	AHurlingPlayer* GetTeammate(const AHurlingPlayer& Player) const;
-	const TArray<TObjectPtr<AHurlingPlayer>>& GetDefenders() const { return Defenders; }
+	const TArray<TObjectPtr<AHurlingPlayer>>& GetDefenders() const;
 	AHurlingPlayer* GetKeeper() const;
 	double AttackEnd(bool bHome) const { return MatchState->AttackEnd(bHome); }
 	const TArray<TObjectPtr<AHurlingPlayer>>& GetMatchTeam(bool bHome) const { return MatchState->GetTeam(bHome); }
@@ -64,13 +76,7 @@ public:
 	float GetMatchHalfLength() const { return MatchState->GetMatchHalfLength(); }
 	HurlingMatch::ERestart GetMatchRestart() const { return MatchState->GetRestart(); }
 	/** Test hook: takes a pending match restart now, as the match does after its delay, so play is live. */
-	void TakePendingMatchRestartForTest(AHurlingPracticeController& Controller)
-	{
-		if (IsMatch() && MatchState->GetRestart() != HurlingMatch::ERestart::None)
-		{
-			TakeMatchRestart(Controller);
-		}
-	}
+	void TakePendingMatchRestartForTest(AHurlingPracticeController& Controller);
 	/** Test hook: while frozen, the live match clock doesn't run down, so a long test can't reach half- or full-time. */
 	void SetMatchClockFrozenForTest(bool bFrozen) { bMatchClockFrozenForTest = bFrozen; }
 	bool IsMatchClockFrozenForTest() const { return bMatchClockFrozenForTest; }
@@ -119,15 +125,15 @@ public:
 	/** A off the ball in Be a Pro: the pro calls for the sliotar. False when no call is made (play stopped, cooldown). */
 	bool CallForPass(AHurlingPlayer& Caller);
 	using FProCall = FHurlProCall;
-	const FProCall& GetProCall() const { return ProLedger().Call; }
+	const FProCall& GetProCall() const;
 	/** True while Candidate's call is live and Passer, a teammate within hearing range, would weigh it. */
 	bool IsHearingProCall(const AHurlingPlayer& Passer, const AHurlingPlayer& Candidate) const;
 	/** The AI carrier ran a real pass decision (passing was open to him): a call he heard is spent unless he chose the caller. */
 	void NoteProCallDecision(const AHurlingPlayer& Carrier, const AHurlingPlayer* PassedTo);
 	using FProIndicator = FHurlProIndicator;
-	const FProIndicator& GetProIndicator() const { return ProLedger().Indicator; }
+	const FProIndicator& GetProIndicator() const;
 	/** Be a Pro ledger: on the human's AHurlingPlayerState (a mode scratch copy if there is no player state). */
-	const FHurlProStats& GetProStats() const { return ProLedger().Stats; }
+	const FHurlProStats& GetProStats() const;
 	float GetProRating() const;
 	/** The shape slot of a hurler (team index) for the current ball and possession, without marking. */
 	FVector GetRoleSpot(bool bHome, int32 Index) const;
@@ -162,66 +168,13 @@ public:
 	void OnScore(bool bGoal = false, double ScoringEnd = 1.0);
 
 private:
+	/** The parts reach the mode's private members only through UHurlModeService's forwarders. */
+	friend class UHurlModeService;
+
 	virtual void Tick(float DeltaSeconds) override;
-	/** The human's Be a Pro ledger (his player state), or ScratchPro when there is no human player state. */
-	FHurlProState& ProLedger() const;
-	bool SpawnDrillPlayers();
 	AHurlingPlayer* SpawnHurler(const FTransform& Transform, EHurlerRole InRole, int32 ShirtNumber);
 	void NotifyPlayer(const TCHAR* Cue) const;
-	void TickSupport(AHurlingPlayer& Runner, const AHurlingPlayer& Controlled, float DeltaSeconds);
-	AHurlingPlayer* ClosestDefender(const FVector& Position, const FVector& Facing = FVector::ZeroVector,
-		const AHurlingPlayer* Preferred = nullptr) const;
-	void TickDefenders(float DeltaSeconds);
-	bool TickFirstTouch(float DeltaSeconds, const AHurlingPlayer& Controlled);
-	void TickKeeper(float DeltaSeconds);
-	bool SpawnMatchPlayers();
 	void DestroyOtherPlayers();
-	void ResetMatch(AHurlingPracticeController& Controller);
-	void PlaceMatchFormation(AHurlingPracticeController& Controller);
-	void TickMatch(float DeltaSeconds);
-	void GuideMatchSide(bool bHome, const FVector& Ball, AHurlingPlayer* Carrier, float DeltaSeconds);
-	/** The team shape slot for a hurler (the Phase 0 formation shifted with the ball); marks a free rival when given marks. */
-	FVector ComputeMatchShape(bool bHome, int32 Index, const FVector& Ball, bool bAttacking, const AHurlingPlayer* Carrier,
-		TArray<const AHurlingPlayer*, TInlineAllocator<6>>* AssignedMarks) const;
-	/** Be a Pro discipline: Position lies within the leash of the player's line from his shape slot. */
-	bool IsWithinRoleLeash(const AHurlingPlayer& Player, const FVector& Position, const FVector& Ball, bool bAttacking,
-		const AHurlingPlayer* Carrier) const;
-	/** The nearest outfield hurler whose role reaches Position (the nearest overall if none does). */
-	AHurlingPlayer* NearestDisciplinedPlayer(bool bHome, const FVector& Position, const FVector& Ball, bool bAttacking,
-		const AHurlingPlayer* Carrier, const AHurlingPlayer* SkipA, const AHurlingPlayer* SkipB) const;
-	/** Every match tick: keeps the human on the pro and runs the call window. */
-	void TickBeAProControl(AHurlingPracticeController& Controller);
-	/** Live play: the involvement ledger, the positioning time and the indicator. */
-	void TickBeAProPlay(float DeltaSeconds);
-	void ResetBeAProState();
-	void RecordProTackle(const AHurlingPlayer& Initiator, const AHurlingPlayer& Opponent, EHurlTackleOutcome Outcome);
-	FVector PuckOutContestPoint() const;
-	AHurlingPlayer* NearestMatchPlayer(bool bHome, const FVector& Position, const AHurlingPlayer* Skip = nullptr,
-		const FVector& Facing = FVector::ZeroVector, bool bIncludeKeeper = false) const;
-	void QueueMatchRestart(HurlingMatch::ERestart Restart, const FVector& Place, bool bHome, FString Message, float Delay = 1.f);
-	void TakeMatchRestart(AHurlingPracticeController& Controller);
-	void PrepareSetPiece(const AHurlingPlayer& Taker, const FVector& Mark);
-	void AwardMatchFoul(const AHurlingPlayer& Offender, const FVector& At, const TCHAR* Reason, bool bAggressive = false);
-	/** The opponent a challenge from Initiator would meet: in front of him and within Reach (cm), or null. */
-	AHurlingPlayer* FindChallengedOpponent(const AHurlingPlayer& Initiator, double Reach) const;
-	/** Applies a resolved tackle: the ball, both players, the whistle, feedback, stats and the tackle replay. */
-	void ApplyTackleResult(AHurlingPlayer& Initiator, AHurlingPlayer& Opponent, const FHurlTackleContext& Ctx,
-		const FHurlTackleResult& Result, bool bOnCarrier);
-	/** A tackle pressed at a carrier in reach that met nothing (he got out of reach, or struck or passed first): a counted miss. */
-	void ResolveMissedTackle(const AHurlingPlayer& Initiator, const AHurlingPlayer& Target, EHurlTackleKind Kind, const TCHAR* Note);
-	/** The [Tackle] log line every tackle attempt writes (the sim's tackle breakdown). */
-	void LogTackleAttempt(const AHurlingPlayer& Initiator, const FHurlTackleContext& Ctx, const FHurlTackleResult& Result,
-		const TCHAR* Note) const;
-	void BeginMatchCarry(AHurlingPlayer* Carrier, EHurlPossessionStart Start);
-	FHurlPassFlightEnv GetPassFlightEnv() const;
-	FHurlPassErrorContext MakePassErrorContext(const AHurlingPlayer& Striker, const FVector& PlanarDirection,
-		double DistanceCm, bool bHandPass, bool bOffSolo, bool bAllowMishit) const;
-	FHurlPassRunner MakePassRunner(const AHurlingPlayer& Runner, const AHurlingPlayer& Passer, EHurlPassKind Kind) const;
-	/** Strikes a through ball or lob (error in matches), names its receiver and plans his run to meet it. */
-	void ReleasePlannedPass(AHurlingPlayer& Passer, AHurlingPlayer* Runner, const FHurlPassSolution& Solution, EHurlPassKind Kind);
-	bool IsPlannedRunActive(const AHurlingPlayer& Runner) const;
-	void TickPlannedRun(AHurlingPlayer& Runner, float DeltaSeconds);
-	void ClearPlannedRun() { PlannedRun = {}; }
 
 	UPROPERTY()
 	TObjectPtr<AHurlingSliotar> Sliotar;
@@ -236,78 +189,29 @@ private:
 	TObjectPtr<AHurlingPlayer> Captain;
 
 	UPROPERTY()
-	TObjectPtr<AHurlingPlayer> Teammate;
-
-	UPROPERTY()
-	TArray<TObjectPtr<AHurlingPlayer>> Defenders;
-
-	UPROPERTY()
-	TObjectPtr<AHurlingPlayer> Keeper;
-
-	UPROPERTY()
 	TObjectPtr<USoundBase> WhistleSound;
 
 	/** InitGame's parse of the URL, held for InitGameState: the engine spawns the game state after InitGame. */
-	struct FLaunch
-	{
-		EPracticeDrill Drill = EPracticeDrill::Match;
-		HurlingMatch::FOptions Options;
-		float HalfLength = HurlingMatch::HalfSeconds;
-	};
-	FLaunch PendingLaunch;
+	FHurlLaunchOptions PendingLaunch;
 	bool bLaunchPushed = false;
 
 	UPROPERTY()
 	TObjectPtr<AHurlingGameState> MatchState;
 
-	/** The Be a Pro ledger when there is no human player state (keeps every write path alive). */
-	mutable FHurlProState ScratchPro;
+	UPROPERTY()
+	TObjectPtr<UHurlDrillDirector> DrillDirector;
 
-	FVector2D SimThrowIn = FVector2D::ZeroVector;
-	float SetPieceTime = 0.f;
+	UPROPERTY()
+	TObjectPtr<UHurlMatchDirector> MatchDirector;
+
+	UPROPERTY()
+	TObjectPtr<UHurlProDirector> ProDirector;
+
+	UPROPERTY()
+	TObjectPtr<UHurlPlayResolver> PlayResolver;
+
 	// A plain bool: not a UPROPERTY, not replicated, never saved. Only the strike overlay test sets it.
 	bool bMatchClockFrozenForTest = false;
 	FRandomStream MatchAIRng;
 	int32 MatchSeedValue = 120600;
-	TWeakObjectPtr<AHurlingPlayer> HomeChaser;
-	TWeakObjectPtr<AHurlingPlayer> AwayChaser;
-
-	bool bRepStarted = false;
-	bool bRepEngaged = false;
-	FVector PassRunTarget = FVector::ZeroVector;
-	/** The receiver's timed run for a through ball or lob: provisional from the Y release, then the meet on the struck ball. */
-	struct FPlannedRun
-	{
-		TWeakObjectPtr<AHurlingPlayer> Runner;
-		TWeakObjectPtr<const AHurlingPlayer> Passer;
-		FVector RunDir = FVector::ForwardVector;
-		float RunSpeedCmS = 0.f;
-		FVector MeetPoint = FVector::ZeroVector;
-		double MeetAt = 0.0;
-		double StartedAt = 0.0;
-		FVector DropPoint = FVector::ZeroVector;
-		bool bLaunched = false;
-		bool bLob = false;
-	};
-	FPlannedRun PlannedRun;
-	TWeakObjectPtr<AHurlingPlayer> PressingDefender;
-	float RivalCarryTime = 0.f;
-	float KeeperShotAge = 0.f;
-	double KeeperSetY = 0.0;
-	/** The defending keeper's read of the current shot: where he stood when it was struck, and when. */
-	struct FKeeperShotRead
-	{
-		TWeakObjectPtr<AHurlingPlayer> Keeper;
-		double StruckAt = 0.0;
-		double KeeperY = 0.0;
-		bool bOpen = false;
-	};
-	FKeeperShotRead KeeperRead;
-
-	// Phase 7 Be a Pro state.
-	FVector ProRoleTarget = FVector::ZeroVector;
-	bool bProRoleTargetValid = false;
-	/** The ledger's view of the last tick: the carrier, and a pass of the pro's still looking for a teammate. */
-	TWeakObjectPtr<const AHurlingPlayer> ProObservedCarrier;
-	bool bProPassPending = false;
 };
