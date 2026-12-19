@@ -130,8 +130,8 @@ bool UHurlMetaHumanProtoLib::BuildAndSaveMetaHumanRetargetABP()
 		{
 			NodeData->RetargetFrom = ERetargetSourceMode::ParentSkeletalMeshComponent;
 			NodeData->IKRetargeterAsset = Retargeter;
-			NodeData->LODThreshold = -1;
-			NodeData->LODThresholdForIK = 2; // Skip expensive IK pass at broadcast LOD 3-4 for 30-player speed.
+			NodeData->MaxLOD = -1;
+			NodeData->MaxLODForIK = 2; // Skip expensive IK pass at broadcast LOD 3-4 for 30-player speed.
 			NodeData->bSuppressWarnings = true;
 		}
 	}

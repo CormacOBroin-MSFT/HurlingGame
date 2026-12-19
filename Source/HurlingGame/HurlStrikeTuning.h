@@ -532,6 +532,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Overlay", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float StrikeOverlayPelvisReleaseBlendSec = .15f;
 
+	/**
+	 * While a running hurley Strike overlay is pending (lower-body weight under 0.5), the run cycle's pelvis translation is
+	 * pulled toward StrikeOverlayRunPelvisLocation by this weight (0-1) before the overlay blend, so the posed contact does
+	 * not depend on the gait phase; it eases out with StrikeOverlayPelvisReleaseBlendSec. Standing strikes are unaffected.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Overlay", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float StrikeOverlayRunPelvisTranslationWeight = 1.f;
+
+	/** Component-space running-stance pelvis location (cm) used by StrikeOverlayRunPelvisTranslationWeight. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Overlay")
+	FVector StrikeOverlayRunPelvisLocation = FVector(0.0, -28.0, 78.0);
+
 	// ---- Model --------------------------------------------------------------------------------------------------
 
 	/** Meter value after holding the strike button for HeldSec. */

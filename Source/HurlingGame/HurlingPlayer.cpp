@@ -3453,6 +3453,12 @@ void AHurlingPlayer::UpdateAnimation(float DeltaSeconds)
 		StrikeOverlayPelvisAlpha = bStrikeOverlayPending ? 1.f : FMath::FInterpConstantTo(StrikeOverlayPelvisAlpha, 0.f, Dt,
 			1.f / FMath::Max(OverlayTuning.StrikeOverlayPelvisReleaseBlendSec, UE_KINDA_SMALL_NUMBER));
 		Input.SkillOverlayPelvisRotWeight = FMath::Clamp(OverlayTuning.StrikeOverlayPelvisRotationWeight, 0.f, 1.f) * StrikeOverlayPelvisAlpha;
+		// Running strikes (lower-body weight 0.30) also pin the run cycle's pelvis translation, which otherwise leaks 70% of the
+		// gait phase into the contact pose; ActiveSkillLower keeps its value through the post-release ease-out.
+		Input.SkillOverlayPelvisTransWeight = ActiveSkillLower < 0.5f
+			? FMath::Clamp(OverlayTuning.StrikeOverlayRunPelvisTranslationWeight, 0.f, 1.f) * StrikeOverlayPelvisAlpha
+			: 0.f;
+		Input.SkillOverlayRunPelvisRef = OverlayTuning.StrikeOverlayRunPelvisLocation;
 		Input.bSkillOverlayLoop = bActiveSkillLoop;
 		if (bActiveSkillReachWarp)
 		{

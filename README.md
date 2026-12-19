@@ -14,13 +14,15 @@ Open `Saved\WindowsPlaytest\HurlingGame.exe` for playtesting. It is the refreshe
 
 ## Setup
 
-Use Epic's Unreal Engine 5.8.4 and Visual Studio 2022 Build Tools 17.14 with the C++ workload (MSVC 14.44), a Windows 11 SDK (10.0.22621.0 or newer), and the .NET Framework 4.8 SDK and targeting pack. VS Code is the project source editor; it does not replace the Microsoft compiler.
+Use Epic's Unreal Engine 5.9.0 (CL 61469031). Visual Studio 2022 Build Tools 17.14 with MSVC 14.44.35211 or newer (installed: 14.44.35230), or VS 2026 18.0–18.9 with MSVC 14.50.35723 or newer. **Never MSVC 14.51 (VS 2026 18.10)**, which 5.9 bans. Windows SDK 10.0.22621.0 or newer (10.0.26100.0 recommended). Install the C++ workload and the .NET Framework 4.8 SDK and targeting pack. VS Code is the project source editor; it does not replace the Microsoft compiler.
 
 With Unreal Editor closed, run from the repository root in PowerShell:
 
 ```powershell
-& 'C:\Program Files\Epic Games\UE_5.8\Engine\Build\BatchFiles\Build.bat' HurlingGameEditor Win64 Development "-Project=$((Resolve-Path .\HurlingGame.uproject).Path)" -WaitMutex
+& 'C:\Program Files\Epic Games\UE_5.9\Engine\Build\BatchFiles\Build.bat' HurlingGameEditor Win64 Development "-Project=$((Resolve-Path .\HurlingGame.uproject).Path)" -WaitMutex -NoUBA
 ```
+
+The gated build is `.\Tools\Run-Gate.ps1 -Tier Build` (adaptive unity off, no UBA; see [Automated tests](#automated-tests)).
 
 Open `HurlingGame.uproject` in Unreal Editor after building. To regenerate VS Code project files, use **Tools > Refresh Visual Studio Code Project** in the editor.
 
@@ -78,13 +80,19 @@ All builds, automation tests and gate sims go through one script, `Tools\Run-Gat
 | `Ddc` | DDC fill (`-run=DerivedDataCache -fill`) plus one warm-up launch; writes `%LOCALAPPDATA%\HurlingGame\Gate\ddc-<CL>.json` | after an engine or Content change (`Final` runs it when the stamp is stale) |
 | `Final` | `Build` (editor + game) → `Ddc` if stale → `Full` → `Slow` → `Sim` (each sim once; twice with `-CheckDeterminism`, or when the first run misses `-ExpectHashes`) → `Variable` only with `-IncludeVariable` (`-SkipVariable` is accepted and does nothing) | once per PR |
 
-`-Baseline <results.csv|summary.json>` turns a tier red only for newly failing tests or changed failure messages (a `summary.json` uses the gating `*.results.csv` beside it, never `variable` or `known`; a malformed baseline is exit 2); the UE 5.8 baseline is `Tools\Gate\Baselines\ue58-A1-full.csv`. `-NoBuild` skips the build but refuses stale or non-unity binaries. `-DryRun` prints the resolved tests and command lines without launching anything.
+`-Baseline <results.csv|summary.json>` turns a tier red only for newly failing tests or changed failure messages (a `summary.json` uses the gating `*.results.csv` beside it, never `variable` or `known`; a malformed baseline is exit 2); the UE 5.9 Full baseline is `Tools\Gate\Baselines\ue59-M3-full.csv` (the UE 5.8 one, `ue58-A1-full.csv`, is kept for rollback). After switching to 5.9, warm the 5.9 DDC once with `-Tier Ddc` before any test tier. `-NoBuild` skips the build but refuses stale or non-unity binaries. `-DryRun` prints the resolved tests and command lines without launching anything.
 
 **Unreal slots.** Each launch (including each sim process and the DDC fill) holds one of `-MaxUnreal` slot locks (or `HURL_MAX_UNREAL`; default 1, at most 16): slot 0 is `%LOCALAPPDATA%\HurlingGame\Gate\unreal.lock` (override with `-LockPath` or `HURL_UNREAL_LOCK`) and slot *k* is `unreal.slot<k>.lock` beside it, each with an advisory `.owner.json`. Use the same `-MaxUnreal` in every gate that runs at once. Any `UnrealEditor*` process of yours that no Run-Gate launched (your editor, another tool) is *foreign*: it counts against the slots, so a launch waits while slots held by gates plus foreign processes reach `-MaxUnreal` (with one slot, any foreign Unreal waits). Run-Gate never kills it and records it in `foreignUnrealSeen`. A `-LockPath` outside `%LOCALAPPDATA%\HurlingGame\Gate` sandboxes the gate: only Unreal processes running from under its `-Engine` count as foreign, so the Pester suites (stub engine, private lock) never wait on a real Unreal. After `-LockWaitMin` (120) minutes it gives up with exit 4. Builds of one worktree are serialized by its `Saved\Gate\build.lock`. Run the Pester suites with `HURL_MAX_UNREAL` unset (their lock tests assume one slot).
 
 **Outputs** go to `Saved\Gate\<RunId>\`: the Unreal logs, `<tier>.results.csv` (`name,result,wallSec,messages`), `failed.txt`, `build\` logs and warnings, `repeat-diff.txt`, `summary.json` and `summary.md`. The last line printed is always `GATE RESULT: <GREEN|RED|ERROR|ABORTED> exit=<n> summary=<path>`.
 
-**Exit codes.** 0 green · 1 red (test failure or baseline regression) · 2 usage/config (bad parameter, filter matches nothing, scan/list mismatch, unexpected test ran) · 3 environment (engine, version, project or module DLL missing) · 4 lock or foreign-Unreal wait timed out · 5 build failure, adaptive unity active, project warning or stale binaries · 6 infrastructure (crash, timeout, missing `Test Completed`, `AsyncBuildIndex` after tests start, `Fatal`, a launch that changed tracked/Content/Config files, sim failure, DDC fill failure) · 7 determinism (Repeat or sim mismatch) · 8 sim hash differs from `-ExpectHashes` · 130 aborted. In `Final`, codes 2–6 stop the run; otherwise 7 > 8 > 1 > 0.
+**Exit codes.** 0 green · 1 red (test failure or baseline regression) · 2 usage/config (bad parameter, filter matches nothing, scan/list mismatch, unexpected test ran, a bad `-ToolScript`/`-ToolArgs`/`-AllowChanges`) · 3 environment (engine, version, project or module DLL missing) · 4 lock or foreign-Unreal wait timed out · 5 build failure, adaptive unity active, project warning, stale binaries, or binaries built for another engine (the project's `Binaries\Win64\UnrealEditor.modules` `BuildId` differs from the engine's, or either file is unreadable; `summary.json` `buildIdCheck` is `ok`, `skipped` when a file is missing, `mismatch` or `invalid`) · 6 infrastructure (crash, timeout, missing `Test Completed`, `AsyncBuildIndex` after tests start, `Fatal`, a launch that changed tracked/Content/Config files, sim failure, DDC fill failure, a tool that exits non-zero or changes files outside `-AllowChanges`) · 7 determinism (Repeat or sim mismatch) · 8 sim hash differs from `-ExpectHashes` · 130 aborted. In `Final`, codes 2–6 stop the run; otherwise 7 > 8 > 1 > 0.
+
+**Tools that launch Unreal** (`-Tier Tool`). `-ToolScript Tools\<name>.ps1` runs one script under `Tools\` that declares an `-Engine` parameter, hidden at below-normal priority inside the Job Object, holding one Unreal slot for its whole run. Run-Gate passes its own `-Engine` (a different `-Engine` in `-ToolArgs` is exit 2), writes the script's output to `Saved\Gate\<RunId>\tool.log`, and times out after 240 minutes. Tracked files and anything under `Content`/`Config` may change only at the exact repo-relative paths in `-AllowChanges` (no wildcards); `summary.json` lists them as `toolChanges`, and allowed paths that did not change as `toolChangesMissing`. For example, the headless package smoke (it writes only under the git-ignored `Saved\`):
+
+```powershell
+.\Tools\Run-Gate.ps1 -Tier Tool -ToolScript Tools\Package-Ashfield.ps1
+```
 
 **DDC warm-up.** A cold DDC rebuilds the Pose Search indexes while tests run and produces `AsyncBuildIndex` warnings mid-test (exit 6, "run -Tier Ddc"). Run `-Tier Ddc` once after an engine or Content change.
 
@@ -94,7 +102,7 @@ All builds, automation tests and gate sims go through one script, `Tools\Run-Gat
 # Determinism proof:
 .\Tools\Run-Gate.ps1 -Tier Repeat -Tests 'HurlingGame.RF.StrikeContact.Overlays$' -Count 5 -NoBuild
 # Once per PR:
-.\Tools\Run-Gate.ps1 -Tier Final -Sims Team2,Pro2 -Baseline Tools\Gate\Baselines\ue58-A1-full.csv
+.\Tools\Run-Gate.ps1 -Tier Final -Sims Team2,Pro2 -Baseline Tools\Gate\Baselines\ue59-M3-full.csv
 # All three sims, each twice, plus the variable-dt tier, up to 4 Unreal processes at once:
 .\Tools\Run-Gate.ps1 -Tier Final -Sims Team2,Pro2,Team10 -CheckDeterminism -IncludeVariable -MaxUnreal 4
 # Re-run only what failed:

@@ -108,7 +108,7 @@ FVector2D AHurlingHUD::RadarUV(const FVector& World, double CameraYawDeg, bool& 
 
 FString AHurlingHUD::BallArrowLabel(double DistanceCm)
 {
-	return FString::Printf(TEXT("BALL • %d m"), FMath::RoundToInt(DistanceCm / 100.0));
+	return FString::Printf(TEXT("BALL • %d m"), FMath::RoundToInt32(DistanceCm / 100.0));
 }
 
 namespace
@@ -1566,7 +1566,7 @@ void AHurlingHUD::DrawHUD()
 				Prev = Next;
 				bPrevOk = bNextOk;
 			}
-			const FString Label = FString::Printf(TEXT("POSITION  •  %d m"), FMath::RoundToInt(Indicator.DistanceCm / 100.0));
+			const FString Label = FString::Printf(TEXT("POSITION  •  %d m"), FMath::RoundToInt32(Indicator.DistanceCm / 100.0));
 			if (Project(Spot + FVector(0, 0, 60), Screen))
 			{
 				DrawLabel(Label, Gold, Screen.X, Screen.Y - 16.f * S, 9, true, true);

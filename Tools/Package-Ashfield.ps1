@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string] $Engine = 'C:\Program Files\Epic Games\UE_5.8'
+    [string] $Engine = 'C:\Program Files\Epic Games\UE_5.9'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -10,7 +10,7 @@ $out = Join-Path $repo 'Saved\WindowsPlaytest'
 & (Join-Path $PSScriptRoot 'Stage-Ashfield.ps1') -Stage $stage -Sync -Build -PublicContentOnly -Engine $Engine
 $project = Join-Path $stage 'HurlingGame.uproject'
 & (Join-Path $Engine 'Engine\Build\BatchFiles\Build.bat') HurlingGame Win64 Development "-Project=$project" `
-    -WaitMutex -NoHotReloadFromIDE
+    -WaitMutex -NoHotReloadFromIDE -NoUBA
 if ($LASTEXITCODE -ne 0) { throw "Windows game build failed ($LASTEXITCODE)." }
 
 & (Join-Path $Engine 'Engine\Build\BatchFiles\RunUAT.bat') BuildCookRun "-project=$project" -platform=Win64 `

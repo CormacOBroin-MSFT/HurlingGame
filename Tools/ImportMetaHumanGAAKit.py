@@ -4,7 +4,7 @@ Run via Invoke-UnrealPython.ps1 against an isolated staging project (e.g. Saved/
     powershell -NoProfile -ExecutionPolicy Bypass -File Tools\\Invoke-UnrealPython.ps1 `
         -Script Tools\\ImportMetaHumanGAAKit.py `
         -Project Saved\\Fleet\\W2A\\S\\HurlingGame.uproject `
-        -Engine "C:\\Program Files\\Epic Games\\UE_5.8"
+        -Engine "C:\\Program Files\\Epic Games\\UE_5.9"
 
 Creates / Updates:
   - /Game/Ashfield/MetaHumanKit/T_JerseyNumbers_0_99        (2048x2048 10x10 0-99 white athletic numeral atlas)

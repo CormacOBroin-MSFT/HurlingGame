@@ -28,7 +28,7 @@ param(
     [string] $Baseline = '',
     [string[]] $Sims = @('Team2'),
     [string] $ExpectHashes = '',
-    [string] $Engine = 'C:\Program Files\Epic Games\UE_5.8',
+    [string] $Engine = 'C:\Program Files\Epic Games\UE_5.9',
     [string] $ProjectRoot = '',
     [switch] $NoBuild,
     [switch] $GameTarget,
@@ -45,6 +45,9 @@ param(
     [switch] $IncludeVariable,
     [switch] $CheckDeterminism,
     [int] $MaxUnreal = 0,
+    [string] $ToolScript = '',
+    [string[]] $ToolArgs = @(),
+    [string[]] $AllowChanges = @(),
     [switch] $DryRun
 )
 
@@ -84,8 +87,8 @@ $SimSpecs = [ordered]@{
     'Pro2'   = @{ Minutes = 2; MapOptions = '?QuickMatch?BeAPro=11' }
     'Team10' = @{ Minutes = 10; MapOptions = '' }
 }
-$TierNames = @('Build', 'Ddc', 'Iterate', 'Verify', 'Full', 'Slow', 'Known', 'Repeat', 'Rerun', 'Sim', 'Variable', 'Final')
-$DefaultTimeouts = @{ Iterate = 60; Verify = 30; Full = 240; Slow = 60; Known = 120; Repeat = 60; Rerun = 60; Variable = 300; Ddc = 240 }
+$TierNames = @('Build', 'Ddc', 'Iterate', 'Verify', 'Full', 'Slow', 'Known', 'Repeat', 'Rerun', 'Sim', 'Variable', 'Final', 'Tool')
+$DefaultTimeouts = @{ Iterate = 60; Verify = 30; Full = 240; Slow = 60; Known = 120; Repeat = 60; Rerun = 60; Variable = 300; Ddc = 240; Tool = 240 }
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Native helpers: Job Objects, hidden launches, process owners, log parsing
@@ -468,7 +471,7 @@ class GateExit : System.Exception {
 $script:Summary = [ordered]@{
     runId = ''; tier = $Tier; dryRun = [bool]$DryRun; status = 'running'; exitCode = -1
     projectRoot = ''; gitHead = $null; gitDirty = $null; engine = $Engine; engineVersion = $null; engineCL = $null
-    deterministicFlags = $true; gitCheck = 'ok'; maxUnreal = 1; lockWaitSec = 0.0; foreignUnrealSeen = @()
+    deterministicFlags = $true; gitCheck = 'ok'; buildIdCheck = $null; buildIdEngine = $null; buildIdProject = $null; maxUnreal = 1; lockWaitSec = 0.0; foreignUnrealSeen = @()
     tiers = @(); sims = @(); build = $null; loadPctAvg = $null; messages = @()
 }
 $script:RunDir = $null
@@ -1010,6 +1013,175 @@ function Assert-FreshBinaries {
     if ($target) { Stop-Gate 5 "build required: $($target.FullName) is newer than the module DLLs" }
 }
 
+# PR B §4.2: the project's UnrealEditor.modules BuildId must equal the engine's (5.8 DLLs look "fresh" under 5.9 by
+# timestamps alone). A missing file skips the check; an unreadable one, or a mismatch, is exit 5.
+function Read-ModulesBuildId([string] $Path) {
+    $text = $null
+    try { $text = [IO.File]::ReadAllText($Path) } catch { return @{ Error = "cannot read: $($_.Exception.Message)" } }
+    $json = $null
+    try { $json = $text | ConvertFrom-Json -ErrorAction Stop } catch { return @{ Error = 'invalid JSON' } }
+    if ($null -eq $json -or $json -isnot [System.Management.Automation.PSCustomObject]) { return @{ Error = 'not a JSON object' } }
+    $prop = $json.PSObject.Properties['BuildId']
+    if (-not $prop) { return @{ Error = 'no BuildId key' } }
+    if ($null -eq $prop.Value) { return @{ Error = 'BuildId is null'; Raw = $null } }
+    $raw = [string]$prop.Value
+    if ([string]::IsNullOrWhiteSpace($raw)) { return @{ Error = 'BuildId is empty'; Raw = $raw } }
+    return @{ Error = $null; Raw = $raw }
+}
+
+function Test-BuildId([bool] $ReportOnly = $false) {
+    $engineFile = Join-Path $Engine 'Engine\Binaries\Win64\UnrealEditor.modules'
+    $projectFile = Join-Path $script:Root 'Binaries\Win64\UnrealEditor.modules'
+    $script:Summary.buildIdEngine = $null
+    $script:Summary.buildIdProject = $null
+    foreach ($file in @($engineFile, $projectFile)) {
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+            $script:Summary.buildIdCheck = 'skipped'
+            Write-Gate "buildId check skipped: $file missing"
+            return
+        }
+    }
+    $e = Read-ModulesBuildId $engineFile
+    $p = Read-ModulesBuildId $projectFile
+    if ($e.ContainsKey('Raw')) { $script:Summary.buildIdEngine = $e.Raw }
+    if ($p.ContainsKey('Raw')) { $script:Summary.buildIdProject = $p.Raw }
+    foreach ($pair in @(@($engineFile, $e), @($projectFile, $p))) {
+        if ($pair[1].Error) {
+            $script:Summary.buildIdCheck = 'invalid'
+            if ($ReportOnly) { Write-Gate "buildId check: $($pair[0]) is unreadable ($($pair[1].Error))"; return }
+            Stop-Gate 5 "buildId check: $($pair[0]) is unreadable ($($pair[1].Error))"
+        }
+    }
+    if (-not [string]::Equals($p.Raw.Trim(), $e.Raw.Trim(), [StringComparison]::Ordinal)) {
+        $script:Summary.buildIdCheck = 'mismatch'
+        $message = "binaries built for BuildId $($p.Raw.Trim()), engine is $($e.Raw.Trim()); run -Tier Build"
+        if ($ReportOnly) { Write-Gate "buildId check: $message"; return }
+        Stop-Gate 5 $message
+    }
+    $script:Summary.buildIdCheck = 'ok'
+    Write-Gate "buildId check ok ($($e.Raw.Trim()))"
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# -Tier Tool (PR B §4.3)
+# ---------------------------------------------------------------------------------------------------------------------
+function ConvertTo-RepoPath([string] $Path) {
+    $p = $Path.Trim() -replace '\\', '/'
+    while ($p.StartsWith('./')) { $p = $p.Substring(2) }
+    return $p
+}
+
+# Validates -ToolScript, -ToolArgs and -AllowChanges (exit 2) and returns the script path and the child's arguments.
+function Resolve-ToolLaunch {
+    $tools = [IO.Path]::GetFullPath((Join-Path $script:Root 'Tools')).TrimEnd('\') + '\'
+    $full = $null
+    try {
+        $full = if ([IO.Path]::IsPathRooted($ToolScript)) { [IO.Path]::GetFullPath($ToolScript) } else { [IO.Path]::GetFullPath((Join-Path $script:Root $ToolScript)) }
+    }
+    catch { Stop-Gate 2 "-ToolScript '$ToolScript' is not a valid path" }
+    if (-not $full.StartsWith($tools, [StringComparison]::OrdinalIgnoreCase)) { Stop-Gate 2 "-ToolScript must be a script under $tools (got $full)" }
+    if ([IO.Path]::GetExtension($full) -ine '.ps1') { Stop-Gate 2 "-ToolScript must be a .ps1 file (got $full)" }
+    if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { Stop-Gate 2 "-ToolScript not found: $full" }
+    $tokens = $null; $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($full, [ref]$tokens, [ref]$errors)
+    $hasEngine = $false
+    if ($ast.ParamBlock) { foreach ($prm in $ast.ParamBlock.Parameters) { if ($prm.Name.VariablePath.UserPath -ieq 'Engine') { $hasEngine = $true } } }
+    if (-not $hasEngine) { Stop-Gate 2 "tool must accept -Engine: $full has no Engine parameter" }
+    $engineFull = [IO.Path]::GetFullPath($Engine).TrimEnd('\')
+    $childArgs = @($ToolArgs | ForEach-Object { [string]$_ })
+    $hasEngineArg = $false
+    for ($i = 0; $i -lt $childArgs.Count; $i++) {
+        $value = $null
+        if ($childArgs[$i] -ieq '-Engine') {
+            if ($i + 1 -ge $childArgs.Count) { Stop-Gate 2 '-ToolArgs has -Engine without a value' }
+            $value = $childArgs[$i + 1]
+        }
+        elseif ($childArgs[$i] -match '^(?i)-Engine:(.*)$') { $value = $Matches[1] }
+        else { continue }
+        $hasEngineArg = $true
+        $valueFull = $null
+        try { $valueFull = [IO.Path]::GetFullPath($value).TrimEnd('\') } catch { Stop-Gate 2 "-ToolArgs -Engine '$value' is not a valid path" }
+        if ($valueFull -ine $engineFull) { Stop-Gate 2 "-ToolArgs -Engine $valueFull differs from Run-Gate's -Engine $engineFull" }
+    }
+    if (-not $hasEngineArg) { $childArgs += @('-Engine', $engineFull) }
+    $allow = @()
+    foreach ($entry in @($AllowChanges)) {
+        $raw = [string]$entry
+        $norm = ConvertTo-RepoPath $raw
+        if (-not $norm) { Stop-Gate 2 '-AllowChanges has an empty entry' }
+        if ($norm -match '[*?\[]') { Stop-Gate 2 "-AllowChanges '$raw': wildcards are not allowed" }
+        if ($norm.StartsWith('/') -or $norm -match '^[A-Za-z]:' -or [IO.Path]::IsPathRooted($raw.Trim())) { Stop-Gate 2 "-AllowChanges '$raw' must be a repo-relative path" }
+        if (@($norm -split '/') -contains '..') { Stop-Gate 2 "-AllowChanges '$raw' must not contain '..'" }
+        $allow += $norm
+    }
+    return [pscustomobject]@{ Script = $full; Args = $childArgs; Allow = $allow }
+}
+
+# check (d) snapshot with -z: a map of normalized path -> porcelain status (both paths of a rename count).
+function Get-PorcelainMap {
+    $map = @{}
+    foreach ($gitArgs in @(
+            @('-c', 'core.quotePath=false', 'status', '--porcelain=v1', '-z', '--untracked-files=no'),
+            @('-c', 'core.quotePath=false', 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--', 'Content', 'Config'))) {
+        $r = Invoke-Git $gitArgs
+        if ($r.Code -ne 0) { Stop-Gate 6 "git status failed: $($r.Err.Trim())" }
+        $parts = $r.Out -split [char]0
+        for ($i = 0; $i -lt $parts.Count; $i++) {
+            $entry = $parts[$i]
+            if ($entry.Length -lt 4) { continue }
+            $status = $entry.Substring(0, 2)
+            $map[(ConvertTo-RepoPath $entry.Substring(3)).ToLowerInvariant()] = @{ Status = $status; Path = (ConvertTo-RepoPath $entry.Substring(3)) }
+            if ($status -match '[RC]' -and $i + 1 -lt $parts.Count) {
+                $i++
+                $map[(ConvertTo-RepoPath $parts[$i]).ToLowerInvariant()] = @{ Status = $status; Path = (ConvertTo-RepoPath $parts[$i]) }
+            }
+        }
+    }
+    return $map
+}
+
+function Invoke-ToolTier($Plan) {
+    $timeout = if ($TimeoutMin -gt 0) { $TimeoutMin } else { $DefaultTimeouts['Tool'] }
+    $before = if ($script:GitAvailable) { Get-PorcelainMap } else { $null }
+    $hostExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Plan.Script) + @($Plan.Args)
+    $toolLog = Join-Path $script:RunDir 'tool.log'
+    $launch = Start-Launch $hostExe $argList "Tool $(Split-Path -Leaf $Plan.Script)" $toolLog
+    $w = Wait-Launch $launch $timeout
+    $code = 0
+    if ($w.TimedOut) { $code = 6; Add-SummaryMessage "tool timed out after $timeout min; see tool.log" }
+    elseif ($w.ExitCode -ne 0) { $code = 6; Add-SummaryMessage "tool exited $($w.ExitCode); see tool.log" }
+    $changes = @(); $missing = @()
+    if ($null -ne $before) {
+        $after = Get-PorcelainMap
+        $allowSet = @{}
+        foreach ($a in $Plan.Allow) { $allowSet[$a.ToLowerInvariant()] = $a }
+        $bad = @()
+        foreach ($key in @($after.Keys | Sort-Object)) {
+            if ($before.ContainsKey($key) -and $before[$key].Status -eq $after[$key].Status) { continue }
+            if ($allowSet.ContainsKey($key)) { $changes += $after[$key].Path } else { $bad += "$($after[$key].Status) $($after[$key].Path)" }
+        }
+        foreach ($key in @($before.Keys | Sort-Object)) {
+            if (-not $after.ContainsKey($key)) {
+                if ($allowSet.ContainsKey($key)) { $changes += $before[$key].Path } else { $bad += "(reverted) $($before[$key].Path)" }
+            }
+        }
+        $changedKeys = @($changes | ForEach-Object { $_.ToLowerInvariant() })
+        $missing = @($Plan.Allow | Where-Object { $changedKeys -notcontains $_.ToLowerInvariant() })
+        if ($bad.Count -gt 0) {
+            $script:Summary.gitCheck = 'changed'
+            Add-SummaryMessage "the tool changed files outside -AllowChanges:`n$($bad -join "`n")"
+            $code = 6
+        }
+    }
+    else { Write-Gate 'change detection skipped: not a git work tree' }
+    $script:Summary.toolChanges = @($changes)
+    $script:Summary.toolChangesMissing = @($missing)
+    $script:Summary.tiers = @($script:Summary.tiers) + [pscustomobject][ordered]@{ tier = 'Tool'; launches = 1; wallSec = $w.WallSec
+        total = 0; passed = 0; failed = @(); newlyFailing = @(); newlyPassing = @(); messageChanged = @(); exitCode = $code }
+    return $code
+}
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Launches (§1.4, §1.6)
 # ---------------------------------------------------------------------------------------------------------------------
@@ -1319,7 +1491,8 @@ function Invoke-DdcTier {
             try {
                 $tmp = "$stampPath.$PID.tmp"
                 Write-Utf8 $tmp ($stamp | ConvertTo-Json)
-                if (Test-Path -LiteralPath $stampPath) { [IO.File]::Replace($tmp, $stampPath, $null) } else { [IO.File]::Move($tmp, $stampPath) }
+                # [NullString]::Value: Windows PowerShell 5.1 passes $null to a string parameter as "", which File.Replace rejects.
+                if (Test-Path -LiteralPath $stampPath) { [IO.File]::Replace($tmp, $stampPath, [NullString]::Value) } else { [IO.File]::Move($tmp, $stampPath) }
             }
             finally {
                 if ($tmp -and (Test-Path -LiteralPath $tmp)) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
@@ -1548,6 +1721,14 @@ function Invoke-Main {
     if (-not [int]::TryParse($maxText.Trim(), [ref]$maxValue) -or $maxValue -lt 1 -or $maxValue -gt 16) { Stop-Gate 2 "-MaxUnreal / HURL_MAX_UNREAL must be 1-16 (got '$maxText')" }
     $script:MaxUnreal = $maxValue
     $script:Summary.maxUnreal = $maxValue
+    $toolPlan = $null
+    if ($canonical -eq 'Tool') {
+        if (-not $ToolScript) { Stop-Gate 2 '-Tier Tool needs -ToolScript' }
+        $toolPlan = Resolve-ToolLaunch
+    }
+    elseif ($ToolScript -or @($ToolArgs).Count -gt 0 -or @($AllowChanges).Count -gt 0) {
+        Stop-Gate 2 '-ToolScript, -ToolArgs and -AllowChanges are valid only with -Tier Tool'
+    }
     $simList = Split-List $Sims
     foreach ($s in $simList) { if (-not $SimSpecs.Contains($s)) { Stop-Gate 2 "unknown sim '$s' (Team2, Pro2, Team10)" } }
     $simList = @($SimSpecs.Keys | Where-Object { $simList -contains $_ })
@@ -1655,13 +1836,18 @@ function Invoke-Main {
             $calls = if ($canonical -eq 'Sim' -or $CheckDeterminism) { '2 calls each' } else { '1 call each, repeated on an -ExpectHashes miss' }
             Write-Gate "sims: $($simList -join ', ') ($calls to $(Join-Path $script:Root 'Tools\Run-PlaytestSim.ps1'), up to $($script:MaxUnreal) at once)"
         }
+        if ($toolPlan) {
+            Write-Gate "tool: powershell.exe -NoProfile -ExecutionPolicy Bypass -File $(Join-Args (@($toolPlan.Script) + @($toolPlan.Args))); allowed changes: $(if ($toolPlan.Allow.Count) { $toolPlan.Allow -join ', ' } else { 'none' })"
+        }
+        if ($canonical -ne 'Build') { Test-BuildId $true }
         return 0
     }
 
     # --- Run ---
-    if ($builds) { Invoke-Build $buildTargets } elseif ($canonical -ne 'Build') { Assert-FreshBinaries }
+    if ($builds) { Invoke-Build $buildTargets; Test-BuildId } elseif ($canonical -ne 'Build') { Assert-FreshBinaries; Test-BuildId }
     switch ($canonical) {
         'Build' { return 0 }
+        'Tool' { return (Invoke-ToolTier $toolPlan) }
         'Ddc' { return (Invoke-DdcTier) }
         'Repeat' { return (Invoke-RepeatTier $names) }
         'Sim' { return (Invoke-SimTier $simList $expected $true) }

@@ -1127,8 +1127,10 @@ namespace
 	 * and running. The overlay's age follows the strike clip, so its own contact lands on the release frame; the pose is
 	 * measured there, averaged over the point and goal clips, both toss windows and low and high power (spread <= 10 cm).
 	 * While the strike is pending the pelvis takes the overlay's pelvis rotation (UHurlStrikeTuning::StrikeOverlayPelvisRotationWeight),
-	 * so the running rows no longer depend on the gait phase at release; they were re-measured with it (fixed and variable
-	 * frame time, captain at hurley scale 0.973). The standing rows were re-measured the same way in PR A (one fixed-step and
+	 * and on running strikes the run cycle's pelvis translation is pinned to StrikeOverlayRunPelvisLocation before the blend
+	 * (StrikeOverlayRunPelvisTranslationWeight), so the running rows do not depend on the gait phase at release (spread
+	 * <= 0.01 cm); PR B re-measured them on UE 5.9 (fixed step, captain at hurley scale 0.973, all running cases averaged). The
+	 * standing rows were re-measured in PR A (one fixed-step and
 	 * one variable-dt HurlingGame.RF.StrikeContact.Overlays run, the captain's standing point and goal cases averaged); the
 	 * pose does not depend on the base locomotion state the strike starts from (idle or turning in place, within 0.2 cm).
 	 */
@@ -1142,25 +1144,25 @@ namespace
 
 	const FRigStrikeOverlayRow RigStrikeOverlayContacts[] = {
 		{TEXT("Skill_Strike_PowerRight"), false, FVector(7.50, 40.63, 117.80), FVector(-25.83, 54.13, 1.05)},
-		{TEXT("Skill_Strike_PowerRight"), true, FVector(4.10, 18.32, 103.17), FVector(-25.83, 54.13, 1.05)},
+		{TEXT("Skill_Strike_PowerRight"), true, FVector(4.07, 20.16, 104.55), FVector(-25.83, 54.13, 1.05)},
 		{TEXT("Skill_Strike_PowerLeft"), false, FVector(-9.16, 40.91, 112.22), FVector(20.08, 35.91, -44.05)},
-		{TEXT("Skill_Strike_PowerLeft"), true, FVector(-7.16, 18.04, 97.14), FVector(20.08, 35.91, -44.05)},
+		{TEXT("Skill_Strike_PowerLeft"), true, FVector(-6.84, 20.44, 98.95), FVector(20.08, 35.91, -44.05)},
 		{TEXT("Skill_Strike_RunRight"), false, FVector(7.11, 41.46, 115.50), FVector(-22.05, 55.10, -8.80)},
-		{TEXT("Skill_Strike_RunRight"), true, FVector(6.39, 20.05, 99.72), FVector(-22.05, 55.10, -8.80)},
+		{TEXT("Skill_Strike_RunRight"), true, FVector(6.36, 22.04, 101.43), FVector(-22.05, 55.10, -8.80)},
 		{TEXT("Skill_Strike_RunLeft"), false, FVector(-10.32, 41.20, 109.83), FVector(20.12, 35.90, -44.03)},
-		{TEXT("Skill_Strike_RunLeft"), true, FVector(-11.06, 20.28, 94.18), FVector(20.12, 35.90, -44.03)},
+		{TEXT("Skill_Strike_RunLeft"), true, FVector(-11.07, 21.78, 95.45), FVector(20.12, 35.90, -44.03)},
 		{TEXT("Skill_Strike_GroundRight"), false, FVector(-2.61, 45.64, 75.06), FVector(9.75, 41.51, -42.57)},
-		{TEXT("Skill_Strike_GroundRight"), true, FVector(-4.08, 21.22, 68.95), FVector(9.75, 41.51, -42.57)},
+		{TEXT("Skill_Strike_GroundRight"), true, FVector(-3.98, 23.76, 70.93), FVector(9.75, 41.51, -42.57)},
 		{TEXT("Skill_Strike_GroundLeft"), false, FVector(4.44, 43.57, 78.83), FVector(-4.58, 44.97, -39.79)},
-		{TEXT("Skill_Strike_GroundLeft"), true, FVector(4.55, 19.86, 73.36), FVector(-4.58, 44.97, -39.79)},
+		{TEXT("Skill_Strike_GroundLeft"), true, FVector(4.70, 21.68, 74.71), FVector(-4.58, 44.97, -39.79)},
 		{TEXT("Skill_Strike_SidelineCut"), false, FVector(-2.69, 43.81, 77.19), FVector(14.67, 39.91, -42.70)},
-		{TEXT("Skill_Strike_SidelineCut"), true, FVector(-3.77, 19.72, 71.53), FVector(14.67, 39.91, -42.70)},
+		{TEXT("Skill_Strike_SidelineCut"), true, FVector(-3.76, 21.80, 73.33), FVector(14.67, 39.91, -42.70)},
 		{TEXT("Skill_Strike_AerialPullRight"), false, FVector(11.61, 35.10, 128.76), FVector(-21.66, 55.02, 10.19)},
-		{TEXT("Skill_Strike_AerialPullRight"), true, FVector(8.26, 12.12, 97.98), FVector(-21.66, 55.02, 10.19)},
+		{TEXT("Skill_Strike_AerialPullRight"), true, FVector(8.22, 14.54, 99.79), FVector(-21.66, 55.02, 10.19)},
 		{TEXT("Skill_Strike_AerialPullLeft"), false, FVector(-11.25, 32.76, 128.86), FVector(34.18, 41.62, -26.65)},
-		{TEXT("Skill_Strike_AerialPullLeft"), true, FVector(-9.06, 10.43, 98.33), FVector(34.18, 41.62, -26.65)},
+		{TEXT("Skill_Strike_AerialPullLeft"), true, FVector(-8.98, 12.20, 99.87), FVector(34.18, 41.62, -26.65)},
 		{TEXT("Skill_Strike_OffBalance"), false, FVector(8.90, 38.70, 116.70), FVector(-22.68, 55.28, -5.37)},
-		{TEXT("Skill_Strike_OffBalance"), true, FVector(13.26, 12.48, 116.69), FVector(-22.68, 55.28, -5.37)},
+		{TEXT("Skill_Strike_OffBalance"), true, FVector(13.23, 15.15, 118.79), FVector(-22.68, 55.28, -5.37)},
 	};
 
 	bool IsRunningStrikeClip(EHurlerClip Clip)

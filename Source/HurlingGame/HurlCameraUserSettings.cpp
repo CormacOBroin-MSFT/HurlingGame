@@ -187,7 +187,7 @@ void UHurlCameraUserSettings::Load()
 		FConfigFile File;
 		File.Read(StorageOverride);
 		FLoadConfigParams Params;
-		Params.OverrideFile = &File;
+		Params.OverrideFile_NoThreadSafety = &File;
 		LoadConfig(Params);
 	}
 	Sanitize();
