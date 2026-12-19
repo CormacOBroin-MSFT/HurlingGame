@@ -16,6 +16,7 @@
 #include "HurlBeAProTuning.h"
 #include "HurlCameraTuning.h"
 #include "HurlDeadBallCameraRig.h"
+#include "HurlDrillDirector.h"
 #include "HurlPlaytestSim.h"
 #include "HurlPlayerCameraManager.h"
 #include "HurlingSliotar.h"
@@ -153,7 +154,7 @@ void AHurlingPracticeMode::StopSimMatch()
 
 void AHurlingPracticeMode::DestroyOtherPlayers()
 {
-	for (const auto* Squad : {&MatchState->HomeTeam, &MatchState->AwayTeam, &Defenders})
+	for (const auto* Squad : {&MatchState->HomeTeam, &MatchState->AwayTeam, &DrillDirector->Defenders})
 	{
 		for (AHurlingPlayer* Player : *Squad)
 		{
@@ -163,7 +164,7 @@ void AHurlingPracticeMode::DestroyOtherPlayers()
 			}
 		}
 	}
-	for (AHurlingPlayer* Player : {Teammate.Get(), Keeper.Get()})
+	for (AHurlingPlayer* Player : {DrillDirector->Teammate.Get(), DrillDirector->Keeper.Get()})
 	{
 		if (IsValid(Player))
 		{
@@ -172,8 +173,8 @@ void AHurlingPracticeMode::DestroyOtherPlayers()
 	}
 	MatchState->HomeTeam.Reset();
 	MatchState->AwayTeam.Reset();
-	Defenders.Reset();
-	Teammate = Keeper = nullptr;
+	DrillDirector->Defenders.Reset();
+	DrillDirector->Teammate = DrillDirector->Keeper = nullptr;
 }
 
 bool AHurlingPracticeMode::SpawnMatchPlayers()
@@ -219,9 +220,7 @@ void AHurlingPracticeMode::ResetMatch(AHurlingPracticeController& Controller)
 	MatchState->PreviousCarryPosition = FVector::ZeroVector;
 	PassRunTarget = FVector::ZeroVector;
 	ClearPlannedRun();
-	PressingDefender.Reset();
-	RivalCarryTime = KeeperShotAge = 0.f;
-	KeeperSetY = 0.0;
+	DrillDirector->ResetForMatch();
 	KeeperRead = {};
 	Sliotar->ClearHistory();
 	if (Sliotar->GetStateComponent())

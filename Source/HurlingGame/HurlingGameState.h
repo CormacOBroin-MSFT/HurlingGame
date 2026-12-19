@@ -95,6 +95,7 @@ public:
 
 private:
 	friend class AHurlingPracticeMode;
+	friend class UHurlDrillDirector;
 	friend struct FHurlPhaseBatch;
 
 	void SetActivity(EPracticeDrill NewActivity);

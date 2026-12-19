@@ -19,6 +19,11 @@ class AHurlingPlayer;
 class AHurlingPortraitRig;
 class AHurlingPracticeController;
 class AHurlingSliotar;
+class UHurlDrillDirector;
+class UHurlMatchDirector;
+class UHurlModeDirector;
+class UHurlPlayResolver;
+class UHurlProDirector;
 enum class EHurlerRole : uint8;
 
 UCLASS()
@@ -37,6 +42,12 @@ public:
 	AHurlingSliotar* GetSliotar() const { return Sliotar; }
 	AHurlingPitch* GetPitch() const { return Pitch; }
 	AHurlingPortraitRig* GetPortraitRig() const { return PortraitRig; }
+	UHurlDrillDirector* GetDrillDirector() const { return DrillDirector; }
+	UHurlMatchDirector* GetMatchDirector() const { return MatchDirector; }
+	UHurlProDirector* GetProDirector() const { return ProDirector; }
+	UHurlPlayResolver* GetPlayResolver() const { return PlayResolver; }
+	/** The director the activity runs: none in Setup, the drill director in FirstTouch, Contact and Solo, the match director in a match. */
+	UHurlModeDirector* GetActiveDirector() const;
 	// RF2a: the state below lives on AHurlingGameState; these forward for the mode's existing callers.
 	const FString& GetScoreBannerText() const { return MatchState->GetScoreBannerText(); }
 	float GetScoreBannerRemaining() const { return MatchState->GetScoreBannerRemaining(); }
@@ -54,7 +65,7 @@ public:
 	bool IsClearanceComing() const;
 	const HurlingPractice::FContest& GetContest() const { return MatchState->GetContest(); }
 	AHurlingPlayer* GetTeammate(const AHurlingPlayer& Player) const;
-	const TArray<TObjectPtr<AHurlingPlayer>>& GetDefenders() const { return Defenders; }
+	const TArray<TObjectPtr<AHurlingPlayer>>& GetDefenders() const;
 	AHurlingPlayer* GetKeeper() const;
 	double AttackEnd(bool bHome) const { return MatchState->AttackEnd(bHome); }
 	const TArray<TObjectPtr<AHurlingPlayer>>& GetMatchTeam(bool bHome) const { return MatchState->GetTeam(bHome); }
@@ -163,18 +174,14 @@ public:
 	void OnScore(bool bGoal = false, double ScoringEnd = 1.0);
 
 private:
+	/** The parts reach the mode's private members only through UHurlModeService's forwarders. */
+	friend class UHurlModeService;
+
 	virtual void Tick(float DeltaSeconds) override;
 	/** The human's Be a Pro ledger (his player state), or ScratchPro when there is no human player state. */
 	FHurlProState& ProLedger() const;
-	bool SpawnDrillPlayers();
 	AHurlingPlayer* SpawnHurler(const FTransform& Transform, EHurlerRole InRole, int32 ShirtNumber);
 	void NotifyPlayer(const TCHAR* Cue) const;
-	void TickSupport(AHurlingPlayer& Runner, const AHurlingPlayer& Controlled, float DeltaSeconds);
-	AHurlingPlayer* ClosestDefender(const FVector& Position, const FVector& Facing = FVector::ZeroVector,
-		const AHurlingPlayer* Preferred = nullptr) const;
-	void TickDefenders(float DeltaSeconds);
-	bool TickFirstTouch(float DeltaSeconds, const AHurlingPlayer& Controlled);
-	void TickKeeper(float DeltaSeconds);
 	bool SpawnMatchPlayers();
 	void DestroyOtherPlayers();
 	void ResetMatch(AHurlingPracticeController& Controller);
@@ -223,6 +230,8 @@ private:
 	bool IsPlannedRunActive(const AHurlingPlayer& Runner) const;
 	void TickPlannedRun(AHurlingPlayer& Runner, float DeltaSeconds);
 	void ClearPlannedRun() { PlannedRun = {}; }
+	/** A drill rep's reset of the planned run and the keeper read. */
+	void ResetForRep();
 
 	UPROPERTY()
 	TObjectPtr<AHurlingSliotar> Sliotar;
@@ -237,15 +246,6 @@ private:
 	TObjectPtr<AHurlingPlayer> Captain;
 
 	UPROPERTY()
-	TObjectPtr<AHurlingPlayer> Teammate;
-
-	UPROPERTY()
-	TArray<TObjectPtr<AHurlingPlayer>> Defenders;
-
-	UPROPERTY()
-	TObjectPtr<AHurlingPlayer> Keeper;
-
-	UPROPERTY()
 	TObjectPtr<USoundBase> WhistleSound;
 
 	/** InitGame's parse of the URL, held for InitGameState: the engine spawns the game state after InitGame. */
@@ -254,6 +254,18 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<AHurlingGameState> MatchState;
+
+	UPROPERTY()
+	TObjectPtr<UHurlDrillDirector> DrillDirector;
+
+	UPROPERTY()
+	TObjectPtr<UHurlMatchDirector> MatchDirector;
+
+	UPROPERTY()
+	TObjectPtr<UHurlProDirector> ProDirector;
+
+	UPROPERTY()
+	TObjectPtr<UHurlPlayResolver> PlayResolver;
 
 	/** The Be a Pro ledger when there is no human player state (keeps every write path alive). */
 	mutable FHurlProState ScratchPro;
@@ -267,8 +279,6 @@ private:
 	TWeakObjectPtr<AHurlingPlayer> HomeChaser;
 	TWeakObjectPtr<AHurlingPlayer> AwayChaser;
 
-	bool bRepStarted = false;
-	bool bRepEngaged = false;
 	FVector PassRunTarget = FVector::ZeroVector;
 	/** The receiver's timed run for a through ball or lob: provisional from the Y release, then the meet on the struck ball. */
 	struct FPlannedRun
@@ -285,10 +295,6 @@ private:
 		bool bLob = false;
 	};
 	FPlannedRun PlannedRun;
-	TWeakObjectPtr<AHurlingPlayer> PressingDefender;
-	float RivalCarryTime = 0.f;
-	float KeeperShotAge = 0.f;
-	double KeeperSetY = 0.0;
 	/** The defending keeper's read of the current shot: where he stood when it was struck, and when. */
 	struct FKeeperShotRead
 	{
