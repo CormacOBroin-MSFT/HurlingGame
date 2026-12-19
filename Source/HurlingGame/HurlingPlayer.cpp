@@ -557,7 +557,7 @@ void AHurlingPlayer::ReleaseStrike()
 bool AHurlingPlayer::CanSwing(bool bAllowSolo) const
 {
 	return HasSliotar() && Swing == ESwing::None && QueuedSwing == ESwing::None
-		&& (bAllowSolo || !SoloAge) && Contact == HurlingPractice::EContact::None && RecoveryTime <= 0.f
+		&& (bAllowSolo || !SoloAge) && TacklePart->Contact == HurlingPractice::EContact::None && RecoveryTime <= 0.f
 		&& (!PracticeMode || !PracticeMode->IsPlayStopped());
 }
 
@@ -801,14 +801,7 @@ void AHurlingPlayer::LoseSliotar()
 
 void AHurlingPlayer::ReceiveContact(const FVector& VelocityDelta, float Recovery)
 {
-	const float BalanceInv = 1.f / FMath::Max(GetAthleteProfile().BalanceScale, 0.75f);
-	RecoveryTime = FMath::Max(RecoveryTime, Recovery * BalanceInv);
-	StopStrikeTravel();
-	StrikeTravelEndAt = 0.f;
-	GetCharacterMovement()->AddImpulse(VelocityDelta * BalanceInv, true);
-	const FVector Local = GetActorQuat().UnrotateVector(Planar(VelocityDelta));
-	AnimDriverPart->HitAge = 0.f;
-	AnimDriverPart->HitSide = FMath::Abs(Local.Y) > FMath::Abs(Local.X) ? 1.f : 0.f;
+	TacklePart->ReceiveContact(VelocityDelta, Recovery);
 }
 
 void AHurlingPlayer::ReactToSave(const FVector& ContactPoint, double ParrySide)
@@ -887,7 +880,7 @@ bool AHurlingPlayer::IsHighBallOverhead(FVector* OutInterceptWorld) const
 bool AHurlingPlayer::TryJumpCatch(const FVector& TargetWorld)
 {
 	if (HasSliotar() || IsHighFieldLeaping() || JumpCatchCooldown > 0.f || RecoveryTime > 0.f
-		|| Contact != HurlingPractice::EContact::None || Swing != ESwing::None
+		|| TacklePart->Contact != HurlingPractice::EContact::None || Swing != ESwing::None
 		|| (PracticeMode && PracticeMode->IsPlayStopped())
 		|| !GetCharacterMovement()->IsMovingOnGround())
 	{
@@ -955,49 +948,7 @@ void AHurlingPlayer::NotifyHookAttempt(bool bFromBehind)
 
 bool AHurlingPlayer::StartContact(HurlingPractice::EContact Action)
 {
-	if (!PracticeMode || !PracticeMode->IsContactDrill() || PracticeMode->IsPlayStopped() || Contact != HurlingPractice::EContact::None
-		|| RecoveryTime > 0.f || Swing != ESwing::None || SoloAge || IsChargingShot() || QueuedSwing != ESwing::None
-		|| PracticeMode->GetReadySetPiece() != HurlingMatch::ERestart::None)
-	{
-		return false;
-	}
-	// The stance is latched at the press: the tackle action itself breaks the jockey.
-	bContactFromJockey = IsJockeySet();
-	Contact = Action;
-	ContactAge = 0.f;
-	ContactMomentum = Planar(GetVelocity());
-	bContactPending = true;
-	ContactClip = ContactMomentum.SizeSquared() > FMath::Square(static_cast<double>(UHurlTackleTuning::GetDefault().ChargeMinSpeedCmS))
-		? EHurlerClip::ShoulderCharge : EHurlerClip::Nudge;
-	// A press at a rival carrier in reach is a tackle attempt, whatever he has done with the sliotar by the time it lands.
-	ContactTarget.Reset();
-	ContactTackleKind = EHurlTackleKind::None;
-	if (const AHurlingPlayer* Carrier = Sliotar ? Sliotar->GetCarrier() : nullptr; Carrier && Carrier->IsHome() != IsHome())
-	{
-		const UHurlTackleTuning& Tackle = UHurlTackleTuning::GetDefault();
-		const FVector Offset = Carrier->GetActorLocation() - GetActorLocation();
-		const double Reach = Action == HurlingPractice::EContact::Shoulder ? Tackle.ShoulderReachCm : Tackle.StickReachCm;
-		if (Offset.Size2D() <= Reach && FMath::Abs(Offset.Z) <= Tackle.MaxVerticalSeparationCm)
-		{
-			ContactTarget = Carrier;
-		}
-	}
-	if (Action == HurlingPractice::EContact::Poke)
-	{
-		// The animation previews the tackle the ball state calls for; the state is checked again when it lands.
-		const AHurlingPlayer* Target = nullptr;
-		bool bInReach = false;
-		const EHurlTackleKind Kind = PreviewStickTackle(Target, bInReach);
-		ContactTackleKind = Kind;
-		ContactClip = Kind == EHurlTackleKind::Hook ? EHurlerClip::HookBehind
-			: Kind == EHurlTackleKind::Block ? EHurlerClip::BlockHook : EHurlerClip::PokeTackle;
-		const UHurlerAnimInstance* Anim = Cast<UHurlerAnimInstance>(GetMesh()->GetAnimInstance());
-		if (Anim && !Anim->CanPlay(ContactClip))
-		{
-			ContactClip = EHurlerClip::PokeTackle;
-		}
-	}
-	return true;
+	return TacklePart->StartContact(Action);
 }
 
 EHurlTackleBallState AHurlingPlayer::GetTackleBallState() const
@@ -1054,92 +1005,27 @@ float AHurlingPlayer::GetTimeToBasContactSec() const
 
 float AHurlingPlayer::GetTackleTimingErrorSec(EHurlTackleKind Kind) const
 {
-	const UHurlTackleTuning& Tackle = UHurlTackleTuning::GetDefault();
-	switch (Kind)
-	{
-	case EHurlTackleKind::Flick:
-	{
-		if (!SoloAge)
-		{
-			return 0.f;
-		}
-		const auto& Timing = SoloTiming();
-		const float Age = *SoloAge;
-		if (Age < Timing.Balance)
-		{
-			return Age - Timing.Balance;
-		}
-		if (Age > Timing.Balance)
-		{
-			// On its way back to the hand: the flick is late.
-			return Age - Timing.Balance;
-		}
-		if (SoloRhythm.bActive && SoloRhythm.CurrentCadenceHz > UE_KINDA_SMALL_NUMBER)
-		{
-			// Best when the bouncing sliotar sits on the bas: early before the bounce lands, late after it leaves.
-			return SoloRhythm.Phase <= .5f ? SoloRhythm.Phase / SoloRhythm.CurrentCadenceHz
-				: (SoloRhythm.Phase - 1.f) / SoloRhythm.CurrentCadenceHz;
-		}
-		return 0.f;
-	}
-	case EHurlTackleKind::Hook:
-	case EHurlTackleKind::Block:
-	{
-		const float ToContact = GetStrikeTimeToContactSec();
-		return ToContact < 0.f ? Tackle.IdealWindowSec + Tackle.TimingFalloffSec : Tackle.GetIdealLeadSec(Kind) - ToContact;
-	}
-	default:
-		return 0.f;
-	}
+	return TacklePart->GetTackleTimingErrorSec(Kind);
 }
 
 EHurlTackleKind AHurlingPlayer::PreviewStickTackle(const AHurlingPlayer*& OutTarget, bool& bOutInReach) const
 {
-	OutTarget = nullptr;
-	bOutInReach = false;
-	const AHurlingPlayer* Carrier = Sliotar ? Sliotar->GetCarrier() : nullptr;
-	if (!Carrier || Carrier == this || Carrier->IsHome() == IsHome())
-	{
-		return EHurlTackleKind::None;
-	}
-	const UHurlTackleTuning& Tackle = UHurlTackleTuning::GetDefault();
-	const FVector Offset = GetActorLocation() - Carrier->GetActorLocation();
-	const double Distance = Offset.Size2D();
-	if (Distance > Tackle.PreviewRangeCm)
-	{
-		return EHurlTackleKind::None;
-	}
-	OutTarget = Carrier;
-	bOutInReach = Distance <= Tackle.StickReachCm && FMath::Abs(Offset.Z) <= Tackle.MaxVerticalSeparationCm;
-	return Tackle.SelectStickTackle(Carrier->GetTackleBallState(),
-		HurlTackle::ApproachAngleDeg(Carrier->GetActorForwardVector(), Offset));
+	return TacklePart->PreviewStickTackle(OutTarget, bOutInReach);
 }
 
 bool AHurlingPlayer::IsJockeying() const
 {
-	return bJockeyInput && IsPlayerControlled() && !HasSliotar() && RecoveryTime <= 0.f && Contact == HurlingPractice::EContact::None
-		&& Swing == ESwing::None && !SoloAge;
+	return TacklePart->IsJockeying();
 }
 
 bool AHurlingPlayer::IsJockeySet() const
 {
-	return JockeyHeldSec >= UHurlTackleTuning::GetDefault().JockeySetSec;
+	return TacklePart->IsJockeySet();
 }
 
 void AHurlingPlayer::PlayTackleClip(EHurlerClip Clip)
 {
-	const UHurlerAnimInstance* Anim = Cast<UHurlerAnimInstance>(GetMesh()->GetAnimInstance());
-	if (Contact != HurlingPractice::EContact::None)
-	{
-		if (Anim && Anim->CanPlay(Clip))
-		{
-			ContactClip = Clip;
-		}
-	}
-	else
-	{
-		PlayReaction(Clip);
-	}
+	TacklePart->PlayTackleClip(Clip);
 }
 
 void AHurlingPlayer::PlayReaction(EHurlerClip Clip)
@@ -1358,53 +1244,7 @@ bool AHurlingPlayer::TryStrikeFeint()
 
 bool AHurlingPlayer::TickJostleWith(AHurlingPlayer& Defender, float DeltaSeconds)
 {
-	if (!HasSliotar() || (PracticeMode && PracticeMode->IsPlayStopped()))
-	{
-		return false;
-	}
-	bJostledThisTick = true;
-	const FHurlingJostleOutput Out = JostleState.UpdateJostle(
-		DeltaSeconds,
-		GetActorLocation(), GetVelocity(), GetActorForwardVector(),
-		Defender.GetActorLocation(), Defender.GetVelocity(),
-		GetAthleteProfile().BalanceScale, Defender.GetAthleteProfile().BalanceScale,
-		true);
-	if (!Out.bEngaged)
-	{
-		if (AnimDriverPart->ActiveSkillEntry && AnimDriverPart->ActiveSkillEntry->Category == TEXT("Jostle"))
-		{
-			ClearSkillOverlay();
-		}
-		return false;
-	}
-	GetCharacterMovement()->AddImpulse(Out.CarrierLateralImpulse * DeltaSeconds * 12.f, true);
-	Defender.GetCharacterMovement()->AddImpulse(Out.DefenderLateralImpulse * DeltaSeconds * 12.f, true);
-	if (Swing == ESwing::None && !SoloAge && !FeintState.IsActive()
-		&& (!AnimDriverPart->ActiveSkillEntry || AnimDriverPart->ActiveSkillEntry->Category != TEXT("Jostle")))
-	{
-		FHurlingSkillQuery Query;
-		Query.Category = TEXT("Jostle");
-		Query.RelativeAngleDeg = Out.JostleSide < 0 ? -70.f : 70.f;
-		if (const FHurlingSkillEntry* JostleSkill = FHurlingSkillLibrary::Get().ChooseSkill(Query))
-		{
-			StartSkillOverlay(JostleSkill, 0.25f, true);
-		}
-	}
-	if (Out.bDispossessed && Sliotar)
-	{
-		if (auto* Stats = UHurlPlaytestSim::ActiveStats(GetWorld()))
-		{
-			++Stats->JostleSpills;
-		}
-		ReceiveContact(Out.CarrierLateralImpulse * 1.4f, FMath::Max(Out.StaggerDuration, 0.55f));
-		Sliotar->MarkTouch(Defender);
-		const FVector SpillDir = (Defender.GetActorForwardVector() + Out.CarrierLateralImpulse.GetSafeNormal2D()).GetSafeNormal2D();
-		Sliotar->KnockLoose(Sliotar->GetActorLocation(), SpillDir * 440.0 + FVector(0.0, 0.0, 125.0), &Defender);
-		Defender.AITackleCooldown = FMath::Max(Defender.AITackleCooldown, 1.0f);
-		ShowCue(TEXT("Dispossessed in shoulder battle!"));
-		return true;
-	}
-	return false;
+	return TacklePart->TickJostleWith(Defender, DeltaSeconds);
 }
 
 bool AHurlingPlayer::TickAITackle(const AHurlingPlayer& Carrier, float DeltaSeconds, const FHurlAIDifficultyPreset& Preset, FRandomStream& Rng)
@@ -1414,9 +1254,9 @@ bool AHurlingPlayer::TickAITackle(const AHurlingPlayer& Carrier, float DeltaSeco
 	const float Distance = static_cast<float>(Offset.Size2D());
 	// A marker tracking the carrier closely settles into his jockey, as LT does for the human, but only at the jockey's pace:
 	// a chaser running in at full tilt is not set.
-	JockeyHeldSec = Distance <= UHurlAITuning::GetDefault().AIDefenderJockeyDistCm && Planar(GetVelocity()).Size() <= Tackle.JockeyMaxSpeedCmS
-		? JockeyHeldSec + DeltaSeconds : 0.f;
-	if (AITackleCooldown > 0.f || RecoveryTime > 0.f || Contact != HurlingPractice::EContact::None || !Carrier.HasSliotar())
+	TacklePart->JockeyHeldSec = Distance <= UHurlAITuning::GetDefault().AIDefenderJockeyDistCm && Planar(GetVelocity()).Size() <= Tackle.JockeyMaxSpeedCmS
+		? TacklePart->JockeyHeldSec + DeltaSeconds : 0.f;
+	if (AITackleCooldown > 0.f || RecoveryTime > 0.f || TacklePart->Contact != HurlingPractice::EContact::None || !Carrier.HasSliotar())
 	{
 		AIPlannedTackle = EHurlTackleKind::None;
 		AIEngagedSec = 0.f;
@@ -1489,7 +1329,7 @@ void AHurlingPlayer::ResetAITackle()
 	AIEngagedSec = 0.f;
 	if (!IsPlayerControlled())
 	{
-		JockeyHeldSec = 0.f;
+		TacklePart->JockeyHeldSec = 0.f;
 	}
 }
 
@@ -1781,7 +1621,7 @@ void AHurlingPlayer::PlayBall()
 		Launch.Origin = Origin;
 		Launch.Attack = Attack;
 		Launch.GravityZ = GetWorld()->GetGravityZ();
-		Launch.bJostled = JostleState.bEngaged;
+		Launch.bJostled = TacklePart->JostleState.bEngaged;
 		Launch.Direction = bGoalAttempt ? AimAtPosts(Origin, SwingDirection, Attack, Strike.GoalAimMaxWidthFrac)
 			: AimAtPosts(Origin, SwingDirection, Attack);
 		FVector Target(GoalLine * Attack, 0.0, 0.0);
@@ -1893,7 +1733,7 @@ void AHurlingPlayer::Scoop()
 		const double MyDistance = FVector::Dist2D(Sliotar->GetActorLocation(), GetActorLocation());
 		const double RivalDistance = PracticeMode ? PracticeMode->GetNearestOpponentDistanceCm(*this, Sliotar->GetActorLocation()) : TNumericLimits<double>::Max();
 		if (MyDistance <= UHurlTackleTuning::GetDefault().GroundFlickReachCm && RivalDistance < MyDistance
-			&& Contact == HurlingPractice::EContact::None && RecoveryTime <= 0.f && Sliotar->CanCollect(*this))
+			&& TacklePart->Contact == HurlingPractice::EContact::None && RecoveryTime <= 0.f && Sliotar->CanCollect(*this))
 		{
 			GroundFlick();
 			return;
@@ -1905,25 +1745,7 @@ void AHurlingPlayer::Scoop()
 
 void AHurlingPlayer::GroundFlick()
 {
-	const UHurlTackleTuning& Tackle = UHurlTackleTuning::GetDefault();
-	const FVector Along = (LocomotionPart->DriveDirection.IsNearlyZero() ? GetActorForwardVector() : LocomotionPart->DriveDirection).GetSafeNormal2D();
-	const FVector At = Sliotar->GetActorLocation();
-	Sliotar->MarkTouch(*this);
-	Sliotar->KnockLoose(At, Along * Tackle.GroundFlickBallVelocity.X + FVector(0.0, 0.0, Tackle.GroundFlickBallVelocity.Z), this);
-	PlayReaction(EHurlerClip::PokeTackle);
-	if (auto* Audio = GetWorld()->GetSubsystem<UHurlingAudioSubsystem>())
-	{
-		Audio->PlayTackleFeedback(EHurlTackleOutcome::Won, true, true, At);
-	}
-	ShowCue(TEXT("Ground flick!"));
-}
-
-void AHurlingPlayer::Shoulder()
-{
-	if (!StartContact(HurlingPractice::EContact::Shoulder))
-	{
-		InputBuffer.Queue(EBufferedAction::Shoulder, GetWorld()->GetTimeSeconds());
-	}
+	TacklePart->GroundFlick();
 }
 
 bool AHurlingPlayer::ResetAt(const FTransform& Start)
@@ -1950,17 +1772,17 @@ bool AHurlingPlayer::ResetAt(const FTransform& Start)
 	ClearAIScanMemory();
 	NextScanSide = (ShirtNumber % 2 == 0) ? 1 : -1;
 	LocomotionPart->StaminaState.Reset();
-	ContactMomentum = FVector::ZeroVector;
+	TacklePart->ContactMomentum = FVector::ZeroVector;
 	LoseSliotar();
 	bSoloHeld = bSoloInputHeld = bSoloBasContact = false;
 	AISoloHoldRemaining = 0.f;
 	HighFieldLeapRemaining = JumpCatchCooldown = AITackleCooldown = 0.f;
 	AIPlannedTackle = EHurlTackleKind::None;
-	AIPlannedTackleIn = AIEngagedSec = JockeyHeldSec = 0.f;
-	bJockeyInput = bContactFromJockey = false;
-	ContactTarget.Reset();
-	ContactTackleKind = EHurlTackleKind::None;
-	ContactClip = EHurlerClip::None;
+	AIPlannedTackleIn = AIEngagedSec = TacklePart->JockeyHeldSec = 0.f;
+	TacklePart->bJockeyInput = TacklePart->bContactFromJockey = false;
+	TacklePart->ContactTarget.Reset();
+	TacklePart->ContactTackleKind = EHurlTackleKind::None;
+	TacklePart->ContactClip = EHurlerClip::None;
 	TossWindowSec = 0.f;
 	StrikeLaunchSpeed = ShotPower = 0.f;
 	StrikeLoftInput = ShotLoftInput = 0.f;
@@ -1971,16 +1793,16 @@ bool AHurlingPlayer::ResetAt(const FTransform& Start)
 	AnimDriverPart->MotionMatcher.Reset();
 	InputBuffer.Clear();
 	SoloRhythm.Reset();
-	JostleState.Reset();
+	TacklePart->JostleState.Reset();
 	FeintState.Reset();
 	ClearSkillOverlay();
 	LocomotionPart->DesiredMoveVelocity = FVector::ZeroVector;
 	AnimDriverPart->PreviousYawRateDegS = 0.f;
 	AnimDriverPart->PreviousYaw = static_cast<float>(Start.Rotator().Yaw);
-	bJostledThisTick = false;
-	Contact = HurlingPractice::EContact::None;
-	ContactAge = AnimDriverPart->SkidCooldown = 0.f;
-	bContactPending = LocomotionPart->bGuarding = false;
+	TacklePart->bJostledThisTick = false;
+	TacklePart->Contact = HurlingPractice::EContact::None;
+	TacklePart->ContactAge = AnimDriverPart->SkidCooldown = 0.f;
+	TacklePart->bContactPending = LocomotionPart->bGuarding = false;
 	RecoveryTime = AnimDriverPart->SaveTime = 0.f;
 	AnimDriverPart->SaveSide = AnimDriverPart->SaveHeight = 0.0;
 	AnimDriverPart->GaitPhase = AnimDriverPart->GuardPhase = AnimDriverPart->IdlePhase = 0.f;
@@ -2025,17 +1847,7 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 		PracticeCue.Reset();
 	}
 	FeintState.Tick(DeltaSeconds);
-	if (!bJostledThisTick)
-	{
-		JostleState.BalanceStrain = FMath::Max(0.f, JostleState.BalanceStrain - DeltaSeconds * 0.65f);
-		JostleState.bEngaged = false;
-		JostleState.ActiveSide = 0;
-		if (AnimDriverPart->ActiveSkillEntry && AnimDriverPart->ActiveSkillEntry->Category == TEXT("Jostle"))
-		{
-			ClearSkillOverlay();
-		}
-	}
-	bJostledThisTick = false;
+	TacklePart->StepJostleDecay(DeltaSeconds);
 	HighFieldLeapRemaining = FMath::Max(0.f, HighFieldLeapRemaining - DeltaSeconds);
 	JumpCatchCooldown = FMath::Max(0.f, JumpCatchCooldown - DeltaSeconds);
 	AITackleCooldown = FMath::Max(0.f, AITackleCooldown - DeltaSeconds);
@@ -2061,28 +1873,8 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 	AnimDriverPart->StepSkillOverlay(DeltaSeconds);
 	RecoveryTime = FMath::Max(0.f, RecoveryTime - DeltaSeconds);
 	AnimDriverPart->SaveTime = FMath::Max(0.f, AnimDriverPart->SaveTime - DeltaSeconds);
-	if (IsPlayerControlled())
-	{
-		JockeyHeldSec = IsJockeying() ? JockeyHeldSec + DeltaSeconds : 0.f;
-	}
-	if (Contact != HurlingPractice::EContact::None)
-	{
-		const UHurlTackleTuning& Tackle = UHurlTackleTuning::GetDefault();
-		ContactAge += DeltaSeconds;
-		if (bContactPending && ContactAge >= Tackle.ContactDelaySec)
-		{
-			bContactPending = false;
-			if (RecoveryTime <= 0.f)
-			{
-				PracticeMode->ResolveContact(*this, Contact, ContactMomentum);
-			}
-			ContactTarget.Reset();
-		}
-		if (ContactAge >= Tackle.ActionSec)
-		{
-			Contact = HurlingPractice::EContact::None;
-		}
-	}
+	TacklePart->StepJockey(DeltaSeconds);
+	TacklePart->StepContact(DeltaSeconds);
 	ScoopAge = FMath::Min(10.f, ScoopAge + DeltaSeconds);
 	AnimDriverPart->HitAge = FMath::Min(10.f, AnimDriverPart->HitAge + DeltaSeconds);
 	AnimDriverPart->ReactionAge = FMath::Min(10.f, AnimDriverPart->ReactionAge + DeltaSeconds);
@@ -2241,7 +2033,7 @@ void AHurlingPlayer::BeginStrike()
 	{
 		const bool bGroundSetPiece = PracticeMode && PracticeMode->GetGroundSetPiece(*this).IsSet();
 		const bool bWeakSide = AimAngleDeg < -28.f;
-		const bool bPressured = JostleState.bEngaged || RecoveryTime > 0.f;
+		const bool bPressured = TacklePart->JostleState.bEngaged || RecoveryTime > 0.f;
 		const FHurlingSkillEntry* ForcedSkill = StrikeOverlayOverride.IsNone() ? nullptr
 			: FHurlingSkillLibrary::Get().FindById(StrikeOverlayOverride);
 		if (!bGroundSetPiece && ForcedSkill)
