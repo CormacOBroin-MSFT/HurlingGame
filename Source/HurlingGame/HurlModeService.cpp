@@ -4,6 +4,7 @@
 #include "HurlMatchDirector.h"
 #include "HurlPlayResolver.h"
 #include "HurlProDirector.h"
+#include "HurlTeamBrain.h"
 #include "HurlingGameState.h"
 
 void UHurlModeService::Bind(AHurlingGameState& InState)
@@ -16,6 +17,13 @@ void UHurlModeService::Bind(AHurlingGameState& InState)
 	MatchDirector = Mode.MatchDirector;
 	ProDirector = Mode.ProDirector;
 	PlayResolver = Mode.PlayResolver;
+	HomeBrain = Mode.HomeBrain;
+	AwayBrain = Mode.AwayBrain;
+}
+
+UHurlTeamBrain* UHurlModeService::GetTeamBrain(bool bHome) const
+{
+	return bHome ? HomeBrain.Get() : AwayBrain.Get();
 }
 
 UWorld* UHurlModeService::GetWorld() const

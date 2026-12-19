@@ -22,6 +22,7 @@
 #include "HurlMatchDirector.h"
 #include "HurlPlayResolver.h"
 #include "HurlProDirector.h"
+#include "HurlTeamBrain.h"
 #include "HurlPlayerCameraManager.h"
 #include "HurlPlaytestSim.h"
 #include "Kismet/GameplayStatics.h"
@@ -46,6 +47,10 @@ AHurlingPracticeMode::AHurlingPracticeMode()
 	MatchDirector = CreateDefaultSubobject<UHurlMatchDirector>(TEXT("MatchDirector"));
 	ProDirector = CreateDefaultSubobject<UHurlProDirector>(TEXT("ProDirector"));
 	PlayResolver = CreateDefaultSubobject<UHurlPlayResolver>(TEXT("PlayResolver"));
+	HomeBrain = CreateDefaultSubobject<UHurlTeamBrain>(TEXT("HomeTeamBrain"));
+	HomeBrain->SetSide(true);
+	AwayBrain = CreateDefaultSubobject<UHurlTeamBrain>(TEXT("AwayTeamBrain"));
+	AwayBrain->SetSide(false);
 }
 
 void AHurlingPracticeMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
@@ -101,6 +106,13 @@ void AHurlingPracticeMode::InitGameState()
 	{
 		Part->Bind(*MatchState);
 	}
+	HomeBrain->Bind(*MatchState);
+	AwayBrain->Bind(*MatchState);
+}
+
+UHurlTeamBrain* AHurlingPracticeMode::GetTeamBrain(bool bHome) const
+{
+	return bHome ? HomeBrain.Get() : AwayBrain.Get();
 }
 
 UHurlModeDirector* AHurlingPracticeMode::GetActiveDirector() const
