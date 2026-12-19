@@ -13,8 +13,9 @@ enum class EHurlingCameraView : uint8 { ProAngled, Broadcast, EndToEnd, BeAPro, 
 /**
  * PT P8a: the player's camera choices, saved to GameUserSettings.ini (section /Script/HurlingGame.HurlCameraUserSettings):
  * the camera last used in team play and in Be a Pro, and each camera's closeness preset (0 = closest .. 4 = widest).
- * Out-of-range presets clamp when loaded; a camera value that is not a camera falls back to the mode's default. Automation runs never touch the real file: they start from the defaults
- * and save to Saved/Automation/HurlCameraUserSettings.ini, and tests can point the settings at their own file.
+ * Out-of-range presets clamp when loaded; a camera value that is not a camera falls back to the mode's default. Automation runs and
+ * seeded sim launches (-HurlSimQuit) never touch the real file: they start from the defaults and save to
+ * Saved/Automation/HurlCameraUserSettings.ini, and tests can point the settings at their own file.
  */
 UCLASS(config = GameUserSettings, configdonotcheckdefaults)
 class HURLINGGAME_API UHurlCameraUserSettings : public UObject
@@ -57,6 +58,13 @@ public:
 	FString GetStorageFilename() const;
 	static FString GetConfigSection();
 
+	/**
+	 * A seeded sim (hurl.Sim.Run) runs on the defaults so its camera stream never depends on the player's saved choice; any
+	 * save during the sim goes to the automation file. EndSimDefaults restores the previous values and file (no-op if inactive).
+	 */
+	void BeginSimDefaults();
+	void EndSimDefaults();
+
 	/** Stored values, public for the tests' corrupt-value checks (use the accessors above in game code). */
 	UPROPERTY(config)
 	int32 TeamPlayCamera = static_cast<int32>(EHurlingCameraView::Broadcast);
@@ -82,4 +90,8 @@ private:
 	static bool IsAutomationRun();
 
 	FString StorageOverride;
+
+	bool bSimDefaults = false;
+	TArray<int32> PreSimValues;
+	FString PreSimStorageOverride;
 };

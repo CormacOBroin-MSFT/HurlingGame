@@ -4,6 +4,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "UObject/Package.h"
 
@@ -21,9 +22,10 @@ bool UHurlCameraUserSettings::IsAutomationRun()
 {
 	// The test runner starts the game with -ExecCmds="Automation RunTests ..." (or "Automation List; RunTests ..." from
 	// Tools\Run-Gate.ps1), so the settings are isolated from the player's file before the first test sets GIsAutomationTesting.
+	// Seeded sim launches (-HurlSimQuit, Tools\Run-PlaytestSim.ps1) are isolated the same way.
 	const TCHAR* CommandLine = FCommandLine::Get();
 	return GIsAutomationTesting || FCString::Strifind(CommandLine, TEXT("Automation Run")) != nullptr
-		|| FCString::Strifind(CommandLine, TEXT("Automation List")) != nullptr;
+		|| FCString::Strifind(CommandLine, TEXT("Automation List")) != nullptr || FParse::Param(CommandLine, TEXT("HurlSimQuit"));
 }
 
 UHurlCameraUserSettings& UHurlCameraUserSettings::Get()
@@ -189,6 +191,38 @@ void UHurlCameraUserSettings::Load()
 		LoadConfig(Params);
 	}
 	Sanitize();
+}
+
+void UHurlCameraUserSettings::BeginSimDefaults()
+{
+	if (bSimDefaults)
+	{
+		return;
+	}
+	bSimDefaults = true;
+	PreSimValues = {TeamPlayCamera, BeAProCamera, BroadcastCloseness, EndToEndCloseness, ProAngledCloseness, ProCloseness};
+	PreSimStorageOverride = StorageOverride;
+	StorageOverride = HurlCameraSettingsAutomationFile();
+	ResetToDefaults();
+	UE_LOG(LogHurlingGame, Display, TEXT("Camera settings: sim run uses the defaults (saves go to %s)"), *StorageOverride);
+}
+
+void UHurlCameraUserSettings::EndSimDefaults()
+{
+	if (!bSimDefaults)
+	{
+		return;
+	}
+	bSimDefaults = false;
+	TeamPlayCamera = PreSimValues[0];
+	BeAProCamera = PreSimValues[1];
+	BroadcastCloseness = PreSimValues[2];
+	EndToEndCloseness = PreSimValues[3];
+	ProAngledCloseness = PreSimValues[4];
+	ProCloseness = PreSimValues[5];
+	StorageOverride = PreSimStorageOverride;
+	PreSimValues.Reset();
+	PreSimStorageOverride.Reset();
 }
 
 void UHurlCameraUserSettings::SetStorageOverride(const FString& IniFilename)

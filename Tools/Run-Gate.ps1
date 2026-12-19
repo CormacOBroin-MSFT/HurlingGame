@@ -239,6 +239,35 @@ namespace RunGate
         }
     }
 
+    /// A kill-on-close job for a build: Build.bat (UBT) and every compile/link action run in it, hidden, and die with it.
+    public sealed class JobGroup : IDisposable
+    {
+        IntPtr job = Native.CreateKillJob();
+        public int Id { get { return 0; } }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+
+        public Process Start(string exe, string args, string cwd, IDictionary<string, string> environment)
+        {
+            if (job == IntPtr.Zero) throw new ObjectDisposedException("JobGroup");
+            var info = new ProcessStartInfo(exe, args);
+            info.UseShellExecute = false; info.CreateNoWindow = true;
+            if (!string.IsNullOrEmpty(cwd)) info.WorkingDirectory = cwd;
+            if (environment != null) foreach (var pair in environment) info.EnvironmentVariables[pair.Key] = pair.Value;
+            var p = Process.Start(info);
+            if (!AssignProcessToJobObject(job, p.Handle)) { var e = new Win32Exception(); try { p.Kill(); } catch { } p.Dispose(); throw e; }
+            try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
+            return p;
+        }
+
+        /// Kills everything still running in the job.
+        public void Dispose()
+        {
+            if (job != IntPtr.Zero) { Native.CloseHandle(job); job = IntPtr.Zero; }
+        }
+    }
+
     public sealed class TestRecord
     {
         public string Name;
@@ -731,6 +760,8 @@ function Invoke-Build([string[]] $Targets) {
     $nonUnityStarted = $false
     $info = [ordered]@{ targets = @($Targets); actions = 0; wallSec = 0; adaptiveUnity = $false; projectWarnings = 0; engineWarnings = 0; nonUnity = [bool]$NonUnity }
     $script:Summary.build = $info
+    $jobs = New-Object RunGate.JobGroup
+    $script:ActiveProcs.Add($jobs)
     try {
         if (Test-Path -LiteralPath (Join-Path $gateDir 'nonunity.active')) {
             Write-Gate 'recovering from an interrupted -NonUnity build (nonunity.active)'
@@ -767,11 +798,15 @@ function Invoke-Build([string[]] $Targets) {
             $batArgs = "$target Win64 Development `"-Project=$($script:UProject)`" -WaitMutex -NoUBA -DisableAdaptiveUnity `"-WriteOutdatedActions=$actionsJson`""
             $cmdLine = '/d /s /c "' + (Quote-Arg $script:BuildBat) + ' ' + $batArgs + ' >> ' + (Quote-Arg $exportLog) + ' 2>&1"'
             Write-Gate "export $target"
-            $p = Start-Process -FilePath $env:ComSpec -ArgumentList $cmdLine -WorkingDirectory $script:Root -WindowStyle Hidden -PassThru
-            $p.WaitForExit()
-            if ($p.ExitCode -ne 0) {
+            $p = $jobs.Start($env:ComSpec, $cmdLine, $script:Root, $null)
+            try {
+                $p.WaitForExit()
+                $exportExit = $p.ExitCode
+            }
+            finally { $p.Dispose() }
+            if ($exportExit -ne 0) {
                 $tail = if (Test-Path -LiteralPath $exportLog) { (Get-Content -LiteralPath $exportLog -Tail 40) -join "`n" } else { '' }
-                Stop-Gate 5 "UBT export of $target failed (exit $($p.ExitCode)).`n$tail"
+                Stop-Gate 5 "UBT export of $target failed (exit $exportExit).`n$tail"
             }
             if (-not (Test-Path -LiteralPath $actionsJson)) { Write-Gate "$target is up to date (no actions file)"; continue }
             $graph = ConvertFrom-JsonLarge ([IO.File]::ReadAllText($actionsJson))
@@ -792,9 +827,9 @@ function Invoke-Build([string[]] $Targets) {
                     }
                 }
             }
-            Invoke-Actions $actions (Get-JsonField $graph 'Environment') $buildDir $workers $warnings
+            Invoke-Actions $jobs $actions (Get-JsonField $graph 'Environment') $buildDir $workers $warnings
         }
-        $projectWarnings = @($warnings | Where-Object { $_ -match ($rootPattern + '\\Source\\') })
+        $projectWarnings = @($warnings | Where-Object { ($_ -replace '/', '\') -match ($rootPattern + '\\Source\\') })
         $info.projectWarnings = $projectWarnings.Count
         $info.engineWarnings = $warnings.Count - $projectWarnings.Count
         Write-Utf8 (Join-Path $buildDir 'warnings.txt') (($warnings | ForEach-Object { $_ }) -join "`r`n")
@@ -804,14 +839,22 @@ function Invoke-Build([string[]] $Targets) {
         Write-Gate "build OK: $($info.actions) actions, $([math]::Round($timer.Elapsed.TotalSeconds))s"
     }
     finally {
+        # Kill UBT and any compile/link still running before the non-unity config they read is restored.
+        $jobs.Dispose()
+        [void]$script:ActiveProcs.Remove($jobs)
         if ($nonUnityStarted) { Restore-NonUnityConfig }
         $info.wallSec = [math]::Round($timer.Elapsed.TotalSeconds, 1)
         Release-Lock $buildLock
     }
 }
 
-function Invoke-Actions($Actions, $Environment, [string] $BuildDir, [int] $Workers, $Warnings) {
+function Invoke-Actions($Jobs, $Actions, $Environment, [string] $BuildDir, [int] $Workers, $Warnings) {
     if ($Actions.Count -eq 0) { return }
+    $envMap = New-Object 'System.Collections.Generic.Dictionary[string,string]'
+    if ($Environment) {
+        $pairs = if ($Environment -is [System.Collections.IDictionary]) { $Environment.GetEnumerator() } else { $Environment.PSObject.Properties | ForEach-Object { [pscustomobject]@{ Key = $_.Name; Value = $_.Value } } }
+        foreach ($pair in $pairs) { $envMap[[string]$pair.Key] = [string]$pair.Value }
+    }
     $byId = @{}
     foreach ($a in $Actions) { $byId[[string](Get-JsonField $a 'Id')] = $a }
     $done = @{}
@@ -824,12 +867,14 @@ function Invoke-Actions($Actions, $Environment, [string] $BuildDir, [int] $Worke
             $r = $running[$id]
             if ($r.Process.HasExited) {
                 $r.Process.WaitForExit()
-                $done[$id] = $r.Process.ExitCode
+                $exit = $r.Process.ExitCode
+                $r.Process.Dispose()
+                $done[$id] = $exit
                 $running.Remove($id)
                 if (Test-Path -LiteralPath $r.Log) {
                     foreach ($line in [IO.File]::ReadAllLines($r.Log)) { if ($line -match '\bwarning\b' -and $line -notmatch '\bnote\b:') { $Warnings.Add($line) } }
                 }
-                if ($r.Process.ExitCode -ne 0 -and -not $failed) { $failed = $r }
+                if ($exit -ne 0 -and -not $failed) { $failed = $r }
             }
         }
         if (-not $failed) {
@@ -847,16 +892,8 @@ function Invoke-Actions($Actions, $Environment, [string] $BuildDir, [int] $Worke
                 [void]$pending.Remove($a)
                 $log = Join-Path $BuildDir "a$id.log"
                 $command = (Quote-Arg ([string](Get-JsonField $a 'CommandPath'))) + ' ' + [string](Get-JsonField $a 'CommandArguments')
-                $psi = New-Object System.Diagnostics.ProcessStartInfo($env:ComSpec, ('/d /s /c "' + $command + ' > ' + (Quote-Arg $log) + ' 2>&1"'))
-                $psi.UseShellExecute = $false
-                $psi.CreateNoWindow = $true
                 $wd = [string](Get-JsonField $a 'WorkingDirectory')
-                if ($wd) { $psi.WorkingDirectory = $wd }
-                if ($Environment) {
-                    $pairs = if ($Environment -is [System.Collections.IDictionary]) { $Environment.GetEnumerator() } else { $Environment.PSObject.Properties | ForEach-Object { [pscustomobject]@{ Key = $_.Name; Value = $_.Value } } }
-                    foreach ($pair in $pairs) { $psi.EnvironmentVariables[[string]$pair.Key] = [string]$pair.Value }
-                }
-                $proc = [System.Diagnostics.Process]::Start($psi)
+                $proc = $Jobs.Start($env:ComSpec, ('/d /s /c "' + $command + ' > ' + (Quote-Arg $log) + ' 2>&1"'), $wd, $envMap)
                 $running[$id] = [pscustomobject]@{ Process = $proc; Log = $log; Action = $a }
             }
             if ($running.Count -eq 0 -and $pending.Count -gt 0 -and $ready.Count -eq 0) { Stop-Gate 5 'build deadlock: no ready actions' }
@@ -1022,9 +1059,24 @@ function Read-Baseline([string] $Path) {
     $map = @{}
     if (-not (Test-Path -LiteralPath $Path)) { Stop-Gate 2 "baseline not found: $Path" }
     $files = @()
-    if ($Path -match '\.json$') { $files = @(Get-ChildItem -LiteralPath (Split-Path -Parent $Path) -Filter '*.results.csv' | Where-Object { $_.Name -notmatch '-\d+\.results\.csv$' } | ForEach-Object { $_.FullName }) }
+    if ($Path -match '\.json$') {
+        try { $json = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json }
+        catch { Stop-Gate 2 "baseline $Path is not valid JSON: $($_.Exception.Message)" }
+        if ($null -eq $json -or $json -isnot [System.Management.Automation.PSCustomObject]) { Stop-Gate 2 "baseline $Path is not a Run-Gate summary.json object" }
+        # Only gating results: Variable (variable-dt) and Known (quarantine) run the same names under other conditions,
+        # and repeat-N are the individual Repeat launches.
+        $files = @(Get-ChildItem -LiteralPath (Split-Path -Parent $Path) -Filter '*.results.csv' |
+            Where-Object { $_.Name -notmatch '-\d+\.results\.csv$' -and @('variable.results.csv', 'known.results.csv') -notcontains $_.Name.ToLowerInvariant() } |
+            Sort-Object Name | ForEach-Object { $_.FullName })
+        if ($files.Count -eq 0) { Stop-Gate 2 "baseline $Path has no gating *.results.csv beside it" }
+    }
     else { $files = @($Path) }
     foreach ($f in $files) {
+        $header = @(Get-Content -LiteralPath $f -TotalCount 1)
+        $columns = if ($header.Count -gt 0 -and $header[0]) { @(($header[0] -split ',') | ForEach-Object { $_.Trim().Trim('"') }) } else { @() }
+        foreach ($required in @('name', 'result', 'messages')) {
+            if ($columns -notcontains $required) { Stop-Gate 2 "baseline $f is missing the '$required' column (needs name,result,messages)" }
+        }
         foreach ($row in @(Import-Csv -LiteralPath $f)) {
             $map[$row.name] = [pscustomobject]@{ result = $row.result; messages = [string]$row.messages }
         }
@@ -1172,9 +1224,19 @@ function Invoke-DdcTier {
         $tree = Get-ContentTree
         if ($tree) {
             $stamp = [ordered]@{ engineCL = $script:Summary.engineCL; contentTree = $tree; completedUtc = [DateTime]::UtcNow.ToString('o') }
-            $dir = Split-Path -Parent (Get-DdcStampPath)
-            New-Item -ItemType Directory -Force -Path $dir | Out-Null
-            Write-Utf8 (Get-DdcStampPath) ($stamp | ConvertTo-Json)
+            $stampPath = Get-DdcStampPath
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $stampPath) | Out-Null
+            # The stamp is shared by every worktree: write it under build.lock, atomically (temp file, then replace).
+            $buildLock = Acquire-Lock (Join-Path $script:Root 'Saved\Gate\build.lock') 'Ddc' $false
+            try {
+                $tmp = "$stampPath.$PID.tmp"
+                Write-Utf8 $tmp ($stamp | ConvertTo-Json)
+                if (Test-Path -LiteralPath $stampPath) { [IO.File]::Replace($tmp, $stampPath, $null) } else { [IO.File]::Move($tmp, $stampPath) }
+            }
+            finally {
+                if ($tmp -and (Test-Path -LiteralPath $tmp)) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+                Release-Lock $buildLock
+            }
         }
         else { Write-Gate 'no git Content tree; DDC stamp not written' }
     }
@@ -1198,6 +1260,17 @@ function Test-DdcStampFresh {
     try { return ((Get-Content -LiteralPath $path -Raw | ConvertFrom-Json).contentTree -eq $tree) } catch { return $false }
 }
 
+# The camera a sim ran on: the view column of the first frame of its _camera.csv ($null if there is none).
+function Get-SimCameraView([string] $CameraCsv) {
+    $lines = @(Get-Content -LiteralPath $CameraCsv -TotalCount 2)
+    if ($lines.Count -lt 2) { return $null }
+    $header = @($lines[0] -split ',' | ForEach-Object { $_.Trim() })
+    $frame = @($lines[1] -split ',')
+    $index = [array]::IndexOf($header, 'view')
+    if ($index -lt 0 -or $index -ge $frame.Count) { return $null }
+    return $frame[$index].Trim()
+}
+
 function Invoke-SimTier([string[]] $SimNames, [hashtable] $Expected) {
     $script = Join-Path $script:Root 'Tools\Run-PlaytestSim.ps1'
     if (-not (Test-Path -LiteralPath $script)) { Stop-Gate 3 "missing $script" }
@@ -1209,6 +1282,7 @@ function Invoke-SimTier([string[]] $SimNames, [hashtable] $Expected) {
         $timer = [Diagnostics.Stopwatch]::StartNew()
         $timeout = if ($TimeoutMin -gt 0) { $TimeoutMin } else { [int](30 + 6 * $spec.Minutes) }
         $hashes = @()
+        $cameraView = $null
         foreach ($name in @($base, "${base}_r")) {
             $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script, '-Matches', '1', '-Minutes', [string]$spec.Minutes, '-Workers', '1',
                 '-Engine', $Engine, '-Name', $name)
@@ -1223,6 +1297,7 @@ function Invoke-SimTier([string[]] $SimNames, [hashtable] $Expected) {
             $camera = Join-Path $script:Root "Saved\Sim\${name}_camera.csv"
             if (-not (Test-Path -LiteralPath $stats) -or -not (Test-Path -LiteralPath $camera)) { Add-SummaryMessage "Sim $name produced no CSVs"; return 6 }
             $hashes += [pscustomobject]@{ Stats = (Get-FileHash -LiteralPath $stats -Algorithm SHA256).Hash; Camera = (Get-FileHash -LiteralPath $camera -Algorithm SHA256).Hash }
+            if ($name -eq $base) { $cameraView = Get-SimCameraView $camera }
         }
         $deterministic = ($hashes[0].Stats -eq $hashes[1].Stats) -and ($hashes[0].Camera -eq $hashes[1].Camera)
         $expectedText = @()
@@ -1242,10 +1317,10 @@ function Invoke-SimTier([string[]] $SimNames, [hashtable] $Expected) {
             if ($expectedText.Count -eq 0) { $match = $null }
         }
         else { Add-SummaryMessage "Sim $sim is not deterministic: $($hashes[0].Stats)/$($hashes[0].Camera) vs $($hashes[1].Stats)/$($hashes[1].Camera)" }
-        $script:Summary.sims = @($script:Summary.sims) + [pscustomobject][ordered]@{ sim = $sim; statsSha256 = $hashes[0].Stats; cameraSha256 = $hashes[0].Camera
+        $script:Summary.sims = @($script:Summary.sims) + [pscustomobject][ordered]@{ sim = $sim; cameraView = $cameraView; statsSha256 = $hashes[0].Stats; cameraSha256 = $hashes[0].Camera
             repeatStatsSha256 = $hashes[1].Stats; repeatCameraSha256 = $hashes[1].Camera; deterministic = $deterministic; expected = ($expectedText -join ',')
             match = $match; wallSec = [math]::Round($timer.Elapsed.TotalSeconds, 1) }
-        Write-Gate "Sim $sim`: stats $($hashes[0].Stats.Substring(0, 8)) camera $($hashes[0].Camera.Substring(0, 8)) deterministic $deterministic match $match ($([math]::Round($timer.Elapsed.TotalSeconds))s)"
+        Write-Gate "Sim $sim`: view $cameraView stats $($hashes[0].Stats.Substring(0, 8)) camera $($hashes[0].Camera.Substring(0, 8)) deterministic $deterministic match $match ($([math]::Round($timer.Elapsed.TotalSeconds))s)"
         $simCode = if (-not $deterministic) { 7 } elseif ($match -eq $false) { 8 } else { 0 }
         $code = Merge-Code $code $simCode
     }
@@ -1296,9 +1371,9 @@ function Write-Summary {
     foreach ($t in @($script:Summary.tiers)) { $md.Add("| $($t.tier) | $($t.launches) | $($t.wallSec) | $($t.passed) / $($t.total) | $(@($t.failed) -join ', ') | $($t.exitCode) |") }
     if (@($script:Summary.sims).Count -gt 0) {
         $md.Add('')
-        $md.Add('| Sim | Stats | Camera | Deterministic | Match | Wall s |')
-        $md.Add('|---|---|---|---|---|---|')
-        foreach ($s in @($script:Summary.sims)) { $md.Add("| $($s.sim) | $($s.statsSha256) | $($s.cameraSha256) | $($s.deterministic) | $($s.match) | $($s.wallSec) |") }
+        $md.Add('| Sim | View | Stats | Camera | Deterministic | Match | Wall s |')
+        $md.Add('|---|---|---|---|---|---|---|')
+        foreach ($s in @($script:Summary.sims)) { $md.Add("| $($s.sim) | $($s.cameraView) | $($s.statsSha256) | $($s.cameraSha256) | $($s.deterministic) | $($s.match) | $($s.wallSec) |") }
     }
     if (@($script:Summary.messages).Count -gt 0) { $md.Add(''); foreach ($m in @($script:Summary.messages)) { $md.Add("- $m") } }
     Write-Utf8 (Join-Path $script:RunDir 'summary.md') (($md | ForEach-Object { $_ }) -join "`r`n")
@@ -1332,6 +1407,7 @@ function Invoke-Main {
     $simList = Split-List $Sims
     foreach ($s in $simList) { if (-not $SimSpecs.Contains($s)) { Stop-Gate 2 "unknown sim '$s' (Team2, Pro2, Team10)" } }
     $simList = @($SimSpecs.Keys | Where-Object { $simList -contains $_ })
+    if (@('Sim', 'Final') -contains $canonical -and $simList.Count -eq 0) { Stop-Gate 2 "-Tier $canonical needs at least one sim in -Sims (Team2, Pro2, Team10)" }
     $expected = @{}
     if ($ExpectHashes) {
         foreach ($pair in ($ExpectHashes -split ',')) {
@@ -1420,7 +1496,7 @@ function Invoke-Main {
         Write-Gate "dry run: tier $canonical, run dir $($script:RunDir)"
         if ($builds) { Write-Gate "would build: $($buildTargets -join ', ') (adaptive unity off$(if ($NonUnity) { ', non-unity' }))" }
         $show = switch ($canonical) {
-            'Final' { @(@{ T = 'Full'; N = $fullSet }, @{ T = 'Slow'; N = $slowList }, @{ T = 'Variable'; N = $fullSet }) }
+            'Final' { @(@{ T = 'Full'; N = $fullSet }, @{ T = 'Slow'; N = $slowList }) + $(if ($SkipVariable) { @() } else { @(@{ T = 'Variable'; N = $fullSet }) }) }
             default { if ($names.Count -gt 0) { @(@{ T = $canonical; N = $names }) } else { @() } }
         }
         foreach ($s in $show) {
@@ -1442,7 +1518,7 @@ function Invoke-Main {
         'Ddc' { return (Invoke-DdcTier) }
         'Repeat' { return (Invoke-RepeatTier $names) }
         'Sim' { return (Invoke-SimTier $simList $expected) }
-        'Known' { if ($names.Count -eq 0) { Write-Gate 'Known: nothing to run'; return 0 }; return (Invoke-TestTier 'Known' $names $false $true $null) }
+        'Known' { if ($names.Count -eq 0) { Write-Gate 'Known: nothing to run'; return 0 }; return (Invoke-TestTier 'Known' $names $false (-not $nonDet) $null) }
         'Variable' { return (Invoke-VariableTier $names $baselineMap) }
         'Final' {
             $code = 0

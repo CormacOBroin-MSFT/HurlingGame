@@ -404,7 +404,8 @@ namespace HurlRFTests
 
 	constexpr double RFTestOverlayGapCm = 22.0;
 	// Standing strikes launch from the re-measured standing rows (PR A), so the posed bas sits on the table's contact. The rows
-	// are the captain's (hurley scale 0.973); the second archetype (1.016) measured 3.7-5.7 cm, so it keeps a looser bound.
+	// are the captain's (hurley scale 0.973). The second archetype (1.016) measured 3.7-5.7 cm, a deterministic BodyScale3D
+	// anisotropy offset, so it keeps < 6.0 cm per prA-spec.md v3 Amendment (Carbon decision R4, 19 Dec 2026).
 	constexpr double RFTestStandingOverlayGapCm = 2.0;
 	constexpr double RFTestSecondArchetypeStandingGapCm = 6.0;
 	constexpr float RFTestOverlayAgeToleranceSec = .025f;
@@ -589,6 +590,12 @@ namespace HurlRFTests
 				{
 					// Half-time resets the clock when it is taken, so the frozen value is read again once play is live.
 					bRereadFrozenClock |= Mode->GetMatchRestart() == HurlingMatch::ERestart::Halftime;
+					return false;
+				}
+				if (Mode->GetMatchHalf() == 1 && Mode->GetMatchTimeLeft() <= 0.f)
+				{
+					// The first half's clock is out but half-time is only queued on the next match tick: wait for it.
+					bRereadFrozenClock = true;
 					return false;
 				}
 				if (bRereadFrozenClock)
