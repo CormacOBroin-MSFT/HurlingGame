@@ -125,15 +125,15 @@ public:
 	/** A off the ball in Be a Pro: the pro calls for the sliotar. False when no call is made (play stopped, cooldown). */
 	bool CallForPass(AHurlingPlayer& Caller);
 	using FProCall = FHurlProCall;
-	const FProCall& GetProCall() const { return ProLedger().Call; }
+	const FProCall& GetProCall() const;
 	/** True while Candidate's call is live and Passer, a teammate within hearing range, would weigh it. */
 	bool IsHearingProCall(const AHurlingPlayer& Passer, const AHurlingPlayer& Candidate) const;
 	/** The AI carrier ran a real pass decision (passing was open to him): a call he heard is spent unless he chose the caller. */
 	void NoteProCallDecision(const AHurlingPlayer& Carrier, const AHurlingPlayer* PassedTo);
 	using FProIndicator = FHurlProIndicator;
-	const FProIndicator& GetProIndicator() const { return ProLedger().Indicator; }
+	const FProIndicator& GetProIndicator() const;
 	/** Be a Pro ledger: on the human's AHurlingPlayerState (a mode scratch copy if there is no player state). */
-	const FHurlProStats& GetProStats() const { return ProLedger().Stats; }
+	const FHurlProStats& GetProStats() const;
 	float GetProRating() const;
 	/** The shape slot of a hurler (team index) for the current ball and possession, without marking. */
 	FVector GetRoleSpot(bool bHome, int32 Index) const;
@@ -172,22 +172,9 @@ private:
 	friend class UHurlModeService;
 
 	virtual void Tick(float DeltaSeconds) override;
-	/** The human's Be a Pro ledger (UHurlProDirector::Ledger). */
-	FHurlProState& ProLedger() const;
 	AHurlingPlayer* SpawnHurler(const FTransform& Transform, EHurlerRole InRole, int32 ShirtNumber);
 	void NotifyPlayer(const TCHAR* Cue) const;
 	void DestroyOtherPlayers();
-	void TickMatch(float DeltaSeconds);
-	void GuideMatchSide(bool bHome, const FVector& Ball, AHurlingPlayer* Carrier, float DeltaSeconds);
-	/** The team shape slot for a hurler (the Phase 0 formation shifted with the ball); marks a free rival when given marks. */
-	FVector ComputeMatchShape(bool bHome, int32 Index, const FVector& Ball, bool bAttacking, const AHurlingPlayer* Carrier,
-		TArray<const AHurlingPlayer*, TInlineAllocator<6>>* AssignedMarks) const;
-	/** Be a Pro discipline: Position lies within the leash of the player's line from his shape slot. */
-	bool IsWithinRoleLeash(const AHurlingPlayer& Player, const FVector& Position, const FVector& Ball, bool bAttacking,
-		const AHurlingPlayer* Carrier) const;
-	/** The nearest outfield hurler whose role reaches Position (the nearest overall if none does). */
-	AHurlingPlayer* NearestDisciplinedPlayer(bool bHome, const FVector& Position, const FVector& Ball, bool bAttacking,
-		const AHurlingPlayer* Carrier, const AHurlingPlayer* SkipA, const AHurlingPlayer* SkipB) const;
 
 	UPROPERTY()
 	TObjectPtr<AHurlingSliotar> Sliotar;

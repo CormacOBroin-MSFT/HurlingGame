@@ -116,11 +116,6 @@ UHurlModeDirector* AHurlingPracticeMode::GetActiveDirector() const
 	return DrillDirector.Get();
 }
 
-FHurlProState& AHurlingPracticeMode::ProLedger() const
-{
-	return ProDirector->MutableLedger();
-}
-
 void AHurlingPracticeMode::RestartPlayer(AController* NewPlayer)
 {
 	RestartPlayerAtTransform(NewPlayer, HurlingPractice::StartTransform());
@@ -419,6 +414,120 @@ void AHurlingPracticeMode::DestroyOtherPlayers()
 	DrillDirector->Teammate = DrillDirector->Keeper = nullptr;
 }
 
+void AHurlingPracticeMode::RecordMatchShot(const AHurlingPlayer& Player)
+{
+	MatchDirector->RecordMatchShot(Player);
+}
+
+bool AHurlingPracticeMode::StartSimMatch(float SimHalfSeconds, const FVector2D& ThrowInOffset, int32 Seed)
+{
+	return MatchDirector->StartSimMatch(SimHalfSeconds, ThrowInOffset, Seed);
+}
+
+void AHurlingPracticeMode::StopSimMatch()
+{
+	MatchDirector->StopSimMatch();
+}
+
+void AHurlingPracticeMode::ReleaseMatchSetPiece(AHurlingPlayer& Player, const FVector& Origin)
+{
+	MatchDirector->ReleaseMatchSetPiece(Player, Origin);
+}
+
+bool AHurlingPracticeMode::CanCollectMatchBall(const AHurlingPlayer& Player) const
+{
+	return MatchDirector->CanCollectMatchBall(Player);
+}
+
+void AHurlingPracticeMode::ObserveMatchBall(const FVector& Previous, const FVector& Current)
+{
+	MatchDirector->ObserveMatchBall(Previous, Current);
+}
+
+void AHurlingPracticeMode::AdjustMatchOption(HurlingMatch::ESetupRow Row, int32 Direction)
+{
+	if (IsSetup() && (Direction == 1 || Direction == -1))
+	{
+		MatchState->MatchOptions.Adjust(Row, Direction);
+	}
+}
+
+void AHurlingPracticeMode::StartSelectedMatch(AHurlingPracticeController& Controller)
+{
+	if (IsSetup())
+	{
+		MatchState->MatchHalfLength = HurlingMatch::HalfLengths[MatchState->MatchOptions.HalfLength];
+		SetDrill(Controller, EPracticeDrill::Match);
+	}
+}
+
+AHurlingPlayer* AHurlingPracticeMode::GetProHurler() const
+{
+	return ProDirector->GetProHurler();
+}
+
+bool AHurlingPracticeMode::CallForPass(AHurlingPlayer& Caller)
+{
+	return ProDirector->CallForPass(Caller);
+}
+
+bool AHurlingPracticeMode::IsHearingProCall(const AHurlingPlayer& Passer, const AHurlingPlayer& Candidate) const
+{
+	return ProDirector->IsHearingProCall(Passer, Candidate);
+}
+
+void AHurlingPracticeMode::NoteProCallDecision(const AHurlingPlayer& Carrier, const AHurlingPlayer* PassedTo)
+{
+	ProDirector->NoteProCallDecision(Carrier, PassedTo);
+}
+
+float AHurlingPracticeMode::GetProRating() const
+{
+	return ProDirector->GetProRating();
+}
+
+void AHurlingPracticeMode::SetBeAPro(AHurlingPracticeController& Controller, bool bEnable, int32 ShirtNumber)
+{
+	const UHurlBeAProTuning& Pro = UHurlBeAProTuning::GetDefault();
+	MatchState->MatchOptions.bBeAPro = bEnable;
+	if (Pro.IsSelectableShirt(ShirtNumber))
+	{
+		MatchState->MatchOptions.ProShirt = ShirtNumber;
+	}
+	if (IsSetup())
+	{
+		return;
+	}
+	if (IsMatch())
+	{
+		MatchDirector->ResetMatch(Controller);
+	}
+	else
+	{
+		SetDrill(Controller, EPracticeDrill::Match);
+	}
+}
+
+FVector AHurlingPracticeMode::GetRoleSpot(bool bHome, int32 Index) const
+{
+	return MatchDirector->GetRoleSpot(bHome, Index);
+}
+
+const AHurlingPracticeMode::FProCall& AHurlingPracticeMode::GetProCall() const
+{
+	return ProDirector->Ledger().Call;
+}
+
+const AHurlingPracticeMode::FProIndicator& AHurlingPracticeMode::GetProIndicator() const
+{
+	return ProDirector->Ledger().Indicator;
+}
+
+const FHurlProStats& AHurlingPracticeMode::GetProStats() const
+{
+	return ProDirector->Ledger().Stats;
+}
+
 void AHurlingPracticeMode::NotifyPlayer(const TCHAR* Cue) const
 {
 	const APlayerController* Controller = GetWorld()->GetFirstPlayerController();
@@ -442,7 +551,7 @@ void AHurlingPracticeMode::Tick(float DeltaSeconds)
 	MatchState->ScoreBannerRemaining = FMath::Max(0.f, MatchState->ScoreBannerRemaining - DeltaSeconds);
 	if (IsMatch())
 	{
-		TickMatch(DeltaSeconds);
+		MatchDirector->TickActivity(DeltaSeconds);
 		return;
 	}
 	DrillDirector->TickActivity(DeltaSeconds);

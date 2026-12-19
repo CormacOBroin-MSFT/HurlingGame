@@ -34,9 +34,8 @@ public:
 	void ClearPassPending() { bProPassPending = false; }
 
 private:
-	/** The ledger's write path: the base class's ProLedger() forwarder and, until RF2b-5a, the mode's match code. */
+	/** The ledger's write path, used through the base class's ProLedger() forwarder. */
 	friend class UHurlModeService;
-	friend class AHurlingPracticeMode;
 	FHurlProState& MutableLedger() const;
 
 	FVector ProRoleTarget = FVector::ZeroVector;
