@@ -119,9 +119,9 @@ public:
 	bool IsScanningHeadTurnActive() const { return ScanHeadTurnRemainingSec > 0.f; }
 	FVector GetScanLookTargetWorld() const { return ScanLookWorldTarget; }
 
-	float GetStamina() const { return StaminaState.Value; }
-	bool IsStaminaExhausted() const { return StaminaState.bExhausted; }
-	void SetStaminaForTest(float NewValue, bool bExhausted = false) { StaminaState.Value = FMath::Clamp(NewValue, 0.f, 1.f); StaminaState.bExhausted = bExhausted; }
+	float GetStamina() const { return LocomotionPart->GetStamina(); }
+	bool IsStaminaExhausted() const { return LocomotionPart->IsStaminaExhausted(); }
+	void SetStaminaForTest(float NewValue, bool bExhausted = false) { LocomotionPart->SetStaminaForTest(NewValue, bExhausted); }
 	bool IsTossingSliotar() const;
 	void AimSetPiece(const FVector& Direction);
 	int32 GetShirtNumber() const { return ShirtNumber; }
@@ -211,7 +211,7 @@ public:
 	bool HasSliotar() const;
 	bool IsGuarding() const;
 	FVector CarryPosition() const;
-	const FVector& GetDriveDirection() const { return DriveDirection; }
+	const FVector& GetDriveDirection() const { return LocomotionPart->GetDriveDirection(); }
 	const AHurlingSliotar* GetSliotar() const { return Sliotar; }
 	const FString& GetPracticeCue() const { return PracticeCue; }
 	int32 GetPassTarget() const;
@@ -273,8 +273,6 @@ private:
 	void ResetSolo();
 	FVector SoloBasPosition() const;
 	void Shoulder();
-	void Move(const FVector& Direction, float Strength, float SpeedLimit, bool bGuard, float DeltaSeconds);
-	void StepSprintRamp(bool bSprinting, float DeltaSeconds);
 	void BeginStrike();
 	void AdvanceStrike(float DeltaSeconds);
 	void FinishStrike();
@@ -352,7 +350,19 @@ private:
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UHurlStrikeIntentComponent> StrikeIntentPart;
 
-	FVector DriveDirection = FVector::ForwardVector;
+	// Hub accessors (generated): state one part reads or writes and another owns, re-pointed when the owner moves.
+	HurlingPractice::EContact& HubContact() { return Contact; }
+	const HurlingPractice::EContact& HubContact() const { return Contact; }
+	TOptional<float>& HubSoloAge() { return SoloAge; }
+	const TOptional<float>& HubSoloAge() const { return SoloAge; }
+	ESwing& HubSwing() { return Swing; }
+	const ESwing& HubSwing() const { return Swing; }
+	uint16& HubStrikeTravelId() { return StrikeTravelId; }
+	const uint16& HubStrikeTravelId() const { return StrikeTravelId; }
+	ESwing& HubQueuedSwing() { return QueuedSwing; }
+	const ESwing& HubQueuedSwing() const { return QueuedSwing; }
+	// End of hub accessors.
+
 	FVector SwingDirection = FVector::ForwardVector;
 	TOptional<FVector> QueuedShotAim;
 	TWeakObjectPtr<AHurlingPlayer> QueuedPassTarget;
@@ -366,7 +376,6 @@ private:
 	float ScanHeadTurnRemainingSec = 0.f;
 	int32 NextScanSide = 1;
 	FVector ScanLookWorldTarget = FVector::ZeroVector;
-	FHurlStaminaState StaminaState;
 
 	// Animation state, driven on the game thread and handed to UHurlerAnimInstance each tick.
 	float GaitPhase = 0.f;
@@ -382,15 +391,6 @@ private:
 	FVector LookLocal = FVector::ZeroVector;
 	float LeanForward = 0.f;
 	float LeanRight = 0.f;
-	float SprintRamp = 0.f;
-	float CutCommitRemaining = 0.f;
-	float CutExitBoostRemaining = 0.f;
-	struct FStickHistorySample
-	{
-		double TimeSec = 0.0;
-		FVector Dir = FVector::ZeroVector;
-	};
-	TArray<FStickHistorySample> StickFlickHistory;
 	float PreviousSpeed = 0.f;
 	float PreviousYaw = 0.f;
 	EHurlerClip SwingClip = EHurlerClip::None;
@@ -461,7 +461,6 @@ private:
 	float SaveTime = 0.f;
 	double SaveSide = 0.0;
 	double SaveHeight = 0.0;
-	bool bGuarding = false;
 	bool bContactPending = false;
 	bool bReleasePending = false;
 	bool bHandPassSwing = false;
@@ -494,7 +493,6 @@ private:
 	float StrikeOverlayPelvisAlpha = 0.f;
 	FName StrikeOverlayOverride = NAME_None;
 	FVector ActiveBallInterceptWorld = FVector::ZeroVector;
-	FVector DesiredMoveVelocity = FVector::ZeroVector;
 	float PreviousYawRateDegS = 0.f;
 	bool bJostledThisTick = false;
 };
