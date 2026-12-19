@@ -67,6 +67,10 @@ private:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void SetupInputComponent() override;
 	virtual void PostProcessInput(float DeltaTime, bool bGamePaused) override;
+	virtual void OnPossess(APawn* InPawn) override;
+	virtual void OnUnPossess() override;
+	/** Records the controlled shirt on the human's AHurlingPlayerState (bookkeeping only). */
+	void NoteControlledHurler(const AHurlingPlayer& Hurler);
 	void HandleTapePlaybackStarted(const FString& TapeName);
 	void HandleTapePlaybackFinished(const FString& TapeName);
 	void HandleWorldPostActorTick(UWorld* InWorld, ELevelTick TickType, float DeltaSeconds);

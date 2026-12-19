@@ -3,9 +3,9 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "HurlingGame.h"
+#include "HurlingGameState.h"
 #include "HurlingPlayer.h"
 #include "HurlingPractice.h"
-#include "HurlingPracticeMode.h"
 
 USliotarStateComponent::USliotarStateComponent()
 {
@@ -45,8 +45,8 @@ void USliotarStateComponent::RecordEvent(const TCHAR* EventName, const FString& 
 void USliotarStateComponent::RunFlightPrediction(const FVector& Origin, const FVector& Velocity, double PreferredAttackEnd)
 {
 	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
-	const auto* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
-	const double WindTime = Mode ? Mode->GetBallWindTime() : Now;
+	const auto* State = GetWorld() ? GetWorld()->GetGameState<AHurlingGameState>() : nullptr;
+	const double WindTime = State ? State->GetBallWindTime() : Now;
 	FSliotarPredictorParams Params;
 	Params.StepSeconds = 1.0 / 120.0;
 	Params.HorizonSeconds = 4.0;

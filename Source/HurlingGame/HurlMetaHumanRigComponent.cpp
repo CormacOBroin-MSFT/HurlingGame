@@ -16,10 +16,10 @@
 #include "HurlGASPRefCharacter.h"
 #include "HurlerAnim.h"
 #include "HurlingGame.h"
+#include "HurlingGameState.h"
 #include "HurlingMatch.h"
 #include "HurlingPlayer.h"
 #include "HurlingPractice.h"
-#include "HurlingPracticeMode.h"
 #include "HurlingSliotar.h"
 #include "HurlingVenue.h"
 #include "HurlingVisuals.h"
@@ -1483,8 +1483,8 @@ void UHurlPerformanceBudgetSubsystem::EvaluateForViewPoint(const FVector& Camera
 
 	const APlayerController* PC = WorldObj->GetFirstPlayerController();
 	const APawn* ControlledPawn = PC ? PC->GetPawn() : nullptr;
-	const AHurlingPracticeMode* PracticeMode = WorldObj->GetAuthGameMode<AHurlingPracticeMode>();
-	const AHurlingSliotar* Sliotar = PracticeMode ? PracticeMode->GetSliotar() : nullptr;
+	const AHurlingGameState* MatchState = WorldObj->GetGameState<AHurlingGameState>();
+	const AHurlingSliotar* Sliotar = MatchState ? MatchState->GetSliotar() : nullptr;
 	const AHurlingPlayer* BallCarrier = Sliotar ? Sliotar->GetCarrier() : nullptr;
 
 	struct FRigBudgetEntry

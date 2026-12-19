@@ -12,7 +12,9 @@
 #include "HurlInputRecorder.h"
 #include "HurlPlayerCameraManager.h"
 #include "HurlingGame.h"
+#include "HurlingGameState.h"
 #include "HurlingPlayer.h"
+#include "HurlingPlayerState.h"
 #include "HurlingPracticeMode.h"
 #include "HurlingReplaySubsystem.h"
 #include "HurlingSliotar.h"
@@ -463,8 +465,8 @@ void AHurlingPracticeController::SetCameraView(EHurlingCameraView NewView)
 void AHurlingPracticeController::SelectCameraView(EHurlingCameraView NewView)
 {
 	SetCameraView(NewView);
-	const auto* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
-	const bool bBeAPro = Mode && Mode->IsBeAPro();
+	const auto* State = GetWorld() ? GetWorld()->GetGameState<AHurlingGameState>() : nullptr;
+	const bool bBeAPro = State && State->IsBeAPro();
 	if (UHurlCameraUserSettings::IsInCycle(CameraView, bBeAPro))
 	{
 		UHurlCameraUserSettings& Settings = UHurlCameraUserSettings::Get();
@@ -480,8 +482,8 @@ void AHurlingPracticeController::ApplySavedCamera(bool bBeAPro)
 
 int32 AHurlingPracticeController::GetCameraViewCycleCount() const
 {
-	const auto* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
-	return UHurlCameraUserSettings::GetCycle(Mode && Mode->IsBeAPro()).Num();
+	const auto* State = GetWorld() ? GetWorld()->GetGameState<AHurlingGameState>() : nullptr;
+	return UHurlCameraUserSettings::GetCycle(State && State->IsBeAPro()).Num();
 }
 
 void AHurlingPracticeController::CycleCameraView(int32 Direction)
@@ -491,8 +493,8 @@ void AHurlingPracticeController::CycleCameraView(int32 Direction)
 		Mode->AdjustMatchOption(SetupRow, Direction);
 		return;
 	}
-	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
-	const bool bBeAPro = Mode && Mode->IsBeAPro();
+	const auto* State = GetWorld()->GetGameState<AHurlingGameState>();
+	const bool bBeAPro = State && State->IsBeAPro();
 	const auto Cycle = UHurlCameraUserSettings::GetCycle(bBeAPro);
 	const int32 Current = Cycle.Find(CameraView);
 	// A camera outside the cycle (the Pro camera after leaving Be a Pro) carries on from either end.
@@ -559,14 +561,14 @@ bool AHurlingPracticeController::IsTackleIconEnabled() const
 
 void AHurlingPracticeController::MoveSetupRow(int32 Direction)
 {
-	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
-	if (Mode && Mode->IsSetup())
+	const auto* State = GetWorld()->GetGameState<AHurlingGameState>();
+	if (State && State->IsSetup())
 	{
 		constexpr int32 Count = static_cast<int32>(HurlingMatch::ESetupRow::Count);
 		SetupRow = static_cast<HurlingMatch::ESetupRow>((static_cast<int32>(SetupRow) + Direction + Count) % Count);
 		return;
 	}
-	if (IsPaused() || (Mode && Mode->IsMatch()))
+	if (IsPaused() || (State && State->IsMatch()))
 	{
 		AdjustCameraCloseness(Direction);
 	}
@@ -574,12 +576,12 @@ void AHurlingPracticeController::MoveSetupRow(int32 Direction)
 
 void AHurlingPracticeController::QueueDefend()
 {
-	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
-	if (Mode && Mode->IsSetup())
+	const auto* State = GetWorld()->GetGameState<AHurlingGameState>();
+	if (State && State->IsSetup())
 	{
 		MoveSetupRow(-1);
 	}
-	else if (IsPaused() || (Mode && Mode->IsMatch()))
+	else if (IsPaused() || (State && State->IsMatch()))
 	{
 		AdjustCameraCloseness(-1);
 	}
@@ -604,8 +606,8 @@ void AHurlingPracticeController::OpenMenu()
 	{
 		return;
 	}
-	const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
-	if (Mode && Mode->IsMatch() && Mode->GetMatchRestart() != HurlingMatch::ERestart::FullTime)
+	const auto* State = GetWorld()->GetGameState<AHurlingGameState>();
+	if (State && State->IsMatch() && State->GetRestart() != HurlingMatch::ERestart::FullTime)
 	{
 		if (!IsPaused())
 		{
@@ -641,14 +643,14 @@ void AHurlingPracticeController::ConfirmOrPass()
 		Replay->SkipReplay();
 		return;
 	}
-	if (auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>())
+	if (const auto* State = GetWorld()->GetGameState<AHurlingGameState>())
 	{
-		if (Mode->IsSetup())
+		if (State->IsSetup())
 		{
 			Command = EDrillCommand::StartMatch;
 			return;
 		}
-		if (Mode->IsMatch() && Mode->GetMatchRestart() == HurlingMatch::ERestart::FullTime)
+		if (State->IsMatch() && State->GetRestart() == HurlingMatch::ERestart::FullTime)
 		{
 			QueueReset();
 			return;
@@ -683,8 +685,8 @@ void AHurlingPracticeController::PressThroughBall()
 	}
 	if (IsPaused())
 	{
-		const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
-		if (Mode && Mode->IsMatch() && Mode->GetMatchRestart() != HurlingMatch::ERestart::FullTime)
+		const auto* State = GetWorld()->GetGameState<AHurlingGameState>();
+		if (State && State->IsMatch() && State->GetRestart() != HurlingMatch::ERestart::FullTime)
 		{
 			CyclePassAssist(1);
 		}
@@ -700,9 +702,9 @@ void AHurlingPracticeController::PressThroughBall()
 		// like B queues a first-time shot; otherwise it does nothing.
 		if (!Hurler->HasSliotar())
 		{
-			const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
+			const auto* State = GetWorld()->GetGameState<AHurlingGameState>();
 			const auto* Ball = Hurler->GetSliotar();
-			if (Mode && (Mode->IsFirstTouchDrill() || Mode->IsMatch()) && !Mode->IsPlayStopped()
+			if (State && (State->IsFirstTouchDrill() || State->IsMatch()) && !State->IsPlayStopped()
 				&& Ball && Ball->GetReceiver() && Ball->GetReceiver()->IsHome())
 			{
 				ClearReception();
@@ -737,8 +739,8 @@ void AHurlingPracticeController::PressStickTackle()
 	}
 	if (IsPaused())
 	{
-		const auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
-		if (Mode && Mode->IsMatch() && Mode->GetMatchRestart() != HurlingMatch::ERestart::FullTime)
+		const auto* State = GetWorld()->GetGameState<AHurlingGameState>();
+		if (State && State->IsMatch() && State->GetRestart() != HurlingMatch::ERestart::FullTime)
 		{
 			SetTackleIconEnabled(!IsTackleIconEnabled());
 		}
@@ -846,8 +848,8 @@ void AHurlingPracticeController::PressShoot()
 {
 	ClearReception();
 	ClearSwitchSelection();
-	auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
-	if (Mode && Mode->IsMatch() && (IsPaused() || Mode->GetMatchRestart() == HurlingMatch::ERestart::FullTime))
+	const auto* State = GetWorld()->GetGameState<AHurlingGameState>();
+	if (State && State->IsMatch() && (IsPaused() || State->GetRestart() == HurlingMatch::ERestart::FullTime))
 	{
 		if (!IsPaused() || SetPause(false))
 		{
@@ -861,7 +863,7 @@ void AHurlingPracticeController::PressShoot()
 		return;
 	}
 	const auto* Ball = Hurler->GetSliotar();
-	if (Mode && (Mode->IsFirstTouchDrill() || Mode->IsMatch()) && !Mode->IsPlayStopped()
+	if (State && (State->IsFirstTouchDrill() || State->IsMatch()) && !State->IsPlayStopped()
 		&& Ball && Ball->GetReceiver() && Ball->GetReceiver()->IsHome())
 	{
 		IntendedReceiver = Ball->GetReceiver();
@@ -981,6 +983,7 @@ void AHurlingPracticeController::SelectHurler(AHurlingPlayer& Hurler, bool bBlen
 	}
 	if (GetPawn() == &Hurler)
 	{
+		NoteControlledHurler(Hurler);
 		if (!bBlend)
 		{
 			SetViewTarget(&Hurler);
@@ -1006,6 +1009,33 @@ void AHurlingPracticeController::SelectHurler(AHurlingPlayer& Hurler, bool bBlen
 	(void)bBlend;
 	(void)PreviousView;
 	SetViewTarget(&Hurler);
+}
+
+void AHurlingPracticeController::OnPossess(APawn* InPawn)
+{
+	Super::OnPossess(InPawn);
+	if (const AHurlingPlayer* Hurler = Cast<AHurlingPlayer>(InPawn))
+	{
+		NoteControlledHurler(*Hurler);
+	}
+}
+
+void AHurlingPracticeController::OnUnPossess()
+{
+	Super::OnUnPossess();
+	// Nobody is controlled until the next possession (the simulation spectator never possesses).
+	if (AHurlingPlayerState* Human = GetPlayerState<AHurlingPlayerState>())
+	{
+		Human->SetControlledShirt(INDEX_NONE);
+	}
+}
+
+void AHurlingPracticeController::NoteControlledHurler(const AHurlingPlayer& Hurler)
+{
+	if (AHurlingPlayerState* Human = GetPlayerState<AHurlingPlayerState>())
+	{
+		Human->SetControlledShirt(Hurler.GetShirtNumber());
+	}
 }
 
 void AHurlingPracticeController::PostProcessInput(float DeltaTime, bool bGamePaused)

@@ -78,6 +78,8 @@ AHurlingPracticeMode::AHurlingPracticeMode()
 	DefaultPawnClass = AHurlingPlayer::StaticClass();
 	PlayerControllerClass = AHurlingPracticeController::StaticClass();
 	HUDClass = AHurlingHUD::StaticClass();
+	GameStateClass = AHurlingGameState::StaticClass();
+	PlayerStateClass = AHurlingPlayerState::StaticClass();
 	WhistleSound = HurlingVisuals::Find<USoundBase>(TEXT("Audio"), TEXT("SW_Whistle"));
 }
 
@@ -85,38 +87,38 @@ void AHurlingPracticeMode::InitGame(const FString& MapName, const FString& Optio
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 	const bool bIsTestPitch = MapName.Contains(TEXT("TestPitch"));
-	Drill = UGameplayStatics::HasOption(Options, TEXT("SoloPractice")) ? EPracticeDrill::Solo
+	PendingLaunch.Drill = UGameplayStatics::HasOption(Options, TEXT("SoloPractice")) ? EPracticeDrill::Solo
 		: UGameplayStatics::HasOption(Options, TEXT("FirstTouch")) ? EPracticeDrill::FirstTouch
 		: UGameplayStatics::HasOption(Options, TEXT("QuickMatch")) || UGameplayStatics::HasOption(Options, TEXT("HalfSeconds"))
 			? EPracticeDrill::Match : bIsTestPitch ? EPracticeDrill::Solo : EPracticeDrill::Setup;
-	MatchHalfLength = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("HalfSeconds"),
+	PendingLaunch.HalfLength = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("HalfSeconds"),
 		static_cast<int32>(HurlingMatch::HalfSeconds)), 15, 2100);
 	const FString DiffOpt = UGameplayStatics::ParseOption(Options, TEXT("Difficulty"));
 	if (DiffOpt.Equals(TEXT("Amateur"), ESearchCase::IgnoreCase))
 	{
-		MatchOptions.Difficulty = HurlingMatch::EDifficulty::Amateur;
+		PendingLaunch.Options.Difficulty = HurlingMatch::EDifficulty::Amateur;
 	}
 	else if (DiffOpt.Equals(TEXT("Club"), ESearchCase::IgnoreCase))
 	{
-		MatchOptions.Difficulty = HurlingMatch::EDifficulty::Club;
+		PendingLaunch.Options.Difficulty = HurlingMatch::EDifficulty::Club;
 	}
 	else if (DiffOpt.Equals(TEXT("InterCounty"), ESearchCase::IgnoreCase) || DiffOpt.Equals(TEXT("Inter-county"), ESearchCase::IgnoreCase))
 	{
-		MatchOptions.Difficulty = HurlingMatch::EDifficulty::InterCounty;
+		PendingLaunch.Options.Difficulty = HurlingMatch::EDifficulty::InterCounty;
 	}
 	else if (DiffOpt.Equals(TEXT("AllStar"), ESearchCase::IgnoreCase) || DiffOpt.Equals(TEXT("All-Star"), ESearchCase::IgnoreCase))
 	{
-		MatchOptions.Difficulty = HurlingMatch::EDifficulty::AllStar;
+		PendingLaunch.Options.Difficulty = HurlingMatch::EDifficulty::AllStar;
 	}
 	MatchAIRng.Initialize(MatchSeedValue);
 	// Phase 7: ?BeAPro[=shirt or position tag] starts the match as one fixed hurler.
 	const UHurlBeAProTuning& ProTuning = UHurlBeAProTuning::GetDefault();
-	MatchOptions.ProShirt = ProTuning.DefaultShirtNumber;
+	PendingLaunch.Options.ProShirt = ProTuning.DefaultShirtNumber;
 	if (UGameplayStatics::HasOption(Options, TEXT("BeAPro")))
 	{
 		const int32 ProShirt = UHurlBeAProTuning::ParseShirtToken(UGameplayStatics::ParseOption(Options, TEXT("BeAPro")));
-		MatchOptions.bBeAPro = true;
-		MatchOptions.ProShirt = ProTuning.IsSelectableShirt(ProShirt) ? ProShirt : ProTuning.DefaultShirtNumber;
+		PendingLaunch.Options.bBeAPro = true;
+		PendingLaunch.Options.ProShirt = ProTuning.IsSelectableShirt(ProShirt) ? ProShirt : ProTuning.DefaultShirtNumber;
 	}
 
 	FActorSpawnParameters Spawn;
@@ -140,6 +142,35 @@ void AHurlingPracticeMode::InitGame(const FString& MapName, const FString& Optio
 	}
 }
 
+void AHurlingPracticeMode::InitGameState()
+{
+	Super::InitGameState();
+	MatchState = Cast<AHurlingGameState>(GameState);
+	if (!MatchState)
+	{
+		UE_LOG(LogHurlingGame, Error, TEXT("The practice mode needs AHurlingGameState as its game state class."));
+		return;
+	}
+	if (!bLaunchPushed)
+	{
+		bLaunchPushed = true;
+		MatchState->Drill = PendingLaunch.Drill;
+		MatchState->MatchOptions = PendingLaunch.Options;
+		MatchState->MatchHalfLength = PendingLaunch.HalfLength;
+		MatchState->Sliotar = Sliotar;
+		MatchState->Pitch = Pitch;
+		MatchState->PortraitRig = PortraitRig;
+		MatchState->SyncPhase();
+	}
+}
+
+FHurlProState& AHurlingPracticeMode::ProLedger() const
+{
+	const APlayerController* Controller = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+	AHurlingPlayerState* Human = Controller ? Controller->GetPlayerState<AHurlingPlayerState>() : nullptr;
+	return Human ? Human->Pro : ScratchPro;
+}
+
 void AHurlingPracticeMode::RestartPlayer(AController* NewPlayer)
 {
 	RestartPlayerAtTransform(NewPlayer, HurlingPractice::StartTransform());
@@ -148,7 +179,7 @@ void AHurlingPracticeMode::RestartPlayer(AController* NewPlayer)
 		Captain = Cast<AHurlingPlayer>(PlayerController->GetPawn());
 		if (Captain && Sliotar)
 		{
-			SetDrill(*PlayerController, Drill);
+			SetDrill(*PlayerController, GetActivity());
 		}
 	}
 }
@@ -205,6 +236,7 @@ bool AHurlingPracticeMode::SpawnDrillPlayers()
 
 void AHurlingPracticeMode::CycleDrill(AHurlingPracticeController& Controller)
 {
+	const EPracticeDrill Drill = GetActivity();
 	SetDrill(Controller, Drill == EPracticeDrill::FirstTouch ? EPracticeDrill::Contact
 		: Drill == EPracticeDrill::Contact ? EPracticeDrill::Solo
 		: Drill == EPracticeDrill::Setup ? EPracticeDrill::FirstTouch : EPracticeDrill::Setup);
@@ -217,13 +249,15 @@ void AHurlingPracticeMode::SetDrill(AHurlingPracticeController& Controller, EPra
 		UE_LOG(LogHurlingGame, Error, TEXT("Cannot change Ashfield drills without the captain and sliotar."));
 		return;
 	}
-	if (Drill != NewDrill && (IsMatch() || NewDrill == EPracticeDrill::Match))
+	// One settled transition: the new activity and, for a match, its throw-in stoppage are published together.
+	FHurlPhaseBatch Transition(MatchState);
+	if (MatchState->Drill != NewDrill && (IsMatch() || NewDrill == EPracticeDrill::Match))
 	{
 		Controller.SelectHurler(*Captain, false);
 		DestroyOtherPlayers();
 	}
-	Drill = NewDrill;
-	Contest = {};
+	MatchState->SetActivity(NewDrill);
+	MatchState->Contest = {};
 	Sliotar->ClearHistory();
 	if (!IsMatch())
 	{
@@ -231,7 +265,7 @@ void AHurlingPracticeMode::SetDrill(AHurlingPracticeController& Controller, EPra
 	}
 	if (IsSetup())
 	{
-		RepResult = nullptr;
+		MatchState->RepResult = nullptr;
 		Controller.SelectHurler(*Captain, false);
 		Controller.ClearReception();
 		DestroyOtherPlayers();
@@ -257,11 +291,11 @@ void AHurlingPracticeMode::SetDrill(AHurlingPracticeController& Controller, EPra
 			}
 			return;
 		}
-		Drill = EPracticeDrill::Solo;
+		MatchState->SetActivity(EPracticeDrill::Solo);
 	}
 	if (IsContactDrill() && !SpawnDrillPlayers())
 	{
-		Drill = EPracticeDrill::Solo;
+		MatchState->SetActivity(EPracticeDrill::Solo);
 	}
 	if (!IsContactDrill())
 	{
@@ -274,7 +308,7 @@ void AHurlingPracticeMode::SetDrill(AHurlingPracticeController& Controller, EPra
 		const bool bTestPitch = GetWorld() && GetWorld()->GetMapName().Contains(TEXT("TestPitch"));
 		Pitch->ShowPracticeMarkers(!bTestPitch, !IsContactDrill() && !bTestPitch);
 	}
-	if (Drill != NewDrill)
+	if (MatchState->Drill != NewDrill)
 	{
 		NotifyPlayer(NewDrill == EPracticeDrill::Match ? TEXT("Match unavailable. Solo practice is active.")
 			: TEXT("Defence drill unavailable. Solo practice is active."));
@@ -343,8 +377,8 @@ void AHurlingPracticeMode::ResetDrill(AHurlingPracticeController& Controller, bo
 	KeeperRead = {};
 	bRepEngaged = bDefending;
 	bRepStarted = false;
-	RepTimeLeft = RepDuration;
-	RepResult = nullptr;
+	MatchState->RepTimeLeft = RepDuration;
+	MatchState->RepResult = nullptr;
 	if (bFirstTouch)
 	{
 		Sliotar->PlaceLoose(FVector(FirstTouchX, 0, BallRadius));
@@ -395,12 +429,12 @@ void AHurlingPracticeMode::OnScore(bool bGoal, double ScoringEnd)
 	if (IsMatch())
 	{
 		const bool bHomeScored = AttackEnd(true) == ScoringEnd;
-		const HurlingMatch::FClub& Club = MatchOptions.Club(bHomeScored);
+		const HurlingMatch::FClub& Club = MatchState->MatchOptions.Club(bHomeScored);
 		const HurlingMatch::FScore& Score = GetMatchScore(bHomeScored);
-		ScoreBannerText = FString::Printf(TEXT("%s   •   %s %d-%02d"),
+		MatchState->ScoreBannerText = FString::Printf(TEXT("%s   •   %s %d-%02d"),
 			bGoal ? TEXT("GOAL!") : TEXT("POINT!"), Club.Name, Score.Goals, Score.Points);
-		ScoreBannerColor = Club.Jersey;
-		ScoreBannerRemaining = 3.2f;
+		MatchState->ScoreBannerColor = Club.Jersey;
+		MatchState->ScoreBannerRemaining = 3.2f;
 		// PT P8c: the replay starts StrikerViewTailSec after the crossing (TickMatch), once the tail is recorded.
 		if (auto* Replay = GetWorld()->GetSubsystem<UHurlingReplaySubsystem>())
 		{
@@ -410,9 +444,9 @@ void AHurlingPracticeMode::OnScore(bool bGoal, double ScoringEnd)
 	}
 	else
 	{
-		ScoreBannerText = bGoal ? TEXT("GOAL!") : TEXT("POINT!");
-		ScoreBannerColor = FColor(33, 99, 123);
-		ScoreBannerRemaining = 2.4f;
+		MatchState->ScoreBannerText = bGoal ? TEXT("GOAL!") : TEXT("POINT!");
+		MatchState->ScoreBannerColor = FColor(33, 99, 123);
+		MatchState->ScoreBannerRemaining = 2.4f;
 	}
 }
 
@@ -424,7 +458,7 @@ AHurlingPlayer* AHurlingPracticeMode::FindBestAIPassTarget(const AHurlingPlayer&
 		return nullptr;
 	}
 	const UHurlAITuning& AITuning = UHurlAITuning::GetDefault();
-	const FHurlAIDifficultyPreset& Preset = AITuning.GetPreset(MatchOptions.Difficulty);
+	const FHurlAIDifficultyPreset& Preset = AITuning.GetPreset(MatchState->MatchOptions.Difficulty);
 	const bool bSetPiece = IsSetPieceTaker(Passer);
 	const bool bPuckOut = bSetPiece && GetReadySetPiece() == HurlingMatch::ERestart::PuckOut;
 	const double NowSec = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
@@ -831,7 +865,7 @@ FHurlPassErrorContext AHurlingPracticeMode::MakePassErrorContext(const AHurlingP
 	double DistanceCm, bool bHandPass, bool bOffSolo, bool bAllowMishit) const
 {
 	const UHurlAITuning& AITuning = UHurlAITuning::GetDefault();
-	const FHurlAIDifficultyPreset& Preset = AITuning.GetPreset(MatchOptions.Difficulty);
+	const FHurlAIDifficultyPreset& Preset = AITuning.GetPreset(MatchState->MatchOptions.Difficulty);
 	const AHurlingPlayer* NearestOpp = NearestMatchPlayer(!Striker.IsHome(), Striker.GetActorLocation(), nullptr, FVector::ZeroVector, true);
 	const double NearestOppCm = NearestOpp ? FVector::Dist2D(Striker.GetActorLocation(), NearestOpp->GetActorLocation()) : 10000.0;
 	const FVector LocalAim = Striker.GetActorQuat().UnrotateVector(PlanarDirection.GetSafeNormal2D());
@@ -854,7 +888,7 @@ FHurlPassErrorSample AHurlingPracticeMode::SampleMatchStrikeError(const AHurling
 {
 	const UHurlAITuning& AITuning = UHurlAITuning::GetDefault();
 	return AITuning.SamplePassError(MakePassErrorContext(Striker, PlanarDirection, DistanceCm, bHandPass, bOffSolo, bAllowMishit),
-		AITuning.GetPreset(MatchOptions.Difficulty), MatchAIRng);
+		AITuning.GetPreset(MatchState->MatchOptions.Difficulty), MatchAIRng);
 }
 
 FHurlPassErrorSample AHurlingPracticeMode::SampleMatchPassError(const AHurlingPlayer& Striker, const FVector& PlanarDirection,
@@ -863,7 +897,7 @@ FHurlPassErrorSample AHurlingPracticeMode::SampleMatchPassError(const AHurlingPl
 	const UHurlAITuning& AITuning = UHurlAITuning::GetDefault();
 	return UHurlPassingTuning::GetDefault().SampleError(Kind,
 		MakePassErrorContext(Striker, PlanarDirection, DistanceCm, /*bHandPass=*/false, bOffSolo, /*bAllowMishit=*/true),
-		AITuning.GetPreset(MatchOptions.Difficulty), AITuning, MatchAIRng);
+		AITuning.GetPreset(MatchState->MatchOptions.Difficulty), AITuning, MatchAIRng);
 }
 
 FHurlStrikeErrorSample AHurlingPracticeMode::SampleMatchShotError(const AHurlingPlayer& Striker, const FVector& PlanarDirection,
@@ -889,7 +923,7 @@ FHurlStrikeErrorSample AHurlingPracticeMode::SampleMatchShotError(const AHurling
 
 float AHurlingPracticeMode::GetStrikeSkillFactor() const
 {
-	return UHurlAITuning::GetDefault().GetPreset(MatchOptions.Difficulty).SkillFactor;
+	return UHurlAITuning::GetDefault().GetPreset(MatchState->MatchOptions.Difficulty).SkillFactor;
 }
 
 FVector AHurlingPracticeMode::GetBallWindAcceleration() const
@@ -942,7 +976,7 @@ AHurlingPlayer* AHurlingPracticeMode::FindSwitchTarget(const AHurlingPlayer& Cur
 	const FVector Origin = bPuckOut ? ContestAt : Current.GetActorLocation();
 	double Best = -1.e6;
 	AHurlingPlayer* Target = nullptr;
-	for (AHurlingPlayer* Candidate : HomeTeam)
+	for (AHurlingPlayer* Candidate : MatchState->HomeTeam)
 	{
 		if (!IsValid(Candidate) || Candidate == &Current)
 		{
@@ -967,7 +1001,7 @@ void AHurlingPracticeMode::SwitchSupport(AHurlingPracticeController& Controller,
 {
 	if (const auto* Controlled = Cast<AHurlingPlayer>(Controller.GetPawn()); Controlled && CanSwitchHurler(*Controlled))
 	{
-		AHurlingPlayer* Next = IsMatch() && IsValid(Preferred) && Preferred != Controlled && HomeTeam.Contains(Preferred)
+		AHurlingPlayer* Next = IsMatch() && IsValid(Preferred) && Preferred != Controlled && MatchState->HomeTeam.Contains(Preferred)
 			? Preferred : FindSwitchTarget(*Controlled);
 		if (Next)
 		{
@@ -988,12 +1022,12 @@ void AHurlingPracticeMode::NotifyPlayer(const TCHAR* Cue) const
 void AHurlingPracticeMode::OnCollection(AHurlingPlayer& Collector, EHurlReceptionKind ReceptionKind,
 	bool bArrivedInAir, float ArrivalHeightCm)
 {
-	PuckOutOrigin.Reset();
+	MatchState->PuckOutOrigin.Reset();
 	ClearPlannedRun();
 	if (IsMatch())
 	{
 		const UHurlAITuning& AITuning = UHurlAITuning::GetDefault();
-		const FHurlAIDifficultyPreset& Preset = AITuning.GetPreset(MatchOptions.Difficulty);
+		const FHurlAIDifficultyPreset& Preset = AITuning.GetPreset(MatchState->MatchOptions.Difficulty);
 		const AHurlingPlayer* NearestOpp = NearestMatchPlayer(!Collector.IsHome(), Collector.GetActorLocation(), nullptr, FVector::ZeroVector, true);
 		const bool bUnderPressure = NearestOpp
 			&& FVector::DistSquared2D(Collector.GetActorLocation(), NearestOpp->GetActorLocation())
@@ -1204,8 +1238,8 @@ void AHurlingPracticeMode::ApplyTackleResult(AHurlingPlayer& Initiator, AHurling
 		}
 		if (Initiator.IsHome())
 		{
-			++Contest.Tackles;
-			Contest.Shoulders += bShoulder ? 1 : 0;
+			++MatchState->Contest.Tackles;
+			MatchState->Contest.Shoulders += bShoulder ? 1 : 0;
 		}
 		else
 		{
@@ -1253,12 +1287,12 @@ void AHurlingPracticeMode::ApplyTackleResult(AHurlingPlayer& Initiator, AHurling
 		Opponent.ReceiveContact(Toward * Tackle.ShoulderImpulseCmS, Tackle.OffBalanceRecoverySec);
 		ShoulderMarks();
 		Initiator.PlayTackleClip(EHurlerClip::ShoulderCharge);
-		Contest.Shoulders += Initiator.IsHome() ? 1 : 0;
+		MatchState->Contest.Shoulders += Initiator.IsHome() ? 1 : 0;
 		Initiator.ShowCue(bOnCarrier ? TEXT("Shoulder won. Space to play.") : TEXT("Shoulder won. Knocked him off the ball."));
 		break;
 	case EHurlTackleOutcome::Nudge:
 		Opponent.ReceiveContact(Toward * Tackle.NudgeImpulseCmS, Tackle.BrushRecoverySec);
-		Contest.Nudges += Initiator.IsHome() ? 1 : 0;
+		MatchState->Contest.Nudges += Initiator.IsHome() ? 1 : 0;
 		Initiator.ShowCue(TEXT("Nudge. No change of possession."));
 		break;
 	case EHurlTackleOutcome::Shielded:
@@ -1501,7 +1535,7 @@ bool AHurlingPracticeMode::ContestFlight(const FVector& Previous, const FVector&
 	}
 	if (Blocker)
 	{
-		PuckOutOrigin.Reset();
+		MatchState->PuckOutOrigin.Reset();
 		Sliotar->MarkTouch(*Blocker);
 		Blocker->NotifyHookAttempt(false);
 		if (auto* Audio = GetWorld()->GetSubsystem<UHurlingAudioSubsystem>())
@@ -1513,7 +1547,7 @@ bool AHurlingPracticeMode::ContestFlight(const FVector& Previous, const FVector&
 		Sliotar->KnockLoose(Hit, Inbound * 320.0 + Side * 530.0 + FVector(0, 0, 160));
 		if (Blocker->IsHome())
 		{
-			++Contest.Blocks;
+			++MatchState->Contest.Blocks;
 		}
 		NotifyPlayer(Blocker->IsHome() ? TEXT("Blocked! Chase the loose sliotar.") : TEXT("A defender got a hurley on it."));
 		return true;
@@ -1528,7 +1562,7 @@ bool AHurlingPracticeMode::ContestFlight(const FVector& Previous, const FVector&
 		}
 		Sliotar->GiveTo(*Receiver);
 		Receiver->NotifyPassCatch(bWasLeaping, CatchAt);
-		++Contest.Links;
+		++MatchState->Contest.Links;
 		OnCollection(*Receiver, EHurlReceptionKind::CleanCatch, /*bArrivedInAir=*/true, static_cast<float>(CatchAt.Z));
 		if (Receiver->IsHome())
 		{
@@ -1632,7 +1666,7 @@ void AHurlingPracticeMode::TickDefenders(float DeltaSeconds)
 			Defender->GuideTo(OnPitch(CarrierPosition + ToGoal * (Gap < 550 ? 133.0 : 265.0)), .93f, Gap < 460, DeltaSeconds);
 			// Phase 6: the drill defender tackles by the same ball-state rules as the match AI (no stick on the hand).
 			const UHurlAITuning& AITuning = UHurlAITuning::GetDefault();
-			Defender->TickAITackle(*Carrier, DeltaSeconds, AITuning.GetPreset(MatchOptions.Difficulty), MatchAIRng);
+			Defender->TickAITackle(*Carrier, DeltaSeconds, AITuning.GetPreset(MatchState->MatchOptions.Difficulty), MatchAIRng);
 		}
 		else if (Defender == Press && bLoose)
 		{
@@ -1710,7 +1744,7 @@ void AHurlingPracticeMode::TickKeeper(float DeltaSeconds)
 bool AHurlingPracticeMode::TickFirstTouch(float DeltaSeconds, const AHurlingPlayer& Controlled)
 {
 	using namespace HurlingPractice;
-	if (RepResult)
+	if (MatchState->RepResult)
 	{
 		return false;
 	}
@@ -1720,33 +1754,33 @@ bool AHurlingPracticeMode::TickFirstTouch(float DeltaSeconds, const AHurlingPlay
 		return false;
 	}
 
-	RepTimeLeft = FMath::Max(0.f, RepTimeLeft - DeltaSeconds);
+	MatchState->RepTimeLeft = FMath::Max(0.f, MatchState->RepTimeLeft - DeltaSeconds);
 	const EResult Shot = Sliotar->GetLastShot().Result;
 	const FVector Ball = Sliotar->GetActorLocation();
 	const auto* Sender = Sliotar->GetLauncher();
 	if (Shot == EResult::Goal || Shot == EResult::Point)
 	{
-		RepResult = Shot == EResult::Goal ? TEXT("GOAL") : TEXT("POINT");
+		MatchState->RepResult = Shot == EResult::Goal ? TEXT("GOAL") : TEXT("POINT");
 	}
 	else if (Sender && !Sender->IsHome() && Ball.X < FirstTouchX - 1000)
 	{
-		RepResult = TEXT("RIVAL CLEARED");
+		MatchState->RepResult = TEXT("RIVAL CLEARED");
 	}
 	else if (FMath::Abs(Ball.X) > GoalLine || FMath::Abs(Ball.Y) > Touchline || Ball.Z < -150)
 	{
-		RepResult = TEXT("BALL OUT");
+		MatchState->RepResult = TEXT("BALL OUT");
 	}
-	else if (RepTimeLeft <= 0.f)
+	else if (MatchState->RepTimeLeft <= 0.f)
 	{
-		RepResult = TEXT("TIME UP");
+		MatchState->RepResult = TEXT("TIME UP");
 	}
-	if (RepResult)
+	if (MatchState->RepResult)
 	{
 		return false;
 	}
 
 	const auto* Carrier = Sliotar->GetCarrier();
-	const double Time = RepDuration - RepTimeLeft;
+	const double Time = RepDuration - MatchState->RepTimeLeft;
 	for (int32 Index = 0; Index < Defenders.Num(); ++Index)
 	{
 		AHurlingPlayer& Defender = *Defenders[Index];
@@ -1768,7 +1802,7 @@ bool AHurlingPracticeMode::TickFirstTouch(float DeltaSeconds, const AHurlingPlay
 		{
 			// Phase 6: the same ball-state rules as the match AI.
 			const UHurlAITuning& AITuning = UHurlAITuning::GetDefault();
-			Defender.TickAITackle(*Carrier, DeltaSeconds, AITuning.GetPreset(MatchOptions.Difficulty), MatchAIRng);
+			Defender.TickAITackle(*Carrier, DeltaSeconds, AITuning.GetPreset(MatchState->MatchOptions.Difficulty), MatchAIRng);
 		}
 		else
 		{
@@ -1781,7 +1815,7 @@ bool AHurlingPracticeMode::TickFirstTouch(float DeltaSeconds, const AHurlingPlay
 void AHurlingPracticeMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	ScoreBannerRemaining = FMath::Max(0.f, ScoreBannerRemaining - DeltaSeconds);
+	MatchState->ScoreBannerRemaining = FMath::Max(0.f, MatchState->ScoreBannerRemaining - DeltaSeconds);
 	if (IsMatch())
 	{
 		TickMatch(DeltaSeconds);

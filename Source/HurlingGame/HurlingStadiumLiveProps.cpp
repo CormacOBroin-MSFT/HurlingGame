@@ -12,7 +12,7 @@
 #include "Engine/StaticMesh.h"
 #include "Fonts/SlateFontInfo.h"
 #include "HurlingGame.h"
-#include "HurlingPracticeMode.h"
+#include "HurlingGameState.h"
 #include "HurlingTurfDetailComponent.h"
 #include "HurlingVenue.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -281,9 +281,9 @@ void AHurlingStadiumLiveProps::UpdateScoreboard(
 	{
 		if (const UWorld* WorldObj = GetWorld())
 		{
-			if (const AHurlingPracticeMode* Mode = WorldObj->GetAuthGameMode<AHurlingPracticeMode>())
+			if (const AHurlingGameState* State = WorldObj->GetGameState<AHurlingGameState>())
 			{
-				EffectiveHalfLengthSec = FMath::Max(1.f, Mode->GetMatchHalfLength());
+				EffectiveHalfLengthSec = FMath::Max(1.f, State->GetMatchHalfLength());
 			}
 		}
 	}

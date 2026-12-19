@@ -5,11 +5,15 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "HurlHandlingTuning.h"
+#include "HurlMatchRules.h"
 #include "HurlMetaHumanRigComponent.h"
 #include "HurlerAnim.h"
+#include "HurlingGameState.h"
 #include "HurlingMatch.h"
 #include "HurlingPitch.h"
 #include "HurlingPlayer.h"
+#include "HurlingPlayerState.h"
 #include "HurlingPractice.h"
 #include "HurlingPracticeController.h"
 #include "HurlingPracticeMode.h"
@@ -1170,6 +1174,781 @@ bool FHurlRF_BallStateConsistency::RunTest(const FString&)
 		return true;
 	}
 	return false;
+}
+
+// ================================================================================================================
+// RF2a: the match state lives on AHurlingGameState (with atomic phase and score events), the human's identity and Be a Pro
+// ledger on AHurlingPlayerState, and the carry, foul and restart decisions in the pure HurlMatchRules.
+// ================================================================================================================
+namespace HurlRF2Tests
+{
+	constexpr float RF2TestSimHalfSec = 8.f;
+	constexpr int32 RF2TestSeed = 120600;
+	constexpr double RF2TestTimeoutSec = 150.0;
+	constexpr double RF2TestStartDelaySec = .5;
+	constexpr double RF2TestOvercarryJumpCm = 1500.0;
+	constexpr int32 RF2TestLiveWindowFrames = 120;
+
+	AHurlingPracticeController* FindRF2Controller(FAutomationTestBase& Test)
+	{
+		for (const FWorldContext& Context : GEngine->GetWorldContexts())
+		{
+			UWorld* World = Context.World();
+			if (World && World->IsGameWorld() && World->HasBegunPlay())
+			{
+				auto* Mode = World->GetAuthGameMode<AHurlingPracticeMode>();
+				auto* Controller = World->GetFirstPlayerController<AHurlingPracticeController>();
+				if (Mode && Controller && Mode->GetSliotar())
+				{
+					return Controller;
+				}
+			}
+		}
+		Test.AddError(TEXT("Run this refactor test in the game's standalone client."));
+		return nullptr;
+	}
+
+	/** Puts back what the scripted tests change in the shared session: the sim clock, Be a Pro and the activity. */
+	class FRF2SessionRestore
+	{
+	public:
+		FRF2SessionRestore() = default;
+		FRF2SessionRestore(const FRF2SessionRestore&) = delete;
+		FRF2SessionRestore& operator=(const FRF2SessionRestore&) = delete;
+		~FRF2SessionRestore() { Restore(); }
+
+		void Capture(AHurlingPracticeMode& InMode, AHurlingPracticeController& InController, const AHurlingGameState& State)
+		{
+			Mode = &InMode;
+			Controller = &InController;
+			Activity = State.GetActivity();
+			bBeAPro = State.GetMatchOptions().bBeAPro;
+			ProShirt = State.GetMatchOptions().ProShirt;
+			bCaptured = true;
+		}
+
+		void Restore()
+		{
+			if (!bCaptured)
+			{
+				return;
+			}
+			bCaptured = false;
+			AHurlingPracticeMode* M = Mode.Get();
+			AHurlingPracticeController* C = Controller.Get();
+			const AHurlingGameState* S = M ? M->GetWorld()->GetGameState<AHurlingGameState>() : nullptr;
+			if (!M || !C || !S)
+			{
+				return;
+			}
+			M->StopSimMatch();
+			if (S->GetMatchOptions().bBeAPro != bBeAPro || S->GetMatchOptions().ProShirt != ProShirt)
+			{
+				M->SetBeAPro(*C, bBeAPro, ProShirt);
+			}
+			M->SetDrill(*C, Activity);
+		}
+
+	private:
+		TWeakObjectPtr<AHurlingPracticeMode> Mode;
+		TWeakObjectPtr<AHurlingPracticeController> Controller;
+		EPracticeDrill Activity = EPracticeDrill::Match;
+		bool bBeAPro = false;
+		int32 ProShirt = 11;
+		bool bCaptured = false;
+	};
+
+	/** Resolves the mode, the game state and the player state, failing cleanly (no crash) on a base without them. */
+	bool ResolveRF2(FAutomationTestBase& Test, AHurlingPracticeController* PC, AHurlingPracticeMode*& OutMode,
+		AHurlingGameState*& OutState, AHurlingPlayerState*& OutPlayer)
+	{
+		OutMode = PC ? PC->GetWorld()->GetAuthGameMode<AHurlingPracticeMode>() : nullptr;
+		OutState = PC ? PC->GetWorld()->GetGameState<AHurlingGameState>() : nullptr;
+		OutPlayer = PC ? PC->GetPlayerState<AHurlingPlayerState>() : nullptr;
+		return Test.TestNotNull(TEXT("The practice mode is running"), OutMode)
+			&& Test.TestNotNull(TEXT("The world's game state is an AHurlingGameState"), OutState)
+			&& Test.TestNotNull(TEXT("The human's player state is an AHurlingPlayerState"), OutPlayer);
+	}
+
+	FString RestartMessage(const AHurlingGameState& State) { return State.GetMatchMessage(); }
+
+	class FCheckStateClasses final : public IAutomationLatentCommand
+	{
+	public:
+		FCheckStateClasses(FAutomationTestBase& InTest, AHurlingPracticeController& InController)
+			: Test(InTest), Controller(&InController), Start(FPlatformTime::Seconds())
+		{
+		}
+
+		bool Update() override
+		{
+			if (FPlatformTime::Seconds() - Start < RF2TestStartDelaySec)
+			{
+				return false;
+			}
+			AHurlingPracticeController* PC = Controller.Get();
+			AHurlingPracticeMode* Mode = nullptr;
+			AHurlingGameState* State = nullptr;
+			AHurlingPlayerState* Player = nullptr;
+			if (!ResolveRF2(Test, PC, Mode, State, Player))
+			{
+				return true;
+			}
+			Test.TestTrue(TEXT("The game state shares the mode's venue actors"),
+				State->GetSliotar() == Mode->GetSliotar() && State->GetPitch() == Mode->GetPitch()
+				&& State->GetPortraitRig() == Mode->GetPortraitRig() && State->GetSliotar() != nullptr);
+			Test.TestFalse(TEXT("The game state never ticks"), State->PrimaryActorTick.bCanEverTick);
+			Test.TestTrue(TEXT("The mode's squads are the game state's squads"),
+				&Mode->GetMatchTeam(true) == &State->GetTeam(true) && &Mode->GetMatchTeam(false) == &State->GetTeam(false));
+			Test.TestTrue(TEXT("The mode's activity is the game state's"),
+				Mode->IsMatch() == State->IsMatch() && Mode->IsSetup() == State->IsSetup() && Mode->IsContactDrill() == State->IsContactDrill());
+			int32 GameStates = 0;
+			int32 PlayerStates = 0;
+			for (TActorIterator<AGameStateBase> It(PC->GetWorld()); It; ++It)
+			{
+				++GameStates;
+			}
+			for (TActorIterator<APlayerState> It(PC->GetWorld()); It; ++It)
+			{
+				++PlayerStates;
+			}
+			Test.TestEqual(TEXT("Still one game state actor"), GameStates, 1);
+			Test.TestEqual(TEXT("Still one player state actor (AI hurlers have none)"), PlayerStates, 1);
+			return true;
+		}
+
+	private:
+		FAutomationTestBase& Test;
+		TWeakObjectPtr<AHurlingPracticeController> Controller;
+		const double Start;
+	};
+
+	/** A short seeded half through the throw-in, a point, an overcarry free, a sideline, half-time and full-time. */
+	class FCheckMatchFlow final : public IAutomationLatentCommand
+	{
+	public:
+		FCheckMatchFlow(FAutomationTestBase& InTest, AHurlingPracticeController& InController)
+			: Test(InTest), Controller(&InController), Start(FPlatformTime::Seconds())
+		{
+		}
+
+		bool Update() override
+		{
+			using namespace HurlingMatch;
+			using namespace HurlingPractice;
+			const double Now = FPlatformTime::Seconds();
+			if (Now - Start < RF2TestStartDelaySec)
+			{
+				return false;
+			}
+			AHurlingPracticeController* PC = Controller.Get();
+			AHurlingPracticeMode* Mode = nullptr;
+			AHurlingGameState* State = nullptr;
+			AHurlingPlayerState* Player = nullptr;
+			if (!ResolveRF2(Test, PC, Mode, State, Player))
+			{
+				return true;
+			}
+			if (Now - Start > RF2TestTimeoutSec)
+			{
+				Test.AddError(FString::Printf(TEXT("The scripted match stalled at step %d (phase %d, restart %d)"),
+					Step, static_cast<int32>(State->GetPhase()), static_cast<int32>(State->GetRestart())));
+				return true;
+			}
+			AHurlingSliotar& Ball = *Mode->GetSliotar();
+			const auto& Home = State->GetTeam(true);
+			const FOptions& Options = State->GetMatchOptions();
+			const bool bLive = State->GetPhase() == EHurlMatchPhase::Live && State->GetReadySetPiece() == ERestart::None;
+			if (Step == 0)
+			{
+				Restore.Capture(*Mode, *PC, *State);
+				if (Options.bBeAPro)
+				{
+					Mode->SetBeAPro(*PC, false, Options.ProShirt);
+				}
+				Mode->SetDrill(*PC, EPracticeDrill::Match);
+				Test.TestTrue(TEXT("A new match opens on the throw-in stoppage in the first half with a full clock and no score"),
+					State->GetPhase() == EHurlMatchPhase::Stoppage && State->GetRestart() == ERestart::ThrowIn
+					&& State->GetMatchHalf() == 1 && State->GetMatchTimeLeft() == State->GetMatchHalfLength()
+					&& State->GetScore(true).Total() == 0 && State->GetScore(false).Total() == 0);
+				Test.TestEqual(TEXT("The throw-in message"), RestartMessage(*State), FString(TEXT("First half - win the throw-in")));
+				Test.TestTrue(TEXT("Both squads are on the game state in shirt order, with the human's pawn as home #11"),
+					State->GetTeam(true).Num() == TeamSize && State->GetTeam(false).Num() == TeamSize
+					&& Home[10] && Home[10]->GetShirtNumber() == 11 && Home[0]->IsKeeper());
+				if (!Test.TestTrue(TEXT("The seeded short half starts"), Mode->StartSimMatch(RF2TestSimHalfSec, FVector2D::ZeroVector, RF2TestSeed)))
+				{
+					return true;
+				}
+				Test.TestTrue(TEXT("The sim half length is the game state's clock"),
+					State->GetMatchHalfLength() == RF2TestSimHalfSec && State->GetMatchTimeLeft() == RF2TestSimHalfSec);
+				++Step;
+			}
+			else if (Step == 1 && bLive)
+			{
+				Ball.PlaceLoose(FVector(GoalLine - 400.0, 0.0, BallRadius));
+				Mode->ObserveMatchBall(FVector(7150, -180, 400), FVector(7430, -160, 340));
+				Test.TestEqual(TEXT("A first-half point over the +X bar is the home side's"), State->GetScore(true).Points, 1);
+				Test.TestTrue(TEXT("The point stops play for the away puck-out"),
+					State->GetPhase() == EHurlMatchPhase::Stoppage && State->GetRestart() == ERestart::PuckOut && !State->IsHomeRestart());
+				Test.TestEqual(TEXT("The point message"), RestartMessage(*State),
+					FString::Printf(TEXT("%s point - %s puck-out"), Options.Club(true).Name, Options.Club(false).Name));
+				++Step;
+			}
+			else if (Step == 2 && bLive)
+			{
+				Carrier = Home[5];
+				Carrier->SetActorLocation(FVector(-1000.0, 0.0, CapsuleHalfHeight + 2.0), false, nullptr, ETeleportType::TeleportPhysics);
+				Ball.GiveTo(*Carrier);
+				++Step;
+			}
+			else if (Step == 3)
+			{
+				AHurlingPlayer* Held = Carrier.Get();
+				if (!Held || Ball.GetCarrier() != Held || State->GetPhase() != EHurlMatchPhase::Live)
+				{
+					Step = 2;
+					return false;
+				}
+				if (State->GetLedgerCarrier() != Held)
+				{
+					return false;
+				}
+				const int32 Allowed = UHurlHandlingTuning::GetDefault().Rules.AllowedHandReturns(EHurlPossessionStart::Caught);
+				Test.TestTrue(TEXT("The carry ledger registers the new carrier with a fresh budget"),
+					State->GetHandReturnsLeft(*Held) == Allowed && Mode->GetHandReturnsLeft(*Held) == Allowed
+					&& State->GetCarryFraction() < 1.f && Mode->GetCarryFraction() == State->GetCarryFraction());
+				Jump = Held->GetActorLocation() + FVector(RF2TestOvercarryJumpCm, 0.0, 0.0);
+				Held->SetActorLocation(Jump, false, nullptr, ETeleportType::TeleportPhysics);
+				++Step;
+			}
+			else if (Step == 4 && State->GetRestart() != ERestart::None)
+			{
+				Test.TestTrue(TEXT("Carrying past the allowance awards the away side a free where he stood"),
+					State->GetRestart() == ERestart::Free && !State->IsHomeRestart() && State->GetPhase() == EHurlMatchPhase::Stoppage
+					&& FVector::Dist2D(State->GetRestartAt(), Jump) < 60.0);
+				Test.TestTrue(TEXT("The overcarry message"), RestartMessage(*State).StartsWith(TEXT("Overcarrying - ")));
+				++Step;
+			}
+			else if (Step == 5 && bLive)
+			{
+				Ball.PlaceLoose(FVector(600.0, Touchline - 100.0, BallRadius));
+				Mode->ObserveMatchBall(FVector(600, Touchline - 30, 80), FVector(620, Touchline + 30, 82));
+				Test.TestTrue(TEXT("An untouched ball over the sideline is a home cut"),
+					State->GetRestart() == ERestart::Sideline && State->IsHomeRestart());
+				Test.TestEqual(TEXT("The sideline message"), RestartMessage(*State), FString::Printf(TEXT("%s sideline cut"), Options.Club(true).Name));
+				++Step;
+			}
+			else if (Step == 6 && State->GetPhase() == EHurlMatchPhase::HalfTime)
+			{
+				Test.TestTrue(TEXT("The first half ends on a stopped clock"),
+					State->GetRestart() == ERestart::Halftime && State->GetMatchTimeLeft() == 0.f && State->GetMatchHalf() == 1);
+				Test.TestEqual(TEXT("The half-time message"), RestartMessage(*State), FString(TEXT("HALF-TIME - switching ends")));
+				++Step;
+			}
+			else if (Step == 7 && State->GetMatchHalf() == 2 && State->GetPhase() == EHurlMatchPhase::Live)
+			{
+				Test.TestTrue(TEXT("The second half switches ends, resets the clock and keeps the score"),
+					State->AttackEnd(true) == -1.0 && State->AttackEnd(false) == 1.0
+					&& State->GetMatchTimeLeft() <= RF2TestSimHalfSec && State->GetScore(true).Points >= 1);
+				++Step;
+			}
+			else if (Step == 8 && State->GetPhase() == EHurlMatchPhase::FullTime)
+			{
+				Test.TestTrue(TEXT("Full-time stops the clock with a result"),
+					State->GetRestart() == ERestart::FullTime && State->GetMatchTimeLeft() == 0.f
+					&& RestartMessage(*State).StartsWith(TEXT("FULL-TIME - ")) && Mode->IsPlayStopped());
+				Restore.Restore();
+				return true;
+			}
+			return false;
+		}
+
+	private:
+		FAutomationTestBase& Test;
+		TWeakObjectPtr<AHurlingPracticeController> Controller;
+		const double Start;
+		int32 Step = 0;
+		TWeakObjectPtr<AHurlingPlayer> Carrier;
+		FVector Jump = FVector::ZeroVector;
+		FRF2SessionRestore Restore;
+	};
+
+	/** OnPhaseChanged and OnScoreChanged fire once per settled transition, never on a half-applied one. */
+	class FCheckStateEvents final : public IAutomationLatentCommand
+	{
+	public:
+		FCheckStateEvents(FAutomationTestBase& InTest, AHurlingPracticeController& InController)
+			: Test(InTest), Controller(&InController), Start(FPlatformTime::Seconds())
+		{
+		}
+
+		virtual ~FCheckStateEvents() override
+		{
+			if (AHurlingGameState* State = BoundState.Get())
+			{
+				State->OnPhaseChanged.Remove(PhaseHandle);
+				State->OnScoreChanged.Remove(ScoreHandle);
+			}
+		}
+
+		bool Update() override
+		{
+			using namespace HurlingMatch;
+			using namespace HurlingPractice;
+			const double Now = FPlatformTime::Seconds();
+			if (Now - Start < RF2TestStartDelaySec)
+			{
+				return false;
+			}
+			AHurlingPracticeController* PC = Controller.Get();
+			AHurlingPracticeMode* Mode = nullptr;
+			AHurlingGameState* State = nullptr;
+			AHurlingPlayerState* Player = nullptr;
+			if (!ResolveRF2(Test, PC, Mode, State, Player))
+			{
+				return true;
+			}
+			if (Now - Start > RF2TestTimeoutSec)
+			{
+				Test.AddError(FString::Printf(TEXT("The event script stalled at step %d"), Step));
+				return true;
+			}
+			AHurlingSliotar& Ball = *Mode->GetSliotar();
+			const bool bLive = State->GetPhase() == EHurlMatchPhase::Live && State->GetReadySetPiece() == ERestart::None;
+			if (Step == 0)
+			{
+				Restore.Capture(*Mode, *PC, *State);
+				if (State->GetMatchOptions().bBeAPro)
+				{
+					Mode->SetBeAPro(*PC, false, State->GetMatchOptions().ProShirt);
+				}
+				Bind(*State);
+				const EHurlMatchPhase Before = State->GetPhase();
+				Mode->SetDrill(*PC, EPracticeDrill::Setup);
+				ExpectPhases(TEXT("Entering setup"), Before == EHurlMatchPhase::Setup ? TArray<EHurlMatchPhase>{}
+					: TArray<EHurlMatchPhase>{Before, EHurlMatchPhase::Setup});
+				Mode->SetDrill(*PC, EPracticeDrill::Solo);
+				ExpectPhases(TEXT("Setup to a drill"), {EHurlMatchPhase::Setup, EHurlMatchPhase::Drill});
+				Mode->SetDrill(*PC, EPracticeDrill::Match);
+				ExpectPhases(TEXT("A drill to a match is one event straight to the throw-in (never a transient Live)"),
+					{EHurlMatchPhase::Drill, EHurlMatchPhase::Stoppage});
+				Test.TestTrue(TEXT("Score events from a match reset only report cleared scores"),
+					Scores.FindByPredicate([](const FScoreEvent& E) { return E.Goals != 0 || E.Points != 0 || E.bGoal; }) == nullptr);
+				Scores.Reset();
+				Test.TestTrue(TEXT("The seeded short half starts"), Mode->StartSimMatch(RF2TestSimHalfSec, FVector2D::ZeroVector, RF2TestSeed));
+				ExpectPhases(TEXT("Restarting a match at its throw-in changes no phase"), {});
+				Test.TestEqual(TEXT("Restarting a scoreless match raises no score event"), Scores.Num(), 0);
+				++Step;
+			}
+			else if (Step == 1 && State->GetPhase() == EHurlMatchPhase::Live)
+			{
+				ExpectPhases(TEXT("The throw-in is taken"), {EHurlMatchPhase::Stoppage, EHurlMatchPhase::Live});
+				LastSeen = State->GetPhase();
+				Frames = 0;
+				++Step;
+			}
+			else if (Step == 2)
+			{
+				// Live play: the AI may stop play itself; each observed change must be exactly one real event.
+				if (State->GetPhase() != LastSeen)
+				{
+					++ObservedChanges;
+					LastSeen = State->GetPhase();
+				}
+				if (++Frames >= RF2TestLiveWindowFrames)
+				{
+					Test.TestEqual(TEXT("Over live play, phase events match the observed phase changes"), Phases.Num() / 2, ObservedChanges);
+					Phases.Reset();
+					++Step;
+				}
+			}
+			else if (Step == 3 && bLive)
+			{
+				const int32 PointsBefore = State->GetScore(true).Points;
+				const double End = State->AttackEnd(true);
+				Ball.PlaceLoose(FVector(End * (GoalLine - 400.0), 0.0, BallRadius));
+				Mode->ObserveMatchBall(FVector(End * 7150, -180, 400), FVector(End * 7430, -160, 340));
+				Test.TestTrue(TEXT("A point raises one home score event"),
+					Scores.Num() == 1 && Scores[0].bHome && !Scores[0].bGoal && Scores[0].Points == PointsBefore + 1);
+				ExpectPhases(TEXT("A point stops play once"), {EHurlMatchPhase::Live, EHurlMatchPhase::Stoppage});
+				Test.TestTrue(TEXT("The score event comes before the phase event"), Scores.Num() == 1 && Scores[0].Order < LastPhaseOrder);
+				Test.TestTrue(TEXT("Listeners of the stoppage see the point already counted"), PointsAtLastPhase == PointsBefore + 1);
+				Scores.Reset();
+				++Step;
+			}
+			else if (Step == 4 && bLive)
+			{
+				Test.TestTrue(TEXT("The puck-out is a Stoppage-to-Live event"),
+					Phases.Num() >= 2 && Phases[0] == EHurlMatchPhase::Stoppage && Phases[1] == EHurlMatchPhase::Live);
+				Phases.Reset();
+				Mode->RecordMatchShot(*State->GetTeam(true)[3]);
+				Test.TestEqual(TEXT("A shot attempt is not a score event"), Scores.Num(), 0);
+				const int32 GoalsBefore = State->GetScore(true).Goals;
+				const double End = State->AttackEnd(true);
+				Ball.PlaceLoose(FVector(End * (GoalLine - 400.0), 0.0, BallRadius));
+				Mode->ObserveMatchBall(FVector(End * (GoalLine - 25), 0, 105), FVector(End * (GoalLine + 25), 0, 105));
+				Test.TestTrue(TEXT("A goal raises one home goal event"),
+					Scores.Num() == 1 && Scores[0].bHome && Scores[0].bGoal && Scores[0].Goals == GoalsBefore + 1);
+				++Step;
+			}
+			else if (Step == 5 && State->GetMatchHalf() == 2 && State->GetPhase() == EHurlMatchPhase::Live)
+			{
+				Test.TestTrue(TEXT("Half-time came and went as phase events"), bSawHalfTime && bSawSecondHalfEvent);
+				Restore.Restore();
+				return true;
+			}
+			return false;
+		}
+
+	private:
+		struct FScoreEvent
+		{
+			bool bHome = false;
+			bool bGoal = false;
+			int32 Goals = 0;
+			int32 Points = 0;
+			int32 Order = 0;
+		};
+
+		void Bind(AHurlingGameState& State)
+		{
+			BoundState = &State;
+			PhaseHandle = State.OnPhaseChanged.AddLambda([this](EHurlMatchPhase Old, EHurlMatchPhase New)
+			{
+				AHurlingGameState* S = BoundState.Get();
+				if (!S)
+				{
+					return;
+				}
+				Phases.Add(Old);
+				Phases.Add(New);
+				LastPhaseOrder = ++Order;
+				PointsAtLastPhase = S->GetScore(true).Points;
+				Test.TestTrue(TEXT("A phase event always reports a change"), Old != New);
+				Test.TestTrue(TEXT("Listeners see the settled phase"),
+					S->GetPhase() == New && HurlMatchRules::DerivePhase(S->GetActivity(), S->GetRestart()) == New);
+				if (New == EHurlMatchPhase::Stoppage)
+				{
+					LastStoppage = S->GetRestart();
+					Test.TestTrue(TEXT("A stoppage arrives with its restart and message"),
+						LastStoppage != HurlingMatch::ERestart::None && !S->GetMatchMessage().IsEmpty());
+				}
+				if (New == EHurlMatchPhase::Live && Old == EHurlMatchPhase::Stoppage && LastStoppage != HurlingMatch::ERestart::ThrowIn)
+				{
+					Test.TestTrue(FString::Printf(TEXT("A taken set piece (%d) is Live only once its taker holds the sliotar (ready %d)"),
+						static_cast<int32>(LastStoppage), static_cast<int32>(S->GetReadySetPiece())), S->GetReadySetPiece() == LastStoppage);
+				}
+				bSawHalfTime |= New == EHurlMatchPhase::HalfTime;
+				if (New == EHurlMatchPhase::Live && Old == EHurlMatchPhase::HalfTime)
+				{
+					bSawSecondHalfEvent = true;
+					Test.TestTrue(TEXT("The second half is Live only with the ends switched and a full clock"),
+						S->GetMatchHalf() == 2 && S->AttackEnd(true) == -1.0 && S->GetMatchTimeLeft() == S->GetMatchHalfLength());
+				}
+			});
+			ScoreHandle = State.OnScoreChanged.AddLambda([this](bool bHome, const HurlingMatch::FScore& Score, bool bGoal)
+			{
+				Scores.Add({bHome, bGoal, Score.Goals, Score.Points, ++Order});
+				if (const AHurlingGameState* S = BoundState.Get())
+				{
+					Test.TestTrue(TEXT("Score listeners see the settled phase"),
+						S->GetPhase() == HurlMatchRules::DerivePhase(S->GetActivity(), S->GetRestart()));
+				}
+			});
+		}
+
+		void ExpectPhases(const TCHAR* What, const TArray<EHurlMatchPhase>& Expected)
+		{
+			Test.TestTrue(FString::Printf(TEXT("%s (%d phase entries)"), What, Phases.Num()), Phases == Expected);
+			Phases.Reset();
+		}
+
+		FAutomationTestBase& Test;
+		TWeakObjectPtr<AHurlingPracticeController> Controller;
+		const double Start;
+		int32 Step = 0;
+		TWeakObjectPtr<AHurlingGameState> BoundState;
+		FDelegateHandle PhaseHandle;
+		FDelegateHandle ScoreHandle;
+		TArray<EHurlMatchPhase> Phases;
+		TArray<FScoreEvent> Scores;
+		int32 Order = 0;
+		int32 LastPhaseOrder = 0;
+		int32 PointsAtLastPhase = 0;
+		HurlingMatch::ERestart LastStoppage = HurlingMatch::ERestart::None;
+		bool bSawSecondHalfEvent = false;
+		bool bSawHalfTime = false;
+		EHurlMatchPhase LastSeen = EHurlMatchPhase::Setup;
+		int32 Frames = 0;
+		int32 ObservedChanges = 0;
+		FRF2SessionRestore Restore;
+	};
+
+	/** The human's player state: his side, the shirt he controls (every select path) and the Be a Pro ledger. */
+	class FCheckProPlayerState final : public IAutomationLatentCommand
+	{
+	public:
+		FCheckProPlayerState(FAutomationTestBase& InTest, AHurlingPracticeController& InController)
+			: Test(InTest), Controller(&InController), Start(FPlatformTime::Seconds())
+		{
+		}
+
+		bool Update() override
+		{
+			const double Now = FPlatformTime::Seconds();
+			if (Now - Start < RF2TestStartDelaySec)
+			{
+				return false;
+			}
+			AHurlingPracticeController* PC = Controller.Get();
+			AHurlingPracticeMode* Mode = nullptr;
+			AHurlingGameState* State = nullptr;
+			AHurlingPlayerState* Player = nullptr;
+			if (!ResolveRF2(Test, PC, Mode, State, Player))
+			{
+				return true;
+			}
+			if (Now - Start > RF2TestTimeoutSec)
+			{
+				Test.AddError(FString::Printf(TEXT("The Be a Pro script stalled at step %d"), Step));
+				return true;
+			}
+			if (Step == 0)
+			{
+				Restore.Capture(*Mode, *PC, *State);
+				if (State->GetMatchOptions().bBeAPro)
+				{
+					Mode->SetBeAPro(*PC, false, State->GetMatchOptions().ProShirt);
+				}
+				Mode->SetDrill(*PC, EPracticeDrill::Match);
+				Test.TestTrue(TEXT("The human plays the home side"), Player->IsHomeSide());
+				Test.TestEqual(TEXT("Team play hands the human midfield #8 at the throw-in"), Player->GetControlledShirt(), 8);
+				Player->SetControlledShirt(INDEX_NONE);
+				if (AHurlingPlayer* Current = Cast<AHurlingPlayer>(PC->GetPawn()))
+				{
+					PC->SelectHurler(*Current, false);
+				}
+				Test.TestEqual(TEXT("Re-selecting the hurler he already controls records the shirt"), Player->GetControlledShirt(), 8);
+				Mode->SetBeAPro(*PC, true, 11);
+				Test.TestEqual(TEXT("Be a Pro puts the human on his chosen shirt"), Player->GetControlledShirt(), 11);
+				Test.TestTrue(TEXT("The mode's pro ledger is the player state's"),
+					&Mode->GetProStats() == &Player->GetProStats() && &Mode->GetProCall() == &Player->GetProCall()
+					&& &Mode->GetProIndicator() == &Player->GetProIndicator());
+				Test.TestEqual(TEXT("A new Be a Pro match starts with no calls"), Player->GetProStats().CallsMade, 0);
+				++Step;
+			}
+			else if (Step == 1 && State->GetPhase() == EHurlMatchPhase::Live)
+			{
+				AHurlingPlayer* Pro = Mode->GetProHurler();
+				if (!Test.TestNotNull(TEXT("The pro hurler"), Pro))
+				{
+					Restore.Restore();
+					return true;
+				}
+				if (Pro->HasSliotar())
+				{
+					return false;
+				}
+				Test.TestTrue(TEXT("The pro calls for the sliotar"), Mode->CallForPass(*Pro));
+				Test.TestTrue(TEXT("The call lands in the player state"),
+					Player->GetProStats().CallsMade == 1 && Player->GetProCall().bActive && Player->GetProCall().Caller.Get() == Pro);
+				Test.TestEqual(TEXT("The pro rating reads the same ledger"), Player->GetProRating(), Mode->GetProRating());
+				Mode->ResetDrill(*PC, false);
+				Test.TestTrue(TEXT("A match reset clears the player state's ledger"),
+					Player->GetProStats().CallsMade == 0 && !Player->GetProCall().bActive);
+				Test.TestEqual(TEXT("The reset keeps the human on his pro"), Player->GetControlledShirt(), 11);
+				if (Test.TestTrue(TEXT("The seeded sim starts"), Mode->StartSimMatch(RF2TestSimHalfSec, FVector2D::ZeroVector, RF2TestSeed)))
+				{
+					Test.TestEqual(TEXT("The sim spectator controls no hurler"), Player->GetControlledShirt(), static_cast<int32>(INDEX_NONE));
+					Mode->StopSimMatch();
+					Test.TestEqual(TEXT("Leaving the sim puts the human back on his pro"), Player->GetControlledShirt(), 11);
+				}
+				Restore.Restore();
+				return true;
+			}
+			return false;
+		}
+
+	private:
+		FAutomationTestBase& Test;
+		TWeakObjectPtr<AHurlingPracticeController> Controller;
+		const double Start;
+		int32 Step = 0;
+		FRF2SessionRestore Restore;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlRF2_StateClasses, "HurlingGame.RF.State.Classes",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FHurlRF2_StateClasses::RunTest(const FString&)
+{
+	if (auto* PC = HurlRF2Tests::FindRF2Controller(*this))
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(HurlRF2Tests::FCheckStateClasses(*this, *PC));
+		return true;
+	}
+	return false;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlRF2_StateMatchFlow, "HurlingGame.RF.State.MatchFlow",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FHurlRF2_StateMatchFlow::RunTest(const FString&)
+{
+	if (auto* PC = HurlRF2Tests::FindRF2Controller(*this))
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(HurlRF2Tests::FCheckMatchFlow(*this, *PC));
+		return true;
+	}
+	return false;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlRF2_StateEvents, "HurlingGame.RF.State.Events",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FHurlRF2_StateEvents::RunTest(const FString&)
+{
+	if (auto* PC = HurlRF2Tests::FindRF2Controller(*this))
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(HurlRF2Tests::FCheckStateEvents(*this, *PC));
+		return true;
+	}
+	return false;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlRF2_StateProPlayerState, "HurlingGame.RF.State.ProPlayerState",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FHurlRF2_StateProPlayerState::RunTest(const FString&)
+{
+	if (auto* PC = HurlRF2Tests::FindRF2Controller(*this))
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(HurlRF2Tests::FCheckProPlayerState(*this, *PC));
+		return true;
+	}
+	return false;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlRF2_RulesRestarts, "HurlingGame.RF.Rules.Restarts",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FHurlRF2_RulesRestarts::RunTest(const FString&)
+{
+	using namespace HurlMatchRules;
+	using HurlingPractice::EResult;
+	using HurlingPractice::GoalLine;
+	using HurlingPractice::Touchline;
+	const auto Exit = [](const FVector& At, double End, EResult Score) { return FExit{At, End, Score}; };
+	const FExit Sideline = Exit(FVector(600, Touchline, 80), 0.0, EResult::Unresolved);
+	for (const int32 Touch : {0, 1, 2})
+	{
+		const FBoundaryDecision Cut = DecideBoundaryRestart(Sideline, 1.0, Touch != 0, Touch == 1, false, false);
+		TestTrue(FString::Printf(TEXT("A sideline cut goes against the last touch (touch %d)"), Touch),
+			Cut.Kind == EBoundaryKind::Sideline && Cut.Restart == ERestart::Sideline && Cut.Place.Equals(Sideline.At)
+			&& Cut.bHomeRestarts == (Touch != 1) && Cut.Delay == DefaultRestartDelay);
+	}
+	const FBoundaryDecision HomePoint = DecideBoundaryRestart(Exit(FVector(GoalLine, -170, 370), 1.0, EResult::Point), 1.0, false, false, false, false);
+	TestTrue(TEXT("A first-half point at +X is the home side's, with an away puck-out after the score delay"),
+		HomePoint.Kind == EBoundaryKind::Point && HomePoint.Restart == ERestart::PuckOut && HomePoint.bAttackHome
+		&& !HomePoint.bHomeRestarts && HomePoint.Place.Equals(FVector(GoalLine - 320.0, 0, 0)) && HomePoint.Delay == ScoreRestartDelay);
+	const FBoundaryDecision AwayGoal = DecideBoundaryRestart(Exit(FVector(-GoalLine, 40, 100), -1.0, EResult::Goal), 1.0, true, false, false, false);
+	TestTrue(TEXT("A first-half goal at -X is the away side's"),
+		AwayGoal.Kind == EBoundaryKind::Goal && !AwayGoal.bAttackHome && AwayGoal.bHomeRestarts
+		&& AwayGoal.Place.Equals(FVector(-(GoalLine - 320.0), 0, 0)));
+	const FBoundaryDecision SecondHalfGoal = DecideBoundaryRestart(Exit(FVector(-GoalLine, 40, 100), -1.0, EResult::Goal), -1.0, true, true, false, false);
+	TestTrue(TEXT("In the second half the home side attacks -X"), SecondHalfGoal.Kind == EBoundaryKind::Goal && SecondHalfGoal.bAttackHome);
+	const FBoundaryDecision SixtyFive = DecideBoundaryRestart(Exit(FVector(GoalLine, 1850, 90), 1.0, EResult::Unresolved), 1.0, true, false, false, false);
+	TestTrue(TEXT("A defender's touch over his own end line is a 65 for the attack"),
+		SixtyFive.Kind == EBoundaryKind::SixtyFive && SixtyFive.Restart == ERestart::SixtyFive && SixtyFive.bHomeRestarts
+		&& SixtyFive.Place.Equals(FVector(GoalLine - 6500.0, 1850, 0)) && SixtyFive.Delay == DefaultRestartDelay);
+	const FBoundaryDecision NearWide = DecideBoundaryRestart(Exit(FVector(GoalLine, 500, 90), 1.0, EResult::Unresolved), 1.0, true, true, false, false);
+	const FBoundaryDecision FarWide = DecideBoundaryRestart(Exit(FVector(GoalLine, 1850, 90), 1.0, EResult::Unresolved), 1.0, true, true, false, false);
+	TestTrue(TEXT("An attacker's wide is a defending puck-out, a near miss close to the posts"),
+		NearWide.Kind == EBoundaryKind::Wide && NearWide.Restart == ERestart::PuckOut && !NearWide.bHomeRestarts && NearWide.bNearMiss
+		&& NearWide.Place.Equals(FVector(GoalLine - 320.0, 0, 0)) && FarWide.Kind == EBoundaryKind::Wide && !FarWide.bNearMiss);
+	const FBoundaryDecision HandPass = DecideBoundaryRestart(Exit(FVector(GoalLine, 0, 300), 1.0, EResult::Point), 1.0, true, true, false, true);
+	TestTrue(TEXT("A direct attacking hand pass over the bar does not score"),
+		HandPass.Kind == EBoundaryKind::HandPassNoScore && HandPass.Restart == ERestart::PuckOut && !HandPass.bHomeRestarts
+		&& HandPass.Delay == DefaultRestartDelay);
+	const FBoundaryDecision DefendersHandPass = DecideBoundaryRestart(Exit(FVector(GoalLine, 0, 300), 1.0, EResult::Point), 1.0, true, false, false, true);
+	TestTrue(TEXT("A defender's hand pass over his own bar still counts"), DefendersHandPass.Kind == EBoundaryKind::Point);
+	const FBoundaryDecision Carried = DecideBoundaryRestart(Exit(FVector(GoalLine, 0, 100), 1.0, EResult::Goal), 1.0, false, false, true, false);
+	TestTrue(TEXT("A ball carried over the line does not score"), Carried.Kind == EBoundaryKind::Wide && Carried.Restart == ERestart::PuckOut);
+
+	// Fouls: a home offender (home attacks +X), so the away side attacks -X.
+	const FFoulDecision Midfield = DecideFoulRestart(1.0, FVector(0, 500, 0), true);
+	TestTrue(TEXT("A foul outside the 20 is a free where it happened"),
+		Midfield.Restart == ERestart::Free && !Midfield.bPenalty && Midfield.Spot.Equals(FVector(0, 500, 0)));
+	const FFoulDecision Wing = DecideFoulRestart(1.0, FVector(-6000, 2000, 0), true);
+	TestTrue(TEXT("A foul inside the 20 but outside the rectangle comes out to the 20"),
+		Wing.Restart == ERestart::Free && Wing.Spot.Equals(FVector(-(GoalLine - HurlingPractice::TwentyMetreLine), 2000, 0)));
+	const FFoulDecision Rectangle = DecideFoulRestart(1.0, FVector(-6500, 300, 0), false);
+	const FFoulDecision Aggressive = DecideFoulRestart(1.0, FVector(-6500, 300, 0), true);
+	TestTrue(TEXT("A foul in the rectangle is a free on the centre of the 20; an aggressive one is a penalty"),
+		Rectangle.Restart == ERestart::Free && !Rectangle.bPenalty
+		&& Rectangle.Spot.Equals(FVector(-(GoalLine - HurlingPractice::TwentyMetreLine), 0, 0))
+		&& Aggressive.Restart == ERestart::Penalty && Aggressive.bPenalty && Aggressive.Spot.Equals(Rectangle.Spot));
+
+	TestTrue(TEXT("The clock running out is half-time, then full-time"),
+		HalfExpiryRestart(1) == ERestart::Halftime && HalfExpiryRestart(2) == ERestart::FullTime);
+	const TOptional<FVector> Origin(FVector::ZeroVector);
+	TestTrue(TEXT("A puck-out is protected for the same side until it travels the puck-out distance"),
+		!CanPlayPuckOut(true, Origin, true, true, false, FVector(1299, 0, 0)) && CanPlayPuckOut(true, Origin, true, true, false, FVector(1300, 0, 0))
+		&& CanPlayPuckOut(true, Origin, false, true, false, FVector(10, 0, 0)) && CanPlayPuckOut(true, Origin, true, true, true, FVector(10, 0, 0))
+		&& CanPlayPuckOut(false, Origin, true, true, false, FVector(10, 0, 0)) && CanPlayPuckOut(true, {}, true, true, false, FVector(10, 0, 0)));
+	TestTrue(TEXT("Restarts are placed inside the pitch, and a sideline cut on the line"),
+		RestartPlace(ERestart::Sideline, FVector(600, 4300, 0)).Equals(FVector(600, Touchline - HurlingPractice::BallRadius, 0))
+		&& RestartPlace(ERestart::Sideline, FVector(600, -4300, 0)).Equals(FVector(600, -(Touchline - HurlingPractice::BallRadius), 0))
+		&& RestartPlace(ERestart::Free, FVector(7300, 0, 0)).Equals(FVector(GoalLine - FieldMargin, 0, 0))
+		&& InsidePitch(FVector(9000, -9000, 5)).Equals(FVector(GoalLine - FieldMargin, -(Touchline - FieldMargin), 5)));
+	TestTrue(TEXT("Ends switch at half-time in a match and never in a drill"),
+		AttackEnd(false, false, 2) == 1.0 && AttackEnd(true, true, 1) == 1.0 && AttackEnd(true, false, 1) == -1.0
+		&& AttackEnd(true, true, 2) == -1.0 && AttackEnd(true, false, 2) == 1.0);
+	for (const ERestart Restart : {ERestart::None, ERestart::ThrowIn, ERestart::PuckOut, ERestart::Sideline, ERestart::SixtyFive,
+		ERestart::Free, ERestart::Penalty, ERestart::Halftime, ERestart::FullTime})
+	{
+		const EHurlMatchPhase Expected = Restart == ERestart::None ? EHurlMatchPhase::Live
+			: Restart == ERestart::Halftime ? EHurlMatchPhase::HalfTime
+			: Restart == ERestart::FullTime ? EHurlMatchPhase::FullTime : EHurlMatchPhase::Stoppage;
+		TestTrue(FString::Printf(TEXT("Phase for restart %d"), static_cast<int32>(Restart)),
+			DerivePhase(EPracticeDrill::Match, Restart) == Expected && DerivePhase(EPracticeDrill::Setup, Restart) == EHurlMatchPhase::Setup
+			&& DerivePhase(EPracticeDrill::FirstTouch, Restart) == EHurlMatchPhase::Drill
+			&& DerivePhase(EPracticeDrill::Contact, Restart) == EHurlMatchPhase::Drill
+			&& DerivePhase(EPracticeDrill::Solo, Restart) == EHurlMatchPhase::Drill);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHurlRF2_RulesHandReturns, "HurlingGame.RF.Rules.HandReturns",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FHurlRF2_RulesHandReturns::RunTest(const FString&)
+{
+	using namespace HurlMatchRules;
+	for (const bool bLiftSpends : {false, true})
+	{
+		FHurlHandlingRules Rules;
+		Rules.bLiftCountsAsHandTake = bLiftSpends;
+		const int32 CaughtAllowance = Rules.AllowedHandReturns(EHurlPossessionStart::Caught);
+		for (const EHurlPossessionStart Start : {EHurlPossessionStart::Caught, EHurlPossessionStart::LiftedFromGround})
+		{
+			FCarry Carry;
+			Carry.Begin(Start, Rules);
+			const int32 Allowed = Rules.AllowedHandReturns(Start);
+			TestEqual(TEXT("Outside a match hand returns are unlimited"), HandReturnsLeft(false, true, Carry, Rules), INDEX_NONE);
+			TestEqual(TEXT("An unregistered carrier starts as a caught possession"), HandReturnsLeft(true, false, Carry, Rules), CaughtAllowance);
+			TestEqual(TEXT("A registered carrier has his possession's allowance"), HandReturnsLeft(true, true, Carry, Rules), Allowed);
+			for (int32 Return = 1; Return <= Allowed + 1; ++Return)
+			{
+				Carry.Advance(0.0, 0.f, false);
+				Carry.Advance(0.0, 0.f, true);
+				TestEqual(FString::Printf(TEXT("Returns left after %d returns"), Return),
+					HandReturnsLeft(true, true, Carry, Rules), FMath::Max(0, Allowed - Return));
+			}
+		}
+	}
+	return true;
 }
 
 #endif

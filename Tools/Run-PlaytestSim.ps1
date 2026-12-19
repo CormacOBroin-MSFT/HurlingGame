@@ -7,7 +7,9 @@ param(
     [ValidateRange(1, 20)][int] $Workers = 1,
     [switch] $CheckDeterminism,
     [ValidateRange(1, 86400)][int] $TimeoutSeconds = 14400,
-    [string] $Engine = 'C:\Program Files\Epic Games\UE_5.8'
+    [string] $Engine = 'C:\Program Files\Epic Games\UE_5.8',
+    # Extra TestPitch URL options, e.g. '?QuickMatch?BeAPro=11' for a Be a Pro sim. The sim needs a match: keep ?QuickMatch.
+    [ValidatePattern('^(\?[A-Za-z]+(=[A-Za-z0-9-]+)?)+$')][string] $MapOptions = '?QuickMatch'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -38,7 +40,7 @@ function Start-Sim([string] $RunName, [int] $RunMatches, [int] $RunSeed) {
     $duration = $Minutes.ToString([Globalization.CultureInfo]::InvariantCulture)
     $arguments = @(
         "`"$project`"",
-        '/Game/Ashfield/Maps/TestPitch?QuickMatch',
+        "/Game/Ashfield/Maps/TestPitch$MapOptions",
         '-game', '-NullRHI', '-Unattended', '-NoSound', '-NoSplash', '-NoGamepad',
         '-Deterministic', '-UseFixedTimeStep', '-FPS=60',
         # The strike release no longer reads bones (RF1), but the carried ball, tackle spills, the pop-up start and the
