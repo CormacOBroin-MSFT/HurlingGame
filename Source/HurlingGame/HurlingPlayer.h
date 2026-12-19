@@ -94,7 +94,7 @@ public:
 	float GetSoloBalanceSec() const { return BallCarryPart->GetSoloBalanceSec(); }
 	bool IsSoloing() const { return BallCarryPart->IsSoloing(); }
 	/** A strike or pass played straight off the hurley from the solo: the sliotar never returns to the hand. */
-	bool IsStrikingOffHurley() const { return bPopUpStrike; }
+	bool IsStrikingOffHurley() const { return StrikePart->IsStrikingOffHurley(); }
 	/** Called by the match ledger once the carrier spends the last legal hurley-to-hand return. */
 	void NotifyHandReturnsExhausted();
 
@@ -133,9 +133,9 @@ public:
 	const FHurlingFeintState& GetFeintState() const { return FeintState; }
 	FName GetActiveSkillId() const { return AnimDriverPart->GetActiveSkillId(); }
 	float GetActiveSkillAge() const { return AnimDriverPart->GetActiveSkillAge(); }
-	EHurlerClip GetSwingClip() const { return SwingClip; }
+	EHurlerClip GetSwingClip() const { return StrikePart->GetSwingClip(); }
 	// Tests only: the next hurley strike plays this Strike skill overlay instead of the chooser's (NAME_None to clear).
-	void SetStrikeOverlayOverrideForTest(FName SkillId) { StrikeOverlayOverride = SkillId; }
+	void SetStrikeOverlayOverrideForTest(FName SkillId) { StrikePart->SetStrikeOverlayOverrideForTest(SkillId); }
 	bool TryStrikeFeint();
 	bool TryJumpCatch(const FVector& TargetWorld = FVector::ZeroVector);
 	bool IsHighFieldLeaping() const { return FieldingPart->IsHighFieldLeaping(); }
@@ -150,7 +150,7 @@ public:
 	/** Real seconds until the committed strike meets the ball (negative when no strike is coming). */
 	float GetStrikeTimeToContactSec() const;
 	/** Toss-to-contact window of the current strike (s), 0 when the strike has no toss. */
-	float GetTossWindowSec() const { return TossWindowSec; }
+	float GetTossWindowSec() const { return StrikePart->GetTossWindowSec(); }
 	/** Seconds from now to the moment the solo's sliotar next sits on the bas (0 if it is there now). */
 	float GetTimeToBasContactSec() const;
 	/** How far a stick tackle landing now is from its ideal instant for this kind (s; negative = early). */
@@ -222,7 +222,7 @@ public:
 	bool IsInKeeperGoalStance() const;
 	/** The keeper is playing the ball: holding it, the set-piece taker, charging or swinging. */
 	bool IsKeeperOnTheBall() const;
-	bool IsShotCommitted() const { return QueuedSwing == ESwing::Shot || (Swing == ESwing::Shot && bReleasePending); }
+	bool IsShotCommitted() const { return HubQueuedSwing() == ESwing::Shot || (HubSwing() == ESwing::Shot && HubReleasePending()); }
 	void CancelShotCharge() { ShotStartedAt.Reset(); }
 	float GetShotPower() const;
 	bool IsGoalModifierHeld() const;
@@ -264,23 +264,18 @@ private:
 	void ReleaseSoloInput() { BallCarryPart->ReleaseSoloInput(); }
 	void AdvanceSolo(float DeltaSeconds);
 	void ResetSolo();
-	void BeginStrike();
-	void AdvanceStrike(float DeltaSeconds);
 	void FinishStrike();
-	void StartStrikeTravel();
 	void StopStrikeTravel();
 	/** Real seconds the current strike clip takes between two clip times (the toss window slows the loading phase). */
-	float StrikeRealSeconds(float FromClip, float ToClip) const { return TossWarp.RealSeconds(FromClip, ToClip); }
+	float StrikeRealSeconds(float FromClip, float ToClip) const { return StrikePart->StrikeRealSeconds(FromClip, ToClip); }
 	void GroundFlick();
 	bool CanSwing(bool bAllowSolo = false) const;
 	bool TryCollect(double Reach, double Height);
-	void PlayBall();
 	// Reads UHurlingLookSettings: the lens, the arm and the colour grade of this player's broadcast camera.
 	void ApplyLook();
 
 	void UpdateAnimation(float DeltaSeconds);
 	float StrikeClipTime() const;
-	EHurlerClip StrikeClip(ESwing InSwing, bool bRun, bool bHandPass) const;
 	bool CanHandPassTo(const AHurlingPlayer* Receiver) const;
 	bool CanReturnSoloToHand() const;
 	void StartPopUpStrike();
@@ -288,10 +283,6 @@ private:
 	FVector SocketWorld(FName Socket) const;
 	/** Cosmetic only: keeps the carried sliotar on the freshly evaluated hand or bas and captures the toss start. */
 	void SnapBallToHand();
-	/** The strike's authored contact point in world space, independent of the evaluated pose. */
-	FVector StrikeContactWorld() const;
-	/** Launches the sliotar from the contact point once the strike reaches contact; runs at the end of Tick. */
-	void ReleaseStrike();
 
 	void StartSkillOverlay(const FHurlingSkillEntry* Entry, float LowerWeight = 0.35f, bool bLoop = false,
 		const FVector& InterceptWorld = FVector::ZeroVector, bool bUseReachWarp = false);
@@ -347,6 +338,8 @@ private:
 	const FVector& HubDesiredMoveVelocity() const { return LocomotionPart->DesiredMoveVelocity; }
 	const FHurlingSkillEntry*& HubActiveSkillEntry() { return AnimDriverPart->ActiveSkillEntry; }
 	const FHurlingSkillEntry* const& HubActiveSkillEntry() const { return AnimDriverPart->ActiveSkillEntry; }
+	float& HubGaitPhase() { return AnimDriverPart->GaitPhase; }
+	const float& HubGaitPhase() const { return AnimDriverPart->GaitPhase; }
 	float& HubHitAge() { return AnimDriverPart->HitAge; }
 	const float& HubHitAge() const { return AnimDriverPart->HitAge; }
 	float& HubHitSide() { return AnimDriverPart->HitSide; }
@@ -361,50 +354,54 @@ private:
 	const float& HubContactAge() const { return TacklePart->ContactAge; }
 	EHurlerClip& HubContactClip() { return TacklePart->ContactClip; }
 	const EHurlerClip& HubContactClip() const { return TacklePart->ContactClip; }
+	FHurlingJostleState& HubJostleState() { return TacklePart->JostleState; }
+	const FHurlingJostleState& HubJostleState() const { return TacklePart->JostleState; }
 	TOptional<float>& HubSoloAge() { return BallCarryPart->SoloAge; }
 	const TOptional<float>& HubSoloAge() const { return BallCarryPart->SoloAge; }
 	FHurlingSoloRhythm& HubSoloRhythm() { return BallCarryPart->SoloRhythm; }
 	const FHurlingSoloRhythm& HubSoloRhythm() const { return BallCarryPart->SoloRhythm; }
+	bool& HubSoloBasContact() { return BallCarryPart->bSoloBasContact; }
+	const bool& HubSoloBasContact() const { return BallCarryPart->bSoloBasContact; }
 	float& HubScoopAge() { return FieldingPart->ScoopAge; }
 	const float& HubScoopAge() const { return FieldingPart->ScoopAge; }
 	bool& HubScoopRun() { return FieldingPart->bScoopRun; }
 	const bool& HubScoopRun() const { return FieldingPart->bScoopRun; }
 	FVector& HubScoopOrigin() { return FieldingPart->ScoopOrigin; }
 	const FVector& HubScoopOrigin() const { return FieldingPart->ScoopOrigin; }
-	ESwing& HubSwing() { return Swing; }
-	const ESwing& HubSwing() const { return Swing; }
-	bool& HubReleasePending() { return bReleasePending; }
-	const bool& HubReleasePending() const { return bReleasePending; }
-	float& HubStrikeAge() { return StrikeAge; }
-	const float& HubStrikeAge() const { return StrikeAge; }
-	float& HubStrikeContactAt() { return StrikeContactAt; }
-	const float& HubStrikeContactAt() const { return StrikeContactAt; }
-	float& HubStrikeEntryAt() { return StrikeEntryAt; }
-	const float& HubStrikeEntryAt() const { return StrikeEntryAt; }
-	EHurlerClip& HubSwingClip() { return SwingClip; }
-	const EHurlerClip& HubSwingClip() const { return SwingClip; }
-	bool& HubHandPassSwing() { return bHandPassSwing; }
-	const bool& HubHandPassSwing() const { return bHandPassSwing; }
-	bool& HubPopUpStrike() { return bPopUpStrike; }
-	const bool& HubPopUpStrike() const { return bPopUpStrike; }
-	float& HubStrikeTravelEndAt() { return StrikeTravelEndAt; }
-	const float& HubStrikeTravelEndAt() const { return StrikeTravelEndAt; }
-	uint16& HubStrikeTravelId() { return StrikeTravelId; }
-	const uint16& HubStrikeTravelId() const { return StrikeTravelId; }
-	FVector& HubTossStartLocal() { return TossStartLocal; }
-	const FVector& HubTossStartLocal() const { return TossStartLocal; }
-	float& HubPopUpElapsed() { return PopUpElapsed; }
-	const float& HubPopUpElapsed() const { return PopUpElapsed; }
-	float& HubPopUpLead() { return PopUpLead; }
-	const float& HubPopUpLead() const { return PopUpLead; }
-	float& HubPopUpStrikeLead() { return PopUpStrikeLead; }
-	const float& HubPopUpStrikeLead() const { return PopUpStrikeLead; }
-	FVector& HubPopUpStartLocal() { return PopUpStartLocal; }
-	const FVector& HubPopUpStartLocal() const { return PopUpStartLocal; }
-	FVector& HubPopUpContactLocal() { return PopUpContactLocal; }
-	const FVector& HubPopUpContactLocal() const { return PopUpContactLocal; }
-	bool& HubStrikeFromSolo() { return bStrikeFromSolo; }
-	const bool& HubStrikeFromSolo() const { return bStrikeFromSolo; }
+	ESwing& HubSwing() { return StrikePart->Swing; }
+	const ESwing& HubSwing() const { return StrikePart->Swing; }
+	bool& HubReleasePending() { return StrikePart->bReleasePending; }
+	const bool& HubReleasePending() const { return StrikePart->bReleasePending; }
+	float& HubStrikeAge() { return StrikePart->StrikeAge; }
+	const float& HubStrikeAge() const { return StrikePart->StrikeAge; }
+	float& HubStrikeContactAt() { return StrikePart->StrikeContactAt; }
+	const float& HubStrikeContactAt() const { return StrikePart->StrikeContactAt; }
+	float& HubStrikeEntryAt() { return StrikePart->StrikeEntryAt; }
+	const float& HubStrikeEntryAt() const { return StrikePart->StrikeEntryAt; }
+	EHurlerClip& HubSwingClip() { return StrikePart->SwingClip; }
+	const EHurlerClip& HubSwingClip() const { return StrikePart->SwingClip; }
+	bool& HubHandPassSwing() { return StrikePart->bHandPassSwing; }
+	const bool& HubHandPassSwing() const { return StrikePart->bHandPassSwing; }
+	bool& HubPopUpStrike() { return StrikePart->bPopUpStrike; }
+	const bool& HubPopUpStrike() const { return StrikePart->bPopUpStrike; }
+	float& HubStrikeTravelEndAt() { return StrikePart->StrikeTravelEndAt; }
+	const float& HubStrikeTravelEndAt() const { return StrikePart->StrikeTravelEndAt; }
+	uint16& HubStrikeTravelId() { return StrikePart->StrikeTravelId; }
+	const uint16& HubStrikeTravelId() const { return StrikePart->StrikeTravelId; }
+	FVector& HubTossStartLocal() { return StrikePart->TossStartLocal; }
+	const FVector& HubTossStartLocal() const { return StrikePart->TossStartLocal; }
+	float& HubPopUpElapsed() { return StrikePart->PopUpElapsed; }
+	const float& HubPopUpElapsed() const { return StrikePart->PopUpElapsed; }
+	float& HubPopUpLead() { return StrikePart->PopUpLead; }
+	const float& HubPopUpLead() const { return StrikePart->PopUpLead; }
+	float& HubPopUpStrikeLead() { return StrikePart->PopUpStrikeLead; }
+	const float& HubPopUpStrikeLead() const { return StrikePart->PopUpStrikeLead; }
+	FVector& HubPopUpStartLocal() { return StrikePart->PopUpStartLocal; }
+	const FVector& HubPopUpStartLocal() const { return StrikePart->PopUpStartLocal; }
+	FVector& HubPopUpContactLocal() { return StrikePart->PopUpContactLocal; }
+	const FVector& HubPopUpContactLocal() const { return StrikePart->PopUpContactLocal; }
+	bool& HubStrikeFromSolo() { return StrikePart->bStrikeFromSolo; }
+	const bool& HubStrikeFromSolo() const { return StrikePart->bStrikeFromSolo; }
 	ESwing& HubQueuedSwing() { return QueuedSwing; }
 	const ESwing& HubQueuedSwing() const { return QueuedSwing; }
 	TOptional<FVector>& HubQueuedShotAim() { return QueuedShotAim; }
@@ -413,6 +410,16 @@ private:
 	const TWeakObjectPtr<AHurlingPlayer>& HubQueuedPassTarget() const { return QueuedPassTarget; }
 	EHurlPassKind& HubQueuedPassKind() { return QueuedPassKind; }
 	const EHurlPassKind& HubQueuedPassKind() const { return QueuedPassKind; }
+	float& HubShotPower() { return ShotPower; }
+	const float& HubShotPower() const { return ShotPower; }
+	bool& HubGoalAttempt() { return bGoalAttempt; }
+	const bool& HubGoalAttempt() const { return bGoalAttempt; }
+	float& HubShotLoftInput() { return ShotLoftInput; }
+	const float& HubShotLoftInput() const { return ShotLoftInput; }
+	float& HubThroughPower() { return ThroughPower; }
+	const float& HubThroughPower() const { return ThroughPower; }
+	EHurlPassAssist& HubThroughAssist() { return ThroughAssist; }
+	const EHurlPassAssist& HubThroughAssist() const { return ThroughAssist; }
 	FHurlingFeintState& HubFeintState() { return FeintState; }
 	const FHurlingFeintState& HubFeintState() const { return FeintState; }
 	float& HubScanHeadTurnRemainingSec() { return ScanHeadTurnRemainingSec; }
@@ -423,10 +430,8 @@ private:
 	const float& HubAITackleCooldown() const { return AITackleCooldown; }
 	// End of hub accessors.
 
-	FVector SwingDirection = FVector::ForwardVector;
 	TOptional<FVector> QueuedShotAim;
 	TWeakObjectPtr<AHurlingPlayer> QueuedPassTarget;
-	TWeakObjectPtr<AHurlingPlayer> StrikeReceiver;
 
 	// Phase 2 AI reception, shoulder-scan memory + head-turn hook, and stamina state.
 	FHurlAIReceptionState AIReception;
@@ -435,43 +440,16 @@ private:
 	float ScanHeadTurnRemainingSec = 0.f;
 	int32 NextScanSide = 1;
 	FVector ScanLookWorldTarget = FVector::ZeroVector;
-
-	EHurlerClip SwingClip = EHurlerClip::None;
-	float StrikeEntryAt = 0.f;
-	float StrikeContactAt = 0.f;
-	float StrikeEndAt = 0.f;
-	float StrikeTravelEndAt = 0.f;
-	uint16 StrikeTravelId = 0;
-	bool bStrikeRun = false;
-	/** Phase 6 strike toss window: slows the clip between the toss and the top of the backswing. */
-	FHurlStrikeTossWarp TossWarp;
-	float TossWindowSec = 0.f;
-	FVector TossStartLocal = FVector::ZeroVector;
-
-	bool bStrikeFromSolo = false;
-	// Strike from the solo: the bas pops the sliotar up towards chest height and the strike meets it off the hurley.
-	bool bPopUpStrike = false;
-	bool bPopUpRun = false;
-	float PopUpElapsed = 0.f;
-	float PopUpLead = 0.f;
-	float PopUpStrikeLead = 0.f;
-	FVector PopUpStartLocal = FVector::ZeroVector;
-	FVector PopUpContactLocal = FVector::ZeroVector;
-	float StrikeLaunchSpeed = 0.f;
 	float AITackleCooldown = 0.f;
 	/** Phase 6 AI tackle plan: the tackle chosen, the seconds left until it is pressed, and the time spent in range. */
 	EHurlTackleKind AIPlannedTackle = EHurlTackleKind::None;
 	float AIPlannedTackleIn = 0.f;
 	float AIEngagedSec = 0.f;
-	float StrikeAge = 0.f;
 	ESwing QueuedSwing = ESwing::None;
-	ESwing Swing = ESwing::None;
 	EHurlerRole DrillRole = EHurlerRole::Captain;
 	int32 ShirtNumber = 11;
 	int32 MatchClub = INDEX_NONE;
 	float RecoveryTime = 0.f;
-	bool bReleasePending = false;
-	bool bHandPassSwing = false;
 	TOptional<double> ShotStartedAt;
 	float ShotPower = 0.f;
 	float StrikeLoftInput = 0.f;
@@ -480,7 +458,6 @@ private:
 	// Phase 5 passing options: the Y through-ball charge and the kind of pass queued and being struck.
 	TOptional<double> ThroughStartedAt;
 	EHurlPassKind QueuedPassKind = EHurlPassKind::Standard;
-	EHurlPassKind SwingPassKind = EHurlPassKind::Standard;
 	float ThroughPower = 0.f;
 	EHurlPassAssist ThroughAssist = EHurlPassAssist::Assisted;
 	FString PracticeCue;
@@ -489,5 +466,4 @@ private:
 	// FIFA-grade Motion Matching, directional skill overlay, active-touch warp, and kinesthetics state.
 	FHurlingInputBuffer InputBuffer;
 	FHurlingFeintState FeintState;
-	FName StrikeOverlayOverride = NAME_None;
 };

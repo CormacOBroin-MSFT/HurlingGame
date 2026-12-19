@@ -10,7 +10,7 @@ The hurlers are skeletal meshes animated entirely from C++: there is no animatio
 | `Source/HurlingGame/HurlerMotionTable.h/.cpp/.inl` | Event times, strike toss and contact points, forward travel and loop speeds authored with the clips. `Tools/GenerateHurlerMotionTable.py --manifest <manifest.json>` regenerates the `.inl`. |
 | `Source/HurlingGame/HurlAnimDriverComponent.cpp` | Maps gameplay state to clips (`ChooseAction`, `UpdateAnimation`) on the game thread and hands the pose input to the anim instance. |
 | `Source/HurlingGame/HurlBallCarryComponent.cpp` | Drives the carried sliotar from the hand socket (`CarryPosition`) and the cosmetic snap (`SnapBallToHand`). |
-| `Source/HurlingGame/HurlingPlayer.cpp` | Strike clip time (`StrikeClipTime`). |
+| `Source/HurlingGame/HurlStrikeComponent.cpp` | Strike clip time (`StrikeClipTime`). |
 | `Source/HurlingGame/HurlingCapture.h/.cpp` | Headless scripted scenarios with viewport stills (see below). |
 
 ## How a pose is built each frame
