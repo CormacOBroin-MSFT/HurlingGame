@@ -14,6 +14,7 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "HurlGASPRefCharacter.h"
+#include "HurlerAnim.h"
 #include "HurlingGame.h"
 #include "HurlingMatch.h"
 #include "HurlingPlayer.h"
@@ -1080,6 +1081,72 @@ bool UHurlMetaHumanRigComponent::GetHurleyGripLSocketTransform(FTransform& OutTr
 	}
 	OutTransform = LocalGripL * HurleyWorld;
 	return IsValidFiniteTransform(OutTransform);
+}
+
+namespace
+{
+	/** Right-hand grip and the grip-to-bas offset of an 88 cm hurley, in m_med_nrw_body component space, at each clip's contact event. */
+	struct FRigStrikeContactRow
+	{
+		EHurlerClip Clip;
+		FVector Grip;
+		FVector BasPerHurleyScale;
+	};
+
+	const FRigStrikeContactRow RigStrikeContacts[] = {
+		{EHurlerClip::StrikePointStand, FVector(5.83, 38.57, 119.68), FVector(-29.17, 51.72, 9.76)},
+		{EHurlerClip::StrikePointRun, FVector(5.83, 38.57, 119.68), FVector(-29.17, 51.72, 9.76)},
+		{EHurlerClip::StrikeGoalStand, FVector(3.32, 41.14, 106.00), FVector(-24.21, 54.36, -8.19)},
+		{EHurlerClip::StrikeGoalRun, FVector(3.32, 41.14, 106.00), FVector(-24.21, 54.36, -8.19)},
+		{EHurlerClip::StrikePassStand, FVector(6.22, 37.44, 121.75), FVector(-25.56, 53.80, -4.67)},
+		{EHurlerClip::StrikePassRun, FVector(6.22, 37.44, 121.75), FVector(-25.56, 53.80, -4.67)},
+		{EHurlerClip::StrikeClearStand, FVector(4.10, 42.85, 119.47), FVector(-34.20, 47.00, 15.21)},
+		{EHurlerClip::StrikeClearRun, FVector(4.10, 42.85, 119.47), FVector(-34.20, 47.00, 15.21)},
+		{EHurlerClip::KeeperClear, FVector(5.43, 42.62, 115.92), FVector(-29.33, 49.99, 9.72)},
+	};
+
+	// A hand pass leaves from the carry hand, not the hurley.
+	const FVector RigHandPassContact(22.33, 50.93, 141.80);
+
+	/** The carry hand at release under each hand-pass skill overlay, which is still in its wind-up when the base clip makes contact. */
+	struct FRigHandPassOverlayRow
+	{
+		const TCHAR* Skill;
+		FVector Hand;
+	};
+
+	const FRigHandPassOverlayRow RigHandPassOverlayContacts[] = {
+		{TEXT("Skill_HandPass_Right"), FVector(4.33, 38.93, 112.13)},
+		{TEXT("Skill_HandPass_Left"), FVector(23.60, 29.92, 106.57)},
+		{TEXT("Skill_HandPass_RunRight"), FVector(24.30, 17.90, 92.60)},
+		{TEXT("Skill_HandPass_RunLeft"), FVector(5.80, 23.90, 92.40)},
+		{TEXT("Skill_HandPass_PopShort"), FVector(22.90, 38.90, 126.50)},
+	};
+}
+
+bool UHurlMetaHumanRigComponent::GetStrikeContactLocal(EHurlerClip Clip, FName OverlaySkill, FVector& OutLocal) const
+{
+	if (Clip == EHurlerClip::HandPass)
+	{
+		OutLocal = RigHandPassContact;
+		for (const FRigHandPassOverlayRow& Row : RigHandPassOverlayContacts)
+		{
+			if (OverlaySkill == Row.Skill)
+			{
+				OutLocal = Row.Hand;
+			}
+		}
+		return true;
+	}
+	for (const FRigStrikeContactRow& Row : RigStrikeContacts)
+	{
+		if (Row.Clip == Clip)
+		{
+			OutLocal = Row.Grip + Row.BasPerHurleyScale * PlayerProfile.GetHurleyScale();
+			return true;
+		}
+	}
+	return false;
 }
 
 void UHurlMetaHumanRigComponent::ApplyBudgetState(

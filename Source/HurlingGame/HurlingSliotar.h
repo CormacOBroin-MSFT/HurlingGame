@@ -11,6 +11,15 @@ class USliotarStateComponent;
 class USoundBase;
 class UStaticMeshComponent;
 
+/**
+ * Gameplay physics/rules state: who may collect the ball and how its flight resolves. USliotarStateComponent keeps the
+ * separate ESliotarAuthState for events and cameras. Every transition updates both; the allowed pairs are:
+ *   Carried -> InHand, or DeadBall while a set-piece taker holds it.
+ *   Solo    -> OnHurley, or DeadBall while a set-piece taker holds it.
+ *   Pass, Shot -> InFlight; Scored once it has crossed for a score and the flight carries on; DeadBall after the whistle.
+ *   Loose   -> Loose or Contested; InFlight for a fast, collectable rebound off a parry or tackle (KnockLoose);
+ *              DeadBall or Scored when it runs loose after the whistle or the score.
+ */
 enum class ESliotarState : uint8
 {
 	Carried, Solo, Pass, Shot, Loose

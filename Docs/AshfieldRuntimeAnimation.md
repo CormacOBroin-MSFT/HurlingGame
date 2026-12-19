@@ -41,7 +41,7 @@ The solo clip is an upper-body action over the current gait. It stays at its `ba
 
 The strict Blender bake checks both hands against the handle (including the butt cap), wrist bend, arm and shaft continuity, the shaft against a helmet envelope, both forearms and the shaft against a torso envelope, and boot drift through the plant. Use side and facing views as well: passing those checks is not a substitute for reviewing the full motion.
 
-The carried sliotar follows the `ball_carry_l` socket. `USkeletalMeshComponent::RegisterOnBoneTransformsFinalizedDelegate` snaps it to the freshly evaluated hand, so it never lags a frame behind.
+The carried sliotar follows the `ball_carry_l` socket. `USkeletalMeshComponent::RegisterOnBoneTransformsFinalizedDelegate` snaps it to the freshly evaluated hand, so it never lags a frame behind. The snap is cosmetic: the strike, pop-up and hand-pass release run at the end of `AHurlingPlayer::Tick`, which launches the ball from the clip's contact point (`UHurlMetaHumanRigComponent::GetStrikeContactLocal` on the MetaHuman rig, `HurlerMotion::ContactPoint` on the legacy mesh, or the mark for a ground set piece), so the launch never depends on skeletal evaluation. The MetaHuman table is measured from the retargeted pose at release at 60 Hz: the hurley clips' `contact` without a skill overlay, and the carry hand for the base hand pass and each hand-pass overlay (which is still in its wind-up when the base clip makes contact). Hurley-strike overlays (weak-side and pressured strikes) launch from the base clip's contact. Re-measure the table if a strike clip, a hand-pass overlay, the retarget or the hurley mesh changes.
 
 ## Adding or changing a clip
 

@@ -589,6 +589,8 @@ void AHurlingPlayer::BeginPlay()
 	PracticeMode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>();
 	if (PracticeMode)
 	{
+		// Team decisions in the mode's tick land before every hurler acts on them this frame.
+		AddTickPrerequisiteActor(PracticeMode);
 		Sliotar = PracticeMode->GetSliotar();
 	}
 	if (!Sliotar)
@@ -1074,12 +1076,38 @@ void AHurlingPlayer::SnapBallToHand()
 		const bool bOffHand = bPopUpStrike || (SoloAge && *SoloAge >= SoloTiming().Release && *SoloAge < SoloTiming().Catch);
 		Sliotar->MoveWithCarrier(*this, bOffHand, bSoloBasContact);
 		bSoloBasContact = false;
-		if (bReleasePending && StrikeAge >= StrikeContactAt && (!PracticeMode || !PracticeMode->IsPlayStopped()))
+	}
+}
+
+FVector AHurlingPlayer::StrikeContactWorld() const
+{
+	if (PracticeMode)
+	{
+		if (const auto Mark = PracticeMode->GetGroundSetPiece(*this))
 		{
-			bReleasePending = false;
-			PlayBall();
+			return *Mark;
 		}
 	}
+	FVector Local;
+	const FName Overlay = ActiveSkillEntry ? ActiveSkillEntry->Id : NAME_None;
+	if (!(MetaHumanRig && MetaHumanRig->IsActive() && MetaHumanRig->GetStrikeContactLocal(SwingClip, Overlay, Local)))
+	{
+		Local = HurlerMotion::ContactPoint(SwingClip, FVector(-20, 70, 100));
+	}
+	if (StrikeTravelEndAt > 0.f && StrikeAge > StrikeContactAt)
+	{
+		// The capsule has travelled past the impact this tick; the pose is held at its authored ground position.
+		const auto Keys = HurlerMotion::StrikeTravel(SwingClip);
+		Local.Y += HurlerMotion::TravelDistance(Keys, StrikeContactAt) - HurlerMotion::TravelDistance(Keys, StrikeAge);
+	}
+	return CarryMeshTransform().TransformPosition(Local);
+}
+
+void AHurlingPlayer::ReleaseStrike()
+{
+	bReleasePending = false;
+	Sliotar->SetActorLocation(StrikeContactWorld(), false, nullptr, ETeleportType::TeleportPhysics);
+	PlayBall();
 }
 
 bool AHurlingPlayer::CanSwing(bool bAllowSolo) const
@@ -2701,6 +2729,11 @@ void AHurlingPlayer::Tick(float DeltaSeconds)
 		{
 			TryCollect(IsHighFieldLeaping() ? 115.0 : 90.0, IsHighFieldLeaping() ? 168.0 : 0.0);
 		}
+	}
+	// Gameplay owns the launch: it never waits on, or depends on the order of, skeletal evaluation.
+	if (HasSliotar() && bReleasePending && StrikeAge >= StrikeContactAt)
+	{
+		ReleaseStrike();
 	}
 }
 

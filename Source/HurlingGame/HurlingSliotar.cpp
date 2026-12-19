@@ -525,6 +525,10 @@ void AHurlingSliotar::Tick(float DeltaSeconds)
 		}
 		PassReceiver.Reset();
 		State = ESliotarState::Loose;
+		if (StateComponent)
+		{
+			StateComponent->NotifyLoose(Current, LastTouch.Get());
+		}
 	}
 }
 

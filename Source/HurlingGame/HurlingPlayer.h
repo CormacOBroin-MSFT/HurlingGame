@@ -270,7 +270,12 @@ private:
 	void StartPopUpStrike();
 	FTransform CarryMeshTransform() const;
 	FVector SocketWorld(FName Socket) const;
+	/** Cosmetic only: keeps the carried sliotar on the freshly evaluated hand or bas and captures the toss start. */
 	void SnapBallToHand();
+	/** The strike's authored contact point in world space, independent of the evaluated pose. */
+	FVector StrikeContactWorld() const;
+	/** Launches the sliotar from the contact point once the strike reaches contact; runs at the end of Tick. */
+	void ReleaseStrike();
 
 	void StartSkillOverlay(const FHurlingSkillEntry* Entry, float LowerWeight = 0.35f, bool bLoop = false,
 		const FVector& InterceptWorld = FVector::ZeroVector, bool bUseReachWarp = false);

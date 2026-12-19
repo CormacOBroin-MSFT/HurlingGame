@@ -11,6 +11,7 @@ class AHurlingPlayer;
 /**
  * Layer 1 authoritative sliotar state enum (Hurling camera and ball-tracking spec).
  * The sliotar has exactly one state at a time; the camera never infers state from physics velocity.
+ * AHurlingSliotar keeps its own gameplay ESliotarState; the mapping between the two is documented in HurlingSliotar.h.
  */
 UENUM(BlueprintType)
 enum class ESliotarAuthState : uint8
