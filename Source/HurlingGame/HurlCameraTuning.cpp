@@ -57,7 +57,7 @@ UHurlCameraTuning::UHurlCameraTuning()
 		Make(TEXT("Wide"), 2800.f, 1450.f, 40.f, -25.5f, -52.f, 18.f),
 		Make(TEXT("Very Wide"), 3500.f, 1800.f, 43.f, -26.f, -52.f, 18.f),
 	};
-	// Behind / above the pro / lens (Normal: BeAProDistanceCm, BeAProHeightCm).
+	// Behind / above the pro / lens.
 	ProPresets = {
 		Make(TEXT("Very Close"), 550.f, 380.f, 44.f, -20.f, -42.f, 20.f),
 		Make(TEXT("Close"), 700.f, 440.f, 45.f, -20.f, -42.f, 20.f),

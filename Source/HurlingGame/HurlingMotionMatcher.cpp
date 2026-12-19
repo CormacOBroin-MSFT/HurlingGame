@@ -374,14 +374,6 @@ bool FHurlingMotionDatabase::LoadFromJsonObject(const TSharedRef<FJsonObject>& R
 		{
 			Clip.Duration = static_cast<float>(FMath::Max(0.0, NumVal));
 		}
-		if (ClipObj->TryGetNumberField(TEXT("avg_speed_cm_s"), NumVal))
-		{
-			Clip.AvgSpeedCmS = static_cast<float>(NumVal);
-		}
-		if (ClipObj->TryGetNumberField(TEXT("turn_deg"), NumVal))
-		{
-			Clip.TurnDeg = static_cast<float>(NumVal);
-		}
 
 		const TArray<TSharedPtr<FJsonValue>>* FrameValues = nullptr;
 		if (ClipObj->TryGetArrayField(TEXT("frames"), FrameValues))

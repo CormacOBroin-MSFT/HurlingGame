@@ -5,7 +5,6 @@
 struct FHurlCameraTelemetrySample
 {
 	double TimeSec = 0.0;
-	float DeltaSec = 0.f;
 	FVector Location = FVector::ZeroVector;
 	FRotator Rotation = FRotator::ZeroRotator;
 	float FovDeg = 40.f;
@@ -24,7 +23,6 @@ struct FHurlCameraTelemetrySample
 	// Replay-specific diagnostics
 	bool bReplaySubjectInCentral60 = true;
 	float ReplayMinOccluderDistCm = 10000.f;
-	int32 ReplayShotIndex = 0;
 };
 
 struct FHurlCameraMetricsReport
@@ -70,7 +68,6 @@ struct FHurlPathComparisonResult
 
 namespace HurlCameraMetrics
 {
-	inline constexpr double CentredLowPassWindowSec = 0.25;
 	inline constexpr double CentredLowPassHalfWindowSec = 0.125;
 	inline constexpr double ReversalMinSpeedCmS = 5.0;
 	inline constexpr double SafeFrameInnerFrac = 0.85;

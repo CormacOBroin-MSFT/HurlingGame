@@ -785,8 +785,6 @@ void AHurlingPlayer::Move(const FVector& Direction, float Strength, float SpeedL
 		if (CutAngleDeg > Tuning.CutAngleThresholdDeg)
 		{
 			CutCommitRemaining = Tuning.EvalCutCommitTime(Speed);
-			CutOldDir = VelDir;
-			CutNewDir = DesiredDir;
 		}
 	}
 
@@ -1178,8 +1176,6 @@ void AHurlingPlayer::BeginAIReception(EHurlReceptionKind Kind, double NowSec, bo
 {
 	AIReception.Reset();
 	AIReception.Kind = Kind;
-	AIReception.ReceivedAtSec = NowSec;
-	AIReception.bUnderPressureAtReception = bUnderPressure;
 	AIReception.bArrivedInAir = bArrivedInAir;
 	AIReception.ArrivalHeightCm = ArrivalHeightCm;
 	AIReception.ControlRemainingSec = Tuning.ComputeControlTimeSec(Preset, Kind, bUnderPressure);
@@ -2595,7 +2591,6 @@ bool AHurlingPlayer::ResetAt(const FTransform& Start)
 	LookLocal = FVector::ZeroVector;
 	LeanForward = LeanRight = PreviousSpeed = 0.f;
 	SprintRamp = CutCommitRemaining = CutExitBoostRemaining = 0.f;
-	CutOldDir = CutNewDir = FVector::ZeroVector;
 	StickFlickHistory.Reset();
 	ScoopAge = HitAge = ReactionAge = 10.f;
 	ScoopOrigin = FVector::ZeroVector;

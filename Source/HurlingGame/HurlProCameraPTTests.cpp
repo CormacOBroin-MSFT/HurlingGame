@@ -336,7 +336,6 @@ namespace HurlP8bPro
 	{
 		FHurlCameraTelemetrySample T;
 		T.TimeSec = S.TimeSec;
-		T.DeltaSec = S.Dt;
 		T.Location = S.Location;
 		T.Rotation = S.Rotation;
 		T.FovDeg = S.FovDeg;

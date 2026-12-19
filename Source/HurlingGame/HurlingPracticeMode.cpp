@@ -687,7 +687,6 @@ FHurlPassRunner AHurlingPracticeMode::MakePassRunner(const AHurlingPlayer& Runne
 		Run.RunVelocity = PlannedRun.RunDir * static_cast<double>(PlannedRun.RunSpeedCmS);
 		const double Along = FVector::DotProduct(FVector(Runner.GetVelocity().X, Runner.GetVelocity().Y, 0.0), PlannedRun.RunDir);
 		Run.StartLagSec = Passing.StartRunLagSec * static_cast<float>(FMath::Clamp(1.0 - Along / PlannedRun.RunSpeedCmS, 0.0, 1.0));
-		Run.bStartedRun = Run.StartLagSec > 0.f;
 		return Run;
 	}
 	return Kind == EHurlPassKind::Lob

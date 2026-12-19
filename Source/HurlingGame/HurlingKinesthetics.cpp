@@ -66,18 +66,6 @@ bool FHurlingInputBuffer::Consume(EBufferedAction InAction, double InNow)
 	return false;
 }
 
-EBufferedAction FHurlingInputBuffer::ConsumeAny(double InNow)
-{
-	PruneExpired(InNow);
-	if (Entries.IsEmpty())
-	{
-		return EBufferedAction::None;
-	}
-	const EBufferedAction Action = Entries.Last().Action;
-	Entries.Pop();
-	return Action;
-}
-
 EBufferedAction FHurlingInputBuffer::Peek(double InNow) const
 {
 	for (int32 Index = Entries.Num() - 1; Index >= 0; --Index)
@@ -88,22 +76,6 @@ EBufferedAction FHurlingInputBuffer::Peek(double InNow) const
 		}
 	}
 	return EBufferedAction::None;
-}
-
-bool FHurlingInputBuffer::Has(EBufferedAction InAction, double InNow) const
-{
-	if (InAction == EBufferedAction::None)
-	{
-		return false;
-	}
-	for (int32 Index = Entries.Num() - 1; Index >= 0; --Index)
-	{
-		if (Entries[Index].Action == InAction && IsValidEntry(Entries[Index], InNow))
-		{
-			return true;
-		}
-	}
-	return false;
 }
 
 void FHurlingInputBuffer::Clear()
@@ -172,7 +144,6 @@ void FHurlingSoloRhythm::Advance(float DeltaSeconds, float RunningSpeedCmS, bool
 		bActive = true;
 		Phase = 0.f;
 		TapHeightCm = 0.f;
-		BasBobCm = -2.2f;
 		bTapContactThisFrame = true;
 		TapCount = 1;
 		return;
@@ -193,17 +164,12 @@ void FHurlingSoloRhythm::Advance(float DeltaSeconds, float RunningSpeedCmS, bool
 
 	// Parabolic bounce arc: 0 at bas contact (Phase = 0 or 1), PeakHeightCm (up to 22 cm) at Phase = 0.5.
 	TapHeightCm = FMath::Clamp(PeakHeightCm * 4.f * Phase * (1.f - Phase), 0.f, MaxPeakHeightCm);
-
-	// Smooth periodic bas cushion dip at contact (-2.2 cm) rising cleanly through the upward pop.
-	const float Radians = Phase * UE_TWO_PI;
-	BasBobCm = -2.2f * FMath::Cos(Radians) + 0.6f * FMath::Sin(Radians);
 }
 
 void FHurlingSoloRhythm::Reset()
 {
 	Phase = 0.f;
 	TapHeightCm = 0.f;
-	BasBobCm = 0.f;
 	CurrentCadenceHz = 2.2f;
 	bTapContactThisFrame = false;
 	bActive = false;
@@ -455,7 +421,6 @@ bool FHurlingKinestheticsCoreTest::RunTest(const FString&)
 			SprintClip.Tag = FName(TEXT("Locomotion"));
 			SprintClip.bLoop = true;
 			SprintClip.Duration = 0.60f;
-			SprintClip.AvgSpeedCmS = 600.f;
 			for (int32 Index = 0; Index < 6; ++Index)
 			{
 				FHurlingMotionFrame Frame;
@@ -477,8 +442,6 @@ bool FHurlingKinestheticsCoreTest::RunTest(const FString&)
 			CutClip.Tag = FName(TEXT("Cut"));
 			CutClip.bLoop = false;
 			CutClip.Duration = 0.60f;
-			CutClip.AvgSpeedCmS = 500.f;
-			CutClip.TurnDeg = 90.f;
 			for (int32 Index = 0; Index < 6; ++Index)
 			{
 				FHurlingMotionFrame Frame;

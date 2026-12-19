@@ -55,7 +55,6 @@ public:
 	/** Points the live settings at IniFilename (tests) and loads them from it; an empty name restores GameUserSettings.ini. */
 	static void SetStorageOverride(const FString& IniFilename);
 	FString GetStorageFilename() const;
-	bool IsUsingIsolatedStorage() const { return !StorageOverride.IsEmpty(); }
 	static FString GetConfigSection();
 
 	/** Stored values, public for the tests' corrupt-value checks (use the accessors above in game code). */

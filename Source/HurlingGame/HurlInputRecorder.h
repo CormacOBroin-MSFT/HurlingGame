@@ -85,12 +85,10 @@ public:
 	bool IsRecording() const { return Mode == EHurlTapeMode::Recording; }
 	bool IsPlaying() const { return Mode == EHurlTapeMode::Playing; }
 	bool HasFinishedPlayback() const { return bHasFinishedPlayback; }
-	const FString& GetActiveTapeName() const { return ActiveTape.Name; }
 	int32 GetPlaybackFrameIndex() const { return PlaybackFrameIndex; }
 	int32 GetTotalPlaybackFrames() const { return ActiveTape.Frames.Num(); }
 	FVector GetPlaybackEndLocation() const { return PlaybackEndLocation; }
 	FRotator GetPlaybackEndRotation() const { return PlaybackEndRotation; }
-	const FHurlInputTape& GetActiveTape() const { return ActiveTape; }
 
 	bool ConsumePlaybackDriveOverride(
 		FVector2D& OutLeftStick,
@@ -100,8 +98,6 @@ public:
 		FVector2D& OutRightStick) const;
 
 	void TickFromController(float InDeltaTime, UPlayerInput* InPlayerInput);
-
-	void SetTapeDirectoryOverride(const FString& InDirectory) { TapeDirOverride = InDirectory; }
 
 	static FString ResolveTapeReadPath(const FString& InTapeName, const FString& InDirOverride = FString());
 	static FString ResolveTapeWritePath(const FString& InTapeName, const FString& InDirOverride = FString());

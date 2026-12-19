@@ -480,12 +480,6 @@ void AHurlingPracticeController::ApplySavedCamera(bool bBeAPro)
 	SetCameraView(UHurlCameraUserSettings::Get().GetCamera(bBeAPro));
 }
 
-int32 AHurlingPracticeController::GetCameraViewCycleCount() const
-{
-	const auto* State = GetWorld() ? GetWorld()->GetGameState<AHurlingGameState>() : nullptr;
-	return UHurlCameraUserSettings::GetCycle(State && State->IsBeAPro()).Num();
-}
-
 void AHurlingPracticeController::CycleCameraView(int32 Direction)
 {
 	if (auto* Mode = GetWorld()->GetAuthGameMode<AHurlingPracticeMode>(); Mode && Mode->IsSetup())

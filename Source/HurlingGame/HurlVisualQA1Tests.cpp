@@ -429,7 +429,6 @@ bool FHurlVQA1ProAngledHoldFpsTest::RunTest(const FString&)
 			PC->UpdateCameraManager(Dt);
 			FHurlCameraTelemetrySample Sample;
 			Sample.TimeSec = T;
-			Sample.DeltaSec = Dt;
 			Sample.Location = CamMgr->GetCameraCacheView().Location;
 			Sample.Rotation = CamMgr->GetCameraCacheView().Rotation;
 			Sample.FovDeg = CamMgr->GetCameraCacheView().FOV;

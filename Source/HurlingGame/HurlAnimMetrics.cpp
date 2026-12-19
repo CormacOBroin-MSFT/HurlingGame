@@ -330,8 +330,6 @@ const FHurlAnimMetricsFrame& FHurlAnimMetricsRecorder::Sample(const FHurlAnimMet
 	const double GroundZ = static_cast<double>(Input.GroundZ);
 	const double RawFootLZ = Input.bHasFootL ? (Input.FootLWorld.Z - GroundZ) : 0.0;
 	const double RawFootRZ = Input.bHasFootR ? (Input.FootRWorld.Z - GroundZ) : 0.0;
-	Frame.FootLRawZ = static_cast<float>(RawFootLZ);
-	Frame.FootRRawZ = static_cast<float>(RawFootRZ);
 
 	// Calibrated sole height: Min(BallZ - GroundZ, FootZ - GroundZ - AnkleOffsetCm) when ball_l/ball_r exist.
 	const double CalibFootLZ = RawFootLZ - static_cast<double>(Input.AnkleOffsetLCm);
@@ -467,7 +465,6 @@ const FHurlAnimMetricsFrame& FHurlAnimMetricsRecorder::Sample(const FHurlAnimMet
 				{
 					FHurlAnimLatencyEvent Event;
 					Event.StartFrame = PendingCut.StartFrame;
-					Event.EndFrame = FrameIdx;
 					Event.LatencyFrames = bCompleted ? ElapsedFrames : LatencyTimeoutFrames;
 					Event.DeltaAngleDeg = PendingCut.DeltaAngleDeg;
 					Event.InitialSpeedCmS = PendingCut.InitialSpeedCmS;
@@ -547,7 +544,6 @@ const FHurlAnimMetricsFrame& FHurlAnimMetricsRecorder::Sample(const FHurlAnimMet
 					{
 						PendingCut.bActive = true;
 						PendingCut.StartFrame = FrameIdx;
-						PendingCut.InitialVelDir = InitialDir;
 						PendingCut.TargetDir = StickDir;
 						PendingCut.DeltaAngleDeg = static_cast<float>(DeltaAngleDeg);
 						PendingCut.InitialSpeedCmS = InitialSpeed;

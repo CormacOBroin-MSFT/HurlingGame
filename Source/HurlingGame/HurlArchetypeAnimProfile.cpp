@@ -30,7 +30,6 @@ namespace
 				P.ArchetypeIndex = 0;
 				P.ArchetypeName = TEXT("Controlled");
 				P.RoleLabel = TEXT("Classic Midfielder");
-				P.BodyBuild = EHurlBodyBuildType::MediumAthletic;
 				P.MetaHumanBodyTag = TEXT("m_med_nrw");
 				P.HeightScale = 1.00f;
 				P.WidthScale = 1.00f;
@@ -48,7 +47,6 @@ namespace
 				P.ArchetypeIndex = 1;
 				P.ArchetypeName = TEXT("Powerhouse");
 				P.RoleLabel = TEXT("Stocky Full-Back");
-				P.BodyBuild = EHurlBodyBuildType::MediumHeavy;
 				P.MetaHumanBodyTag = TEXT("m_med_ovw");
 				P.HeightScale = 1.01f;
 				P.WidthScale = 1.08f;
@@ -66,7 +64,6 @@ namespace
 				P.ArchetypeIndex = 2;
 				P.ArchetypeName = TEXT("Explosive");
 				P.RoleLabel = TEXT("Lean Corner-Forward");
-				P.BodyBuild = EHurlBodyBuildType::ShortLean;
 				P.MetaHumanBodyTag = TEXT("m_srt_unw");
 				P.HeightScale = 0.96f;
 				P.WidthScale = 0.94f;
@@ -84,7 +81,6 @@ namespace
 				P.ArchetypeIndex = 3;
 				P.ArchetypeName = TEXT("Lengthy");
 				P.RoleLabel = TEXT("Tall Half-Back");
-				P.BodyBuild = EHurlBodyBuildType::TallLean;
 				P.MetaHumanBodyTag = TEXT("m_tal_unw");
 				P.HeightScale = 1.05f;
 				P.WidthScale = 0.96f;
@@ -102,7 +98,6 @@ namespace
 				P.ArchetypeIndex = 4;
 				P.ArchetypeName = TEXT("Agile");
 				P.RoleLabel = TEXT("Compact Wing-Forward");
-				P.BodyBuild = EHurlBodyBuildType::ShortAthletic;
 				P.MetaHumanBodyTag = TEXT("m_srt_nrw");
 				P.HeightScale = 0.97f;
 				P.WidthScale = 0.98f;
@@ -120,7 +115,6 @@ namespace
 				P.ArchetypeIndex = 5;
 				P.ArchetypeName = TEXT("Anchored");
 				P.RoleLabel = TEXT("Veteran Keeper/Centrefield");
-				P.BodyBuild = EHurlBodyBuildType::TallHeavy;
 				P.MetaHumanBodyTag = TEXT("m_tal_ovw");
 				P.HeightScale = 1.04f;
 				P.WidthScale = 1.06f;
@@ -307,12 +301,6 @@ int32 UHurlArchetypeAnimProfile::FindArchetypeIndexByName(const FString& StyleNa
 	return INDEX_NONE;
 }
 
-const FHurlArchetypeAnimData& UHurlArchetypeAnimProfile::GetDefaultProfileByName(FName StyleName)
-{
-	const int32 Found = FindArchetypeIndexByName(StyleName.ToString());
-	return GetDefaultProfile(Found != INDEX_NONE ? Found : 0);
-}
-
 float UHurlArchetypeAnimProfile::GetArchetypeStrideScale(int32 ArchetypeIndex)
 {
 	return FMath::Clamp(GetDefaultProfile(ArchetypeIndex).StrideLengthBias, 0.90f, 1.10f);
@@ -415,9 +403,7 @@ FHurlMetaHumanPlayerProfile FHurlMetaHumanRoster::BuildDeterministicFallback(
 		FLinearColor(0.92f, 0.86f, 0.80f, 1.0f), // Warm beige
 	};
 	const int32 SkinIdx = static_cast<int32>((Seed >> 3) % UE_ARRAY_COUNT(SkinPalettes));
-	const float BrightnessVar = FMath::Lerp(0.76f, 1.14f, HashUnit(Seed, 4));
 	Out.SkinTint = SkinPalettes[SkinIdx];
-	Out.SkinBrightness = FMath::Clamp(BrightnessVar * (0.65f + 0.35f * Out.SkinTint.R), 0.58f, 1.18f);
 	static const float FallbackMelanin[] = { 0.10f, 0.15f, 0.24f, 0.42f, 0.62f, 0.78f, 0.26f, 0.34f };
 	static const TCHAR* FallbackUndertone[] = {
 		TEXT("cool_rosy"), TEXT("neutral"), TEXT("warm_fair"), TEXT("olive"),
@@ -551,10 +537,6 @@ bool FHurlMetaHumanRoster::ReloadFromDisk()
 			if (TryReadColorRgb(Obj, TEXT("skin_tint"), ParsedTint) || TryReadColorRgb(Obj, TEXT("skin_tone"), ParsedTint))
 			{
 				Profile.SkinTint = ParsedTint;
-			}
-			if (Obj.TryGetNumberField(TEXT("skin_brightness"), Num))
-			{
-				Profile.SkinBrightness = FMath::Clamp(static_cast<float>(Num), 0.55f, 1.25f);
 			}
 			if (Obj.TryGetNumberField(TEXT("melanin"), Num))
 			{

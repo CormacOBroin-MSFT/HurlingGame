@@ -538,7 +538,6 @@ namespace HurlP8cStriker
 			{
 				FHurlCameraTelemetrySample T;
 				T.TimeSec = S.PlayT;
-				T.DeltaSec = Dt;
 				T.Location = S.CamLoc;
 				T.Rotation = S.CamRot;
 				T.FovDeg = S.Fov;

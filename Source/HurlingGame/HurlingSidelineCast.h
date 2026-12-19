@@ -67,7 +67,6 @@ public:
 		const FColor& InAwayPrimary, const FColor& InAwayAccent);
 
 	bool IsSignalingScore() const { return ActiveSignalRemaining > 0.f; }
-	float GetActiveSignalRemaining() const { return ActiveSignalRemaining; }
 	FVector GetRefereeLocation() const;
 	int32 GetUmpireCount() const { return Umpires.Num(); }
 

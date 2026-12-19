@@ -149,17 +149,6 @@ struct FSliotarFlightPrediction
 		return FMath::Max(0.f, ExpectedFlightDuration - Elapsed);
 	}
 
-	/** Normalized flight progress in [0, 1]. */
-	float GetFlightProgress(double CurrentWorldTime) const
-	{
-		if (!bValid || ExpectedFlightDuration <= KINDA_SMALL_NUMBER)
-		{
-			return 1.f;
-		}
-		const float Elapsed = static_cast<float>(FMath::Max(0.0, CurrentWorldTime - StartTimeSeconds));
-		return FMath::Clamp(Elapsed / ExpectedFlightDuration, 0.f, 1.f);
-	}
-
 	void Reset()
 	{
 		*this = FSliotarFlightPrediction();

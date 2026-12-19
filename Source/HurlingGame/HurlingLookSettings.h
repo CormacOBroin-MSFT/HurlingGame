@@ -26,17 +26,9 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Camera", meta = (ClampMin = "-60", ClampMax = "0"))
 	float BroadcastPitch = -21.f;
 
-	// Limit on extra pitch as the gantry camera moves behind the near stand.
-	UPROPERTY(Config, EditAnywhere, Category = "Camera", meta = (ClampMin = "0", ClampMax = "40"))
-	float NearStandRaise = 17.f;
-
 	// Where the camera looks relative to the player: ahead (+X), toward the far touchline (-Y) and up.
 	UPROPERTY(Config, EditAnywhere, Category = "Camera")
 	FVector FocusOffset = FVector(410, -120, 55);
-
-	// Scales the ball's influence on framing without changing the amount of camera lag.
-	UPROPERTY(Config, EditAnywhere, Category = "Camera", meta = (ClampMin = "0", ClampMax = "1.5"))
-	float BallFollow = 1.f;
 
 	UPROPERTY(Config, EditAnywhere, Category = "Camera", meta = (ClampMin = "0.5", ClampMax = "20"))
 	float CameraLagSpeed = 5.5f;

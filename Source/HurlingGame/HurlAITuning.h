@@ -132,9 +132,7 @@ struct HURLINGGAME_API FHurlAIPassEvalInput
 struct HURLINGGAME_API FHurlAIPassEvalResult
 {
 	bool bEligible = false;
-	bool bRejectedVision = false;
 	bool bRejectedSwitchGate = false;
-	bool bRejectedRange = false;
 	double TotalScore = -1.e6;
 	double DistancePenalty = 0.0;
 	double SwitchPenalty = 0.0;
@@ -711,10 +709,6 @@ public:
 	/** Distance within which a closing AI defender drops from full sprint into controlled jockeying before tackling (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stamina", meta = (ClampMin = "120.0", ClampMax = "600.0"))
 	float AIDefenderJockeyDistCm = 300.f;
-
-	/** Phase 2 poke engage distance (cm). Unused since Phase 6: AI tackle reach is UHurlTackleTuning::AIStickReachFrac / AIShoulderReachFrac. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stamina", meta = (ClampMin = "80.0", ClampMax = "200.0"))
-	float AITackleEngageDistCm = 142.f;
 
 	/** Minimum carrier time on ball before an AI chaser's poke telegraph begins counting (prevents mid-lift instant strips, seconds). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stamina", meta = (ClampMin = "0.0", ClampMax = "1.20"))

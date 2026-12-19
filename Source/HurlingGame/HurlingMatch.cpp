@@ -20,7 +20,6 @@
 #include "HurlPlayerCameraManager.h"
 #include "HurlingSliotar.h"
 #include "MatchCameraDirector.h"
-#include "MatchCameraSettings.h"
 #include "SliotarStateComponent.h"
 #include "HurlingStadiumLiveProps.h"
 #include "HurlingTurfShellActor.h"

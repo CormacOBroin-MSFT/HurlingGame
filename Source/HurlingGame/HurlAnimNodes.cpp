@@ -1285,7 +1285,6 @@ void FAnimNode_HurlMetaHumanFootPin::ResetPinState()
 {
 	PinL.Reset();
 	PinR.Reset();
-	bHasPrevPelvis = false;
 	bHasPrevHandL = false;
 	bHasPrevHandR = false;
 	bHasPrevComp = false;

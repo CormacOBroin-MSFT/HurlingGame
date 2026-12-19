@@ -37,7 +37,6 @@ struct FReplayStrikerShot
 	/** -1 = lens over the scorer's left shoulder (default), +1 = right. */
 	double ShoulderSign = -1.0;
 	bool bWeakSideStrike = false;
-	bool bFlippedForOcclusion = false;
 	/** Closest any recorded capsule came to the planned lens path (cm). */
 	double MinPlannedClearanceCm = 0.0;
 	FVector PostTarget = FVector::ZeroVector;
@@ -112,8 +111,6 @@ class UHurlingReplaySubsystem final : public UWorldSubsystem
 
 public:
 	static constexpr double MaxBufferedSeconds = 12.0;
-	static constexpr int32 NominalSampleHz = 60;
-	static constexpr int32 MinFramesAt30Hz = 360;
 	static constexpr int32 MaxFrames = 780;
 	static constexpr double MinLensClearanceCm = 150.0;
 
@@ -147,7 +144,6 @@ public:
 	const FReplayStrikerShot& GetStrikerShot() const { return StrikerShot; }
 	double GetReplayStartTimestamp() const { return ReplayStartTimestamp; }
 	double GetReplayEndTimestamp() const { return ReplayEndTimestamp; }
-	float GetReplayTotalDuration() const { return ReplayTotalDuration; }
 	/** Recording timestamp shown at the current playback position. */
 	double GetReplaySampleTimestamp() const;
 
@@ -167,10 +163,7 @@ public:
 	void ResetBuffer();
 
 	bool IsPlayingReplay() const { return bPlayingReplay; }
-	bool DidReplayCutThisFrame() const { return bReplayCutThisFrame; }
-	int32 GetActiveShotCount() const { return ShotPlan.Num(); }
 	const TArray<FReplayShotSegment>& GetShotPlan() const { return ShotPlan; }
-	const TArray<FReplayEventMarker>& GetRecordedEventMarkers() const { return EventMarkers; }
 	FString GetReplayBannerText() const;
 	float GetReplayProgress() const;
 
@@ -179,10 +172,6 @@ public:
 	void ClearReplayCameraOverride();
 	EHurlReplayCamAngle CycleReplayCameraAngle();
 	EHurlReplayCamAngle GetActiveReplayCameraAngle() const { return ActiveCameraAngle; }
-	bool IsReplayCameraAngleLocked() const { return bCameraAngleLocked; }
-	bool HasFailedOverToBroadcast() const { return bFailedOverToBroadcast; }
-	FVector GetReplayCameraLocation() const;
-	FRotator GetReplayCameraRotation() const;
 
 	static const TCHAR* GetReplayCameraAngleName(EHurlReplayCamAngle Angle);
 	static bool ParseReplayCameraAngle(const FString& Token, EHurlReplayCamAngle& OutAngle);
@@ -199,7 +188,6 @@ public:
 	int32 GetBufferedFrameCount() const { return BufferedCount; }
 	double GetBufferedDurationSeconds() const;
 	bool GetRecordedFrameTimestamps(TArray<double>& OutTimestamps) const;
-	bool HasRecordedOfficials() const;
 
 private:
 	struct FSavedPlayerState

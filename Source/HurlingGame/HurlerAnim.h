@@ -229,16 +229,10 @@ public:
 	float GetLastSearchCost() const;
 
 	UFUNCTION(BlueprintPure, Category = "Hurling|Anim")
-	float GetLastWantedPlayRate() const;
-
-	UFUNCTION(BlueprintPure, Category = "Hurling|Anim")
 	int32 GetSearchUpdateCount() const;
 
 	UFUNCTION(BlueprintPure, Category = "Hurling|Anim")
 	int32 GetLoadedDatabaseCount() const { return AllLoadedDatabases.Num(); }
-
-	UFUNCTION(BlueprintPure, Category = "Hurling|Anim")
-	bool GetLastSelectedPivotDB() const;
 
 #if WITH_EDITOR
 	// Builds, compiles (BS_UpToDate, 0 warnings/errors), and saves /Game/Ashfield/Anim/ABP_Hurler_MM.uasset headlessly.
@@ -269,9 +263,6 @@ public:
 	FVector LocomotionDirectionWS = FVector::ZeroVector;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Hurling|Anim")
-	FVector StrideDirectionCS = FVector::ForwardVector;
-
-	UPROPERTY(BlueprintReadOnly, Category = "Hurling|Anim")
 	FQuat TargetFacingQuat = FQuat::Identity;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Hurling|Anim")
@@ -288,9 +279,6 @@ public:
 
 	UPROPERTY(BlueprintReadOnly, Category = "Hurling|Anim")
 	bool bIsPivoting = false;
-
-	UPROPERTY(BlueprintReadOnly, Category = "Hurling|Anim")
-	bool bLastSelectedPivotDB = false;
 
 	/** fix-visual-qa-1 V6: the goal stance the last Pose Search database selection was made for, and how long ago it changed
 	 *  (database changes interrupt for KeeperStanceInterruptSec after it). */
@@ -371,7 +359,6 @@ private:
 	bool bTrajectoryInitialized = false;
 	float PivotHoldTimeRemaining = 0.f;
 	bool bPivotWindowActive = false;
-	float CachedUpdateDeltaSeconds = 0.f;
 	TWeakObjectPtr<const USkeletalMeshComponent> CachedMetaHumanBody;
 
 	// Metrics subsystem pointer cached on the game thread ONLY for the tracked pawn.
@@ -386,7 +373,6 @@ private:
 	float LastWantedPlayRate = 1.f;
 	int32 SearchUpdateCount = 0;
 	bool bLastResultPivotDB = false;
-	bool bLastResultPivotWindow = false;
 	bool bHasSearchResult = false;
 
 	friend struct FHurlerAnimProxy;

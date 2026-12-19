@@ -10,8 +10,7 @@ enum class EBufferedAction : uint8
 	Shot,
 	Solo,
 	Scoop,
-	Shoulder,
-	Feint
+	Shoulder
 };
 
 // 0.22 s pre-buffer input queue so button presses slightly ahead of catch/recovery windows fire crisply on the first legal frame.
@@ -28,9 +27,7 @@ struct FHurlingInputBuffer
 
 	void Queue(EBufferedAction InAction, double InNow, double InWindowSeconds = DefaultWindowSeconds);
 	bool Consume(EBufferedAction InAction, double InNow);
-	EBufferedAction ConsumeAny(double InNow);
 	EBufferedAction Peek(double InNow) const;
-	bool Has(EBufferedAction InAction, double InNow) const;
 	void Clear();
 
 private:
@@ -77,7 +74,6 @@ struct FHurlingSoloRhythm
 
 	float Phase = 0.f;            // [0, 1) cycle phase; 0 = bas contact, 0.5 = apex
 	float TapHeightCm = 0.f;      // Current parabolic bounce height above the hurley bas (0..22 cm)
-	float BasBobCm = 0.f;         // Subtle vertical wrist/bas cushioning & pop motion (cm)
 	float CurrentCadenceHz = 2.2f;
 	bool bTapContactThisFrame = false;
 	bool bActive = false;

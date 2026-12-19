@@ -44,7 +44,6 @@ struct FHurlPassRunner
 	float StartLagSec = 0.f;
 	/** Fastest he can run (cm/s). */
 	float MaxSpeedCmS = 770.f;
-	bool bStartedRun = false;
 };
 
 /** A launch: its velocity and where and when it reaches catch height. */

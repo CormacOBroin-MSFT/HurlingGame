@@ -342,7 +342,6 @@ void UMatchCameraDirector::ResetDirector(bool bHardCut)
 	LastYawSpeedDegS = 0.f;
 	LastFocusScreenUV = FVector2D(0.5, 0.5);
 	LastBallScreenUV = FVector2D(0.5, 0.5);
-	bLastBallOnScreen = true;
 	bActiveFlightIsShortPuckOut = false;
 	bActiveFlightIsLongPuckOut = false;
 	TotalSafeFrameBreaks = 0;
@@ -1040,8 +1039,6 @@ FMatchCameraDirectorOutput UMatchCameraDirector::Evaluate(float DeltaSeconds)
 	Out.WeightCarrier = Wc;
 	Out.WeightGoal = Wg;
 	Out.RawFocusPoint = RawFocus;
-	Out.CurrentLookAhead = SmoothedLookAheadVec;
-	Out.FilteredCarrierVelocity = FilteredCarrierVel;
 	Out.FilteredBallVelocity = FilteredBallVel;
 	Out.bBallAirborne = bBallAirborne;
 	Out.PredictedFlightDistCm = Pred ? Pred->HorizontalDistanceCm : 0.f;
@@ -1051,10 +1048,6 @@ FMatchCameraDirectorOutput UMatchCameraDirector::Evaluate(float DeltaSeconds)
 	Out.TargetFovDeg = FMath::Clamp(TargetFov, Tuning.GlobalMinFovDeg, Tuning.GlobalMaxFovDeg);
 	Out.MinFovDeg = FMath::Max(Tuning.GlobalMinFovDeg, FMath::Lerp(PrevCfg.MinFovDeg, CurrCfg.MinFovDeg, BlendAlpha));
 	Out.MaxFovDeg = FMath::Min(Tuning.GlobalMaxFovDeg, FMath::Lerp(PrevCfg.MaxFovDeg, CurrCfg.MaxFovDeg, BlendAlpha));
-	Out.PanTiltHalfLifeSec = Tuning.RotationHalfLifeSec;
-	Out.RailHalfLifeSec = Tuning.PositionHalfLifeSec;
-	Out.FovHalfLifeSec = Tuning.FovZoomOutHalfLifeSec;
-	Out.bKeepBallUpperThird = (CurrentMode == EMatchCameraMode::Contested && RawBallPos.Z > 190.0);
 	Out.bHoldGoalMouth = (CurrentMode == EMatchCameraMode::Shot && bCloseGoalHoldActive);
 	Out.AttackEndSign = GoalEnd;
 	Out.CommittedOwner = CommittedOwner;

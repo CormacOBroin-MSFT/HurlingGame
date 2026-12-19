@@ -88,13 +88,8 @@ public:
 	UStaticMeshComponent* GetHelmetMesh() const { return HelmetMesh; }
 	UStaticMeshComponent* GetHurleyMesh() const { return HurleyMesh; }
 
-	bool IsUsingAuthoredGAAKit() const { return bUsingAuthoredGAAKit; }
-	bool IsUsingAuthoredHelmet() const { return bUsingAuthoredHelmet; }
 	int32 GetActiveForcedLOD() const { return ActiveForcedLOD; }
-	float GetActiveTickInterval() const { return ActiveTickInterval; }
-	bool IsFullAnimRate() const { return bActiveFullRate; }
 	const FHurlMetaHumanPlayerProfile& GetPlayerProfile() const { return PlayerProfile; }
-	const FHurlArchetypeAnimData& GetArchetypeData() const { return ArchetypeData; }
 
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -200,9 +195,6 @@ public:
 
 	/** Evaluates LOD & tick budgeting immediately for an explicit camera world location (useful for tests/replays). */
 	void EvaluateForViewPoint(const FVector& CameraWorldLocation);
-
-	int32 GetRegisteredRigCount() const;
-	bool IsAnimationBudgetAllocatorEnabled() const { return bAllocatorConfigured; }
 
 private:
 	void EnsureAllocatorConfigured();

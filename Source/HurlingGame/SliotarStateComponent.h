@@ -94,7 +94,6 @@ public:
 	AHurlingPlayer* GetIntendedTarget() const { return IntendedTarget.Get(); }
 	HurlingMatch::ERestart GetActiveRestartType() const { return ActiveRestartType; }
 	bool IsCurrentFlightPuckOut() const { return bCurrentFlightIsPuckOut; }
-	bool IsCurrentFlightHandPass() const { return bCurrentFlightIsHandPass; }
 	bool IsLastGainCleanCatch() const { return bLastGainWasCleanCatch; }
 
 	const FSliotarFlightPrediction& GetPrediction() const { return ActivePrediction; }
