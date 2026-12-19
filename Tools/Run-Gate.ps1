@@ -1491,7 +1491,8 @@ function Invoke-DdcTier {
             try {
                 $tmp = "$stampPath.$PID.tmp"
                 Write-Utf8 $tmp ($stamp | ConvertTo-Json)
-                if (Test-Path -LiteralPath $stampPath) { [IO.File]::Replace($tmp, $stampPath, $null) } else { [IO.File]::Move($tmp, $stampPath) }
+                # [NullString]::Value: Windows PowerShell 5.1 passes $null to a string parameter as "", which File.Replace rejects.
+                if (Test-Path -LiteralPath $stampPath) { [IO.File]::Replace($tmp, $stampPath, [NullString]::Value) } else { [IO.File]::Move($tmp, $stampPath) }
             }
             finally {
                 if ($tmp -and (Test-Path -LiteralPath $tmp)) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
