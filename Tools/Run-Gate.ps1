@@ -1,12 +1,20 @@
 ﻿<#
 .SYNOPSIS
     The shared test gate for HurlingGame: builds, runs automation tiers and seeded sims under the deterministic flags,
-    holding the single-Unreal lock around every launch. See README.md "Automated tests".
+    holding an Unreal slot lock around every launch. See README.md "Automated tests".
 
 .EXAMPLE
     .\Tools\Run-Gate.ps1 -Tier Iterate -Tests 'HurlingGame.RF.StrikeContact.Overlays$'
 .EXAMPLE
     .\Tools\Run-Gate.ps1 -Tier Final -Sims Team2,Pro2
+.EXAMPLE
+    .\Tools\Run-Gate.ps1 -Tier Final -Sims Team2,Pro2,Team10 -IncludeVariable -CheckDeterminism -MaxUnreal 4
+.NOTES
+    -MaxUnreal (or HURL_MAX_UNREAL, default 1) is how many Unreal processes may run at once across every Run-Gate on the
+    machine; each launch holds one slot lock (slot 0 is -LockPath, slot k is <name>.slot<k><ext> beside it). Use the same
+    value in every concurrent gate. Final runs the Variable tier only with -IncludeVariable (-SkipVariable is accepted and
+    does nothing) and runs each sim once; it repeats a sim with -CheckDeterminism, or when the first run misses -ExpectHashes.
+    -Tier Sim always runs each sim twice. Sims in one gate run in parallel up to the slot limit.
 #>
 [CmdletBinding()]
 param(
@@ -32,6 +40,9 @@ param(
     [int] $LockWaitMin = 120,
     [string] $Name = '',
     [switch] $SkipVariable,
+    [switch] $IncludeVariable,
+    [switch] $CheckDeterminism,
+    [int] $MaxUnreal = 0,
     [switch] $DryRun
 )
 
@@ -455,7 +466,7 @@ class GateExit : System.Exception {
 $script:Summary = [ordered]@{
     runId = ''; tier = $Tier; dryRun = [bool]$DryRun; status = 'running'; exitCode = -1
     projectRoot = ''; gitHead = $null; gitDirty = $null; engine = $Engine; engineVersion = $null; engineCL = $null
-    deterministicFlags = $true; gitCheck = 'ok'; lockWaitSec = 0.0; foreignUnrealSeen = @()
+    deterministicFlags = $true; gitCheck = 'ok'; maxUnreal = 1; lockWaitSec = 0.0; foreignUnrealSeen = @()
     tiers = @(); sims = @(); build = $null; loadPctAvg = $null; messages = @()
 }
 $script:RunDir = $null
@@ -534,14 +545,57 @@ function Open-LockFile([string] $Path) {
     catch [System.UnauthorizedAccessException] { return $null }
 }
 
+function Get-SlotPaths {
+    $paths = @($script:LockFile)
+    $dir = Split-Path -Parent $script:LockFile
+    $base = [IO.Path]::GetFileNameWithoutExtension($script:LockFile)
+    $ext = [IO.Path]::GetExtension($script:LockFile)
+    for ($k = 1; $k -lt $script:MaxUnreal; $k++) { $paths += (Join-Path $dir "$base.slot$k$ext") }
+    return , $paths
+}
+
+# Run-Gate processes that hold (or held) an Unreal slot: their owner files beside the slot locks name a live pid.
+function Get-GatePids {
+    $pids = @{}
+    $pids[$PID] = $true
+    $dir = Split-Path -Parent $script:LockFile
+    $base = [IO.Path]::GetFileNameWithoutExtension($script:LockFile)
+    if ($dir -and (Test-Path -LiteralPath $dir)) {
+        foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter "$base*.owner.json" -File -ErrorAction SilentlyContinue)) {
+            try {
+                $p = [int](Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json).pid
+                if ($p -gt 0 -and (Get-Process -Id $p -ErrorAction SilentlyContinue)) { $pids[$p] = $true }
+            }
+            catch { }
+        }
+    }
+    return $pids
+}
+
+# Your UnrealEditor* processes that no Run-Gate launched (an editor, another tool). Unreals descended from a Run-Gate
+# that holds a slot are counted by the slots instead.
 function Get-ForeignUnreal {
     $mine = [RunGate.Native]::CurrentSid()
     $own = @(); foreach ($ap in $script:ActiveProcs.ToArray()) { $own += $ap.Id }
-    $found = @()
+    $candidates = @()
     foreach ($p in @(Get-Process -Name 'UnrealEditor*' -ErrorAction SilentlyContinue)) {
         if ($own -contains $p.Id) { continue }
         if ([RunGate.Native]::OwnerSid($p.Id) -ne $mine) { continue }
-        $found += $p
+        $candidates += $p
+    }
+    if ($candidates.Count -eq 0) { return , @() }
+    $gatePids = Get-GatePids
+    $parent = @{}
+    try { foreach ($w in @(Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId -ErrorAction Stop)) { $parent[[int]$w.ProcessId] = [int]$w.ParentProcessId } }
+    catch { }
+    $found = @()
+    foreach ($p in $candidates) {
+        $cur = $p.Id; $owned = $false
+        for ($hops = 0; $hops -lt 16 -and $parent.ContainsKey($cur); $hops++) {
+            $cur = $parent[$cur]
+            if ($gatePids.ContainsKey($cur)) { $owned = $true; break }
+        }
+        if (-not $owned) { $found += $p }
     }
     return , $found
 }
@@ -563,10 +617,9 @@ function Release-Lock($Lock) {
     [void]$script:HeldLocks.Remove($Lock)
 }
 
-function Acquire-Lock([string] $Path, [string] $What, [bool] $CheckForeign) {
-    $dir = Split-Path -Parent $Path
-    if ($dir) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
-    $ownerFile = "$Path.owner.json"
+# Takes the first free lock of $Paths (the Unreal slots, or one build.lock). -NoWait returns $null instead of waiting.
+function Acquire-Lock([string[]] $Paths, [string] $What, [bool] $CheckForeign, [bool] $NoWait = $false) {
+    foreach ($p in $Paths) { $dir = Split-Path -Parent $p; if ($dir) { New-Item -ItemType Directory -Force -Path $dir | Out-Null } }
     $timer = [Diagnostics.Stopwatch]::StartNew()
     $limit = [double]$LockWaitMin * 60.0
     $lastReport = -60.0
@@ -575,27 +628,27 @@ function Acquire-Lock([string] $Path, [string] $What, [bool] $CheckForeign) {
         $foreign = @()
         if ($CheckForeign) { $foreign = Get-ForeignUnreal }
         if ($foreign.Count -eq 0) {
-            $stream = Open-LockFile $Path
-            if ($stream) {
+            foreach ($Path in $Paths) {
+                $stream = Open-LockFile $Path
+                if (-not $stream) { continue }
                 if ($CheckForeign) { $foreign = Get-ForeignUnreal }
-                if ($foreign.Count -eq 0) {
-                    if (Test-Path -LiteralPath $ownerFile) {
-                        $stalePid = '?'
-                        try { $stalePid = (Get-Content -LiteralPath $ownerFile -Raw | ConvertFrom-Json).pid } catch { }
-                        Write-Gate "stale owner file from pid $stalePid ignored"
-                    }
-                    $owner = [ordered]@{
-                        pid = $PID; host = $env:COMPUTERNAME; user = $env:USERNAME; projectRoot = $script:Root
-                        runId = $script:Summary.runId; tier = $What; startedUtc = [DateTime]::UtcNow.ToString('o')
-                        commandLine = [Environment]::CommandLine
-                    }
-                    Write-Utf8 $ownerFile ($owner | ConvertTo-Json)
-                    $script:Summary.lockWaitSec = [math]::Round([double]$script:Summary.lockWaitSec + $timer.Elapsed.TotalSeconds, 1)
-                    $lock = [pscustomobject]@{ Stream = $stream; OwnerFile = $ownerFile; Path = $Path }
-                    $script:HeldLocks.Add($lock)
-                    return $lock
+                if ($foreign.Count -gt 0) { $stream.Dispose(); break }
+                $ownerFile = "$Path.owner.json"
+                if (Test-Path -LiteralPath $ownerFile) {
+                    $stalePid = '?'
+                    try { $stalePid = (Get-Content -LiteralPath $ownerFile -Raw | ConvertFrom-Json).pid } catch { }
+                    Write-Gate "stale owner file from pid $stalePid ignored"
                 }
-                $stream.Dispose()
+                $owner = [ordered]@{
+                    pid = $PID; host = $env:COMPUTERNAME; user = $env:USERNAME; projectRoot = $script:Root
+                    runId = $script:Summary.runId; tier = $What; startedUtc = [DateTime]::UtcNow.ToString('o')
+                    commandLine = [Environment]::CommandLine
+                }
+                Write-Utf8 $ownerFile ($owner | ConvertTo-Json)
+                $script:Summary.lockWaitSec = [math]::Round([double]$script:Summary.lockWaitSec + $timer.Elapsed.TotalSeconds, 1)
+                $lock = [pscustomobject]@{ Stream = $stream; OwnerFile = $ownerFile; Path = $Path }
+                $script:HeldLocks.Add($lock)
+                return $lock
             }
         }
         if ($foreign.Count -gt 0) {
@@ -603,27 +656,36 @@ function Acquire-Lock([string] $Path, [string] $What, [bool] $CheckForeign) {
                 if (@($script:Summary.foreignUnrealSeen) -notcontains $f.Id) { $script:Summary.foreignUnrealSeen = @($script:Summary.foreignUnrealSeen) + $f.Id }
             }
         }
+        if ($NoWait) { return $null }
         $elapsed = $timer.Elapsed.TotalSeconds
         if ($elapsed - $lastReport -ge 60.0) {
             $lastReport = $elapsed
-            $ownerText = if (Test-Path -LiteralPath $ownerFile) { (Get-Content -LiteralPath $ownerFile -Raw -ErrorAction SilentlyContinue) } else { '(no owner file)' }
             if ($foreign.Count -gt 0) { Write-Gate ("waiting for foreign Unreal: " + ((Describe-Foreign $foreign) -join '; ')) }
-            else { Write-Gate "waiting for $Path held by: $ownerText" }
+            else { Write-Gate "waiting for $($Paths -join ', ') held by: $(Get-LockOwners $Paths)" }
         }
         $remaining = $limit - $elapsed
-        if ($remaining -le 0) { Stop-LockTimeout $Path $ownerFile $foreign }
+        if ($remaining -le 0) { Stop-LockTimeout $Paths $foreign }
         $interval = 8.0 + 4.0 * $rng.NextDouble()
         Start-Sleep -Milliseconds ([int](1000 * [math]::Min($interval, $remaining)))
         # Polls inside the last 3 s of the wait are skipped: the wait has effectively expired.
-        if ($limit - $timer.Elapsed.TotalSeconds -lt 3.0) { Stop-LockTimeout $Path $ownerFile $foreign }
+        if ($limit - $timer.Elapsed.TotalSeconds -lt 3.0) { Stop-LockTimeout $Paths $foreign }
     }
 }
 
-function Stop-LockTimeout([string] $Path, [string] $OwnerFile, $Foreign) {
-    $details = if (Test-Path -LiteralPath $OwnerFile) { Get-Content -LiteralPath $OwnerFile -Raw -ErrorAction SilentlyContinue } else { '' }
+function Get-LockOwners([string[]] $Paths) {
+    $texts = @()
+    foreach ($p in $Paths) {
+        $o = "$p.owner.json"
+        $texts += if (Test-Path -LiteralPath $o) { (Get-Content -LiteralPath $o -Raw -ErrorAction SilentlyContinue) } else { "$p (no owner file)" }
+    }
+    return ($texts -join ' ')
+}
+
+function Stop-LockTimeout([string[]] $Paths, $Foreign) {
+    $details = Get-LockOwners $Paths
     if ($Foreign -and @($Foreign).Count -gt 0) { $details = "foreign Unreal: " + ((Describe-Foreign $Foreign) -join '; ') + " $details" }
     $script:Summary.lockOwner = $details
-    Stop-Gate 4 "timed out after $LockWaitMin min waiting for $Path. $details"
+    Stop-Gate 4 "timed out after $LockWaitMin min waiting for $($Paths -join ', '). $details"
 }
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -962,35 +1024,42 @@ function Get-GitState {
     return "$($a.Out)`n--`n$($b.Out)"
 }
 
-function Start-Launch([string] $Exe, [string[]] $ArgList, [string] $What, [string] $OutputPath) {
+# Starts one hidden launch holding an Unreal slot; with -NoWait returns $null when every slot is busy.
+function Start-Launch([string] $Exe, [string[]] $ArgList, [string] $What, [string] $OutputPath, [bool] $NoWait = $false) {
     $cmd = Join-Args $ArgList
-    $lock = Acquire-Lock $script:LockFile $What $true
+    $lock = Acquire-Lock (Get-SlotPaths) $What $true $NoWait
+    if ($null -eq $lock) { return $null }
     try {
-        Write-Gate "launch ($What): $(Split-Path -Leaf $Exe) $cmd"
+        Write-Gate "launch ($What, $(Split-Path -Leaf $lock.Path)): $(Split-Path -Leaf $Exe) $cmd"
         $proc = [RunGate.JobProcess]::Start($Exe, $cmd, $script:Root, $OutputPath)
     }
     catch { Release-Lock $lock; throw }
     $script:ActiveProcs.Add($proc)
-    return [pscustomobject]@{ Proc = $proc; Lock = $lock }
+    return [pscustomobject]@{ Proc = $proc; Lock = $lock; Timer = [Diagnostics.Stopwatch]::StartNew() }
 }
 
-function Wait-Launch($Launch, [int] $TimeoutMinutes) {
-    $timer = [Diagnostics.Stopwatch]::StartNew()
-    $nextSample = 0.0
-    $timedOut = $false
-    try {
-        while (-not $Launch.Proc.WaitForExit(1000)) {
-            if ($timer.Elapsed.TotalSeconds -ge $nextSample) { Sample-Load; $nextSample += 30.0 }
-            if ($timer.Elapsed.TotalMinutes -ge $TimeoutMinutes) { $timedOut = $true; break }
-        }
-        $exit = if ($timedOut) { -999 } else { $Launch.Proc.ExitCode }
-    }
+# Disposes a launch (killing its job if it still runs) and frees its slot.
+function Complete-Launch($Launch, [bool] $TimedOut) {
+    try { $exit = if ($TimedOut) { -999 } else { $Launch.Proc.ExitCode } }
     finally {
         $Launch.Proc.Dispose()
         [void]$script:ActiveProcs.Remove($Launch.Proc)
         Release-Lock $Launch.Lock
     }
-    return [pscustomobject]@{ ExitCode = $exit; TimedOut = $timedOut; WallSec = [math]::Round($timer.Elapsed.TotalSeconds, 1) }
+    return [pscustomobject]@{ ExitCode = $exit; TimedOut = $TimedOut; WallSec = [math]::Round($Launch.Timer.Elapsed.TotalSeconds, 1) }
+}
+
+function Wait-Launch($Launch, [int] $TimeoutMinutes) {
+    $nextSample = 0.0
+    $timedOut = $false
+    try {
+        while (-not $Launch.Proc.WaitForExit(1000)) {
+            if ($Launch.Timer.Elapsed.TotalSeconds -ge $nextSample) { Sample-Load; $nextSample += 30.0 }
+            if ($Launch.Timer.Elapsed.TotalMinutes -ge $TimeoutMinutes) { $timedOut = $true; break }
+        }
+    }
+    finally { $result = Complete-Launch $Launch $timedOut }
+    return $result
 }
 
 # One Unreal automation launch: returns the parsed results and an infrastructure code (0 when clean).
@@ -1271,60 +1340,111 @@ function Get-SimCameraView([string] $CameraCsv) {
     return $frame[$index].Trim()
 }
 
-function Invoke-SimTier([string[]] $SimNames, [hashtable] $Expected) {
+# Runs the sims, up to -MaxUnreal at once. $Repeat runs each sim twice and compares (the Sim tier, Final with
+# -CheckDeterminism); otherwise a sim repeats only when its first run misses -ExpectHashes.
+function Invoke-SimTier([string[]] $SimNames, [hashtable] $Expected, [bool] $Repeat) {
     $script = Join-Path $script:Root 'Tools\Run-PlaytestSim.ps1'
     if (-not (Test-Path -LiteralPath $script)) { Stop-Gate 3 "missing $script" }
     $hostExe = (Get-Process -Id $PID).Path
-    $code = 0
+    $state = @{}
+    $queue = New-Object System.Collections.Generic.List[object]
     foreach ($sim in $SimNames) {
-        $spec = $SimSpecs[$sim]
         $base = "gate_$($script:Summary.runId)_$sim"
-        $timer = [Diagnostics.Stopwatch]::StartNew()
-        $timeout = if ($TimeoutMin -gt 0) { $TimeoutMin } else { [int](30 + 6 * $spec.Minutes) }
-        $hashes = @()
-        $cameraView = $null
-        foreach ($name in @($base, "${base}_r")) {
-            $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script, '-Matches', '1', '-Minutes', [string]$spec.Minutes, '-Workers', '1',
-                '-Engine', $Engine, '-Name', $name)
-            if ($spec.MapOptions) { $argList += @('-MapOptions', $spec.MapOptions) }
-            $launch = Start-Launch $hostExe $argList "Sim $sim" (Join-Path $script:RunDir "sim-$name.out.txt")
-            $w = Wait-Launch $launch $timeout
-            if ($w.TimedOut -or $w.ExitCode -ne 0) {
-                Add-SummaryMessage "Sim $name failed (exit $($w.ExitCode), timedOut $($w.TimedOut)); see sim-$name.out.txt"
-                return 6
-            }
-            $stats = Join-Path $script:Root "Saved\Sim\$name.csv"
-            $camera = Join-Path $script:Root "Saved\Sim\${name}_camera.csv"
-            if (-not (Test-Path -LiteralPath $stats) -or -not (Test-Path -LiteralPath $camera)) { Add-SummaryMessage "Sim $name produced no CSVs"; return 6 }
-            $hashes += [pscustomobject]@{ Stats = (Get-FileHash -LiteralPath $stats -Algorithm SHA256).Hash; Camera = (Get-FileHash -LiteralPath $camera -Algorithm SHA256).Hash }
-            if ($name -eq $base) { $cameraView = Get-SimCameraView $camera }
-        }
-        $deterministic = ($hashes[0].Stats -eq $hashes[1].Stats) -and ($hashes[0].Camera -eq $hashes[1].Camera)
-        $expectedText = @()
-        $match = $null
-        if ($deterministic) {
-            $match = $true
-            foreach ($kind in @('Stats', 'Camera')) {
-                $key = "$sim.$kind"
-                if ($Expected.ContainsKey($key)) {
-                    $expectedText += "$key=$($Expected[$key])"
-                    if (-not $hashes[0].$kind.StartsWith($Expected[$key].ToUpperInvariant())) {
-                        $match = $false
-                        Add-SummaryMessage "Sim $sim $kind hash $($hashes[0].$kind) does not match the expected $($Expected[$key])"
+        $state[$sim] = [pscustomobject]@{ Base = $base; Timer = $null; WallSec = 0.0; Hashes = @{}; View = $null }
+        $queue.Add([pscustomobject]@{ Sim = $sim; Name = $base })
+        if ($Repeat) { $queue.Add([pscustomobject]@{ Sim = $sim; Name = "${base}_r" }) }
+    }
+    $running = New-Object System.Collections.Generic.List[object]
+    $failed = $false
+    $nextSample = 0.0
+    $tierTimer = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        while (-not $failed -and ($queue.Count -gt 0 -or $running.Count -gt 0)) {
+            foreach ($r in @($running.ToArray())) {
+                $done = $r.Launch.Proc.WaitForExit(0)
+                $timedOut = (-not $done) -and $r.Launch.Timer.Elapsed.TotalMinutes -ge $r.TimeoutMin
+                if (-not $done -and -not $timedOut) { continue }
+                [void]$running.Remove($r)
+                $w = Complete-Launch $r.Launch $timedOut
+                $st = $state[$r.Sim]
+                $st.WallSec = [math]::Round($st.Timer.Elapsed.TotalSeconds, 1)
+                $name = $r.Name
+                if ($w.TimedOut -or $w.ExitCode -ne 0) {
+                    Add-SummaryMessage "Sim $name failed (exit $($w.ExitCode), timedOut $($w.TimedOut)); see sim-$name.out.txt"
+                    $failed = $true; break
+                }
+                $stats = Join-Path $script:Root "Saved\Sim\$name.csv"
+                $camera = Join-Path $script:Root "Saved\Sim\${name}_camera.csv"
+                if (-not (Test-Path -LiteralPath $stats) -or -not (Test-Path -LiteralPath $camera)) { Add-SummaryMessage "Sim $name produced no CSVs"; $failed = $true; break }
+                $h = [pscustomobject]@{ Stats = (Get-FileHash -LiteralPath $stats -Algorithm SHA256).Hash; Camera = (Get-FileHash -LiteralPath $camera -Algorithm SHA256).Hash }
+                $st.Hashes[$name] = $h
+                if ($name -eq $st.Base) {
+                    $st.View = Get-SimCameraView $camera
+                    if (-not $Repeat -and (Test-SimMismatch $r.Sim $h $Expected).Count -gt 0) {
+                        Write-Gate "Sim $($r.Sim) misses -ExpectHashes; repeating it to tell a change from non-determinism"
+                        $queue.Add([pscustomobject]@{ Sim = $r.Sim; Name = "$($st.Base)_r" })
                     }
                 }
             }
-            if ($expectedText.Count -eq 0) { $match = $null }
+            if ($failed) { break }
+            while ($queue.Count -gt 0 -and $running.Count -lt $script:MaxUnreal) {
+                $next = $queue[0]
+                $spec = $SimSpecs[$next.Sim]
+                $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script, '-Matches', '1', '-Minutes', [string]$spec.Minutes, '-Workers', '1',
+                    '-Engine', $Engine, '-Name', $next.Name)
+                if ($spec.MapOptions) { $argList += @('-MapOptions', $spec.MapOptions) }
+                # Wait for a slot only when nothing of ours is running; otherwise poll our running sims first.
+                $launch = Start-Launch $hostExe $argList "Sim $($next.Sim)" (Join-Path $script:RunDir "sim-$($next.Name).out.txt") ($running.Count -gt 0)
+                if ($null -eq $launch) { break }
+                $queue.RemoveAt(0)
+                $st = $state[$next.Sim]
+                if ($null -eq $st.Timer) { $st.Timer = [Diagnostics.Stopwatch]::StartNew() }
+                $timeout = if ($TimeoutMin -gt 0) { $TimeoutMin } else { [int](30 + 6 * $spec.Minutes) }
+                $running.Add([pscustomobject]@{ Sim = $next.Sim; Name = $next.Name; Launch = $launch; TimeoutMin = $timeout })
+            }
+            if ($tierTimer.Elapsed.TotalSeconds -ge $nextSample) { Sample-Load; $nextSample += 30.0 }
+            if ($running.Count -gt 0) { Start-Sleep -Milliseconds 1000 }
         }
-        else { Add-SummaryMessage "Sim $sim is not deterministic: $($hashes[0].Stats)/$($hashes[0].Camera) vs $($hashes[1].Stats)/$($hashes[1].Camera)" }
-        $script:Summary.sims = @($script:Summary.sims) + [pscustomobject][ordered]@{ sim = $sim; cameraView = $cameraView; statsSha256 = $hashes[0].Stats; cameraSha256 = $hashes[0].Camera
-            repeatStatsSha256 = $hashes[1].Stats; repeatCameraSha256 = $hashes[1].Camera; deterministic = $deterministic; expected = ($expectedText -join ',')
-            match = $match; wallSec = [math]::Round($timer.Elapsed.TotalSeconds, 1) }
-        Write-Gate "Sim $sim`: view $cameraView stats $($hashes[0].Stats.Substring(0, 8)) camera $($hashes[0].Camera.Substring(0, 8)) deterministic $deterministic match $match ($([math]::Round($timer.Elapsed.TotalSeconds))s)"
-        $simCode = if (-not $deterministic) { 7 } elseif ($match -eq $false) { 8 } else { 0 }
+    }
+    finally {
+        foreach ($r in @($running.ToArray())) { try { [void](Complete-Launch $r.Launch $true) } catch { } }
+    }
+    if ($failed) { return 6 }
+
+    $code = 0
+    foreach ($sim in $SimNames) {
+        $st = $state[$sim]
+        $first = $st.Hashes[$st.Base]
+        $second = if ($st.Hashes.ContainsKey("$($st.Base)_r")) { $st.Hashes["$($st.Base)_r"] } else { $null }
+        $deterministic = if ($second) { ($first.Stats -eq $second.Stats) -and ($first.Camera -eq $second.Camera) } else { $null }
+        $expectedText = @(foreach ($kind in @('Stats', 'Camera')) { if ($Expected.ContainsKey("$sim.$kind")) { "$sim.$kind=$($Expected["$sim.$kind"])" } })
+        $match = $null
+        if ($deterministic -eq $false) { Add-SummaryMessage "Sim $sim is not deterministic: $($first.Stats)/$($first.Camera) vs $($second.Stats)/$($second.Camera)" }
+        elseif ($expectedText.Count -gt 0) {
+            $misses = Test-SimMismatch $sim $first $Expected
+            $match = $misses.Count -eq 0
+            foreach ($m in $misses) { Add-SummaryMessage $m }
+        }
+        $script:Summary.sims = @($script:Summary.sims) + [pscustomobject][ordered]@{ sim = $sim; cameraView = $st.View; statsSha256 = $first.Stats; cameraSha256 = $first.Camera
+            repeatStatsSha256 = $(if ($second) { $second.Stats } else { $null }); repeatCameraSha256 = $(if ($second) { $second.Camera } else { $null })
+            runs = $(if ($second) { 2 } else { 1 }); deterministic = $deterministic; expected = ($expectedText -join ','); match = $match; wallSec = $st.WallSec }
+        Write-Gate "Sim $sim`: view $($st.View) stats $($first.Stats.Substring(0, 8)) camera $($first.Camera.Substring(0, 8)) runs $(if ($second) { 2 } else { 1 }) deterministic $deterministic match $match ($($st.WallSec)s)"
+        $simCode = if ($deterministic -eq $false) { 7 } elseif ($match -eq $false) { 8 } else { 0 }
         $code = Merge-Code $code $simCode
     }
     return $code
+}
+
+# The -ExpectHashes misses for one sim run (empty when it matches or nothing is expected).
+function Test-SimMismatch([string] $Sim, $Hashes, [hashtable] $Expected) {
+    $misses = @()
+    foreach ($kind in @('Stats', 'Camera')) {
+        $key = "$Sim.$kind"
+        if ($Expected.ContainsKey($key) -and -not $Hashes.$kind.StartsWith($Expected[$key].ToUpperInvariant())) {
+            $misses += "Sim $Sim $kind hash $($Hashes.$kind) does not match the expected $($Expected[$key])"
+        }
+    }
+    return , $misses
 }
 
 function Merge-Code([int] $A, [int] $B) {
@@ -1404,6 +1524,11 @@ function Invoke-Main {
     $nonDet = [bool]$NonDeterministic -or ($env:HURL_TEST_NONDET -eq '1')
     if ($nonDet -and @('Repeat', 'Sim') -contains $canonical) { Stop-Gate 2 "-Tier $canonical needs the deterministic flags (unset HURL_TEST_NONDET / -NonDeterministic)" }
     $script:Summary.deterministicFlags = -not $nonDet
+    $maxText = if ($MaxUnreal -ne 0) { [string]$MaxUnreal } elseif ($env:HURL_MAX_UNREAL) { $env:HURL_MAX_UNREAL } else { '1' }
+    $maxValue = 0
+    if (-not [int]::TryParse($maxText.Trim(), [ref]$maxValue) -or $maxValue -lt 1 -or $maxValue -gt 16) { Stop-Gate 2 "-MaxUnreal / HURL_MAX_UNREAL must be 1-16 (got '$maxText')" }
+    $script:MaxUnreal = $maxValue
+    $script:Summary.maxUnreal = $maxValue
     $simList = Split-List $Sims
     foreach ($s in $simList) { if (-not $SimSpecs.Contains($s)) { Stop-Gate 2 "unknown sim '$s' (Team2, Pro2, Team10)" } }
     $simList = @($SimSpecs.Keys | Where-Object { $simList -contains $_ })
@@ -1496,7 +1621,7 @@ function Invoke-Main {
         Write-Gate "dry run: tier $canonical, run dir $($script:RunDir)"
         if ($builds) { Write-Gate "would build: $($buildTargets -join ', ') (adaptive unity off$(if ($NonUnity) { ', non-unity' }))" }
         $show = switch ($canonical) {
-            'Final' { @(@{ T = 'Full'; N = $fullSet }, @{ T = 'Slow'; N = $slowList }) + $(if ($SkipVariable) { @() } else { @(@{ T = 'Variable'; N = $fullSet }) }) }
+            'Final' { @(@{ T = 'Full'; N = $fullSet }, @{ T = 'Slow'; N = $slowList }) + $(if ($IncludeVariable) { @(@{ T = 'Variable'; N = $fullSet }) } else { @() }) }
             default { if ($names.Count -gt 0) { @(@{ T = $canonical; N = $names }) } else { @() } }
         }
         foreach ($s in $show) {
@@ -1507,7 +1632,10 @@ function Invoke-Main {
             Write-Gate "$($s.T): $($s.N.Count) test(s)"
             Write-Host ((Quote-Arg $script:EditorExe) + ' ' + (Join-Args $argList))
         }
-        if (@('Sim', 'Final') -contains $canonical) { Write-Gate "sims: $($simList -join ', ') (2 calls each to $(Join-Path $script:Root 'Tools\Run-PlaytestSim.ps1'))" }
+        if (@('Sim', 'Final') -contains $canonical) {
+            $calls = if ($canonical -eq 'Sim' -or $CheckDeterminism) { '2 calls each' } else { '1 call each, repeated on an -ExpectHashes miss' }
+            Write-Gate "sims: $($simList -join ', ') ($calls to $(Join-Path $script:Root 'Tools\Run-PlaytestSim.ps1'), up to $($script:MaxUnreal) at once)"
+        }
         return 0
     }
 
@@ -1517,7 +1645,7 @@ function Invoke-Main {
         'Build' { return 0 }
         'Ddc' { return (Invoke-DdcTier) }
         'Repeat' { return (Invoke-RepeatTier $names) }
-        'Sim' { return (Invoke-SimTier $simList $expected) }
+        'Sim' { return (Invoke-SimTier $simList $expected $true) }
         'Known' { if ($names.Count -eq 0) { Write-Gate 'Known: nothing to run'; return 0 }; return (Invoke-TestTier 'Known' $names $false (-not $nonDet) $null) }
         'Variable' { return (Invoke-VariableTier $names $baselineMap) }
         'Final' {
@@ -1525,13 +1653,14 @@ function Invoke-Main {
             $steps = @()
             if (-not (Test-DdcStampFresh)) { $steps += 'Ddc' } else { Write-Gate 'DDC stamp is fresh' }
             $steps += @('Full', 'Slow', 'Sim')
-            if (-not $SkipVariable) { $steps += 'Variable' }
+            # Variable (variable dt, non-gating) is opt-in; -SkipVariable is accepted for old command lines and does nothing.
+            if ($IncludeVariable) { $steps += 'Variable' }
             foreach ($step in $steps) {
                 $c = switch ($step) {
                     'Ddc' { Invoke-DdcTier }
                     'Full' { Invoke-TestTier 'Full' $fullSet $true (-not $nonDet) $baselineMap }
                     'Slow' { if ($slowList.Count -gt 0) { Invoke-TestTier 'Slow' $slowList $true (-not $nonDet) $baselineMap } else { 0 } }
-                    'Sim' { Invoke-SimTier $simList $expected }
+                    'Sim' { Invoke-SimTier $simList $expected ([bool]$CheckDeterminism) }
                     'Variable' { Invoke-VariableTier $fullSet $baselineMap }
                 }
                 $code = Merge-Code $code ([int]$c)

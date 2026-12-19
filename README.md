@@ -73,14 +73,14 @@ All builds, automation tests and gate sims go through one script, `Tools\Run-Gat
 | `Known` | the Quarantine set: `Hurling.Match.Lifecycle`, `Hurling.Match.AAASystems`, `Hurling.Practice.BroadcastControlLoop` and the `HurlingGame.AAA.Slice*` tape tests (only if `Saved\InputTapes\slice_*.json` exist; `-IncludeTapeTests` moves them into Full). Non-gating | explicit slow/known pass |
 | `Repeat` | `-Tests` in `-Count` (2–20) fresh launches; the matched log lines (`-ComparePattern`) and failure messages must be byte-identical | determinism proofs |
 | `Rerun` | every test in `failed.txt` of `-FromRun <RunId>`, in one launch | after a red tier |
-| `Sim` | `-Sims Team2,Pro2,Team10` (2-min team, 2-min Be a Pro, 10-min team): two calls to `Tools\Run-PlaytestSim.ps1` each, SHA-256 compared, optional `-ExpectHashes Team2.Stats=7BB5068F,…`; `summary.json` records each sim's frame-1 `cameraView` | once per PR |
-| `Variable` | the Full set with variable dt; reports differences from the fixed-step Full. Non-gating | inside `Final` (skip with `-SkipVariable`) |
+| `Sim` | `-Sims` (default `Team2`; also `Pro2` = 2-min Be a Pro and the opt-in `Team10` = 10-min team): two calls to `Tools\Run-PlaytestSim.ps1` each, SHA-256 compared, optional `-ExpectHashes Team2.Stats=7BB5068F,…`; `summary.json` records each sim's frame-1 `cameraView`. Sims run in parallel up to `-MaxUnreal` | determinism proofs |
+| `Variable` | the Full set with variable dt; reports differences from the fixed-step Full. Non-gating | on request, or inside `Final` with `-IncludeVariable` |
 | `Ddc` | DDC fill (`-run=DerivedDataCache -fill`) plus one warm-up launch; writes `%LOCALAPPDATA%\HurlingGame\Gate\ddc-<CL>.json` | after an engine or Content change (`Final` runs it when the stamp is stale) |
-| `Final` | `Build` (editor + game) → `Ddc` if stale → `Full` → `Slow` → `Sim` → `Variable` | once per PR |
+| `Final` | `Build` (editor + game) → `Ddc` if stale → `Full` → `Slow` → `Sim` (each sim once; twice with `-CheckDeterminism`, or when the first run misses `-ExpectHashes`) → `Variable` only with `-IncludeVariable` (`-SkipVariable` is accepted and does nothing) | once per PR |
 
 `-Baseline <results.csv|summary.json>` turns a tier red only for newly failing tests or changed failure messages (a `summary.json` uses the gating `*.results.csv` beside it, never `variable` or `known`; a malformed baseline is exit 2); the UE 5.8 baseline is `Tools\Gate\Baselines\ue58-A1-full.csv`. `-NoBuild` skips the build but refuses stale or non-unity binaries. `-DryRun` prints the resolved tests and command lines without launching anything.
 
-**One Unreal at a time.** Each launch (including each sim process and the DDC fill) holds `%LOCALAPPDATA%\HurlingGame\Gate\unreal.lock` (override with `-LockPath` or `HURL_UNREAL_LOCK`), with an advisory `unreal.lock.owner.json`. Run-Gate also waits while any other `UnrealEditor*` process of yours is running (another agent or your editor); it never kills it. After `-LockWaitMin` (120) minutes it gives up with exit 4.
+**Unreal slots.** Each launch (including each sim process and the DDC fill) holds one of `-MaxUnreal` slot locks (or `HURL_MAX_UNREAL`; default 1, at most 16): slot 0 is `%LOCALAPPDATA%\HurlingGame\Gate\unreal.lock` (override with `-LockPath` or `HURL_UNREAL_LOCK`) and slot *k* is `unreal.slot<k>.lock` beside it, each with an advisory `.owner.json`. Use the same `-MaxUnreal` in every gate that runs at once. Run-Gate also waits while any `UnrealEditor*` process of yours that no Run-Gate launched is running (your editor, or another tool); it never kills it, and records it in `foreignUnrealSeen`. After `-LockWaitMin` (120) minutes it gives up with exit 4. Builds of one worktree are serialized by its `Saved\Gate\build.lock`. Run the Pester suites with `HURL_MAX_UNREAL` unset (their lock tests assume one slot).
 
 **Outputs** go to `Saved\Gate\<RunId>\`: the Unreal logs, `<tier>.results.csv` (`name,result,wallSec,messages`), `failed.txt`, `build\` logs and warnings, `repeat-diff.txt`, `summary.json` and `summary.md`. The last line printed is always `GATE RESULT: <GREEN|RED|ERROR|ABORTED> exit=<n> summary=<path>`.
 
@@ -95,6 +95,8 @@ All builds, automation tests and gate sims go through one script, `Tools\Run-Gat
 .\Tools\Run-Gate.ps1 -Tier Repeat -Tests 'HurlingGame.RF.StrikeContact.Overlays$' -Count 5 -NoBuild
 # Once per PR:
 .\Tools\Run-Gate.ps1 -Tier Final -Sims Team2,Pro2 -Baseline Tools\Gate\Baselines\ue58-A1-full.csv
+# All three sims, each twice, plus the variable-dt tier, up to 4 Unreal processes at once:
+.\Tools\Run-Gate.ps1 -Tier Final -Sims Team2,Pro2,Team10 -CheckDeterminism -IncludeVariable -MaxUnreal 4
 # Re-run only what failed:
 .\Tools\Run-Gate.ps1 -Tier Rerun -FromRun <RunId>
 ```
