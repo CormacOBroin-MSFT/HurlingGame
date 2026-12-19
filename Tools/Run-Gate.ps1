@@ -28,7 +28,7 @@ param(
     [string] $Baseline = '',
     [string[]] $Sims = @('Team2'),
     [string] $ExpectHashes = '',
-    [string] $Engine = 'C:\Program Files\Epic Games\UE_5.8',
+    [string] $Engine = 'C:\Program Files\Epic Games\UE_5.9',
     [string] $ProjectRoot = '',
     [switch] $NoBuild,
     [switch] $GameTarget,

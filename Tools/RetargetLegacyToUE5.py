@@ -5,7 +5,7 @@ Runs headlessly in UE 5.8 Python inside an isolated staging project via ``Tools/
     powershell -NoProfile -ExecutionPolicy Bypass -File Tools\\Invoke-UnrealPython.ps1 `
         -Script Tools\\RetargetLegacyToUE5.py `
         -Project Saved\\Fleet\\W2B\\S\\Stage.uproject `
-        -Engine "C:\\Program Files\\Epic Games\\UE_5.8"
+        -Engine "C:\\Program Files\\Epic Games\\UE_5.9"
 
 What this script does:
 1. Audits all authored AnimSequences under ``/Game/Ashfield/Hurler/Animation`` (57 gameplay/action/keeper clips)

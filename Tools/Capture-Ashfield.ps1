@@ -15,7 +15,7 @@ param(
     [string] $Stage = '',
     [int] $TimeoutSeconds = 300,
     [string[]] $ExtraArgs = @(),
-    [string] $Engine = 'C:\Program Files\Epic Games\UE_5.8'
+    [string] $Engine = 'C:\Program Files\Epic Games\UE_5.9'
 )
 
 # Plays a scripted controller scenario in the staging copy of the game with the real renderer but no visible window

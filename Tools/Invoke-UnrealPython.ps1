@@ -8,7 +8,7 @@ param(
     [string] $Show = 'LogPython|Error:|Fatal',
     # Environment variables made visible to the script, as NAME=VALUE pairs.
     [string[]] $Env = @(),
-    [string] $Engine = 'C:\Program Files\Epic Games\UE_5.8'
+    [string] $Engine = 'C:\Program Files\Epic Games\UE_5.9'
 )
 
 # Runs a Python script inside UnrealEditor-Cmd with the flags this project needs, echoes the matching log lines,

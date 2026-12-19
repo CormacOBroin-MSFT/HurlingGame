@@ -1,6 +1,6 @@
 {
 	"FileVersion": 3,
-	"EngineAssociation": "5.8",
+	"EngineAssociation": "5.9",
 	"Category": "Games",
 	"Description": "A third-person hurling practice prototype.",
 	"Modules": [

@@ -8,7 +8,7 @@ Run inside an isolated UE 5.8 staging project via ``Tools/Invoke-UnrealPython.ps
     powershell -NoProfile -ExecutionPolicy Bypass -File Tools\\Invoke-UnrealPython.ps1 `
         -Script Tools\\BuildPhase3PoseSearchAssets.py `
         -Project Saved\\Fleet\\W3A\\S\\Stage.uproject `
-        -Engine "C:\\Program Files\\Epic Games\\UE_5.8"
+        -Engine "C:\\Program Files\\Epic Games\\UE_5.9"
 
 Modes (controlled via ``ASHFIELD_P3A_MODE`` env var):
 - ``build`` (default): Authors all assets under ``/Game/Ashfield/Anim/MM/``, saves them,

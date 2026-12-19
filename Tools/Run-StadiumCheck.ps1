@@ -7,7 +7,7 @@ param(
     # Folder with Meshes\, layout.json (default: the published LATEST).
     [string] $Dir = 'Saved\Stadium\LATEST',
     [string] $Project = 'Saved\StageStadium\StageStadium.uproject',
-    [string] $Engine = 'C:\Program Files\Epic Games\UE_5.8'
+    [string] $Engine = 'C:\Program Files\Epic Games\UE_5.9'
 )
 
 # Real-RHI visual check of the imported stadium in the DISPOSABLE stage project (never the live editor project).
