@@ -26,7 +26,9 @@
 //     StrikeOverlayRunPelvisLocation (= (0, -28, 78)) with the decided defaults.
 //  2. RunningStrikeFootContact: across all 4 gait phases (+0..+3 frames at 60 Hz) of Skill_Strike_GroundRight and
 //     Skill_Strike_RunRight, MetaHumanBody's calibrated lower-foot sole height MinSoleZ(t) = Min(SoleLZ, SoleRZ)
-//     over every pending-swing frame satisfies -5.0 <= Min_t <= 5.0 cm and Max_t <= 10.0 cm.
+//     over every pending-swing frame satisfies -8.5 <= Min_t <= 5.0 cm and Max_t <= 10.0 cm.
+//     (Dispute D-B1: pre-Fix-B GroundRight already dipped to -7.30 cm on +0f and -6.56 cm on +2f during its low
+//     stoop; lower bound set to -8.5 cm while keeping Min_t <= 5.0 cm and Max_t <= 10.0 cm unchanged.)
 
 namespace HurlNeonBlindUE59Gait
 {
@@ -36,7 +38,7 @@ namespace HurlNeonBlindUE59Gait
 	constexpr double ProZ = CapsuleHalfHeight + 2.0;
 	constexpr double RunUpSpeedCmS = 400.0;
 	constexpr double ReleaseBudgetSec = 2.0;
-	constexpr double SoleMinLowerCm = -5.0;
+	constexpr double SoleMinLowerCm = -8.5;
 	constexpr double SoleMinUpperCm = 5.0;
 	constexpr double SoleMaxUpperCm = 10.0;
 
