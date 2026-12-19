@@ -18,6 +18,7 @@
 #include "HurlDeadBallCameraRig.h"
 #include "HurlDrillDirector.h"
 #include "HurlPlaytestSim.h"
+#include "HurlPlayResolver.h"
 #include "HurlPlayerCameraManager.h"
 #include "HurlingSliotar.h"
 #include "MatchCameraDirector.h"
@@ -218,10 +219,8 @@ void AHurlingPracticeMode::ResetMatch(AHurlingPracticeController& Controller)
 	MatchState->RepResult = nullptr;
 	SetPieceTime = 0.f;
 	MatchState->PreviousCarryPosition = FVector::ZeroVector;
-	PassRunTarget = FVector::ZeroVector;
-	ClearPlannedRun();
+	PlayResolver->ResetForMatch();
 	DrillDirector->ResetForMatch();
-	KeeperRead = {};
 	Sliotar->ClearHistory();
 	if (Sliotar->GetStateComponent())
 	{
@@ -335,7 +334,7 @@ void AHurlingPracticeMode::QueueMatchRestart(ERestart Restart, const FVector& Pl
 	MatchState->MatchMessage = MoveTemp(Message);
 	HomeChaser.Reset();
 	AwayChaser.Reset();
-	ClearPlannedRun();
+	PlayResolver->ClearPlannedRun();
 	BeginMatchCarry(nullptr, EHurlPossessionStart::Caught);
 	if (Restart == ERestart::Free || Restart == ERestart::Penalty || Restart == ERestart::Halftime || Restart == ERestart::FullTime)
 	{
@@ -352,28 +351,6 @@ void AHurlingPracticeMode::QueueMatchRestart(ERestart Restart, const FVector& Pl
 	{
 		Sliotar->GetStateComponent()->NotifyWhistle(Restart, Place, bHome);
 	}
-}
-
-AHurlingPlayer* AHurlingPracticeMode::NearestMatchPlayer(bool bHome, const FVector& Position,
-	const AHurlingPlayer* Skip, const FVector& Facing, bool bIncludeKeeper) const
-{
-	AHurlingPlayer* Best = nullptr;
-	double BestDistance = TNumericLimits<double>::Max();
-	for (AHurlingPlayer* Player : GetMatchTeam(bHome))
-	{
-		if (!IsValid(Player) || Player == Skip || (Player->IsKeeper() && !bIncludeKeeper))
-		{
-			continue;
-		}
-		const FVector Delta = Player->GetActorLocation() - Position;
-		const double Distance = Delta.SizeSquared2D();
-		if (Distance < BestDistance && (Facing.IsNearlyZero() || FVector::DotProduct(Facing, Delta.GetSafeNormal2D()) >= .20))
-		{
-			BestDistance = Distance;
-			Best = Player;
-		}
-	}
-	return Best;
 }
 
 void AHurlingPracticeMode::TakeMatchRestart(AHurlingPracticeController& Controller)
@@ -398,7 +375,7 @@ void AHurlingPracticeMode::TakeMatchRestart(AHurlingPracticeController& Controll
 	AHurlingPlayer* Taker = nullptr;
 	if (!bThrowIn)
 	{
-		Taker = Restart == ERestart::PuckOut ? GetMatchTeam(MatchState->bHomeRestarts)[0].Get() : NearestMatchPlayer(MatchState->bHomeRestarts, Location);
+		Taker = Restart == ERestart::PuckOut ? GetMatchTeam(MatchState->bHomeRestarts)[0].Get() : PlayResolver->NearestMatchPlayer(MatchState->bHomeRestarts, Location);
 		const double Attack = AttackEnd(MatchState->bHomeRestarts);
 		const FVector Aim(Attack, Restart == ERestart::Sideline ? -.85 * FMath::Sign(Location.Y) : 0.0, 0);
 		FTransform Stance(Aim.Rotation(), FVector(Location.X, Location.Y, CapsuleHalfHeight + 2.0));
@@ -463,7 +440,7 @@ void AHurlingPracticeMode::TakeMatchRestart(AHurlingPracticeController& Controll
 	if (!bThrowIn)
 	{
 		// Team play hands the human the home taker (or the nearest hurler); Be a Pro never leaves the pro.
-		AHurlingPlayer* Next = IsBeAPro() ? GetProHurler() : MatchState->bHomeRestarts && Taker ? Taker : NearestMatchPlayer(true, Location);
+		AHurlingPlayer* Next = IsBeAPro() ? GetProHurler() : MatchState->bHomeRestarts && Taker ? Taker : PlayResolver->NearestMatchPlayer(true, Location);
 		if (Next)
 		{
 			Controller.SelectHurler(*Next, true);
@@ -570,28 +547,6 @@ void AHurlingPracticeMode::ReleaseMatchSetPiece(AHurlingPlayer& Player, const FV
 			}
 		}
 	}
-}
-
-FVector AHurlingPracticeMode::PuckOutContestPoint() const
-{
-	const FVector At = Sliotar->GetActorLocation();
-	if (Sliotar->GetState() == ESliotarState::Loose)
-	{
-		return At;
-	}
-	if (Sliotar->GetReceiver())
-	{
-		return PassRunTarget;
-	}
-	const double Gravity = -GetWorld()->GetGravityZ();
-	if (Gravity <= UE_SMALL_NUMBER)
-	{
-		return At;
-	}
-	const FVector Velocity = Sliotar->GetFlightVelocity();
-	const double Height = FMath::Max(0.0, At.Z - BallRadius);
-	const double Landing = (Velocity.Z + FMath::Sqrt(FMath::Square(Velocity.Z) + 2.0 * Gravity * Height)) / Gravity;
-	return InsidePitch(At + Velocity * FMath::Clamp(Landing, 0.0, 2.5));
 }
 
 void AHurlingPracticeMode::AwardMatchFoul(const AHurlingPlayer& Offender, const FVector& At, const TCHAR* Reason, bool bAggressive)
@@ -843,7 +798,7 @@ void AHurlingPracticeMode::TickMatch(float DeltaSeconds)
 		// If carrier acquired the ball outside OnCollection (e.g., direct GiveTo in a test), seed a clean reception.
 		if (Carrier->GetAIReceptionState().Kind == EHurlReceptionKind::None)
 		{
-			const AHurlingPlayer* ImmediateOpp = NearestMatchPlayer(!Carrier->IsHome(), Carrier->GetActorLocation(), nullptr, FVector::ZeroVector, true);
+			const AHurlingPlayer* ImmediateOpp = PlayResolver->NearestMatchPlayer(!Carrier->IsHome(), Carrier->GetActorLocation(), nullptr, FVector::ZeroVector, true);
 			const bool bUnderPress = ImmediateOpp
 				&& FVector::DistSquared2D(Carrier->GetActorLocation(), ImmediateOpp->GetActorLocation())
 					<= FMath::Square(static_cast<double>(AITuning.ControlPressureRadiusCm));
@@ -857,7 +812,7 @@ void AHurlingPracticeMode::TickMatch(float DeltaSeconds)
 		const FVector CarrierFwd = Carrier->GetActorForwardVector().GetSafeNormal2D();
 		const double Range = GoalLine - Position.X * Attack;
 		const FVector AimGoal = (FVector(GoalLine * Attack, 0, 0) - Position).GetSafeNormal2D();
-		const AHurlingPlayer* Pressure = NearestMatchPlayer(!Carrier->IsHome(), Position, nullptr, FVector::ZeroVector, true);
+		const AHurlingPlayer* Pressure = PlayResolver->NearestMatchPlayer(!Carrier->IsHome(), Position, nullptr, FVector::ZeroVector, true);
 		const double NearestOppCm = Pressure ? FVector::Dist2D(Position, Pressure->GetActorLocation()) : 10000.0;
 		const bool bPressed = NearestOppCm < static_cast<double>(AI.PressRangeCm);
 		const bool bClosePressure = NearestOppCm < static_cast<double>(AITuning.ClosePressureDistCm);
@@ -1090,12 +1045,12 @@ void AHurlingPracticeMode::GuideMatchSide(bool bHome, const FVector& Ball, AHurl
 	const FVector BallVelocity = Sliotar->GetFlightVelocity();
 	const double Horizon = Ball.Z > 120 ? .55 : .18;
 	// Defenders read a human lob's drop point instead of chasing the ball's line, so the drop can be contested.
-	const AHurlingPlayer* Lobber = PlannedRun.Passer.Get();
-	const bool bReadLobDrop = PlannedRun.bLob && PlannedRun.bLaunched && Sliotar->GetState() == ESliotarState::Pass
+	const AHurlingPlayer* Lobber = PlayResolver->GetPlannedRun().Passer.Get();
+	const bool bReadLobDrop = PlayResolver->GetPlannedRun().bLob && PlayResolver->GetPlannedRun().bLaunched && Sliotar->GetState() == ESliotarState::Pass
 		&& Lobber && Sliotar->GetLauncher() == Lobber && Lobber->IsHome() != bHome;
-	const FVector Pursuit = Sliotar->GetPuckOutFlightOrigin() ? PuckOutContestPoint()
+	const FVector Pursuit = Sliotar->GetPuckOutFlightOrigin() ? PlayResolver->PuckOutContestPoint()
 		: Carrier ? Carrier->GetActorLocation() + Carrier->GetVelocity() * .15
-		: bReadLobDrop ? InsidePitch(PlannedRun.DropPoint)
+		: bReadLobDrop ? InsidePitch(PlayResolver->GetPlannedRun().DropPoint)
 		: Ball + (BallVelocity * Horizon).GetClampedToMaxSize2D(1450);
 	auto& Chaser = bHome ? HomeChaser : AwayChaser;
 	// Be a Pro: the human's teammates keep their roles. Only a hurler whose role spot is within his line's leash of the play
@@ -1104,7 +1059,7 @@ void AHurlingPracticeMode::GuideMatchSide(bool bHome, const FVector& Ball, AHurl
 	const AHurlingPlayer* ProSkip = bDiscipline && GetProHurler() && GetProHurler()->IsPlayerControlled() ? GetProHurler() : nullptr;
 	AHurlingPlayer* Nearest = bAttacking ? nullptr
 		: bDiscipline ? NearestDisciplinedPlayer(bHome, Pursuit, Ball, bAttacking, Carrier, ProSkip, nullptr)
-		: NearestMatchPlayer(bHome, Pursuit);
+		: PlayResolver->NearestMatchPlayer(bHome, Pursuit);
 	if (bDiscipline && Chaser.IsValid() && (Chaser.Get() == ProSkip || !IsWithinRoleLeash(*Chaser, Pursuit, Ball, bAttacking, Carrier)))
 	{
 		Chaser.Reset();
@@ -1117,7 +1072,7 @@ void AHurlingPracticeMode::GuideMatchSide(bool bHome, const FVector& Ball, AHurl
 	// Bring a second nearby player into contested breakdowns so midfield play forms realistic hurling clusters.
 	AHurlingPlayer* SupportChaser = !bAttacking && Chaser.IsValid()
 		? (bDiscipline ? NearestDisciplinedPlayer(bHome, Pursuit, Ball, bAttacking, Carrier, Chaser.Get(), ProSkip)
-			: NearestMatchPlayer(bHome, Pursuit, Chaser.Get())) : nullptr;
+			: PlayResolver->NearestMatchPlayer(bHome, Pursuit, Chaser.Get())) : nullptr;
 	if (SupportChaser && (SupportChaser->IsPlayerControlled()
 		|| FVector::DistSquared2D(SupportChaser->GetActorLocation(), Pursuit) > FMath::Square(1650.0)))
 	{
@@ -1161,7 +1116,7 @@ void AHurlingPracticeMode::GuideMatchSide(bool bHome, const FVector& Ball, AHurl
 		if (Player == Carrier)
 		{
 			FVector DriveDir = FVector(Attack, -FMath::Clamp(Position.Y / 3000.0, -0.45, 0.45), 0.0).GetSafeNormal2D();
-			const AHurlingPlayer* ClosestDef = NearestMatchPlayer(!bHome, Position);
+			const AHurlingPlayer* ClosestDef = PlayResolver->NearestMatchPlayer(!bHome, Position);
 			double ClosestDefDistCm = 10000.0;
 			if (ClosestDef)
 			{
@@ -1183,19 +1138,19 @@ void AHurlingPracticeMode::GuideMatchSide(bool bHome, const FVector& Ball, AHurl
 			Player->GuideTo(CarrierDest, AITuning.CarrierBasePace, false, DeltaSeconds, bCarrierSprint);
 			continue;
 		}
-		if (IsPlannedRunActive(*Player))
+		if (PlayResolver->IsPlannedRunActive(*Player))
 		{
 			// Through ball or lob receiver: the run he started (or kept) on the release, timed to meet the ball in stride.
-			TickPlannedRun(*Player, DeltaSeconds);
+			PlayResolver->TickPlannedRun(*Player, DeltaSeconds);
 			continue;
 		}
 		if (Player == Receiver)
 		{
-			FVector TrackTarget = PassRunTarget;
+			FVector TrackTarget = PlayResolver->GetPassRunTarget();
 			if (Sliotar->GetState() == ESliotarState::Pass)
 			{
 				const FVector LiveIntercept = InsidePitch(Ball + FVector(BallVelocity.X, BallVelocity.Y, 0.0) * static_cast<double>(AITuning.ReceiverFlightTrackHorizonSec));
-				TrackTarget = FMath::Lerp(PassRunTarget, LiveIntercept, static_cast<double>(AITuning.ReceiverLiveBallTrackWeight));
+				TrackTarget = FMath::Lerp(PlayResolver->GetPassRunTarget(), LiveIntercept, static_cast<double>(AITuning.ReceiverLiveBallTrackWeight));
 			}
 			const bool bReceiverSprint = FVector::Dist2D(Position, TrackTarget) > static_cast<double>(AITuning.AISprintMinDistanceCm);
 			Player->GuideTo(TrackTarget, AITuning.ReceiverRunPace, false, DeltaSeconds, bReceiverSprint);
@@ -1209,15 +1164,15 @@ void AHurlingPracticeMode::GuideMatchSide(bool bHome, const FVector& Ball, AHurl
 			{
 				const double Travel = FMath::Clamp((Depth - Ball.X) / BallVelocity.X, 0.0, 1.5);
 				Cover = FMath::Clamp(Ball.Y + Travel * BallVelocity.Y, -245.0, 245.0);
-				if (KeeperRead.Keeper.Get() == Player)
+				if (PlayResolver->GetKeeperRead().Keeper.Get() == Player)
 				{
 					// Hold the set position until he reacts, then step toward the lane within his visible correction.
 					const UHurlStrikeTuning& Strike = UHurlStrikeTuning::GetDefault();
-					const bool bReacted = GetWorld()->GetTimeSeconds() - KeeperRead.StruckAt
+					const bool bReacted = GetWorld()->GetTimeSeconds() - PlayResolver->GetKeeperRead().StruckAt
 						>= Strike.ComputeKeeperReactionSec(GetStrikeSkillFactor());
 					const double Correction = static_cast<double>(Strike.KeeperLaneCorrectionCm);
-					Cover = bReacted ? FMath::Clamp(Cover, KeeperRead.KeeperY - Correction, KeeperRead.KeeperY + Correction)
-						: KeeperRead.KeeperY;
+					Cover = bReacted ? FMath::Clamp(Cover, PlayResolver->GetKeeperRead().KeeperY - Correction, PlayResolver->GetKeeperRead().KeeperY + Correction)
+						: PlayResolver->GetKeeperRead().KeeperY;
 				}
 			}
 			if (Sliotar->GetState() == ESliotarState::Loose && IsKeeperPickupArea(Ball, -Attack))

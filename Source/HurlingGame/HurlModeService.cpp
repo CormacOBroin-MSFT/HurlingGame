@@ -27,6 +27,14 @@ bool UHurlModeService::IsSetup() const { return GetMode().IsSetup(); }
 bool UHurlModeService::IsContactDrill() const { return GetMode().IsContactDrill(); }
 bool UHurlModeService::IsFirstTouchDrill() const { return GetMode().IsFirstTouchDrill(); }
 bool UHurlModeService::IsMatch() const { return GetMode().IsMatch(); }
+bool UHurlModeService::IsBeAPro() const { return GetMode().IsBeAPro(); }
+bool UHurlModeService::IsPlayStopped() const { return GetMode().IsPlayStopped(); }
+double UHurlModeService::AttackEnd(bool bHome) const { return GetMode().AttackEnd(bHome); }
+const TArray<TObjectPtr<AHurlingPlayer>>& UHurlModeService::GetMatchTeam(bool bHome) const { return GetMode().GetMatchTeam(bHome); }
+const HurlingMatch::FScore& UHurlModeService::GetMatchScore(bool bHome) const { return GetMode().GetMatchScore(bHome); }
+HurlingMatch::ERestart UHurlModeService::GetReadySetPiece() const { return GetMode().GetReadySetPiece(); }
+bool UHurlModeService::IsSetPieceTaker(const AHurlingPlayer& Player) const { return GetMode().IsSetPieceTaker(Player); }
+bool UHurlModeService::CanPlayPuckOut(const AHurlingPlayer& Player, const FVector& At) const { return GetMode().CanPlayPuckOut(Player, At); }
 AHurlingPlayer* UHurlModeService::GetCaptain() const { return GetMode().Captain; }
 FRandomStream& UHurlModeService::AIRng() const { return GetMode().MatchAIRng; }
 float UHurlModeService::GetStrikeSkillFactor() const { return GetMode().GetStrikeSkillFactor(); }
@@ -37,7 +45,29 @@ AHurlingPlayer* UHurlModeService::SpawnHurler(const FTransform& Transform, EHurl
 	return GetMode().SpawnHurler(Transform, InRole, ShirtNumber);
 }
 
-bool UHurlModeService::IsPlannedRunActive(const AHurlingPlayer& Runner) const { return GetMode().IsPlannedRunActive(Runner); }
-void UHurlModeService::TickPlannedRun(AHurlingPlayer& Runner, float DeltaSeconds) const { GetMode().TickPlannedRun(Runner, DeltaSeconds); }
-const FVector& UHurlModeService::GetPassRunTarget() const { return GetMode().PassRunTarget; }
-void UHurlModeService::ResetForRep() const { GetMode().ResetForRep(); }
+FVector UHurlModeService::GetBallWindAcceleration() const { return GetMode().GetBallWindAcceleration(); }
+
+void UHurlModeService::BeginMatchCarry(AHurlingPlayer* Carrier, EHurlPossessionStart Start) const
+{
+	GetMode().BeginMatchCarry(Carrier, Start);
+}
+
+void UHurlModeService::AwardMatchFoul(const AHurlingPlayer& Offender, const FVector& At, const TCHAR* Reason, bool bAggressive) const
+{
+	GetMode().AwardMatchFoul(Offender, At, Reason, bAggressive);
+}
+
+bool UHurlModeService::IsHearingProCall(const AHurlingPlayer& Passer, const AHurlingPlayer& Candidate) const
+{
+	return GetMode().IsHearingProCall(Passer, Candidate);
+}
+
+void UHurlModeService::RecordProTackle(const AHurlingPlayer& Initiator, const AHurlingPlayer& Opponent, EHurlTackleOutcome Outcome) const
+{
+	GetMode().RecordProTackle(Initiator, Opponent, Outcome);
+}
+
+bool UHurlModeService::IsPlannedRunActive(const AHurlingPlayer& Runner) const { return PlayResolver->IsPlannedRunActive(Runner); }
+void UHurlModeService::TickPlannedRun(AHurlingPlayer& Runner, float DeltaSeconds) const { PlayResolver->TickPlannedRun(Runner, DeltaSeconds); }
+const FVector& UHurlModeService::GetPassRunTarget() const { return PlayResolver->GetPassRunTarget(); }
+void UHurlModeService::ResetForRep() const { PlayResolver->ResetForRep(); }

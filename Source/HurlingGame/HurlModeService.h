@@ -60,6 +60,14 @@ protected:
 	bool IsContactDrill() const;
 	bool IsFirstTouchDrill() const;
 	bool IsMatch() const;
+	bool IsBeAPro() const;
+	bool IsPlayStopped() const;
+	double AttackEnd(bool bHome) const;
+	const TArray<TObjectPtr<AHurlingPlayer>>& GetMatchTeam(bool bHome) const;
+	const HurlingMatch::FScore& GetMatchScore(bool bHome) const;
+	HurlingMatch::ERestart GetReadySetPiece() const;
+	bool IsSetPieceTaker(const AHurlingPlayer& Player) const;
+	bool CanPlayPuckOut(const AHurlingPlayer& Player, const FVector& At) const;
 	/** The human's hurler: read through the mode every time, never cached (RestartPlayer can change it). */
 	AHurlingPlayer* GetCaptain() const;
 	/** The mode's single AI stream (never copied). */
@@ -67,6 +75,12 @@ protected:
 	float GetStrikeSkillFactor() const;
 	void NotifyPlayer(const TCHAR* Cue) const;
 	AHurlingPlayer* SpawnHurler(const FTransform& Transform, EHurlerRole InRole, int32 ShirtNumber) const;
+	FVector GetBallWindAcceleration() const;
+	// Match and Be a Pro calls the resolver makes, to the mode until those parts own them.
+	void BeginMatchCarry(AHurlingPlayer* Carrier, EHurlPossessionStart Start) const;
+	void AwardMatchFoul(const AHurlingPlayer& Offender, const FVector& At, const TCHAR* Reason, bool bAggressive = false) const;
+	bool IsHearingProCall(const AHurlingPlayer& Passer, const AHurlingPlayer& Candidate) const;
+	void RecordProTackle(const AHurlingPlayer& Initiator, const AHurlingPlayer& Opponent, EHurlTackleOutcome Outcome) const;
 	// The planned run and keeper read the drill touches.
 	bool IsPlannedRunActive(const AHurlingPlayer& Runner) const;
 	void TickPlannedRun(AHurlingPlayer& Runner, float DeltaSeconds) const;

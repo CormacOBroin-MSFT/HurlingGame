@@ -203,35 +203,11 @@ private:
 	void TickBeAProPlay(float DeltaSeconds);
 	void ResetBeAProState();
 	void RecordProTackle(const AHurlingPlayer& Initiator, const AHurlingPlayer& Opponent, EHurlTackleOutcome Outcome);
-	FVector PuckOutContestPoint() const;
-	AHurlingPlayer* NearestMatchPlayer(bool bHome, const FVector& Position, const AHurlingPlayer* Skip = nullptr,
-		const FVector& Facing = FVector::ZeroVector, bool bIncludeKeeper = false) const;
 	void QueueMatchRestart(HurlingMatch::ERestart Restart, const FVector& Place, bool bHome, FString Message, float Delay = 1.f);
 	void TakeMatchRestart(AHurlingPracticeController& Controller);
 	void PrepareSetPiece(const AHurlingPlayer& Taker, const FVector& Mark);
 	void AwardMatchFoul(const AHurlingPlayer& Offender, const FVector& At, const TCHAR* Reason, bool bAggressive = false);
-	/** The opponent a challenge from Initiator would meet: in front of him and within Reach (cm), or null. */
-	AHurlingPlayer* FindChallengedOpponent(const AHurlingPlayer& Initiator, double Reach) const;
-	/** Applies a resolved tackle: the ball, both players, the whistle, feedback, stats and the tackle replay. */
-	void ApplyTackleResult(AHurlingPlayer& Initiator, AHurlingPlayer& Opponent, const FHurlTackleContext& Ctx,
-		const FHurlTackleResult& Result, bool bOnCarrier);
-	/** A tackle pressed at a carrier in reach that met nothing (he got out of reach, or struck or passed first): a counted miss. */
-	void ResolveMissedTackle(const AHurlingPlayer& Initiator, const AHurlingPlayer& Target, EHurlTackleKind Kind, const TCHAR* Note);
-	/** The [Tackle] log line every tackle attempt writes (the sim's tackle breakdown). */
-	void LogTackleAttempt(const AHurlingPlayer& Initiator, const FHurlTackleContext& Ctx, const FHurlTackleResult& Result,
-		const TCHAR* Note) const;
 	void BeginMatchCarry(AHurlingPlayer* Carrier, EHurlPossessionStart Start);
-	FHurlPassFlightEnv GetPassFlightEnv() const;
-	FHurlPassErrorContext MakePassErrorContext(const AHurlingPlayer& Striker, const FVector& PlanarDirection,
-		double DistanceCm, bool bHandPass, bool bOffSolo, bool bAllowMishit) const;
-	FHurlPassRunner MakePassRunner(const AHurlingPlayer& Runner, const AHurlingPlayer& Passer, EHurlPassKind Kind) const;
-	/** Strikes a through ball or lob (error in matches), names its receiver and plans his run to meet it. */
-	void ReleasePlannedPass(AHurlingPlayer& Passer, AHurlingPlayer* Runner, const FHurlPassSolution& Solution, EHurlPassKind Kind);
-	bool IsPlannedRunActive(const AHurlingPlayer& Runner) const;
-	void TickPlannedRun(AHurlingPlayer& Runner, float DeltaSeconds);
-	void ClearPlannedRun() { PlannedRun = {}; }
-	/** A drill rep's reset of the planned run and the keeper read. */
-	void ResetForRep();
 
 	UPROPERTY()
 	TObjectPtr<AHurlingSliotar> Sliotar;
@@ -279,31 +255,6 @@ private:
 	TWeakObjectPtr<AHurlingPlayer> HomeChaser;
 	TWeakObjectPtr<AHurlingPlayer> AwayChaser;
 
-	FVector PassRunTarget = FVector::ZeroVector;
-	/** The receiver's timed run for a through ball or lob: provisional from the Y release, then the meet on the struck ball. */
-	struct FPlannedRun
-	{
-		TWeakObjectPtr<AHurlingPlayer> Runner;
-		TWeakObjectPtr<const AHurlingPlayer> Passer;
-		FVector RunDir = FVector::ForwardVector;
-		float RunSpeedCmS = 0.f;
-		FVector MeetPoint = FVector::ZeroVector;
-		double MeetAt = 0.0;
-		double StartedAt = 0.0;
-		FVector DropPoint = FVector::ZeroVector;
-		bool bLaunched = false;
-		bool bLob = false;
-	};
-	FPlannedRun PlannedRun;
-	/** The defending keeper's read of the current shot: where he stood when it was struck, and when. */
-	struct FKeeperShotRead
-	{
-		TWeakObjectPtr<AHurlingPlayer> Keeper;
-		double StruckAt = 0.0;
-		double KeeperY = 0.0;
-		bool bOpen = false;
-	};
-	FKeeperShotRead KeeperRead;
 
 	// Phase 7 Be a Pro state.
 	FVector ProRoleTarget = FVector::ZeroVector;
