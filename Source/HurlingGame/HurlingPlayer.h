@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "HurlAIAgentComponent.h"
 #include "HurlAITuning.h"
 #include "HurlAnimDriverComponent.h"
 #include "HurlAppearanceComponent.h"
@@ -31,30 +32,6 @@ class USpringArmComponent;
 
 enum class EHurlerRole : uint8 { Captain, Support, Visitor, Keeper, HomeKeeper };
 
-struct FHurlAIReceptionState
-{
-	EHurlReceptionKind Kind = EHurlReceptionKind::None;
-	float ControlRemainingSec = 0.f;
-	float DecisionRemainingSec = 0.f;
-	float TimeOnBallSec = 0.f;
-	float ActionCooldownSec = 0.f;
-	bool bArrivedInAir = false;
-	float ArrivalHeightCm = 0.f;
-	bool bFirstTimeStrikeRolled = false;
-	bool bFirstTimeStrikeApproved = false;
-
-	void Reset()
-	{
-		*this = FHurlAIReceptionState{};
-	}
-};
-
-struct FHurlAIScannedTeammate
-{
-	TWeakObjectPtr<const AHurlingPlayer> Player;
-	double ScannedAtSec = -100.0;
-};
-
 UCLASS()
 class AHurlingPlayer final : public ACharacter
 {
@@ -80,6 +57,7 @@ public:
 	UHurlBallCarryComponent* GetBallCarry() const { return BallCarryPart; }
 	UHurlStrikeComponent* GetStrike() const { return StrikePart; }
 	UHurlStrikeIntentComponent* GetStrikeIntent() const { return StrikeIntentPart; }
+	UHurlAIAgentComponent* GetAIAgent() const { return AIAgentPart; }
 	bool IsUsingMetaHumanRig() const;
 	/** Visual body center derived from the rendered skeletal mesh (never the raw collision capsule). */
 	FVector GetVisualFocusLocation() const;
@@ -102,10 +80,10 @@ public:
 	void BeginAIReception(EHurlReceptionKind Kind, double NowSec, bool bUnderPressure, bool bArrivedInAir,
 		float ArrivalHeightCm, const FHurlAIDifficultyPreset& Preset, const UHurlAITuning& Tuning);
 	void TickAIReception(float DeltaSeconds);
-	const FHurlAIReceptionState& GetAIReceptionState() const { return AIReception; }
-	FHurlAIReceptionState& GetMutableAIReceptionState() { return AIReception; }
+	const FHurlAIReceptionState& GetAIReceptionState() const { return AIAgentPart->GetAIReceptionState(); }
+	FHurlAIReceptionState& GetMutableAIReceptionState() { return AIAgentPart->GetMutableAIReceptionState(); }
 	bool IsAIReadyToAct() const;
-	float GetAITimeOnBall() const { return AIReception.TimeOnBallSec; }
+	float GetAITimeOnBall() const { return AIAgentPart->GetAITimeOnBall(); }
 	float GetAIAwareness() const { return UHurlAITuning::GetDefault().ComputePlayerAwareness(ShirtNumber, GetArchetypeIndex()); }
 
 	void TickAIScan(float DeltaSeconds, double NowSec, const TArray<TObjectPtr<AHurlingPlayer>>& Teammates,
@@ -113,11 +91,11 @@ public:
 	void RecordScannedTeammate(const AHurlingPlayer* Teammate, double NowSec);
 	/** Be a Pro: this carrier heard the human call for the sliotar. He has seen the caller (a fresh scan) and looks round at him. */
 	void HearCall(const AHurlingPlayer& Caller, double NowSec, float HeadTurnSec, float LookHeightCm);
-	void SeedInitialScanCooldown(float CooldownSec) { ScanCooldownSec = FMath::Max(0.f, CooldownSec); }
+	void SeedInitialScanCooldown(float CooldownSec) { AIAgentPart->SeedInitialScanCooldown(CooldownSec); }
 	void ClearAIScanMemory();
 	bool HasRecentlyScanned(const AHurlingPlayer* Teammate, double NowSec, float MemorySec) const;
-	bool IsScanningHeadTurnActive() const { return ScanHeadTurnRemainingSec > 0.f; }
-	FVector GetScanLookTargetWorld() const { return ScanLookWorldTarget; }
+	bool IsScanningHeadTurnActive() const { return AIAgentPart->IsScanningHeadTurnActive(); }
+	FVector GetScanLookTargetWorld() const { return AIAgentPart->GetScanLookTargetWorld(); }
 
 	float GetStamina() const { return LocomotionPart->GetStamina(); }
 	bool IsStaminaExhausted() const { return LocomotionPart->IsStaminaExhausted(); }
@@ -253,6 +231,7 @@ private:
 	friend class UHurlBallCarryComponent;
 	friend class UHurlStrikeComponent;
 	friend class UHurlStrikeIntentComponent;
+	friend class UHurlAIAgentComponent;
 
 	using ESwing = EHurlSwing;
 
@@ -330,6 +309,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UHurlStrikeIntentComponent> StrikeIntentPart;
+
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UHurlAIAgentComponent> AIAgentPart;
 
 	// Hub accessors (generated): state one part reads or writes and another owns, re-pointed when the owner moves.
 	FVector& HubDriveDirection() { return LocomotionPart->DriveDirection; }
@@ -424,26 +406,16 @@ private:
 	const EHurlPassAssist& HubThroughAssist() const { return StrikeIntentPart->ThroughAssist; }
 	FHurlingFeintState& HubFeintState() { return StrikeIntentPart->FeintState; }
 	const FHurlingFeintState& HubFeintState() const { return StrikeIntentPart->FeintState; }
-	float& HubScanHeadTurnRemainingSec() { return ScanHeadTurnRemainingSec; }
-	const float& HubScanHeadTurnRemainingSec() const { return ScanHeadTurnRemainingSec; }
-	FVector& HubScanLookWorldTarget() { return ScanLookWorldTarget; }
-	const FVector& HubScanLookWorldTarget() const { return ScanLookWorldTarget; }
-	float& HubAITackleCooldown() { return AITackleCooldown; }
-	const float& HubAITackleCooldown() const { return AITackleCooldown; }
+	float& HubScanHeadTurnRemainingSec() { return AIAgentPart->ScanHeadTurnRemainingSec; }
+	const float& HubScanHeadTurnRemainingSec() const { return AIAgentPart->ScanHeadTurnRemainingSec; }
+	FVector& HubScanLookWorldTarget() { return AIAgentPart->ScanLookWorldTarget; }
+	const FVector& HubScanLookWorldTarget() const { return AIAgentPart->ScanLookWorldTarget; }
+	float& HubAITackleCooldown() { return AIAgentPart->AITackleCooldown; }
+	const float& HubAITackleCooldown() const { return AIAgentPart->AITackleCooldown; }
+	float& HubJockeyHeldSec() { return TacklePart->JockeyHeldSec; }
+	const float& HubJockeyHeldSec() const { return TacklePart->JockeyHeldSec; }
 	// End of hub accessors.
 
-	// Phase 2 AI reception, shoulder-scan memory + head-turn hook, and stamina state.
-	FHurlAIReceptionState AIReception;
-	TArray<FHurlAIScannedTeammate, TInlineAllocator<15>> ScannedTeammates;
-	float ScanCooldownSec = 0.f;
-	float ScanHeadTurnRemainingSec = 0.f;
-	int32 NextScanSide = 1;
-	FVector ScanLookWorldTarget = FVector::ZeroVector;
-	float AITackleCooldown = 0.f;
-	/** Phase 6 AI tackle plan: the tackle chosen, the seconds left until it is pressed, and the time spent in range. */
-	EHurlTackleKind AIPlannedTackle = EHurlTackleKind::None;
-	float AIPlannedTackleIn = 0.f;
-	float AIEngagedSec = 0.f;
 	EHurlerRole DrillRole = EHurlerRole::Captain;
 	int32 ShirtNumber = 11;
 	int32 MatchClub = INDEX_NONE;
