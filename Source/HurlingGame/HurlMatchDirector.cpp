@@ -189,7 +189,7 @@ void UHurlMatchDirector::ResetMatch(AHurlingPracticeController& Controller)
 			if (IsValid(Hurler))
 			{
 				Hurler->ResetForNewMatch();
-				Hurler->SeedInitialScanCooldown(AIRng().FRandRange(0.15f, InitAIPreset.ScanIntervalMaxSec));
+				Hurler->SeedInitialScanCooldown(AIRng().FRandRange(InitAITuning.InitialScanCooldownMinSec, InitAIPreset.ScanIntervalMaxSec));
 			}
 		}
 	}
@@ -319,7 +319,7 @@ void UHurlMatchDirector::TakeMatchRestart(AHurlingPracticeController& Controller
 		}
 		else
 		{
-			SetPieceTime = MatchState->bHomeRestarts ? 6.f : .75f;
+			SetPieceTime = MatchState->bHomeRestarts ? UHurlAITuning::GetDefault().SetPieceHomeTakerTimeoutSec : UHurlAITuning::GetDefault().SetPieceAwayTakerDelaySec;
 		}
 		Sliotar->GiveTo(*Taker);
 		const UHurlAITuning& AITuning = UHurlAITuning::GetDefault();
@@ -607,16 +607,16 @@ void UHurlMatchDirector::TickActivity(float DeltaSeconds)
 			const FVector TowardGoal = (FVector(GoalLine * Attack, 0, 0) - At).GetSafeNormal2D();
 			const bool bPenalty = MatchState->ReadySetPiece == ERestart::Penalty;
 			const bool bShoot = bPenalty || ((MatchState->ReadySetPiece == ERestart::Free || MatchState->ReadySetPiece == ERestart::SixtyFive)
-				&& GoalLine - At.X * Attack < 6700 && TowardGoal.X * Attack > .72);
+				&& GoalLine - At.X * Attack < UHurlAITuning::GetDefault().SetPieceShotMaxRangeCm && TowardGoal.X * Attack > UHurlAITuning::GetDefault().SetPieceShotMinForwardDot);
 			const float SetPiecePower = !bShoot ? 0.f : bPenalty ? UHurlAITuning::GetDefault().GoalShotPower
 				: UHurlStrikeTuning::GetDefault().SolveAIPointPower(Sliotar->GetActorLocation(), TowardGoal, Attack,
 					Taker->GetCurrentStrikeStance(), GetWorld()->GetGravityZ());
 			if (!bShoot || !Taker->TryAIShot(TowardGoal, SetPiecePower, bPenalty))
 			{
-				const FVector Aim = FVector(Attack, -FMath::Clamp(At.Y / 3900.0, -1.0, 1.0), 0).GetSafeNormal2D();
+				const FVector Aim = FVector(Attack, -FMath::Clamp(At.Y / UHurlAITuning::GetDefault().SetPieceAimLateralSpanCm, -1.0, 1.0), 0).GetSafeNormal2D();
 				if (!Taker->TryAIPass(Aim))
 				{
-					Taker->ClearToward(At + Aim * 3000.0);
+					Taker->ClearToward(At + Aim * UHurlAITuning::GetDefault().SetPieceClearDistCm);
 				}
 			}
 		}
@@ -712,7 +712,7 @@ void UHurlMatchDirector::TickActivity(float DeltaSeconds)
 		const double Range = GoalLine - Position.X * Attack;
 		const FVector AimGoal = (FVector(GoalLine * Attack, 0, 0) - Position).GetSafeNormal2D();
 		const AHurlingPlayer* Pressure = PlayResolver->NearestMatchPlayer(!Carrier->IsHome(), Position, nullptr, FVector::ZeroVector, true);
-		const double NearestOppCm = Pressure ? FVector::Dist2D(Position, Pressure->GetActorLocation()) : 10000.0;
+		const double NearestOppCm = Pressure ? FVector::Dist2D(Position, Pressure->GetActorLocation()) : AITuning.NoOpponentDistanceCm;
 		const bool bPressed = NearestOppCm < static_cast<double>(AI.PressRangeCm);
 		const bool bClosePressure = NearestOppCm < static_cast<double>(AITuning.ClosePressureDistCm);
 		const UHurlStrikeTuning& StrikeTuning = UHurlStrikeTuning::GetDefault();
@@ -828,7 +828,7 @@ void UHurlMatchDirector::TickActivity(float DeltaSeconds)
 					const FVector ToOpp = Opp->GetActorLocation() - Position;
 					const double DistSq = ToOpp.SizeSquared2D();
 					if (DistSq < FMath::Square(static_cast<double>(AITuning.CarryLaneClearDistCm))
-						&& FVector::DotProduct(UpfieldDir, ToOpp.GetSafeNormal2D()) > 0.55)
+						&& FVector::DotProduct(UpfieldDir, ToOpp.GetSafeNormal2D()) > AITuning.CarryLaneBlockMinDot)
 					{
 						bLaneBlocked = true;
 						break;
@@ -844,7 +844,7 @@ void UHurlMatchDirector::TickActivity(float DeltaSeconds)
 					PassedTo = bActed ? BestMate : nullptr;
 					if (!bActed)
 					{
-						Carrier->ClearToward(Position + FVector(Attack * static_cast<double>(AITuning.ClearForwardDistCm), -Position.Y * .40, 0));
+						Carrier->ClearToward(Position + FVector(Attack * static_cast<double>(AITuning.ClearForwardDistCm), -Position.Y * AITuning.ClearCentreFactor, 0));
 						bActed = true;
 					}
 				}
@@ -862,7 +862,7 @@ void UHurlMatchDirector::TickActivity(float DeltaSeconds)
 					}
 					if (!bActed && !bKeepSoloing)
 					{
-						Carrier->ClearToward(Position + FVector(Attack * static_cast<double>(AITuning.ClearForwardDistCm), -Position.Y * .40, 0));
+						Carrier->ClearToward(Position + FVector(Attack * static_cast<double>(AITuning.ClearForwardDistCm), -Position.Y * AITuning.ClearCentreFactor, 0));
 					}
 				}
 				else if (!bClosePressure && CarryFrac < AITuning.PassUrgencyCarryFraction)
@@ -901,7 +901,7 @@ void UHurlMatchDirector::TickActivity(float DeltaSeconds)
 					}
 					if (!bActed && (CarryFrac >= AITuning.ForcedClearCarryFraction || bClosePressure))
 					{
-						Carrier->ClearToward(Position + FVector(Attack * static_cast<double>(AITuning.ClearForwardDistCm), -Position.Y * .40, 0));
+						Carrier->ClearToward(Position + FVector(Attack * static_cast<double>(AITuning.ClearForwardDistCm), -Position.Y * AITuning.ClearCentreFactor, 0));
 					}
 				}
 			}
@@ -942,15 +942,15 @@ void UHurlMatchDirector::GuideMatchSide(bool bHome, const FVector& Ball, AHurlin
 	const double Attack = AttackEnd(bHome);
 	const auto* Receiver = Sliotar->GetReceiver();
 	const FVector BallVelocity = Sliotar->GetFlightVelocity();
-	const double Horizon = Ball.Z > 120 ? .55 : .18;
+	const double Horizon = Ball.Z > UHurlAITuning::GetDefault().PursuitHighBallHeightCm ? UHurlAITuning::GetDefault().PursuitHighBallHorizonSec : UHurlAITuning::GetDefault().PursuitLowBallHorizonSec;
 	// Defenders read a human lob's drop point instead of chasing the ball's line, so the drop can be contested.
 	const AHurlingPlayer* Lobber = PlayResolver->GetPlannedRun().Passer.Get();
 	const bool bReadLobDrop = PlayResolver->GetPlannedRun().bLob && PlayResolver->GetPlannedRun().bLaunched && Sliotar->GetState() == ESliotarState::Pass
 		&& Lobber && Sliotar->GetLauncher() == Lobber && Lobber->IsHome() != bHome;
 	const FVector Pursuit = Sliotar->GetPuckOutFlightOrigin() ? PlayResolver->PuckOutContestPoint()
-		: Carrier ? Carrier->GetActorLocation() + Carrier->GetVelocity() * .15
+		: Carrier ? Carrier->GetActorLocation() + Carrier->GetVelocity() * UHurlAITuning::GetDefault().PursuitCarrierLeadSec
 		: bReadLobDrop ? InsidePitch(PlayResolver->GetPlannedRun().DropPoint)
-		: Ball + (BallVelocity * Horizon).GetClampedToMaxSize2D(1450);
+		: Ball + (BallVelocity * Horizon).GetClampedToMaxSize2D(UHurlAITuning::GetDefault().PursuitMaxLeadCm);
 	auto& Chaser = bHome ? HomeChaser : AwayChaser;
 	// Be a Pro: the human's teammates keep their roles. Only a hurler whose role spot is within his line's leash of the play
 	// chases, supports or runs, and the AI never counts on the human to be the one pressing.
@@ -963,7 +963,7 @@ void UHurlMatchDirector::GuideMatchSide(bool bHome, const FVector& Ball, AHurlin
 	{
 		Chaser.Reset();
 	}
-	if (!Nearest || !Chaser.IsValid() || FVector::Dist2D(Nearest->GetActorLocation(), Pursuit) + 360.0
+	if (!Nearest || !Chaser.IsValid() || FVector::Dist2D(Nearest->GetActorLocation(), Pursuit) + UHurlAITuning::GetDefault().ChaserSwitchHysteresisCm
 		< FVector::Dist2D(Chaser->GetActorLocation(), Pursuit))
 	{
 		Chaser = Nearest;
@@ -973,7 +973,7 @@ void UHurlMatchDirector::GuideMatchSide(bool bHome, const FVector& Ball, AHurlin
 		? (bDiscipline ? NearestDisciplinedPlayer(bHome, Pursuit, Ball, bAttacking, Carrier, Chaser.Get(), ProSkip)
 			: PlayResolver->NearestMatchPlayer(bHome, Pursuit, Chaser.Get())) : nullptr;
 	if (SupportChaser && (SupportChaser->IsPlayerControlled()
-		|| FVector::DistSquared2D(SupportChaser->GetActorLocation(), Pursuit) > FMath::Square(1650.0)))
+		|| FVector::DistSquared2D(SupportChaser->GetActorLocation(), Pursuit) > FMath::Square(UHurlAITuning::GetDefault().SupportChaserMaxRangeCm)))
 	{
 		SupportChaser = nullptr;
 	}
@@ -983,8 +983,8 @@ void UHurlMatchDirector::GuideMatchSide(bool bHome, const FVector& Ball, AHurlin
 	{
 		for (int32 Side = 0; Side < 2; ++Side)
 		{
-			Runs[Side] = InsidePitch(Ball + FVector(Attack * (Side == 0 ? 1080.0 : -370.0), Side == 0 ? -1040.0 : 1210.0, 0));
-			double Best = FMath::Square(2450.0);
+			Runs[Side] = InsidePitch(Ball + FVector(Attack * (Side == 0 ? UHurlAITuning::GetDefault().OutletForwardRunDepthCm : UHurlAITuning::GetDefault().OutletSupportRunDepthCm), Side == 0 ? UHurlAITuning::GetDefault().OutletForwardRunLateralCm : UHurlAITuning::GetDefault().OutletSupportRunLateralCm, 0));
+			double Best = FMath::Square(UHurlAITuning::GetDefault().OutletSearchRadiusCm);
 			for (AHurlingPlayer* Candidate : Team)
 			{
 				if (Candidate == Carrier || Candidate->IsKeeper() || Candidate->IsPlayerControlled() || Candidate == Outlet[0]
@@ -1014,9 +1014,9 @@ void UHurlMatchDirector::GuideMatchSide(bool bHome, const FVector& Ball, AHurlin
 		const FVector Position = Player->GetActorLocation();
 		if (Player == Carrier)
 		{
-			FVector DriveDir = FVector(Attack, -FMath::Clamp(Position.Y / 3000.0, -0.45, 0.45), 0.0).GetSafeNormal2D();
+			FVector DriveDir = FVector(Attack, -FMath::Clamp(Position.Y / AITuning.CarrierDriveLateralSpanCm, -AITuning.CarrierDriveMaxLateral, AITuning.CarrierDriveMaxLateral), 0.0).GetSafeNormal2D();
 			const AHurlingPlayer* ClosestDef = PlayResolver->NearestMatchPlayer(!bHome, Position);
-			double ClosestDefDistCm = 10000.0;
+			double ClosestDefDistCm = AITuning.NoOpponentDistanceCm;
 			if (ClosestDef)
 			{
 				ClosestDefDistCm = FVector::Dist2D(Position, ClosestDef->GetActorLocation());
@@ -1026,11 +1026,11 @@ void UHurlMatchDirector::GuideMatchSide(bool bHome, const FVector& Ball, AHurlin
 					const FVector AwayFromDef = (Position - ClosestDef->GetActorLocation()).GetSafeNormal2D();
 					const double EvadeBlend = 1.0 - (ClosestDefDistCm / FMath::Max(static_cast<double>(AITuning.CarrierEvadeRadiusCm), 1.0));
 					const double SidelineBias = Position.Y >= 0.0 ? -1.0 : 1.0;
-					const FVector OpenSide(0.0, SidelineBias * 0.45, 0.0);
+					const FVector OpenSide(0.0, SidelineBias * AITuning.CarrierEvadeOpenSideLateral, 0.0);
 					DriveDir = (DriveDir + (AwayFromDef + OpenSide) * (static_cast<double>(AITuning.CarrierEvadeWeight) * EvadeBlend)).GetSafeNormal2D();
 				}
 			}
-			const FVector CarrierDest = InsidePitch(Position + DriveDir * 950.0);
+			const FVector CarrierDest = InsidePitch(Position + DriveDir * AITuning.CarrierDriveLookAheadCm);
 			const bool bEvadingCloseDef = ClosestDefDistCm < static_cast<double>(AITuning.CarrierEvadeRadiusCm);
 			const bool bCarrierSprint = (bEvadingCloseDef || ClosestDefDistCm > static_cast<double>(AITuning.CarryLaneClearDistCm))
 				&& Player->GetStamina() >= (bEvadingCloseDef ? AITuning.StaminaSprintResumeThreshold : AITuning.AISprintCarrierMinStamina);
@@ -1057,12 +1057,12 @@ void UHurlMatchDirector::GuideMatchSide(bool bHome, const FVector& Ball, AHurlin
 		}
 		if (Player->IsKeeper())
 		{
-			double Cover = FMath::Clamp(Ball.Y * .18, -245.0, 245.0);
+			double Cover = FMath::Clamp(Ball.Y * AITuning.KeeperCoverBallYFactor, -AITuning.KeeperCoverMaxYCm, AITuning.KeeperCoverMaxYCm);
 			double Depth = -KeeperLine * Attack;
-			if (Sliotar->GetState() == ESliotarState::Shot && BallVelocity.X * Attack < -300)
+			if (Sliotar->GetState() == ESliotarState::Shot && BallVelocity.X * Attack < -AITuning.KeeperShotReadMinSpeedCmS)
 			{
-				const double Travel = FMath::Clamp((Depth - Ball.X) / BallVelocity.X, 0.0, 1.5);
-				Cover = FMath::Clamp(Ball.Y + Travel * BallVelocity.Y, -245.0, 245.0);
+				const double Travel = FMath::Clamp((Depth - Ball.X) / BallVelocity.X, 0.0, AITuning.KeeperShotReadMaxTravelSec);
+				Cover = FMath::Clamp(Ball.Y + Travel * BallVelocity.Y, -AITuning.KeeperCoverMaxYCm, AITuning.KeeperCoverMaxYCm);
 				if (PlayResolver->GetKeeperRead().Keeper.Get() == Player)
 				{
 					// Hold the set position until he reacts, then step toward the lane within his visible correction.
@@ -1127,7 +1127,7 @@ void UHurlMatchDirector::GuideMatchSide(bool bHome, const FVector& Ball, AHurlin
 		if (Player == SupportChaser)
 		{
 			const double SideSign = Position.Y >= Pursuit.Y ? 1.0 : -1.0;
-			const FVector SupportSpot = InsidePitch(Pursuit + FVector(-Attack * 180.0, SideSign * 210.0, 0.0));
+			const FVector SupportSpot = InsidePitch(Pursuit + FVector(-Attack * AITuning.SupportSpotDepthCm, SideSign * AITuning.SupportSpotLateralCm, 0.0));
 			const double SupportDistCm = FVector::Dist2D(Position, SupportSpot);
 			const bool bSupportSprint = SupportDistCm > static_cast<double>(AITuning.AISprintMinDistanceCm)
 				&& SupportDistCm < static_cast<double>(AITuning.AISprintSupportMaxDistanceCm * AI.SprintAggression);
@@ -1142,7 +1142,7 @@ void UHurlMatchDirector::GuideMatchSide(bool bHome, const FVector& Ball, AHurlin
 			continue;
 		}
 		const FVector ShapeDest = InsidePitch(ComputeMatchShape(bHome, Index, Ball, bAttacking, Carrier, &AssignedMarks));
-		const bool bInLane = !bAttacking && FVector::DistSquared2D(Position, Ball) < FMath::Square(1200.0);
+		const bool bInLane = !bAttacking && FVector::DistSquared2D(Position, Ball) < FMath::Square(AITuning.ShapeInLaneRadiusCm);
 		const bool bRecoverSprint = !bAttacking && !bInLane
 			&& ((Position.X - ShapeDest.X) * Attack) > static_cast<double>(AITuning.AISprintRecoverThresholdCm);
 		Player->GuideTo(ShapeDest, bAttacking ? AITuning.ShapeAttackPace : AITuning.ShapeDefendPace, bInLane, DeltaSeconds, bRecoverSprint);
@@ -1167,14 +1167,14 @@ FVector UHurlMatchDirector::ComputeMatchShape(bool bHome, int32 Index, const FVe
 {
 	const double Attack = AttackEnd(bHome);
 	FVector Shape = Formation(Index, Attack);
-	const double Shift = FMath::Clamp(Ball.X * .68 + (bAttacking ? 540.0 : -310.0) * Attack, -4200.0, 4200.0);
+	const double Shift = FMath::Clamp(Ball.X * UHurlAITuning::GetDefault().ShapeBallShiftScale + (bAttacking ? UHurlAITuning::GetDefault().ShapeAttackShiftCm : UHurlAITuning::GetDefault().ShapeDefendShiftCm) * Attack, -UHurlAITuning::GetDefault().ShapeMaxShiftCm, UHurlAITuning::GetDefault().ShapeMaxShiftCm);
 	// Compress the unit toward the end in play instead of stacking several lines on one point.
-	Shape.X = Shape.X * (1.0 - FMath::Abs(Shift) * .000071) + Shift;
-	Shape.Y = Shape.Y * .86 + Ball.Y * .26;
-	if (AssignedMarks && !bAttacking && Index <= 6 && Ball.X * Attack < -900)
+	Shape.X = Shape.X * (1.0 - FMath::Abs(Shift) * UHurlAITuning::GetDefault().ShapeCompressionPerCm) + Shift;
+	Shape.Y = Shape.Y * UHurlAITuning::GetDefault().ShapeWidthScale + Ball.Y * UHurlAITuning::GetDefault().ShapeBallYPull;
+	if (AssignedMarks && !bAttacking && Index <= UHurlAITuning::GetDefault().ShapeMarkerMaxIndex && Ball.X * Attack < -UHurlAITuning::GetDefault().ShapeMarkingBallDepthCm)
 	{
 		const AHurlingPlayer* Mark = nullptr;
-		double Best = FMath::Square(1550.0);
+		double Best = FMath::Square(UHurlAITuning::GetDefault().ShapeMarkSearchRadiusCm);
 		for (const AHurlingPlayer* Candidate : GetMatchTeam(!bHome))
 		{
 			if (Candidate != Carrier && !Candidate->IsKeeper() && !AssignedMarks->Contains(Candidate))
@@ -1190,8 +1190,8 @@ FVector UHurlMatchDirector::ComputeMatchShape(bool bHome, int32 Index, const FVe
 		if (Mark)
 		{
 			AssignedMarks->Add(Mark);
-			const FVector GoalSide = Mark->GetActorLocation() - FVector(Attack * 260.0, 0, 0);
-			Shape = FMath::Lerp(Shape, GoalSide, .54);
+			const FVector GoalSide = Mark->GetActorLocation() - FVector(Attack * UHurlAITuning::GetDefault().ShapeMarkGoalSideCm, 0, 0);
+			Shape = FMath::Lerp(Shape, GoalSide, UHurlAITuning::GetDefault().ShapeMarkBlend);
 		}
 	}
 	return Shape;

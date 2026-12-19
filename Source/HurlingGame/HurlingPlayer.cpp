@@ -406,7 +406,7 @@ void AHurlingPlayer::TickAIScan(float DeltaSeconds, double NowSec, const TArray<
 	const FVector LookDir = Forward.RotateAngleAxis(static_cast<double>(Tuning.ScanHeadTurnAngleDeg * NextScanSide), FVector::UpVector);
 	NextScanSide = -NextScanSide;
 	const FVector SelfPos = GetActorLocation();
-	ScanLookWorldTarget = SelfPos + LookDir * static_cast<double>(Tuning.ScanLookDistanceCm) + FVector(0.0, 0.0, 150.0);
+	ScanLookWorldTarget = SelfPos + LookDir * static_cast<double>(Tuning.ScanLookDistanceCm) + FVector(0.0, 0.0, Tuning.ScanLookHeightCm);
 	ScanHeadTurnRemainingSec = Tuning.ScanHeadTurnDurationSec;
 	const double CosSweep = FMath::Cos(FMath::DegreesToRadians(Tuning.ScanSweepHalfAngleDeg));
 	const double MaxRangeSq = FMath::Square(static_cast<double>(Tuning.ScanMaxRangeCm));

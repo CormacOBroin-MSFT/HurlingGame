@@ -736,6 +736,193 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stamina|Paces", meta = (ClampMin = "0.50", ClampMax = "1.10"))
 	float KeeperCoverPace = 0.90f;
 
+	// RF4: AI match literals (HurlMatchDirector / AHurlingPlayer::TickAIScan), each default the literal it replaced,
+	// with that literal's exact type. Not serialized in DA_HurlAITuning, so the asset loads these class defaults.
+
+	/** An AI free or 65 is shot at goal only inside this distance of the goal line (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|SetPiece", meta = (ClampMin = "2000.0", ClampMax = "12000.0"))
+	double SetPieceShotMaxRangeCm = 6700.0;
+
+	/** An AI free or 65 is shot only when the direction to goal is at least this square to the end line (dot). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|SetPiece", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	double SetPieceShotMinForwardDot = 0.72;
+
+	/** A set piece that isn't shot is aimed back infield by its lateral position over this span (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|SetPiece", meta = (ClampMin = "1000.0", ClampMax = "8000.0"))
+	double SetPieceAimLateralSpanCm = 3900.0;
+
+	/** A set piece that can't be passed is cleared this far along its aim (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|SetPiece", meta = (ClampMin = "500.0", ClampMax = "6000.0"))
+	double SetPieceClearDistCm = 3000.0;
+
+	/** Team play: seconds before the AI takes a home set piece the human hasn't played. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|SetPiece", meta = (ClampMin = "1.0", ClampMax = "20.0"))
+	float SetPieceHomeTakerTimeoutSec = 6.f;
+
+	/** Seconds the away (AI) set-piece taker waits before playing it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|SetPiece", meta = (ClampMin = "0.1", ClampMax = "5.0"))
+	float SetPieceAwayTakerDelaySec = 0.75f;
+
+	/** Lower bound of the random first shoulder-scan cooldown seeded at a match reset (s). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float InitialScanCooldownMinSec = 0.15f;
+
+	/** Height above the hurler of a shoulder scan's look target (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Vision", meta = (ClampMin = "50.0", ClampMax = "250.0"))
+	double ScanLookHeightCm = 150.0;
+
+	/** Distance used for the nearest opponent when the carrier has none (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Carrier", meta = (ClampMin = "1000.0", ClampMax = "40000.0"))
+	double NoOpponentDistanceCm = 10000.0;
+
+	/** An opponent inside CarryLaneClearDistCm blocks the carrier's lane when this far ahead upfield (dot). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Carrier", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	double CarryLaneBlockMinDot = 0.55;
+
+	/** A clearance pulls back toward the centre by this fraction of the carrier's lateral position. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Carrier", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	double ClearCentreFactor = 0.40;
+
+	/** The AI carrier's drive bends infield by his lateral position over this span (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Carrier", meta = (ClampMin = "1000.0", ClampMax = "8000.0"))
+	double CarrierDriveLateralSpanCm = 3000.0;
+
+	/** Largest infield bend of the AI carrier's drive direction (lateral component before normalising). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Carrier", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	double CarrierDriveMaxLateral = 0.45;
+
+	/** Lateral pull toward the open side while the AI carrier evades a close defender. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Carrier", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	double CarrierEvadeOpenSideLateral = 0.45;
+
+	/** How far ahead along his drive direction the AI carrier steers (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Carrier", meta = (ClampMin = "200.0", ClampMax = "3000.0"))
+	double CarrierDriveLookAheadCm = 950.0;
+
+	/** A ball above this height is chased at its longer high-ball lead (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Pursuit", meta = (ClampMin = "30.0", ClampMax = "400.0"))
+	double PursuitHighBallHeightCm = 120.0;
+
+	/** Seconds of flight a chaser leads a high ball by. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Pursuit", meta = (ClampMin = "0.0", ClampMax = "2.0"))
+	double PursuitHighBallHorizonSec = 0.55;
+
+	/** Seconds of flight a chaser leads a low ball by. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Pursuit", meta = (ClampMin = "0.0", ClampMax = "2.0"))
+	double PursuitLowBallHorizonSec = 0.18;
+
+	/** Seconds of the carrier's velocity a chaser leads him by. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Pursuit", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	double PursuitCarrierLeadSec = 0.15;
+
+	/** Longest lead a chaser takes on a loose or flying ball (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Pursuit", meta = (ClampMin = "200.0", ClampMax = "4000.0"))
+	double PursuitMaxLeadCm = 1450.0;
+
+	/** A new nearest hurler takes over the chase only when this much closer than the current chaser (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Chase", meta = (ClampMin = "0.0", ClampMax = "1500.0"))
+	double ChaserSwitchHysteresisCm = 360.0;
+
+	/** The second chaser joins a breakdown only from within this distance (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Chase", meta = (ClampMin = "300.0", ClampMax = "5000.0"))
+	double SupportChaserMaxRangeCm = 1650.0;
+
+	/** The second chaser's spot sits this far goal-side of the pursuit point (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Chase", meta = (ClampMin = "0.0", ClampMax = "800.0"))
+	double SupportSpotDepthCm = 180.0;
+
+	/** The second chaser's spot sits this far to his side of the pursuit point (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Chase", meta = (ClampMin = "0.0", ClampMax = "800.0"))
+	double SupportSpotLateralCm = 210.0;
+
+	/** The forward outlet run's depth ahead of the ball (cm, along the attack). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Outlet", meta = (ClampMin = "200.0", ClampMax = "3000.0"))
+	double OutletForwardRunDepthCm = 1080.0;
+
+	/** The support outlet run's depth relative to the ball (cm, along the attack; negative = behind). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Outlet", meta = (ClampMin = "-2000.0", ClampMax = "0.0"))
+	double OutletSupportRunDepthCm = -370.0;
+
+	/** The forward outlet run's lateral offset from the ball (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Outlet", meta = (ClampMin = "-3000.0", ClampMax = "0.0"))
+	double OutletForwardRunLateralCm = -1040.0;
+
+	/** The support outlet run's lateral offset from the ball (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Outlet", meta = (ClampMin = "0.0", ClampMax = "3000.0"))
+	double OutletSupportRunLateralCm = 1210.0;
+
+	/** An outlet runner is picked only from within this distance of his run spot (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Outlet", meta = (ClampMin = "500.0", ClampMax = "6000.0"))
+	double OutletSearchRadiusCm = 2450.0;
+
+	/** The keeper shades across his goal by this fraction of the ball's lateral position. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Keeper", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	double KeeperCoverBallYFactor = 0.18;
+
+	/** Furthest the keeper covers off his goal's centre (cm, each side). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Keeper", meta = (ClampMin = "0.0", ClampMax = "600.0"))
+	double KeeperCoverMaxYCm = 245.0;
+
+	/** A shot is read for its line only when it comes at the goal faster than this (cm/s). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Keeper", meta = (ClampMin = "0.0", ClampMax = "2000.0"))
+	double KeeperShotReadMinSpeedCmS = 300.0;
+
+	/** Longest flight time the keeper projects a shot's line over (s). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Keeper", meta = (ClampMin = "0.1", ClampMax = "4.0"))
+	double KeeperShotReadMaxTravelSec = 1.5;
+
+	/** A defending shape hurler this close to the ball guards the lane (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Shape", meta = (ClampMin = "200.0", ClampMax = "4000.0"))
+	double ShapeInLaneRadiusCm = 1200.0;
+
+	/** The team shape shifts upfield by this fraction of the ball's position. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Shape", meta = (ClampMin = "0.0", ClampMax = "1.5"))
+	double ShapeBallShiftScale = 0.68;
+
+	/** Extra shape shift toward the attack while in possession (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Shape", meta = (ClampMin = "-2000.0", ClampMax = "2000.0"))
+	double ShapeAttackShiftCm = 540.0;
+
+	/** Extra shape shift toward the attack while defending (cm; negative = back). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Shape", meta = (ClampMin = "-2000.0", ClampMax = "2000.0"))
+	double ShapeDefendShiftCm = -310.0;
+
+	/** Largest shift of the team shape either way (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Shape", meta = (ClampMin = "0.0", ClampMax = "8000.0"))
+	double ShapeMaxShiftCm = 4200.0;
+
+	/** How much the shape's lines compress per cm of shift. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Shape", meta = (ClampMin = "0.0", ClampMax = "0.0005"))
+	double ShapeCompressionPerCm = 0.000071;
+
+	/** Width of the team shape relative to the formation. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Shape", meta = (ClampMin = "0.2", ClampMax = "1.5"))
+	double ShapeWidthScale = 0.86;
+
+	/** The shape slides across by this fraction of the ball's lateral position. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Shape", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	double ShapeBallYPull = 0.26;
+
+	/** Defending shape slots up to this team index mark a free rival. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Shape", meta = (ClampMin = "0", ClampMax = "14"))
+	int32 ShapeMarkerMaxIndex = 6;
+
+	/** Shape markers mark only once the ball is this far into their own half (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Shape", meta = (ClampMin = "0.0", ClampMax = "4000.0"))
+	double ShapeMarkingBallDepthCm = 900.0;
+
+	/** A shape marker picks a rival only from within this distance of his slot (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Shape", meta = (ClampMin = "200.0", ClampMax = "5000.0"))
+	double ShapeMarkSearchRadiusCm = 1550.0;
+
+	/** A shape marker stands this far goal-side of his rival (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Shape", meta = (ClampMin = "0.0", ClampMax = "1000.0"))
+	double ShapeMarkGoalSideCm = 260.0;
+
+	/** How far a shape marker moves from his slot toward the goal-side spot. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Match|Shape", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	double ShapeMarkBlend = 0.54;
+
 	// =========================================================================
 	// Pure Deterministic Evaluation Helpers
 	// =========================================================================
